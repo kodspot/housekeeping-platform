@@ -578,14 +578,25 @@ async function analyticsRoutes(fastify, opts) {
     return { locations: ranked, lookbackDays };
   });
 
-  // Room status board — visual overview of all scannable locations' cleaning status today
+  // Room status board — visual overview of all scannable locations' cleaning status
   // Excludes structural containers (BUILDING, FLOOR) — they don't get cleaned
-  fastify.get('/analytics/room-status', async (request) => {
+  // Accepts optional ?date=YYYY-MM-DD (default: today) and ?shift=MORNING|AFTERNOON|NIGHT|GENERAL (default: all)
+  fastify.get('/analytics/room-status', async (request, reply) => {
     const orgId = request.user.orgId;
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
+    const { date, shift } = request.query;
+
+    // Validate date param
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    if (date && !dateRe.test(date)) return reply.code(400).send({ error: 'Invalid date format. Use YYYY-MM-DD.' });
+    const validShifts = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
+    if (shift && !validShifts.includes(shift)) return reply.code(400).send({ error: 'Invalid shift. Use MORNING, AFTERNOON, NIGHT, or GENERAL.' });
+
+    // Determine target date range
+    const targetDate = date ? new Date(date + 'T00:00:00') : new Date();
+    if (isNaN(targetDate.getTime())) return reply.code(400).send({ error: 'Invalid date value.' });
+    const dayStart = new Date(targetDate); dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(targetDate); dayEnd.setHours(23, 59, 59, 999);
+    const isToday = dayStart.toDateString() === new Date().toDateString();
 
     // Fetch shift configs to know which shifts have started
     const DEFAULT_SHIFTS = {
@@ -600,69 +611,76 @@ async function analyticsRoutes(fastify, opts) {
       shiftConfigs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
     }
 
-    // Determine which shifts have started by current time
+    // For past dates, all shifts are considered started/due
+    // For today, check current time against shift windows
     const now = new Date();
+    const isFuture = dayStart > now;
     const nowMins = now.getHours() * 60 + now.getMinutes();
-    function hasShiftStarted(shift) {
-      if (shift === 'GENERAL') return true;
-      const c = shiftConfigs[shift];
+    function hasShiftStarted(s) {
+      if (isFuture) return false; // future dates: no shifts are due yet
+      if (!isToday) return true; // past dates: all shifts are finalized
+      if (s === 'GENERAL') return true;
+      const c = shiftConfigs[s];
       if (!c) return true;
       const startMins = c.startHour * 60 + c.startMin;
       const endMins = c.endHour * 60 + c.endMin;
       if (endMins > startMins) {
-        // Normal range (e.g. 6:00-14:00): started if now >= start
         return nowMins >= startMins;
       } else {
-        // Overnight range (e.g. 22:00-6:00): started if now >= start OR now < end (still in last night's window)
         return nowMins >= startMins || nowMins < endMins;
       }
     }
 
-    const [locations] = await Promise.all([
-      prisma.location.findMany({
-        where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
-        select: {
-          id: true, name: true, type: true,
-          parent: { select: { name: true } },
-          cleaningSchedules: { select: { shifts: true } },
-          cleaningRecords: {
-            where: { cleanedAt: { gte: todayStart, lte: todayEnd } },
-            select: { shift: true, cleanedAt: true, supervisor: { select: { name: true } } },
-            orderBy: { cleanedAt: 'desc' }
-          }
-        },
-        orderBy: [{ type: 'asc' }, { name: 'asc' }]
-      })
-    ]);
+    const locations = await prisma.location.findMany({
+      where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
+      select: {
+        id: true, name: true, type: true,
+        parent: { select: { name: true } },
+        cleaningSchedules: { select: { shifts: true }, where: { isActive: true } },
+        cleaningRecords: {
+          where: { cleanedAt: { gte: dayStart, lte: dayEnd } },
+          select: { shift: true, cleanedAt: true, supervisor: { select: { name: true } } },
+          orderBy: { cleanedAt: 'desc' }
+        }
+      },
+      orderBy: [{ type: 'asc' }, { name: 'asc' }]
+    });
 
     return locations.map(loc => {
-      const requiredShifts = loc.cleaningSchedules[0]?.shifts || [];
-      const completedShifts = loc.cleaningRecords.map(r => r.shift);
+      let requiredShifts = loc.cleaningSchedules[0]?.shifts || [];
+      let completedShifts = loc.cleaningRecords.map(r => r.shift);
+
+      // If shift filter is active, narrow to that single shift
+      if (shift) {
+        requiredShifts = requiredShifts.includes(shift) ? [shift] : [];
+        completedShifts = completedShifts.filter(s => s === shift);
+      }
 
       // Only evaluate shifts that have already started
       const dueShifts = requiredShifts.filter(s => hasShiftStarted(s));
       const allDueDone = dueShifts.length > 0 && dueShifts.every(s => completedShifts.includes(s));
       const someDueDone = !allDueDone && dueShifts.some(s => completedShifts.includes(s));
-      // Also count any completed shifts for shifts not yet due (early cleaning)
       const hasAnyDone = completedShifts.length > 0;
 
       let status;
       if (requiredShifts.length === 0) {
         status = 'NO_SCHEDULE';
       } else if (allDueDone && dueShifts.length === requiredShifts.length) {
-        // All shifts due and all done
         status = 'CLEANED';
       } else if (allDueDone && dueShifts.length < requiredShifts.length) {
-        // All due shifts done but more shifts coming later — treat as on-track
         status = 'CLEANED';
       } else if (someDueDone || hasAnyDone) {
         status = 'PARTIAL';
       } else if (dueShifts.length > 0) {
         status = 'NOT_CLEANED';
       } else {
-        // No shifts due yet (all scheduled shifts are later in the day)
         status = 'UPCOMING';
       }
+
+      // Find the last cleaning record relevant to the filter
+      const filteredRecords = shift
+        ? loc.cleaningRecords.filter(r => r.shift === shift)
+        : loc.cleaningRecords;
 
       return {
         id: loc.id,
@@ -673,8 +691,8 @@ async function analyticsRoutes(fastify, opts) {
         requiredShifts,
         dueShifts,
         completedShifts,
-        lastCleanedAt: loc.cleaningRecords[0]?.cleanedAt || null,
-        lastSupervisor: loc.cleaningRecords[0]?.supervisor?.name || null
+        lastCleanedAt: filteredRecords[0]?.cleanedAt || null,
+        lastSupervisor: filteredRecords[0]?.supervisor?.name || null
       };
     });
   });
@@ -693,6 +711,7 @@ async function analyticsRoutes(fastify, opts) {
     const periodStart = from ? new Date(from + 'T00:00:00') : (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })();
     const periodEnd = to ? new Date(to + 'T23:59:59.999') : (() => { const d = new Date(); d.setHours(23,59,59,999); return d; })();
     if (isNaN(periodStart.getTime()) || isNaN(periodEnd.getTime())) return reply.code(400).send({ error: 'Invalid date value.' });
+    if (periodStart > periodEnd) return reply.code(400).send({ error: 'from date must be before or equal to to date.' });
 
     // Calculate days in period (minimum 1 for single-day)
     const periodMs = periodEnd - periodStart;
@@ -790,24 +809,99 @@ async function analyticsRoutes(fastify, opts) {
 
     // ── Daily trend within period ──
     const dayMap = new Map();
+    // Per-shift daily trend: { date → { MORNING: N, AFTERNOON: N, ... } }
+    const shiftDayMap = new Map();
     for (const r of cleaningRecords) {
       const day = r.cleanedAt.toISOString().split('T')[0];
       dayMap.set(day, (dayMap.get(day) || 0) + 1);
+      if (!shiftDayMap.has(day)) shiftDayMap.set(day, {});
+      const sd = shiftDayMap.get(day);
+      sd[r.shift] = (sd[r.shift] || 0) + 1;
     }
     // Fill all days in range
     const trend = [];
+    const shiftTrend = [];
     const d = new Date(periodStart);
     while (d <= periodEnd) {
       const key = d.toISOString().split('T')[0];
       trend.push({ date: key, count: dayMap.get(key) || 0 });
+      const sd = shiftDayMap.get(key) || {};
+      shiftTrend.push({
+        date: key,
+        MORNING: sd.MORNING || 0,
+        AFTERNOON: sd.AFTERNOON || 0,
+        NIGHT: sd.NIGHT || 0,
+        GENERAL: sd.GENERAL || 0
+      });
       d.setDate(d.getDate() + 1);
     }
 
+    // ── Shift completion rates (required vs done per shift across period) ──
+    // Compute how many location-days each shift was required vs completed
+    const shiftCompletionData = { MORNING: { required: 0, done: 0 }, AFTERNOON: { required: 0, done: 0 }, NIGHT: { required: 0, done: 0 }, GENERAL: { required: 0, done: 0 } };
+
     // ── Location breakdown ──
     const locRecordMap = new Map();
+    // Also build per-location per-day per-shift lookup for shift completion rates
+    const locDayShiftMap = new Map(); // locationId|date → Set of shifts
     for (const r of cleaningRecords) {
       if (!locRecordMap.has(r.locationId)) locRecordMap.set(r.locationId, []);
       locRecordMap.get(r.locationId).push(r.shift);
+      const dayKey = r.cleanedAt.toISOString().split('T')[0];
+      const key = r.locationId + '|' + dayKey;
+      if (!locDayShiftMap.has(key)) locDayShiftMap.set(key, new Set());
+      locDayShiftMap.get(key).add(r.shift);
+    }
+
+    // Compute shift completion rates across all locations and days
+    for (const loc of locations) {
+      const schedule = loc.cleaningSchedules[0];
+      const requiredShifts = schedule ? schedule.shifts : [];
+      const frequency = schedule ? schedule.frequency : null;
+      if (requiredShifts.length === 0) continue;
+
+      const loopDays = frequency === 'WEEKLY' ? Math.max(1, Math.ceil(daysInPeriod / 7)) : daysInPeriod;
+      for (const s of requiredShifts) {
+        if (shiftCompletionData[s]) shiftCompletionData[s].required += loopDays;
+      }
+
+      // Count how many location-day-shift combos were completed
+      // For WEEKLY schedules, only count up to 1 per week (7-day window)
+      if (frequency === 'WEEKLY') {
+        const weekDone = {}; // shift → Set of week indices where at least one record exists
+        const dLoop = new Date(periodStart);
+        let dayIdx = 0;
+        while (dLoop <= periodEnd) {
+          const dateKey = dLoop.toISOString().split('T')[0];
+          const completedShifts = locDayShiftMap.get(loc.id + '|' + dateKey);
+          if (completedShifts) {
+            const weekNum = Math.floor(dayIdx / 7);
+            for (const s of requiredShifts) {
+              if (completedShifts.has(s) && shiftCompletionData[s]) {
+                if (!weekDone[s]) weekDone[s] = new Set();
+                weekDone[s].add(weekNum);
+              }
+            }
+          }
+          dLoop.setDate(dLoop.getDate() + 1);
+          dayIdx++;
+        }
+        for (const s of requiredShifts) {
+          if (shiftCompletionData[s] && weekDone[s]) shiftCompletionData[s].done += weekDone[s].size;
+        }
+      } else {
+        const dLoop = new Date(periodStart);
+        while (dLoop <= periodEnd) {
+          const dateKey = dLoop.toISOString().split('T')[0];
+          const completedShifts = locDayShiftMap.get(loc.id + '|' + dateKey);
+          if (completedShifts) {
+            for (const s of requiredShifts) {
+              if (completedShifts.has(s) && shiftCompletionData[s]) shiftCompletionData[s].done++;
+            }
+          }
+          dLoop.setDate(dLoop.getDate() + 1);
+        }
+      }
     }
 
     // Build ticket count map for O(1) lookup instead of O(locations×tickets)
@@ -935,6 +1029,13 @@ async function analyticsRoutes(fastify, opts) {
         prevTickets: prevTicketCount
       },
       byShift,
+      shiftTrend,
+      shiftCompletion: {
+        MORNING: { ...shiftCompletionData.MORNING, rate: shiftCompletionData.MORNING.required > 0 ? Math.min(100, Math.round(shiftCompletionData.MORNING.done / shiftCompletionData.MORNING.required * 100)) : null },
+        AFTERNOON: { ...shiftCompletionData.AFTERNOON, rate: shiftCompletionData.AFTERNOON.required > 0 ? Math.min(100, Math.round(shiftCompletionData.AFTERNOON.done / shiftCompletionData.AFTERNOON.required * 100)) : null },
+        NIGHT: { ...shiftCompletionData.NIGHT, rate: shiftCompletionData.NIGHT.required > 0 ? Math.min(100, Math.round(shiftCompletionData.NIGHT.done / shiftCompletionData.NIGHT.required * 100)) : null },
+        GENERAL: { ...shiftCompletionData.GENERAL, rate: shiftCompletionData.GENERAL.required > 0 ? Math.min(100, Math.round(shiftCompletionData.GENERAL.done / shiftCompletionData.GENERAL.required * 100)) : null }
+      },
       trend,
       locationBreakdown,
       ticketStats: {
@@ -949,6 +1050,235 @@ async function analyticsRoutes(fastify, opts) {
       },
       topWorkers,
       topSupervisors
+    };
+  });
+
+  // ── Room status heatmap — multi-day room status matrix ──
+  // Returns per-location, per-day status for the given date range
+  // GET /analytics/room-heatmap?from=YYYY-MM-DD&to=YYYY-MM-DD
+  fastify.get('/analytics/room-heatmap', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { from, to } = request.query;
+
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    if (!from || !dateRe.test(from)) return reply.code(400).send({ error: 'from date required (YYYY-MM-DD).' });
+    if (!to || !dateRe.test(to)) return reply.code(400).send({ error: 'to date required (YYYY-MM-DD).' });
+
+    const periodStart = new Date(from + 'T00:00:00');
+    const periodEnd = new Date(to + 'T23:59:59.999');
+    if (isNaN(periodStart.getTime()) || isNaN(periodEnd.getTime())) return reply.code(400).send({ error: 'Invalid date value.' });
+    if (periodStart > periodEnd) return reply.code(400).send({ error: 'from date must be before or equal to to date.' });
+
+    const daysInPeriod = Math.max(1, Math.round((periodEnd - periodStart) / (1000 * 60 * 60 * 24)));
+    if (daysInPeriod > 90) return reply.code(400).send({ error: 'Maximum 90 days range.' });
+
+    // Build list of dates
+    const dates = [];
+    const d = new Date(periodStart);
+    while (d <= periodEnd) {
+      dates.push(d.toISOString().split('T')[0]);
+      d.setDate(d.getDate() + 1);
+    }
+
+    // Fetch all cleanable locations with their schedules
+    const locations = await prisma.location.findMany({
+      where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
+      select: {
+        id: true, name: true, type: true,
+        parent: { select: { name: true } },
+        cleaningSchedules: { select: { shifts: true }, where: { isActive: true } }
+      },
+      orderBy: [{ type: 'asc' }, { name: 'asc' }]
+    });
+
+    const locationIds = locations.map(l => l.id);
+
+    // Fetch cleaning records for these locations in the date range
+    const records = await prisma.cleaningRecord.findMany({
+      where: {
+        orgId,
+        locationId: { in: locationIds },
+        cleanedAt: { gte: periodStart, lte: periodEnd }
+      },
+      select: { locationId: true, shift: true, cleanedAt: true }
+    });
+
+    // Build lookup: locationId → date → Set of completed shifts
+    const recordMap = new Map();
+    for (const r of records) {
+      const dateKey = r.cleanedAt.toISOString().split('T')[0];
+      const locKey = r.locationId + '|' + dateKey;
+      if (!recordMap.has(locKey)) recordMap.set(locKey, new Set());
+      recordMap.get(locKey).add(r.shift);
+    }
+
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    // Compute status per location per day
+    const rows = locations.map(loc => {
+      const requiredShifts = loc.cleaningSchedules[0]?.shifts || [];
+      if (requiredShifts.length === 0) {
+        return {
+          id: loc.id,
+          name: loc.name,
+          type: loc.type,
+          parentName: loc.parent?.name || null,
+          days: dates.map(date => ({ date, status: 'NO_SCHEDULE', done: 0, required: 0 }))
+        };
+      }
+
+      const days = dates.map(date => {
+        const completedShifts = recordMap.get(loc.id + '|' + date) || new Set();
+        const done = requiredShifts.filter(s => completedShifts.has(s)).length;
+        const required = requiredShifts.length;
+
+        let status;
+        if (done === required) {
+          status = 'CLEANED';
+        } else if (done > 0) {
+          status = 'PARTIAL';
+        } else if (date < todayStr) {
+          // Past day with no cleaning → missed
+          status = 'NOT_CLEANED';
+        } else if (date === todayStr) {
+          // Today — could be upcoming
+          status = 'NOT_CLEANED';
+        } else {
+          // Future date
+          status = 'UPCOMING';
+        }
+
+        return { date, status, done, required };
+      });
+
+      return {
+        id: loc.id,
+        name: loc.name,
+        type: loc.type,
+        parentName: loc.parent?.name || null,
+        days
+      };
+    });
+
+    // Compute summary score per location (ratio of red days) for sorting
+    const scoredRows = rows.map(row => {
+      const scheduled = row.days.filter(d => d.status !== 'NO_SCHEDULE' && d.status !== 'UPCOMING');
+      const redDays = scheduled.filter(d => d.status === 'NOT_CLEANED').length;
+      const partialDays = scheduled.filter(d => d.status === 'PARTIAL').length;
+      const score = scheduled.length > 0 ? Math.round((1 - (redDays + partialDays * 0.5) / scheduled.length) * 100) : 100;
+      return { ...row, score };
+    });
+
+    return { dates, locations: scoredRows };
+  });
+
+  // ── Room history — single room's daily cleaning history ──
+  // GET /analytics/room/:id/history?days=7
+  fastify.get('/analytics/room/:id/history', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { id } = request.params;
+    const days = Math.min(parseInt(request.query.days) || 7, 90);
+
+    // Verify location belongs to org
+    const location = await prisma.location.findFirst({
+      where: { id, orgId },
+      select: {
+        id: true, name: true, type: true,
+        parent: { select: { name: true } },
+        cleaningSchedules: { select: { shifts: true, frequency: true }, where: { isActive: true } }
+      }
+    });
+    if (!location) return reply.code(404).send({ error: 'Location not found.' });
+
+    const since = new Date();
+    since.setDate(since.getDate() - days);
+    since.setHours(0, 0, 0, 0);
+
+    // Fetch cleaning records for this location
+    const records = await prisma.cleaningRecord.findMany({
+      where: { locationId: id, orgId, cleanedAt: { gte: since } },
+      select: {
+        id: true, shift: true, cleanedAt: true, status: true, notes: true,
+        supervisor: { select: { name: true } },
+        workers: { select: { name: true } },
+        images: { select: { id: true } }
+      },
+      orderBy: { cleanedAt: 'desc' }
+    });
+
+    // Fetch active tickets for this location
+    const activeTickets = await prisma.ticket.findMany({
+      where: { locationId: id, orgId, status: { in: ['OPEN', 'IN_PROGRESS'] } },
+      select: { id: true, title: true, priority: true, status: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 5
+    });
+
+    const requiredShifts = location.cleaningSchedules[0]?.shifts || [];
+
+    // Build per-day breakdown
+    const dailyMap = new Map();
+    for (const r of records) {
+      const dateKey = r.cleanedAt.toISOString().split('T')[0];
+      if (!dailyMap.has(dateKey)) dailyMap.set(dateKey, []);
+      dailyMap.get(dateKey).push(r.shift);
+    }
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const dailyStatus = [];
+    for (let i = 0; i < days; i++) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const dateKey = d.toISOString().split('T')[0];
+      const completedShifts = dailyMap.get(dateKey) || [];
+      const done = requiredShifts.filter(s => completedShifts.includes(s)).length;
+
+      let status;
+      if (requiredShifts.length === 0) {
+        status = 'NO_SCHEDULE';
+      } else if (done === requiredShifts.length) {
+        status = 'CLEANED';
+      } else if (done > 0) {
+        status = 'PARTIAL';
+      } else if (dateKey === todayStr) {
+        status = 'NOT_CLEANED'; // today, not yet done
+      } else if (dateKey < todayStr) {
+        status = 'NOT_CLEANED'; // past day, missed
+      } else {
+        status = 'UPCOMING'; // future day
+      }
+
+      dailyStatus.push({
+        date: dateKey,
+        status,
+        completedShifts,
+        requiredShifts,
+        done,
+        required: requiredShifts.length
+      });
+    }
+
+    return {
+      location: {
+        id: location.id,
+        name: location.name,
+        type: location.type,
+        parentName: location.parent?.name || null,
+        schedule: location.cleaningSchedules[0] || null
+      },
+      dailyStatus,
+      recentRecords: records.slice(0, 10).map(r => ({
+        id: r.id,
+        shift: r.shift,
+        cleanedAt: r.cleanedAt,
+        status: r.status,
+        supervisor: r.supervisor?.name || null,
+        workers: r.workers.map(w => w.name),
+        notes: r.notes,
+        imageCount: r.images.length
+      })),
+      activeTickets,
+      days
     };
   });
 }

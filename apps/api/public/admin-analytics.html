@@ -105,6 +105,52 @@
 .it-fill{height:100%;border-radius:var(--radius-sm);background:#f59e0b}
 .it-count{font-size:.72rem;font-weight:600;color:var(--text);min-width:24px;text-align:right}
 
+/* ── Shift Completion Cards ── */
+.sc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem}
+.sc-card{padding:.75rem;border-radius:var(--radius-lg);border:1px solid var(--border);text-align:center;position:relative;overflow:hidden}
+.sc-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+.sc-card.sc-morning::before{background:#f59e0b}
+.sc-card.sc-afternoon::before{background:#3b82f6}
+.sc-card.sc-night::before{background:#8b5cf6}
+.sc-card.sc-general::before{background:#10b981}
+.sc-rate{font-size:1.5rem;font-weight:800;line-height:1.2}
+.sc-label{font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--text-muted);margin-bottom:.15rem}
+.sc-detail{font-size:.65rem;color:var(--text-muted);margin-top:.1rem}
+
+/* ── Room Heatmap ── */
+.hm-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.hm-table{border-collapse:collapse;font-size:.72rem;width:100%;min-width:500px}
+.hm-table th{padding:.3rem .4rem;font-size:.62rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.02em;text-align:center;white-space:nowrap;position:sticky;top:0;background:var(--surface);z-index:1}
+.hm-table th:first-child{text-align:left;min-width:130px;position:sticky;left:0;z-index:2}
+.hm-table td{padding:.2rem .25rem;text-align:center;vertical-align:middle}
+.hm-table td:first-child{text-align:left;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px;position:sticky;left:0;background:var(--surface);z-index:1}
+.hm-cell{width:20px;height:20px;border-radius:4px;display:inline-block;border:1px solid transparent;cursor:default;transition:transform .1s}
+.hm-cell:hover{transform:scale(1.3)}
+.hm-cleaned{background:#16a34a;border-color:#15803d}
+.hm-partial{background:#f59e0b;border-color:#d97706}
+.hm-dirty{background:#ef4444;border-color:#dc2626}
+.hm-upcoming{background:#93c5fd;border-color:#60a5fa}
+.hm-nosched{background:#e2e8f0;border-color:#cbd5e1}
+.hm-score{font-size:.68rem;font-weight:600;min-width:38px;text-align:right}
+.hm-toolbar{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem;flex-wrap:wrap}
+.hm-search{padding:.3rem .5rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.72rem;background:var(--surface);color:var(--text);flex:1;min-width:120px;max-width:220px}
+.hm-sort{padding:.3rem .4rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.72rem;background:var(--surface);color:var(--text)}
+.hm-legend{display:flex;gap:.75rem;flex-wrap:wrap;font-size:.68rem;color:var(--text-muted);margin-bottom:.5rem}
+.hm-legend-item{display:flex;align-items:center;gap:.25rem}
+.hm-legend-dot{width:10px;height:10px;border-radius:3px}
+
+/* ── Shift Trend (stacked-like) ── */
+.st-wrap{display:flex;align-items:flex-end;gap:0;height:140px;padding-top:.5rem;overflow:hidden}
+.st-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:0;height:100%}
+.st-bar{width:70%;max-width:32px;min-width:4px;transition:height .3s;min-height:0}
+.st-bar.st-morning{background:#f59e0b;border-radius:0}
+.st-bar.st-afternoon{background:#3b82f6;border-radius:0}
+.st-bar.st-night{background:#8b5cf6;border-radius:0}
+.st-bar.st-general{background:#10b981;border-radius:0}
+.st-bar.st-top{border-radius:4px 4px 0 0}      
+.st-val{font-size:.58rem;font-weight:600;color:var(--text)}
+.st-day{font-size:.52rem;color:var(--text-muted);margin-top:.15rem}
+
 @media(max-width:1024px){
   .an-grid-2{grid-template-columns:1fr}
 }
@@ -184,6 +230,26 @@
       <div class="an-title">By Shift</div>
       <div id="shiftChart"></div>
     </div>
+  </div>
+
+  <!-- Shift Completion Rates -->
+  <div class="an-section">
+    <div class="an-title">Shift Completion Rates</div>
+    <div id="shiftCompletion"></div>
+  </div>
+
+  <!-- Shift Trend (per-shift daily breakdown) -->
+  <div class="an-section">
+    <div class="an-title">Shift Trend (Daily Breakdown) <span style="font-size:.68rem;font-weight:400;color:var(--text-muted);margin-left:auto">per-shift daily counts</span></div>
+    <div id="shiftTrendChart"></div>
+  </div>
+
+  <!-- Room Status Heatmap -->
+  <div class="an-section">
+    <div class="an-title">Room Status Heatmap <span id="hmCount" style="font-size:.7rem;font-weight:400;color:var(--text-muted)"></span></div>
+    <div id="hmToolbar"></div>
+    <div id="hmLegend"></div>
+    <div class="hm-wrap" style="max-height:450px;overflow-y:auto" id="hmBody"></div>
   </div>
 
   <!-- Location Breakdown -->
@@ -290,6 +356,9 @@ async function loadReport(from, to) {
   $('sumGrid').innerHTML = '<div class="skeleton" style="height:70px;grid-column:1/-1;border-radius:10px"></div>'.repeat(3);
   App.showSkeleton('trendChart');
   App.showSkeleton('shiftChart');
+  App.showSkeleton('shiftCompletion');
+  App.showSkeleton('shiftTrendChart');
+  $('hmToolbar').innerHTML = ''; $('hmLegend').innerHTML = ''; App.showSkeleton('hmBody');
   $('locToolbar').innerHTML = '';
   App.showSkeleton('locTable');
   App.showSkeleton('ticketStats');
@@ -301,7 +370,7 @@ async function loadReport(from, to) {
   var data = await App.apiFetchJson('/analytics/report?from=' + from + '&to=' + to);
   if (!data) {
     sectionError('sumGrid', 'Failed to load analytics. Please try again.');
-    ['trendChart','shiftChart','locTable','ticketStats','issueTypes','ticketLocations','workerPerf','supPerf'].forEach(function(id) { sectionError(id, 'No data'); });
+    ['trendChart','shiftChart','shiftCompletion','shiftTrendChart','hmBody','locTable','ticketStats','issueTypes','ticketLocations','workerPerf','supPerf'].forEach(function(id) { sectionError(id, 'No data'); });
     return;
   }
 
@@ -319,6 +388,9 @@ async function loadReport(from, to) {
   renderSummary(data.summary);
   renderTrend(data.trend, data.period.days);
   renderShifts(data.byShift, data.summary.totalRecords);
+  renderShiftCompletion(data.shiftCompletion);
+  renderShiftTrend(data.shiftTrend, data.period.days);
+  loadHeatmap(from, to);
   renderLocations(data.locationBreakdown);
   renderTicketStats(data.ticketStats);
   renderIssueTypes(data.ticketStats);
@@ -415,6 +487,206 @@ function renderShifts(byShift, total) {
       '<div class="shift-bar-fill ' + cls[s] + '" style="height:' + pct + '%"></div>' +
       '<div class="shift-bar-label">' + s.charAt(0) + s.slice(1).toLowerCase() + '</div></div>';
   }).join('') + '</div>';
+}
+
+// ── Shift Completion Cards ──
+function renderShiftCompletion(sc) {
+  if (!sc) { $('shiftCompletion').innerHTML = '<div class="an-empty">No data</div>'; return; }
+  var shifts = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
+  var cls = { MORNING: 'sc-morning', AFTERNOON: 'sc-afternoon', NIGHT: 'sc-night', GENERAL: 'sc-general' };
+  var hasAny = false;
+  var html = '<div class="sc-grid">';
+  for (var i = 0; i < shifts.length; i++) {
+    var s = shifts[i];
+    var d = sc[s];
+    if (!d || d.required === 0) continue;
+    hasAny = true;
+    var rate = d.rate !== null ? d.rate + '%' : '—';
+    var rateColor = d.rate === null ? '#94a3b8' : d.rate >= 80 ? '#10b981' : d.rate >= 50 ? '#f59e0b' : '#ef4444';
+    html += '<div class="sc-card ' + cls[s] + '">' +
+      '<div class="sc-label">' + s.charAt(0) + s.slice(1).toLowerCase() + '</div>' +
+      '<div class="sc-rate" style="color:' + rateColor + '">' + rate + '</div>' +
+      '<div class="sc-detail">' + d.done + ' / ' + d.required + ' done</div></div>';
+  }
+  html += '</div>';
+  if (!hasAny) { $('shiftCompletion').innerHTML = '<div class="an-empty">No scheduled shifts</div>'; return; }
+  $('shiftCompletion').innerHTML = html;
+}
+
+// ── Shift Trend (stacked bars) ──
+function renderShiftTrend(st, periodDays) {
+  if (!st || !st.length) { $('shiftTrendChart').innerHTML = '<div class="an-empty">No data</div>'; return; }
+  var display = st;
+  if (periodDays > 60) {
+    // Aggregate by week
+    var buckets = [];
+    var bucket = null;
+    for (var i = 0; i < st.length; i++) {
+      var dow = new Date(st[i].date + 'T12:00:00').getDay();
+      if (dow === 1 || !bucket) {
+        if (bucket) buckets.push(bucket);
+        bucket = { date: st[i].date, MORNING: 0, AFTERNOON: 0, NIGHT: 0, GENERAL: 0 };
+      }
+      bucket.MORNING += st[i].MORNING;
+      bucket.AFTERNOON += st[i].AFTERNOON;
+      bucket.NIGHT += st[i].NIGHT;
+      bucket.GENERAL += st[i].GENERAL;
+    }
+    if (bucket) buckets.push(bucket);
+    display = buckets;
+  }
+  var max = 1;
+  for (var j = 0; j < display.length; j++) {
+    var total = display[j].MORNING + display[j].AFTERNOON + display[j].NIGHT + display[j].GENERAL;
+    if (total > max) max = total;
+  }
+  var labelStep = display.length > 14 ? Math.ceil(display.length / 10) : 1;
+  var html = '<div class="st-wrap">';
+  for (var k = 0; k < display.length; k++) {
+    var day = display[k];
+    var dt = new Date(day.date + 'T12:00:00');
+    var label = '';
+    if (k % labelStep === 0) {
+      label = periodDays > 60 ? 'W' + (k + 1) : dt.toLocaleDateString(undefined, {month:'short',day:'numeric'});
+    }
+    var dayTotal = day.MORNING + day.AFTERNOON + day.NIGHT + day.GENERAL;
+    html += '<div class="st-col">';
+    if (dayTotal > 0) html += '<div class="st-val">' + dayTotal + '</div>';
+    // Stacked segments top-to-bottom: General, Night, Afternoon, Morning
+    var segments = [
+      { shift: 'general', count: day.GENERAL },
+      { shift: 'night', count: day.NIGHT },
+      { shift: 'afternoon', count: day.AFTERNOON },
+      { shift: 'morning', count: day.MORNING }
+    ];
+    for (var m = 0; m < segments.length; m++) {
+      if (segments[m].count > 0) {
+        var pct = Math.max(Math.round(segments[m].count / max * 100), 4);
+        var isTop = (m === 0) || segments.slice(0, m).every(function(s) { return s.count === 0; });
+        html += '<div class="st-bar st-' + segments[m].shift + (isTop ? ' st-top' : '') + '" style="height:' + pct + '%" title="' + segments[m].shift + ': ' + segments[m].count + '"></div>';
+      }
+    }
+    html += '<div class="st-day">' + label + '</div></div>';
+  }
+  html += '</div>';
+  // Legend
+  html += '<div style="display:flex;gap:.75rem;flex-wrap:wrap;font-size:.65rem;color:var(--text-muted);margin-top:.4rem;justify-content:center">';
+  html += '<span style="display:flex;align-items:center;gap:.2rem"><span style="width:8px;height:8px;border-radius:2px;background:#f59e0b;display:inline-block"></span>Morning</span>';
+  html += '<span style="display:flex;align-items:center;gap:.2rem"><span style="width:8px;height:8px;border-radius:2px;background:#3b82f6;display:inline-block"></span>Afternoon</span>';
+  html += '<span style="display:flex;align-items:center;gap:.2rem"><span style="width:8px;height:8px;border-radius:2px;background:#8b5cf6;display:inline-block"></span>Night</span>';
+  html += '<span style="display:flex;align-items:center;gap:.2rem"><span style="width:8px;height:8px;border-radius:2px;background:#10b981;display:inline-block"></span>General</span>';
+  html += '</div>';
+  $('shiftTrendChart').innerHTML = html;
+}
+
+// ── Room Status Heatmap ──
+var _hmSort = 'score-asc';
+var _hmSearch = '';
+var _hmData = null;
+var _hmGen = 0;
+
+async function loadHeatmap(from, to) {
+  var gen = ++_hmGen;
+  $('hmToolbar').innerHTML = ''; $('hmLegend').innerHTML = '';
+  App.showSkeleton('hmBody');
+  var data = await App.apiFetchJson('/analytics/room-heatmap?from=' + from + '&to=' + to);
+  if (gen !== _hmGen) return; // stale response
+  if (!data || !data.locations || !data.dates) {
+    $('hmBody').innerHTML = '<div class="an-empty">Could not load heatmap</div>';
+    return;
+  }
+  _hmData = data;
+  _hmSearch = '';
+  _hmSort = 'score-asc';
+
+  // Toolbar
+  $('hmToolbar').innerHTML = '<div class="hm-toolbar">' +
+    '<input type="text" class="hm-search" id="hmSearchInput" placeholder="Search rooms...">' +
+    '<select class="form-select hm-sort" id="hmSortSelect">' +
+      '<option value="score-asc">Worst score first</option>' +
+      '<option value="score-desc">Best score first</option>' +
+      '<option value="name-asc">Name A→Z</option>' +
+    '</select></div>';
+  $('hmSearchInput').addEventListener('input', function() { _hmSearch = this.value; renderHeatmap(); });
+  $('hmSortSelect').addEventListener('change', function() { _hmSort = this.value; renderHeatmap(); });
+  if (window._initCustomSelects) _initCustomSelects();
+
+  // Legend
+  $('hmLegend').innerHTML = '<div class="hm-legend">' +
+    '<div class="hm-legend-item"><div class="hm-legend-dot hm-cleaned"></div>Cleaned</div>' +
+    '<div class="hm-legend-item"><div class="hm-legend-dot hm-partial"></div>Partial</div>' +
+    '<div class="hm-legend-item"><div class="hm-legend-dot hm-dirty"></div>Not cleaned</div>' +
+    '<div class="hm-legend-item"><div class="hm-legend-dot hm-upcoming"></div>Upcoming</div>' +
+    '<div class="hm-legend-item"><div class="hm-legend-dot hm-nosched"></div>No schedule</div>' +
+  '</div>';
+
+  renderHeatmap();
+}
+
+function renderHeatmap() {
+  var data = _hmData;
+  if (!data) return;
+
+  var locs = data.locations;
+  // Filter
+  if (_hmSearch) {
+    var q = _hmSearch.toLowerCase();
+    locs = locs.filter(function(l) {
+      return l.name.toLowerCase().indexOf(q) !== -1 || (l.parentName && l.parentName.toLowerCase().indexOf(q) !== -1);
+    });
+  }
+  // Only show locations with schedules unless searching
+  if (!_hmSearch) {
+    var withSched = locs.filter(function(l) { return l.days.some(function(d) { return d.status !== 'NO_SCHEDULE'; }); });
+    if (withSched.length > 0) locs = withSched;
+  }
+  // Sort
+  switch (_hmSort) {
+    case 'score-desc': locs = locs.slice().sort(function(a, b) { return b.score - a.score; }); break;
+    case 'name-asc': locs = locs.slice().sort(function(a, b) { return a.name.localeCompare(b.name); }); break;
+    default: locs = locs.slice().sort(function(a, b) { return a.score - b.score; }); break;
+  }
+
+  var el = $('hmCount');
+  if (el) el.textContent = '(' + locs.length + ' rooms)';
+
+  if (!locs.length) { $('hmBody').innerHTML = '<div class="an-empty">No matching rooms</div>'; return; }
+
+  var statusCls = { CLEANED: 'hm-cleaned', PARTIAL: 'hm-partial', NOT_CLEANED: 'hm-dirty', UPCOMING: 'hm-upcoming', NO_SCHEDULE: 'hm-nosched' };
+  var statusTip = { CLEANED: 'Cleaned', PARTIAL: 'Partial', NOT_CLEANED: 'Not cleaned', UPCOMING: 'Upcoming', NO_SCHEDULE: 'No schedule' };
+
+  var dates = data.dates;
+  var showLabels = dates.length <= 31;
+
+  // Header
+  var html = '<table class="hm-table"><thead><tr><th>Room</th>';
+  for (var i = 0; i < dates.length; i++) {
+    var dt = new Date(dates[i] + 'T12:00:00');
+    var thLabel = showLabels ? dt.toLocaleDateString(undefined, {day:'numeric'}) : '';
+    var thTitle = dt.toLocaleDateString(undefined, {weekday:'short', month:'short', day:'numeric'});
+    html += '<th title="' + thTitle + '">' + thLabel + '</th>';
+  }
+  html += '<th>Score</th></tr></thead><tbody>';
+
+  // Rows (limit to 100)
+  var count = Math.min(locs.length, 100);
+  for (var r = 0; r < count; r++) {
+    var loc = locs[r];
+    var parent = loc.parentName ? esc(loc.parentName) + ' → ' : '';
+    html += '<tr><td title="' + esc(loc.name) + '">' + parent + esc(loc.name) + '</td>';
+    for (var c = 0; c < loc.days.length; c++) {
+      var day = loc.days[c];
+      var cls = statusCls[day.status] || 'hm-nosched';
+      var tip = esc(dates[c] + ': ' + (statusTip[day.status] || day.status) + (day.done > 0 ? ' (' + day.done + '/' + day.required + ')' : ''));
+      html += '<td><div class="hm-cell ' + cls + '" title="' + tip + '"></div></td>';
+    }
+    var scoreColor = loc.score >= 80 ? '#10b981' : loc.score >= 50 ? '#f59e0b' : '#ef4444';
+    html += '<td><span class="hm-score" style="color:' + scoreColor + '">' + loc.score + '%</span></td></tr>';
+  }
+
+  html += '</tbody></table>';
+  if (locs.length > count) html += '<div style="text-align:center;padding:.5rem;font-size:.72rem;color:var(--text-muted)">Showing ' + count + ' of ' + locs.length + ' rooms</div>';
+  $('hmBody').innerHTML = html;
 }
 
 // ── Location table with search + sort ──

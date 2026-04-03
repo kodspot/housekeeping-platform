@@ -39,7 +39,7 @@
 .status-summary{display:flex;gap:1.5rem;flex-wrap:wrap;margin-bottom:.75rem;font-size:.78rem;color:var(--text-muted)}
 .status-summary b{color:var(--text);font-weight:600}
 .room-status-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:.45rem}
-.rs-card{padding:.5rem .65rem;border-radius:var(--radius);border:1px solid var(--border);font-size:.78rem;position:relative;cursor:default;transition:transform .1s,box-shadow .15s}
+.rs-card{padding:.5rem .65rem;border-radius:var(--radius);border:1px solid var(--border);font-size:.78rem;position:relative;cursor:pointer;transition:transform .1s,box-shadow .15s}
 .rs-card:hover{transform:translateY(-1px);box-shadow:var(--shadow)}
 .rs-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:.1rem;padding-right:14px}
 .rs-meta{font-size:.62rem;color:var(--text-muted)}
@@ -170,6 +170,30 @@
 }
 /* Refresh bar */
 .dash-refresh{display:flex;align-items:center;justify-content:flex-end;gap:.6rem;padding:.35rem 0;font-size:.72rem;color:var(--text-muted)}
+
+/* ── Room Status Filters ── */
+.rs-filters{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+.rs-date-input{padding:.25rem .4rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.72rem;background:var(--surface);color:var(--text);width:auto}
+.rs-shift-select{padding:.25rem .4rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.72rem;background:var(--surface);color:var(--text);width:auto}
+.rs-today-btn{font-size:.68rem !important;padding:.2rem .5rem !important}
+
+/* ── Room Drill-Down ── */
+.rd-daily{display:flex;gap:.3rem;flex-wrap:wrap;margin-bottom:.75rem}
+.rd-day{width:34px;height:34px;border-radius:var(--radius);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:.55rem;font-weight:600;border:1px solid var(--border-light);cursor:default;position:relative}
+.rd-day-label{font-size:.48rem;color:var(--text-muted);line-height:1}
+.rd-day-dot{width:8px;height:8px;border-radius:50%;margin-top:1px}
+.rd-day.rd-cleaned{background:#f0fdf4;border-color:#bbf7d0}.rd-day.rd-cleaned .rd-day-dot{background:#16a34a}
+.rd-day.rd-partial{background:#fffbeb;border-color:#fde68a}.rd-day.rd-partial .rd-day-dot{background:#f59e0b}
+.rd-day.rd-dirty{background:#fef2f2;border-color:#fecaca}.rd-day.rd-dirty .rd-day-dot{background:#ef4444}
+.rd-day.rd-nosched{background:var(--bg)}.rd-day.rd-nosched .rd-day-dot{background:#cbd5e1}
+.rd-section{margin-bottom:.65rem}
+.rd-section-title{font-size:.78rem;font-weight:600;color:var(--text);margin-bottom:.4rem}
+.rd-record{padding:.5rem .65rem;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:.35rem;font-size:.75rem}
+.rd-record-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:.15rem}
+.rd-record-meta{font-size:.68rem;color:var(--text-muted)}
+.rd-ticket{padding:.35rem .5rem;border-left:3px solid var(--warning);background:var(--bg);border-radius:0 var(--radius) var(--radius) 0;margin-bottom:.3rem;font-size:.75rem}
+.rd-stats{display:flex;gap:1rem;flex-wrap:wrap;font-size:.78rem;color:var(--text-muted);margin-bottom:.65rem}
+.rd-stats b{color:var(--text);font-weight:600}
 .dash-refresh button{background:none;border:1px solid var(--border);border-radius:var(--radius);padding:.25rem .6rem;font-size:.72rem;cursor:pointer;color:var(--text-muted);display:inline-flex;align-items:center;gap:.3rem;transition:border-color .15s,color .15s}
 .dash-refresh button:hover{border-color:var(--primary);color:var(--primary)}
 .dash-refresh button.refreshing{opacity:.5;pointer-events:none}
@@ -229,7 +253,20 @@
 
   <!-- Room Status (full width) -->
   <div class="dash-section" style="margin-bottom:1rem">
-    <div class="dash-section-title">Room Status <span class="badge badge-info" id="roomBadge"></span></div>
+    <div class="dash-section-title" style="justify-content:space-between;flex-wrap:wrap">
+      <span>Room Status <span class="badge badge-info" id="roomBadge"></span></span>
+      <div class="rs-filters">
+        <input type="date" class="form-input rs-date-input" id="rsDate" title="Select date">
+        <select class="form-select rs-shift-select" id="rsShift" title="Filter by shift">
+          <option value="">All Shifts</option>
+          <option value="MORNING">🌅 Morning</option>
+          <option value="AFTERNOON">☀️ Afternoon</option>
+          <option value="NIGHT">🌙 Night</option>
+          <option value="GENERAL">🏠 General</option>
+        </select>
+        <button class="btn btn-sm btn-outline rs-today-btn" id="rsTodayBtn" onclick="resetRoomFilters()" style="display:none" title="Back to today">Today</button>
+      </div>
+    </div>
     <div id="statusSummary" class="status-summary"></div>
     <div id="roomGrid" class="room-status-grid"></div>
   </div>
@@ -273,6 +310,17 @@
     <div id="photoGallery" class="work-log"></div>
   </div>
 </main>
+
+<!-- Room Drill-Down Modal -->
+<div class="modal-overlay" id="roomDetailModal">
+  <div class="modal" style="max-width:560px">
+    <h2 class="modal-title" id="rdTitle">Room History</h2>
+    <div id="rdBody"><div class="empty-state">Loading…</div></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" onclick="App.closeModal('roomDetailModal')">Close</button>
+    </div>
+  </div>
+</div>
 
 <!-- QR Modal -->
 <div class="modal-overlay" id="adminQrModal">
@@ -419,12 +467,58 @@ function renderShiftProgress(sp, sc) {
   $('shiftProgress').innerHTML = html;
 }
 
-// ── Room Status Board ──
+// ── Room Status Board (with date + shift filter) ──
+var _rsDate = '';
+var _rsShift = '';
+var _rsGen = 0;
+
+function getTodayISO() { var d = new Date(); return d.getFullYear() + '-' + ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2); }
+
+// Initialize date input to today
+(function() {
+  var dateInput = $('rsDate');
+  dateInput.value = getTodayISO();
+  dateInput.max = getTodayISO();
+  dateInput.addEventListener('change', function() {
+    _rsDate = this.value;
+    updateTodayBtnVisibility();
+    loadRoomStatus();
+  });
+  $('rsShift').addEventListener('change', function() {
+    _rsShift = this.value;
+    updateTodayBtnVisibility();
+    loadRoomStatus();
+  });
+})();
+
+function updateTodayBtnVisibility() {
+  var isToday = !_rsDate || _rsDate === getTodayISO();
+  var isAllShifts = !_rsShift;
+  $('rsTodayBtn').style.display = (isToday && isAllShifts) ? 'none' : '';
+}
+
+function resetRoomFilters() {
+  _rsDate = '';
+  _rsShift = '';
+  $('rsDate').value = getTodayISO();
+  $('rsShift').value = '';
+  $('rsTodayBtn').style.display = 'none';
+  loadRoomStatus();
+}
+
 async function loadRoomStatus() {
-  var data = await App.apiFetchJson('/analytics/room-status');
+  var gen = ++_rsGen;
+  var params = '';
+  if (_rsDate && _rsDate !== getTodayISO()) params += '?date=' + _rsDate;
+  if (_rsShift) params += (params ? '&' : '?') + 'shift=' + _rsShift;
+
+  var data = await App.apiFetchJson('/analytics/room-status' + params);
+  if (gen !== _rsGen) return; // stale response — newer request in flight
   if (!data) { sectionError('roomGrid', 'Failed to load room status'); return; }
-  if (!data.length) {
+  if (!Array.isArray(data) || !data.length) {
     $('roomGrid').innerHTML = '<div class="dash-empty"><span class="dash-empty-icon">📍</span><div class="dash-empty-text">No rooms found</div><div class="dash-empty-sub">Add locations to see room status</div></div>';
+    $('roomBadge').textContent = '';
+    $('statusSummary').innerHTML = '';
     return;
   }
   var c = {CLEANED:0, PARTIAL:0, NOT_CLEANED:0, UPCOMING:0, NO_SCHEDULE:0};
@@ -441,10 +535,90 @@ async function loadRoomStatus() {
   $('roomGrid').innerHTML = data.map(function(r) {
     var info = r.lastCleanedAt ? new Date(r.lastCleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '';
     var parent = r.parentName ? r.parentName + ' — ' : '';
-    return '<div class="rs-card ' + cls[r.status] + '" title="' + esc(parent + r.name) + (info ? '\nLast: ' + info : '') + '">' +
+    return '<div class="rs-card ' + cls[r.status] + '" onclick="openRoomDetail(\'' + r.id + '\')" title="' + esc(parent + r.name) + (info ? '\nLast: ' + info : '') + '\nClick for history">' +
       '<div class="rs-dot"></div><div class="rs-name">' + esc(r.name) + '</div>' +
-      '<div class="rs-meta">' + r.type.replace('_',' ') + (info ? ' · ' + info : '') + '</div></div>';
+      '<div class="rs-meta">' + esc(r.type.replace('_',' ')) + (info ? ' · ' + info : '') + '</div></div>';
   }).join('');
+}
+
+// ── Room Drill-Down Modal ──
+async function openRoomDetail(locationId) {
+  $('rdTitle').textContent = 'Room History';
+  $('rdBody').innerHTML = '<div class="empty-state">Loading history…</div>';
+  App.openModal('roomDetailModal');
+
+  var data = await App.apiFetchJson('/analytics/room/' + locationId + '/history?days=14');
+  if (!data) { $('rdBody').innerHTML = '<div class="dash-error"><span class="dash-error-icon">⚠</span>Failed to load room history</div>'; return; }
+  if (!data.location) { $('rdBody').innerHTML = '<div class="dash-error"><span class="dash-error-icon">⚠</span>Room not found or was deleted</div>'; return; }
+
+  var loc = data.location;
+  $('rdTitle').textContent = (loc.parentName ? loc.parentName + ' → ' : '') + loc.name;
+
+  var html = '';
+
+  // Stats summary
+  var cleanedDays = data.dailyStatus.filter(function(d) { return d.status === 'CLEANED'; }).length;
+  var totalScheduled = data.dailyStatus.filter(function(d) { return d.status !== 'NO_SCHEDULE'; }).length;
+  var rate = totalScheduled > 0 ? Math.round(cleanedDays / totalScheduled * 100) : 0;
+  html += '<div class="rd-stats">';
+  html += '<span>Type: <b>' + esc(loc.type.replace('_', ' ')) + '</b></span>';
+  if (loc.schedule) html += '<span>Schedule: <b>' + esc(loc.schedule.shifts.join(', ')) + '</b></span>';
+  html += '<span>' + data.days + '-day rate: <b style="color:' + (rate >= 80 ? '#16a34a' : rate >= 50 ? '#f59e0b' : '#ef4444') + '">' + rate + '%</b></span>';
+  html += '</div>';
+
+  // Daily status dots (most recent first → reversed for left-to-right = oldest first display)
+  html += '<div class="rd-section"><div class="rd-section-title">Daily Status (last ' + data.days + ' days)</div>';
+  html += '<div class="rd-daily">';
+  var dayCls = {CLEANED:'rd-cleaned', PARTIAL:'rd-partial', NOT_CLEANED:'rd-dirty', NO_SCHEDULE:'rd-nosched'};
+  var reversed = data.dailyStatus.slice().reverse();
+  for (var i = 0; i < reversed.length; i++) {
+    var day = reversed[i];
+    var dt = new Date(day.date + 'T12:00:00');
+    var dayLabel = dt.toLocaleDateString(undefined, {weekday:'narrow'});
+    var dayNum = dt.getDate();
+    var tip = day.date + ': ' + day.status.replace('_', ' ') + ' (' + day.done + '/' + day.required + ')';
+    html += '<div class="rd-day ' + (dayCls[day.status] || 'rd-nosched') + '" title="' + tip + '">' +
+      '<div class="rd-day-label">' + dayLabel + '</div>' +
+      '<div class="rd-day-dot"></div>' +
+      '<div class="rd-day-label">' + dayNum + '</div>' +
+    '</div>';
+  }
+  html += '</div></div>';
+
+  // Recent cleaning records
+  if (data.recentRecords.length > 0) {
+    html += '<div class="rd-section"><div class="rd-section-title">Recent Cleanings</div>';
+    var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',NIGHT:'shift-night',GENERAL:'shift-general'};
+    for (var j = 0; j < Math.min(data.recentRecords.length, 5); j++) {
+      var rec = data.recentRecords[j];
+      var time = new Date(rec.cleanedAt).toLocaleString(undefined, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+      html += '<div class="rd-record">';
+      html += '<div class="rd-record-header"><span class="shift-badge ' + (shiftCls[rec.shift] || '') + '">' + rec.shift + '</span>';
+      if (rec.status === 'FLAGGED') html += ' <span style="color:#ef4444;font-size:.68rem;font-weight:600">⚑ FLAGGED</span>';
+      html += '<span style="font-size:.68rem;color:var(--text-muted)">' + time + '</span></div>';
+      html += '<div class="rd-record-meta">👤 ' + esc(rec.supervisor || '—') + ' · 🧹 ' + esc(rec.workers.join(', ') || '—');
+      if (rec.imageCount > 0) html += ' · 📷 ' + rec.imageCount;
+      html += '</div>';
+      if (rec.notes) html += '<div class="rd-record-meta" style="font-style:italic;margin-top:.1rem">"' + esc(rec.notes) + '"</div>';
+      html += '</div>';
+    }
+    html += '</div>';
+  } else {
+    html += '<div class="rd-section"><div class="rd-section-title">Recent Cleanings</div><div style="font-size:.78rem;color:var(--text-muted)">No cleaning records in the last ' + data.days + ' days</div></div>';
+  }
+
+  // Active tickets
+  if (data.activeTickets.length > 0) {
+    html += '<div class="rd-section"><div class="rd-section-title">Active Tickets (' + data.activeTickets.length + ')</div>';
+    for (var k = 0; k < data.activeTickets.length; k++) {
+      var t = data.activeTickets[k];
+      html += '<div class="rd-ticket"><b>' + esc(t.title) + '</b> <span class="badge badge-' + esc(t.priority.toLowerCase()) + '" style="font-size:.58rem">' + esc(t.priority) + '</span>';
+      html += '<div style="font-size:.68rem;color:var(--text-muted);margin-top:.1rem">' + esc(t.status.replace('_', ' ')) + ' · ' + new Date(t.createdAt).toLocaleDateString() + '</div></div>';
+    }
+    html += '</div>';
+  }
+
+  $('rdBody').innerHTML = html;
 }
 
 // ── Cleaning Trend (7 days) ──
@@ -841,7 +1015,7 @@ async function saveShiftConfig() {
   }
   App.toast('Shift timings updated!', 'success');
   App.closeModal('shiftConfigModal');
-  loadDashboard();
+  loadAll();
 }
 </script>
 </body>
