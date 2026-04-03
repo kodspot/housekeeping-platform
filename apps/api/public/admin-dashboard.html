@@ -117,6 +117,54 @@
 .severity-medium{background:#fffbeb;color:#d97706;border:1px solid #fde68a}
 .severity-low{background:#f0fdf4;color:#16a34a;border:1px solid #bbf7d0}
 
+/* ── Toggle Switch ── */
+.toggle-switch{position:relative;display:inline-block;width:40px;height:22px;cursor:pointer}
+.toggle-switch input{opacity:0;width:0;height:0}
+.toggle-slider{position:absolute;inset:0;background:#ccc;border-radius:22px;transition:.2s}
+.toggle-slider::before{content:'';position:absolute;width:16px;height:16px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s}
+.toggle-switch input:focus-visible+.toggle-slider{outline:2px solid var(--primary,#0ea5a4);outline-offset:2px}
+.toggle-switch input:checked+.toggle-slider{background:var(--primary,#0ea5a4)}
+.toggle-switch input:checked+.toggle-slider::before{transform:translateX(18px)}
+
+/* ── AI Chat Widget ── */
+.ai-fab{position:fixed;bottom:1.25rem;right:1.25rem;width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#0ea5a4,#0d9488);color:#fff;border:none;cursor:pointer;box-shadow:0 4px 16px rgba(14,165,164,.35);display:flex;align-items:center;justify-content:center;transition:transform .15s,box-shadow .15s;z-index:90}
+.ai-fab:hover{transform:scale(1.08);box-shadow:0 6px 24px rgba(14,165,164,.45)}
+.ai-fab svg{width:26px;height:26px}
+.ai-fab .ai-fab-close{display:none}
+.ai-fab.open .ai-fab-icon{display:none}
+.ai-fab.open .ai-fab-close{display:block}
+
+.ai-panel{position:fixed;bottom:5rem;right:1.25rem;width:380px;max-width:calc(100vw - 2rem);height:520px;max-height:calc(100vh - 7rem);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:0 12px 40px rgba(0,0,0,.15);z-index:89;display:none;flex-direction:column;overflow:hidden}
+.ai-panel.open{display:flex}
+
+.ai-header{padding:.75rem 1rem;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:.5rem;background:linear-gradient(135deg,#f0fdfa,#f0fdf4)}
+.ai-header-icon{font-size:1.1rem}
+.ai-header-title{font-size:.88rem;font-weight:700;color:var(--text);flex:1}
+.ai-header-badge{font-size:.6rem;background:var(--primary);color:#fff;padding:.1rem .4rem;border-radius:8px;font-weight:600}
+
+.ai-messages{flex:1;overflow-y:auto;padding:.75rem;display:flex;flex-direction:column;gap:.5rem;overscroll-behavior:contain}
+.ai-msg{max-width:88%;padding:.55rem .75rem;border-radius:var(--radius-lg);font-size:.82rem;line-height:1.45;word-wrap:break-word}
+.ai-msg-bot{background:var(--bg);color:var(--text);align-self:flex-start;border-bottom-left-radius:4px}
+.ai-msg-user{background:var(--primary);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
+.ai-msg-error{background:#fef2f2;color:#dc2626;align-self:flex-start;font-size:.78rem;border:1px solid #fecaca}
+
+.ai-suggestions{padding:.4rem .75rem .2rem;display:flex;flex-wrap:wrap;gap:.35rem}
+.ai-chip{font-size:.7rem;padding:.3rem .6rem;border-radius:20px;border:1px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer;transition:all .15s;white-space:nowrap}
+.ai-chip:hover{background:var(--primary);color:#fff;border-color:var(--primary)}
+
+.ai-input-wrap{padding:.5rem .75rem;border-top:1px solid var(--border);display:flex;gap:.4rem;align-items:center}
+.ai-input{flex:1;border:1px solid var(--border);border-radius:var(--radius);padding:.45rem .65rem;font-size:.82rem;outline:none;transition:border-color .15s;font-family:inherit;resize:none;max-height:80px}
+.ai-input:focus{border-color:var(--primary)}
+.ai-send{width:34px;height:34px;border-radius:50%;background:var(--primary);color:#fff;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:opacity .15s;flex-shrink:0}
+.ai-send:disabled{opacity:.4;cursor:not-allowed}
+.ai-typing{display:flex;gap:4px;padding:.3rem 0;align-items:center}
+.ai-typing span{width:6px;height:6px;border-radius:50%;background:var(--text-muted);animation:aiTyping .8s infinite ease-in-out}
+.ai-typing span:nth-child(2){animation-delay:.15s}
+.ai-typing span:nth-child(3){animation-delay:.3s}
+@keyframes aiTyping{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+
+@media(max-width:480px){.ai-panel{bottom:0;right:0;width:100%;height:100vh;max-height:100vh;border-radius:0}.ai-fab{bottom:1rem;right:1rem;width:48px;height:48px}}
+
 /* ── Work Verification Log ── */
 .work-log{display:flex;flex-direction:column;gap:.75rem}
 .wl-card{border-radius:var(--radius-lg);border:1px solid var(--border);background:var(--surface);overflow:hidden;transition:box-shadow .15s}
@@ -246,7 +294,7 @@
   <div class="dash-section" style="margin-bottom:1rem" id="shiftProgressSection">
     <div class="dash-section-title" style="justify-content:space-between">
       <span>Today's Shift Progress</span>
-      <button class="btn btn-sm btn-outline" style="font-size:.68rem;padding:.2rem .5rem" onclick="openShiftConfig()">⚙ Configure Shifts</button>
+      <button class="btn btn-sm btn-outline" style="font-size:.68rem;padding:.2rem .5rem" onclick="openShiftConfig()">⚙ Settings</button>
     </div>
     <div id="shiftProgress"></div>
   </div>
@@ -340,8 +388,24 @@
 <!-- Shift Config Modal -->
 <div class="modal-overlay" id="shiftConfigModal">
   <div class="modal" style="max-width:480px">
-    <h2 class="modal-title">⏱ Shift Timings</h2>
-    <p style="font-size:.78rem;color:var(--text-muted);margin-bottom:.75rem">Configure shift start and end times for your organization.</p>
+    <h2 class="modal-title">⚙ Cleaning Settings</h2>
+    <p style="font-size:.78rem;color:var(--text-muted);margin-bottom:.75rem">Configure shift timings and cleaning rules for your organization.</p>
+
+    <!-- Cleaning Rules -->
+    <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:.65rem .75rem;margin-bottom:.75rem">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem">
+        <div>
+          <div style="font-size:.82rem;font-weight:600">Allow Duplicate Cleaning</div>
+          <div style="font-size:.7rem;color:var(--text-muted);margin-top:.15rem">When enabled, supervisors can submit multiple cleaning records for the same room and shift in a day.</div>
+        </div>
+        <label class="toggle-switch" style="flex-shrink:0">
+          <input type="checkbox" id="allowDuplicateToggle">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <div style="font-size:.78rem;font-weight:600;margin-bottom:.4rem;color:var(--text-muted)">⏱ Shift Timings</div>
     <div id="shiftConfigBody" style="display:flex;flex-direction:column;gap:.65rem"></div>
     <div class="modal-actions" style="margin-top:.75rem">
       <button type="button" class="btn btn-outline" onclick="App.closeModal('shiftConfigModal')">Cancel</button>
@@ -961,9 +1025,21 @@ var _shiftIcons = {MORNING:'🌅', AFTERNOON:'☀️', NIGHT:'🌙', GENERAL:'�
 var _shiftLabels = {MORNING:'Morning', AFTERNOON:'Afternoon', NIGHT:'Night', GENERAL:'General'};
 
 async function openShiftConfig() {
-  $('shiftConfigBody').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">Loading shift config…</div>';
+  $('shiftConfigBody').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">Loading settings…</div>';
+  $('allowDuplicateToggle').checked = false;
   App.openModal('shiftConfigModal');
-  var res = await App.apiFetch('/shift-config');
+
+  // Load cleaning settings and shift config in parallel
+  var [settingsRes, res] = await Promise.all([
+    App.apiFetch('/cleaning-settings'),
+    App.apiFetch('/shift-config')
+  ]);
+
+  if (settingsRes && settingsRes.ok) {
+    var settings = await settingsRes.json();
+    $('allowDuplicateToggle').checked = !!settings.allowDuplicateCleaning;
+  }
+
   if (!res || !res.ok) { $('shiftConfigBody').innerHTML = '<div style="text-align:center;color:var(--danger-text);font-size:.82rem">Failed to load shift config</div>'; return; }
   var configs = await res.json();
   var html = '';
@@ -1005,18 +1081,169 @@ async function saveShiftConfig() {
   var btn = $('saveShiftBtn');
   btn.disabled = true;
   btn.textContent = 'Saving…';
-  var res = await App.apiFetch('/shift-config', { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(configs) });
+
+  // Save cleaning settings + shift config in parallel
+  var [settingsRes, res] = await Promise.all([
+    App.apiFetch('/cleaning-settings', { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ allowDuplicateCleaning: $('allowDuplicateToggle').checked }) }),
+    App.apiFetch('/shift-config', { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(configs) })
+  ]);
+
   btn.disabled = false;
   btn.textContent = 'Save Changes';
-  if (!res || !res.ok) {
-    var d = res ? await res.json().catch(function() { return {}; }) : {};
-    App.toast(d.error || 'Failed to save shift config', 'error');
+  if (!res || !res.ok || !settingsRes || !settingsRes.ok) {
+    var d = (res && !res.ok) ? await res.json().catch(function() { return {}; }) : (settingsRes ? await settingsRes.json().catch(function() { return {}; }) : {});
+    App.toast(d.error || 'Failed to save settings', 'error');
     return;
   }
-  App.toast('Shift timings updated!', 'success');
+  App.toast('Cleaning settings saved!', 'success');
   App.closeModal('shiftConfigModal');
   loadAll();
 }
+
+// ── AI Chat Widget ──
+var _aiOpen = false;
+var _aiReady = false;
+
+async function initAiWidget() {
+  var res = await App.apiFetch('/ai/status');
+  if (!res || !res.ok) return;
+  var status = await res.json();
+  if (!status.enabled) return;
+
+  // Show FAB
+  _aiReady = true;
+  $('aiFab').style.display = 'flex';
+
+  // Load suggestions
+  loadAiSuggestions();
+}
+
+function toggleAiChat() {
+  _aiOpen = !_aiOpen;
+  $('aiFab').classList.toggle('open', _aiOpen);
+  $('aiPanel').classList.toggle('open', _aiOpen);
+  if (_aiOpen) {
+    $('aiInput').focus();
+    if ($('aiMessages').children.length === 0) {
+      addAiMessage('bot', "Hi! I'm your housekeeping assistant. Ask me about today's cleaning progress, team performance, open tickets, or any operational question. 👋");
+    }
+  }
+}
+
+async function loadAiSuggestions() {
+  var res = await App.apiFetch('/ai/suggestions');
+  if (!res || !res.ok) return;
+  var data = await res.json();
+  if (!data.suggestions || !data.suggestions.length) return;
+  var html = data.suggestions.map(function(s) {
+    return '<button class="ai-chip" onclick="askAi(\'' + s.text.replace(/'/g, "\\'") + '\')">' + s.icon + ' ' + esc(s.text) + '</button>';
+  }).join('');
+  $('aiSuggestions').innerHTML = html;
+}
+
+function addAiMessage(type, text) {
+  var el = document.createElement('div');
+  el.className = 'ai-msg ai-msg-' + type;
+  // Simple markdown: **bold**, *italic*, bullet points
+  var html = esc(text)
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/\*(.+?)\*/g, '<i>$1</i>')
+    .replace(/\n- /g, '\n• ')
+    .replace(/\n/g, '<br>');
+  el.innerHTML = html;
+  $('aiMessages').appendChild(el);
+  $('aiMessages').scrollTop = $('aiMessages').scrollHeight;
+  return el;
+}
+
+function showAiTyping() {
+  var el = document.createElement('div');
+  el.className = 'ai-msg ai-msg-bot';
+  el.id = 'aiTyping';
+  el.innerHTML = '<div class="ai-typing"><span></span><span></span><span></span></div>';
+  $('aiMessages').appendChild(el);
+  $('aiMessages').scrollTop = $('aiMessages').scrollHeight;
+}
+
+function removeAiTyping() {
+  var el = $('aiTyping');
+  if (el) el.remove();
+}
+
+async function askAi(text) {
+  if (!text || !text.trim()) return;
+  var msg = text.trim();
+  $('aiInput').value = '';
+  $('aiSuggestions').innerHTML = '';
+
+  addAiMessage('user', msg);
+  showAiTyping();
+  $('aiSend').disabled = true;
+
+  try {
+    var res = await App.apiFetch('/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: msg })
+    });
+
+    removeAiTyping();
+    $('aiSend').disabled = false;
+
+    if (!res) return;
+    if (!res.ok) {
+      var d = await res.json().catch(function() { return {}; });
+      if (d.code === 'AI_RATE_LIMIT') {
+        addAiMessage('error', '⏳ ' + (d.error || 'Too many requests. Please wait a moment.'));
+      } else {
+        addAiMessage('error', d.error || 'Something went wrong. Please try again.');
+      }
+      return;
+    }
+    var data = await res.json();
+    addAiMessage('bot', data.response);
+
+    // Reload suggestions after response
+    loadAiSuggestions();
+  } catch (err) {
+    removeAiTyping();
+    $('aiSend').disabled = false;
+    addAiMessage('error', 'Network error. Please check your connection.');
+  }
+}
+
+function onAiKeydown(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    askAi($('aiInput').value);
+  }
+}
+
+// Init AI widget after page loads
+setTimeout(initAiWidget, 1000);
 </script>
+
+<!-- AI Chat Widget -->
+<button class="ai-fab" id="aiFab" onclick="toggleAiChat()" style="display:none" title="AI Assistant">
+  <span class="ai-fab-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a7 7 0 0 1 7 7v1a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7Z"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/><path d="M12 18v4"/><path d="M8 22h8"/></svg></span>
+  <span class="ai-fab-close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>
+</button>
+
+<div class="ai-panel" id="aiPanel">
+  <div class="ai-header">
+    <span class="ai-header-icon">🤖</span>
+    <span class="ai-header-title">AI Assistant</span>
+    <span class="ai-header-badge">BETA</span>
+  </div>
+  <div class="ai-messages" id="aiMessages"></div>
+  <div class="ai-suggestions" id="aiSuggestions"></div>
+  <div class="ai-input-wrap">
+    <textarea class="ai-input" id="aiInput" placeholder="Ask about cleaning, attendance, tickets…" rows="1" onkeydown="onAiKeydown(event)" maxlength="500"></textarea>
+    <button class="ai-send" id="aiSend" onclick="askAi($('aiInput').value)" title="Send">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="m22 2-7 20-4-9-9-4Z"/><path d="m22 2-11 11"/></svg>
+    </button>
+  </div>
+</div>
+
 </body>
 </html>

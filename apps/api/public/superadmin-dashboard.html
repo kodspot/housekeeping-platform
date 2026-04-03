@@ -411,6 +411,51 @@
   </div>
 </div>
 
+<!-- AI Config Modal -->
+<div class="modal-overlay" id="aiConfigModal">
+  <div class="modal" style="max-width:480px">
+    <h2 class="modal-title">🤖 AI Assistant Config</h2>
+    <p style="font-size:.78rem;color:var(--text-muted);margin-bottom:.75rem">Configure the AI assistant for <b id="aiOrgName"></b></p>
+    <div id="aiConfigError" class="error-msg"></div>
+    <input type="hidden" id="aiOrgId">
+    <div class="form-group">
+      <label class="form-label" style="display:flex;align-items:center;justify-content:space-between">
+        Enable AI Assistant
+        <label style="position:relative;display:inline-block;width:40px;height:22px;cursor:pointer">
+          <input type="checkbox" id="aiEnabled" style="opacity:0;width:0;height:0">
+          <span style="position:absolute;inset:0;background:#ccc;border-radius:22px;transition:.2s"></span>
+          <style>#aiEnabled:checked+span{background:var(--sa,#4338CA)}#aiEnabled+span::before{content:'';position:absolute;width:16px;height:16px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s}#aiEnabled:checked+span::before{transform:translateX(18px)}</style>
+        </label>
+      </label>
+    </div>
+    <div id="aiConfigFields">
+      <div class="form-group">
+        <label class="form-label">Provider *</label>
+        <select class="form-select" id="aiProvider">
+          <option value="">Select provider…</option>
+          <option value="azure-openai">Azure OpenAI / OpenAI</option>
+          <option value="gemini">Google Gemini (free tier)</option>
+        </select>
+        <small style="color:#666">Gemini 2.0 Flash has a generous free tier. Azure OpenAI requires a paid key.</small>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Model</label>
+        <input class="form-input" type="text" id="aiModel" placeholder="e.g. gpt-4o or gemini-2.0-flash" maxlength="100">
+        <small style="color:#666">Leave empty for default (gpt-4o for OpenAI, gemini-2.0-flash for Gemini)</small>
+      </div>
+      <div class="form-group">
+        <label class="form-label">API Key *</label>
+        <input class="form-input" type="password" id="aiApiKey" placeholder="Enter API key (encrypted at rest)" maxlength="4000" autocomplete="off">
+        <small id="aiKeyHint" style="color:#666">For Azure OpenAI, use format: <code>https://your-resource.openai.azure.com|your-api-key</code></small>
+      </div>
+    </div>
+    <div class="modal-actions" style="margin-top:.75rem">
+      <button type="button" class="btn btn-outline" onclick="App.closeModal('aiConfigModal')">Cancel</button>
+      <button type="button" class="btn btn-sa" id="aiSaveBtn" onclick="saveAiConfig()">Save</button>
+    </div>
+  </div>
+</div>
+
 <!-- Password Reset Modal -->
 <div class="modal-overlay" id="pwModal">
   <div class="modal" style="max-width:400px">
@@ -513,6 +558,7 @@ async function loadOrgs() {
       '<td class="actions-cell">' +
         '<button class="btn btn-sm btn-sa" onclick="enterOrg(\'' + o.id + '\',\'' + esc(o.name).replace(/'/g, "\\'") + '\',\'' + esc(o.slug || '').replace(/'/g, "\\'") + '\')">Enter</button>' +
         '<button class="btn btn-sm btn-outline" onclick="editOrg(\'' + o.id + '\')">Edit</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="openAiConfig(\'' + o.id + '\',\'' + esc(o.name).replace(/'/g, "\\'") + '\')" title="AI Assistant Config">🤖</button>' +
         '<button class="btn btn-sm btn-outline" onclick="showLoginQR(\'' + o.id + '\')" title="Login QR Codes">QR</button>' +
         (o.status !== 'DELETED' ? '<button class="btn btn-sm btn-danger" onclick="deleteOrg(\'' + o.id + '\')">Delete</button>' : '') +
       '</td></tr>';
@@ -1011,6 +1057,73 @@ async function fetchLoginQR(orgId, mod, role) {
   } catch(e) {
     el.textContent = 'Error';
   }
+}
+
+// ─── AI Config ───
+async function openAiConfig(orgId, orgName) {
+  $('aiOrgId').value = orgId;
+  $('aiOrgName').textContent = orgName;
+  $('aiEnabled').checked = false;
+  $('aiProvider').value = '';
+  $('aiModel').value = '';
+  $('aiApiKey').value = '';
+  $('aiApiKey').placeholder = 'Enter API key (encrypted at rest)';
+  $('aiApiKey').dataset.hasKey = '';
+  App.hideError('aiConfigError');
+  App.openModal('aiConfigModal');
+
+  var res = await App.apiFetch('/superadmin/organizations/' + orgId + '/ai-config');
+  if (!res || !res.ok) { App.showError('aiConfigError', 'Failed to load AI config'); return; }
+  var cfg = await res.json();
+  $('aiEnabled').checked = cfg.aiEnabled;
+  $('aiProvider').value = cfg.aiProvider || '';
+  $('aiModel').value = cfg.aiModel || '';
+  if (cfg.hasApiKey) {
+    $('aiApiKey').placeholder = '••••••••  (key is set — leave blank to keep current)';
+    $('aiApiKey').dataset.hasKey = '1';
+  }
+}
+
+async function saveAiConfig() {
+  var orgId = $('aiOrgId').value;
+  var body = {
+    aiEnabled: $('aiEnabled').checked,
+    aiProvider: $('aiProvider').value || null,
+    aiModel: $('aiModel').value.trim() || null
+  };
+
+  if ($('aiEnabled').checked && !body.aiProvider) {
+    App.showError('aiConfigError', 'Please select a provider');
+    return;
+  }
+
+  // Only send API key if user typed something new
+  var keyVal = $('aiApiKey').value.trim();
+  if (keyVal) body.aiApiKey = keyVal;
+
+  if ($('aiEnabled').checked && !keyVal && !$('aiApiKey').dataset.hasKey) {
+    App.showError('aiConfigError', 'Please enter an API key');
+    return;
+  }
+
+  var btn = $('aiSaveBtn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  App.hideError('aiConfigError');
+
+  var res = await App.apiFetch('/superadmin/organizations/' + orgId + '/ai-config', {
+    method: 'PATCH',
+    body: JSON.stringify(body)
+  });
+
+  btn.disabled = false; btn.textContent = 'Save';
+  if (!res) return;
+  if (!res.ok) {
+    var d = await res.json().catch(function() { return {}; });
+    App.showError('aiConfigError', d.error || 'Failed to save');
+    return;
+  }
+  App.closeModal('aiConfigModal');
+  App.toast('AI config updated', 'success');
 }
 
 // ─── Init ───

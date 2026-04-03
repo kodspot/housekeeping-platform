@@ -106,12 +106,45 @@ async function cleaningRoutes(fastify, opts) {
       return reply.code(400).send({ error: 'Invalid shift value' });
     }
 
+    // Duplicate submission guard (configurable per org)
+    const org = await prisma.organization.findUnique({
+      where: { id: orgId },
+      select: { allowDuplicateCleaning: true }
+    });
+
+    if (!org?.allowDuplicateCleaning) {
+      const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+      const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
+      const existingRecord = await prisma.cleaningRecord.findFirst({
+        where: {
+          orgId,
+          locationId,
+          shift,
+          cleanedAt: { gte: todayStart, lte: todayEnd }
+        },
+        select: {
+          id: true,
+          cleanedAt: true,
+          supervisor: { select: { name: true } }
+        }
+      });
+      if (existingRecord) {
+        const time = existingRecord.cleanedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+        return reply.code(409).send({
+          error: `This location was already cleaned for ${shift} shift today at ${time} by ${existingRecord.supervisor?.name || 'a supervisor'}.`,
+          code: 'DUPLICATE_CLEANING',
+          existingRecordId: existingRecord.id
+        });
+      }
+    }
+
     // Handle image upload(s)
     const imageField = request.body.image;
     if (!imageField) return reply.code(400).send({ error: 'At least one image is required' });
 
     const files = Array.isArray(imageField) ? imageField : [imageField];
     const uploadedUrls = [];
+    let uploadFailures = 0;
 
     for (const file of files) {
       if (!file.mimetype) continue;
@@ -129,12 +162,17 @@ async function cleaningRoutes(fastify, opts) {
         return reply.code(400).send({ error: 'Invalid image file' });
       }
 
-      const url = await uploadToR2(buffer, file.mimetype, orgId);
-      uploadedUrls.push(url);
+      try {
+        const url = await uploadToR2(buffer, file.mimetype, orgId);
+        uploadedUrls.push(url);
+      } catch (uploadErr) {
+        uploadFailures++;
+        fastify.log.error({ err: uploadErr, orgId, locationId }, 'R2 image upload failed — continuing with remaining images');
+      }
     }
 
     if (uploadedUrls.length === 0) {
-      return reply.code(400).send({ error: 'At least one valid image is required' });
+      return reply.code(502).send({ error: 'Image upload failed. Please check your network and try again.', code: 'UPLOAD_FAILED' });
     }
 
     // Shift validation: detect if submission is outside the shift window
@@ -173,6 +211,11 @@ async function cleaningRoutes(fastify, opts) {
         images: { select: { id: true, imageUrl: true, createdAt: true } }
       }
     });
+
+    // If some images failed upload, include a warning (record still saved)
+    if (uploadFailures > 0) {
+      return { ...record, _warning: `${uploadFailures} image(s) failed to upload. The cleaning record was saved with ${uploadedUrls.length} image(s).` };
+    }
 
     return record;
   });
@@ -362,6 +405,46 @@ async function cleaningRoutes(fastify, opts) {
     });
 
     return results;
+  });
+
+  // ── Org Cleaning Settings: Get ──
+  fastify.get('/cleaning-settings', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request) => {
+    const org = await prisma.organization.findUnique({
+      where: { id: request.user.orgId },
+      select: { allowDuplicateCleaning: true }
+    });
+    return { allowDuplicateCleaning: org?.allowDuplicateCleaning ?? false };
+  });
+
+  // ── Org Cleaning Settings: Update ──
+  fastify.patch('/cleaning-settings', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const schema = z.object({
+      allowDuplicateCleaning: z.boolean()
+    });
+    const data = schema.parse(request.body);
+
+    const updated = await prisma.organization.update({
+      where: { id: request.user.orgId },
+      data: { allowDuplicateCleaning: data.allowDuplicateCleaning },
+      select: { allowDuplicateCleaning: true }
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        orgId: request.user.orgId,
+        actorType: 'admin',
+        actorId: request.user.id,
+        action: 'cleaning_settings_updated',
+        entityType: 'Organization',
+        newValue: data
+      }
+    });
+
+    return updated;
   });
 }
 

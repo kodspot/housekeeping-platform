@@ -56,6 +56,20 @@ else
   cd housekeeping-platform
 fi
 
+# 7. Setup automated maintenance cron jobs
+echo "→ Setting up maintenance cron jobs..."
+CRON_FILE="/tmp/kodspot-cron"
+cat > "$CRON_FILE" << 'CRON'
+# Kodspot Platform — Automated Maintenance
+# Clean unused Docker images & containers every Sunday at 3 AM IST (no --volumes to protect DB data)
+0 3 * * 0 docker system prune -af --filter "until=168h" >> /var/log/kodspot-maintenance.log 2>&1
+# Clean old Docker build cache weekly
+0 4 * * 0 docker builder prune -f --keep-storage=2GB >> /var/log/kodspot-maintenance.log 2>&1
+CRON
+crontab "$CRON_FILE"
+rm "$CRON_FILE"
+echo "  Cron jobs installed"
+
 echo ""
 echo "══════════════════════════════════════════"
 echo "  ✅ VM Setup Complete!"

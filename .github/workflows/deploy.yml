@@ -33,13 +33,16 @@ jobs:
           SES_SMTP_PASS: ${{ secrets.SES_SMTP_PASS }}
           SES_FROM_EMAIL: ${{ secrets.SES_FROM_EMAIL }}
           DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+          ALERT_TELEGRAM_BOT_TOKEN: ${{ secrets.ALERT_TELEGRAM_BOT_TOKEN }}
+          ALERT_TELEGRAM_CHAT_ID: ${{ secrets.ALERT_TELEGRAM_CHAT_ID }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
         with:
           host: ${{ secrets.GCP_HOST }}
           username: ${{ secrets.GCP_USERNAME }}
           key: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
           timeout: 30m
           command_timeout: 30m
-          envs: NODE_ENV,PORT,APP_URL,COOKIE_DOMAIN,DATABASE_URL,DB_USER,DB_PASSWORD,DB_NAME,JWT_SECRET,COOKIE_SECRET,ADMIN_KEY,R2_ACCOUNT_ID,R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY,R2_BUCKET_NAME,CORS_ORIGINS,SES_SMTP_HOST,SES_SMTP_USER,SES_SMTP_PASS,SES_FROM_EMAIL,DATA_ENCRYPTION_KEY
+          envs: NODE_ENV,PORT,APP_URL,COOKIE_DOMAIN,DATABASE_URL,DB_USER,DB_PASSWORD,DB_NAME,JWT_SECRET,COOKIE_SECRET,ADMIN_KEY,R2_ACCOUNT_ID,R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY,R2_BUCKET_NAME,CORS_ORIGINS,SES_SMTP_HOST,SES_SMTP_USER,SES_SMTP_PASS,SES_FROM_EMAIL,DATA_ENCRYPTION_KEY,ALERT_TELEGRAM_BOT_TOKEN,ALERT_TELEGRAM_CHAT_ID,ALERT_WEBHOOK_URL
           script: |
             cd ~/housekeeping-platform
             git pull origin main
@@ -67,13 +70,20 @@ jobs:
             SES_SMTP_PASS=${SES_SMTP_PASS}
             SES_FROM_EMAIL=${SES_FROM_EMAIL}
             DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY}
+            ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN}
+            ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID}
+            ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL}
             EOF
 
             chmod 600 .env
 
-            # Deploy with Docker Compose
-            docker compose pull
-            docker compose up -d --build --remove-orphans
+            # Build the new API image FIRST (DB and Caddy keep running)
+            echo "Building new API image..."
+            docker compose build api
+
+            # Swap only the API container — DB and Caddy stay up (minimizes downtime)
+            echo "Deploying new API container..."
+            docker compose up -d --no-deps --remove-orphans api
 
             # Wait for services to be healthy
             echo "Waiting for services to start..."
@@ -90,6 +100,10 @@ jobs:
               exit 1
             }
             echo "✅ API is healthy!"
+
+            # Clean up old Docker images to prevent disk growth
+            echo "Cleaning up unused Docker images..."
+            docker image prune -f
 
             # Force Caddy to re-provision TLS certificates
             echo "Restarting Caddy for TLS certificate provisioning..."

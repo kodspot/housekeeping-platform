@@ -42,6 +42,7 @@ services:
       - .env
     environment:
       - NODE_ENV=production
+      - TZ=Asia/Kolkata
       - PORT=${PORT:-3000}
       - DATABASE_URL=${DATABASE_URL}
       - JWT_SECRET=${JWT_SECRET}
@@ -59,6 +60,9 @@ services:
       - SES_SMTP_PASS=${SES_SMTP_PASS:-}
       - SES_FROM_EMAIL=${SES_FROM_EMAIL:-}
       - DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY:-}
+      - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}
+      - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID:-}
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
     depends_on:
       db:
         condition: service_healthy

@@ -374,8 +374,14 @@ $('cleanForm').addEventListener('submit', async function(e) {
     var res = await App.supFetch('/cleaning-records', { method: 'POST', body: fd });
     if (!res) { $('submitBtn').disabled = false; $('submitBtn').innerHTML = _submitLabel; return; }
     if (!res.ok) {
-      var d = await res.json();
-      App.showError('formError', d.error || 'Failed to submit');
+      var d = await res.json().catch(function() { return {}; });
+      if (d.code === 'DUPLICATE_CLEANING') {
+        App.showError('formError', '⚠️ ' + d.error + ' If you need to re-clean, ask your admin to enable duplicate cleaning in Settings.');
+      } else if (d.code === 'UPLOAD_FAILED') {
+        App.showError('formError', '📷 ' + d.error);
+      } else {
+        App.showError('formError', d.error || 'Failed to submit');
+      }
       $('submitBtn').disabled = false;
       $('submitBtn').innerHTML = _submitLabel;
       return;

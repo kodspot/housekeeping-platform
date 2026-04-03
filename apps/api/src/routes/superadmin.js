@@ -6,7 +6,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
-const { encryptWorkerPII, decryptWorkerPII } = require('../lib/crypto');
+const { encryptWorkerPII, decryptWorkerPII, encryptField, decryptField } = require('../lib/crypto');
 const { APP_URL } = require('../config/env');
 
 async function superadminRoutes(fastify, opts) {
@@ -689,6 +689,75 @@ async function superadminRoutes(fastify, opts) {
     reply.header('Content-Type', 'image/svg+xml');
     reply.header('Cache-Control', 'public, max-age=3600');
     return svg;
+  });
+
+  // === AI Assistant Config (per org) ===
+
+  fastify.get('/superadmin/organizations/:id/ai-config', async (request, reply) => {
+    const { id } = request.params;
+    const org = await prisma.organization.findUnique({
+      where: { id },
+      select: { aiEnabled: true, aiProvider: true, aiModel: true, aiApiKey: true }
+    });
+    if (!org) return reply.code(404).send({ error: 'Organization not found' });
+
+    return {
+      aiEnabled: org.aiEnabled,
+      aiProvider: org.aiProvider,
+      aiModel: org.aiModel,
+      hasApiKey: !!org.aiApiKey
+    };
+  });
+
+  fastify.patch('/superadmin/organizations/:id/ai-config', async (request, reply) => {
+    const { id } = request.params;
+    const schema = z.object({
+      aiEnabled: z.boolean().optional(),
+      aiProvider: z.enum(['azure-openai', 'gemini']).nullable().optional(),
+      aiModel: z.string().max(100).nullable().optional(),
+      aiApiKey: z.string().max(1000).nullable().optional()
+    });
+
+    const data = schema.parse(request.body);
+
+    const existing = await prisma.organization.findUnique({ where: { id } });
+    if (!existing || existing.status === 'DELETED') {
+      return reply.code(404).send({ error: 'Organization not found' });
+    }
+
+    // Encrypt the API key if provided
+    const updateData = {};
+    if (data.aiEnabled !== undefined) updateData.aiEnabled = data.aiEnabled;
+    if (data.aiProvider !== undefined) updateData.aiProvider = data.aiProvider;
+    if (data.aiModel !== undefined) updateData.aiModel = data.aiModel;
+    if (data.aiApiKey !== undefined) {
+      updateData.aiApiKey = data.aiApiKey ? encryptField(data.aiApiKey) : null;
+    }
+
+    const updated = await prisma.organization.update({
+      where: { id },
+      data: updateData,
+      select: { aiEnabled: true, aiProvider: true, aiModel: true, aiApiKey: true }
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        orgId: id,
+        actorType: 'super_admin',
+        actorId: request.user.id,
+        action: 'ai_config_updated',
+        entityType: 'Organization',
+        entityId: id,
+        newValue: { aiEnabled: updated.aiEnabled, aiProvider: updated.aiProvider, aiModel: updated.aiModel, hasApiKey: !!updated.aiApiKey }
+      }
+    });
+
+    return {
+      aiEnabled: updated.aiEnabled,
+      aiProvider: updated.aiProvider,
+      aiModel: updated.aiModel,
+      hasApiKey: !!updated.aiApiKey
+    };
   });
 }
 

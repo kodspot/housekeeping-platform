@@ -20,6 +20,15 @@ model Organization {
   logoUrl        String?
   enabledModules String[] @default(["hk"])
 
+  // Cleaning settings
+  allowDuplicateCleaning Boolean @default(false)
+
+  // AI Assistant settings (managed by superadmin only)
+  aiEnabled  Boolean @default(false)
+  aiProvider String? // "azure-openai" | "gemini"
+  aiModel    String? // e.g. "gpt-4o", "gemini-2.0-flash"
+  aiApiKey   String? // Encrypted with DATA_ENCRYPTION_KEY
+
   status OrgStatus @default(ACTIVE)
 
   users             User[]
