@@ -701,12 +701,23 @@ async function superadminRoutes(fastify, opts) {
     });
     if (!org) return reply.code(404).send({ error: 'Organization not found' });
 
-    return {
+    const result = {
       aiEnabled: org.aiEnabled,
       aiProvider: org.aiProvider,
       aiModel: org.aiModel,
       hasApiKey: !!org.aiApiKey
     };
+
+    // For Azure, return the endpoint (non-secret) so UI can pre-fill it
+    if (org.aiProvider === 'azure-openai' && org.aiApiKey) {
+      try {
+        const decrypted = decryptField(org.aiApiKey);
+        const parts = decrypted.split('|');
+        if (parts.length === 2) result.azureEndpoint = parts[0];
+      } catch { /* ignore decryption errors */ }
+    }
+
+    return result;
   });
 
   fastify.patch('/superadmin/organizations/:id/ai-config', async (request, reply) => {
@@ -715,7 +726,7 @@ async function superadminRoutes(fastify, opts) {
       aiEnabled: z.boolean().optional(),
       aiProvider: z.enum(['azure-openai', 'gemini']).nullable().optional(),
       aiModel: z.string().max(100).nullable().optional(),
-      aiApiKey: z.string().max(1000).nullable().optional()
+      aiApiKey: z.string().max(4000).nullable().optional()
     });
 
     const data = schema.parse(request.body);

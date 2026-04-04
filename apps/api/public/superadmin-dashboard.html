@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Super Admin — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=7">
+<link rel="stylesheet" href="/css/design-system.css?v=8">
 <style>
 :root { --sa: #4338CA; --sa-hover: #3730A3; --sa-light: #EEF2FF; --sa-border: #C7D2FE; }
 .topbar-sa { background: var(--sa); }
@@ -136,6 +136,42 @@
   .metric-card .metric-val { font-size: 1.1rem; }
   .audit-item { gap: .5rem; font-size: .78rem; }
 }
+
+/* ── AI Config Modal ── */
+.ai-cfg-header{text-align:center;padding-bottom:.75rem;border-bottom:1px solid var(--border);margin-bottom:1rem}
+.ai-cfg-header h2{font-size:1.15rem;font-weight:700;color:var(--text);margin:0 0 .25rem}
+.ai-cfg-header p{font-size:.78rem;color:var(--text-muted);margin:0}
+.ai-cfg-toggle{display:flex;align-items:center;justify-content:space-between;padding:.65rem .85rem;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:1rem}
+.ai-cfg-toggle-label{font-size:.85rem;font-weight:600;color:var(--text);display:flex;align-items:center;gap:.4rem}
+.ai-cfg-toggle-label svg{width:18px;height:18px;color:var(--sa)}
+.ai-toggle{position:relative;display:inline-block;width:44px;height:24px;cursor:pointer;flex-shrink:0}
+.ai-toggle input{opacity:0;width:0;height:0}
+.ai-toggle-slider{position:absolute;inset:0;background:#d1d5db;border-radius:24px;transition:.2s}
+.ai-toggle-slider::before{content:'';position:absolute;width:18px;height:18px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.ai-toggle input:checked+.ai-toggle-slider{background:var(--sa)}
+.ai-toggle input:checked+.ai-toggle-slider::before{transform:translateX(20px)}
+.ai-toggle input:focus-visible+.ai-toggle-slider{outline:2px solid var(--sa);outline-offset:2px}
+.ai-cfg-section{margin-bottom:.75rem}
+.ai-cfg-section-title{font-size:.82rem;font-weight:700;color:var(--sa);margin-bottom:.75rem;display:flex;align-items:center;gap:.35rem;padding-bottom:.4rem;border-bottom:1px solid var(--sa-border)}
+.ai-cfg-label{display:block;font-size:.78rem;font-weight:500;color:var(--text-muted);margin-bottom:.3rem;margin-top:.65rem}
+.ai-cfg-label .required{color:var(--sa);font-weight:700}
+.ai-cfg-input{width:100%;padding:.5rem .65rem;border:1.5px solid var(--border);border-radius:var(--radius);font-size:.82rem;background:var(--surface);color:var(--text);transition:border-color .15s,box-shadow .15s;box-sizing:border-box}
+.ai-cfg-input:focus{border-color:var(--sa);box-shadow:0 0 0 3px rgba(67,56,202,.08);outline:none}
+.ai-cfg-input::placeholder{color:#9ca3af}
+.ai-cfg-select{width:100%;padding:.5rem .65rem;border:1.5px solid var(--border);border-radius:var(--radius);font-size:.82rem;background:var(--surface);color:var(--text);cursor:pointer;transition:border-color .15s}
+.ai-cfg-select:focus{border-color:var(--sa);outline:none}
+.ai-cfg-hint{font-size:.7rem;color:#6b7280;margin-top:.25rem;line-height:1.35}
+.ai-cfg-hint code{font-size:.68rem;background:var(--bg);padding:.1rem .3rem;border-radius:3px;color:var(--sa)}
+.ai-cfg-hint b{color:var(--text);font-weight:600}
+.ai-cfg-pw-wrap{position:relative;display:flex;align-items:center}
+.ai-cfg-pw-wrap .ai-cfg-input{padding-right:2.5rem}
+.ai-cfg-eye{position:absolute;right:.5rem;background:none;border:none;cursor:pointer;color:#9ca3af;padding:4px;display:flex;align-items:center;justify-content:center;border-radius:4px;transition:color .15s}
+.ai-cfg-eye:hover{color:var(--text)}
+.ai-cfg-eye svg{width:18px;height:18px}
+.ai-cfg-provider-fields{display:none;animation:aiCfgFadeIn .2s ease}
+.ai-cfg-provider-fields.active{display:block}
+@keyframes aiCfgFadeIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+.ai-cfg-actions{display:flex;justify-content:flex-end;gap:.5rem;margin-top:1.25rem;padding-top:.75rem;border-top:1px solid var(--border)}
 </style>
 </head>
 <body>
@@ -413,45 +449,80 @@
 
 <!-- AI Config Modal -->
 <div class="modal-overlay" id="aiConfigModal">
-  <div class="modal" style="max-width:480px">
-    <h2 class="modal-title">🤖 AI Assistant Config</h2>
-    <p style="font-size:.78rem;color:var(--text-muted);margin-bottom:.75rem">Configure the AI assistant for <b id="aiOrgName"></b></p>
+  <div class="modal" style="max-width:520px">
+    <div class="ai-cfg-header">
+      <h2>🤖 AI Assistant Config</h2>
+      <p>Configure the AI assistant for <b id="aiOrgName"></b></p>
+    </div>
     <div id="aiConfigError" class="error-msg"></div>
     <input type="hidden" id="aiOrgId">
-    <div class="form-group">
-      <label class="form-label" style="display:flex;align-items:center;justify-content:space-between">
+
+    <div class="ai-cfg-toggle">
+      <span class="ai-cfg-toggle-label">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a7 7 0 0 1 7 7v1a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7Z"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/></svg>
         Enable AI Assistant
-        <label style="position:relative;display:inline-block;width:40px;height:22px;cursor:pointer">
-          <input type="checkbox" id="aiEnabled" style="opacity:0;width:0;height:0">
-          <span style="position:absolute;inset:0;background:#ccc;border-radius:22px;transition:.2s"></span>
-          <style>#aiEnabled:checked+span{background:var(--sa,#4338CA)}#aiEnabled+span::before{content:'';position:absolute;width:16px;height:16px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s}#aiEnabled:checked+span::before{transform:translateX(18px)}</style>
-        </label>
+      </span>
+      <label class="ai-toggle">
+        <input type="checkbox" id="aiEnabled">
+        <span class="ai-toggle-slider"></span>
       </label>
     </div>
-    <div id="aiConfigFields">
-      <div class="form-group">
-        <label class="form-label">Provider *</label>
-        <select class="form-select" id="aiProvider">
-          <option value="">Select provider…</option>
-          <option value="azure-openai">Azure OpenAI / OpenAI</option>
-          <option value="gemini">Google Gemini (free tier)</option>
-        </select>
-        <small style="color:#666">Gemini 2.0 Flash has a generous free tier. Azure OpenAI requires a paid key.</small>
+
+    <div class="ai-cfg-section">
+      <div class="ai-cfg-section-title">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5Z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        AI Provider
       </div>
-      <div class="form-group">
-        <label class="form-label">Model</label>
-        <input class="form-input" type="text" id="aiModel" placeholder="e.g. gpt-4o or gemini-2.0-flash" maxlength="100">
-        <small style="color:#666">Leave empty for default (gpt-4o for OpenAI, gemini-2.0-flash for Gemini)</small>
+
+      <label class="ai-cfg-label">Provider <span class="required">*</span></label>
+      <select class="ai-cfg-select" id="aiProvider" onchange="toggleAiProviderFields()">
+        <option value="">Select provider…</option>
+        <option value="azure-openai">Azure OpenAI</option>
+        <option value="gemini">Google Gemini</option>
+      </select>
+
+      <!-- Azure OpenAI Fields -->
+      <div id="azureFields" class="ai-cfg-provider-fields">
+        <label class="ai-cfg-label">Endpoint</label>
+        <input class="ai-cfg-input" type="url" id="aiAzureEndpoint" placeholder="https://your-resource.openai.azure.com" autocomplete="off">
+        <div class="ai-cfg-hint">Your Azure OpenAI resource endpoint</div>
+
+        <label class="ai-cfg-label">API Key <span class="required">*</span></label>
+        <div class="ai-cfg-pw-wrap">
+          <input class="ai-cfg-input" type="password" id="aiAzureKey" placeholder="Enter Azure API key" maxlength="4000" autocomplete="off">
+          <button type="button" class="ai-cfg-eye" onclick="togglePwVisibility('aiAzureKey',this)" title="Toggle visibility">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+
+        <label class="ai-cfg-label">Deployment Name</label>
+        <input class="ai-cfg-input" type="text" id="aiAzureDeployment" placeholder="gpt-4o" maxlength="100" autocomplete="off">
+        <div class="ai-cfg-hint">The model deployment name from Azure portal</div>
+
+        <label class="ai-cfg-label">API Version</label>
+        <input class="ai-cfg-input" type="text" id="aiAzureVersion" value="2025-01-01-preview" readonly style="background:var(--bg);color:var(--text-muted)">
       </div>
-      <div class="form-group">
-        <label class="form-label">API Key *</label>
-        <input class="form-input" type="password" id="aiApiKey" placeholder="Enter API key (encrypted at rest)" maxlength="4000" autocomplete="off">
-        <small id="aiKeyHint" style="color:#666">For Azure OpenAI, use format: <code>https://your-resource.openai.azure.com|your-api-key</code></small>
+
+      <!-- Google Gemini Fields -->
+      <div id="geminiFields" class="ai-cfg-provider-fields">
+        <label class="ai-cfg-label">API Key <span class="required">*</span></label>
+        <div class="ai-cfg-pw-wrap">
+          <input class="ai-cfg-input" type="password" id="aiGeminiKey" placeholder="Enter Gemini API key" maxlength="4000" autocomplete="off">
+          <button type="button" class="ai-cfg-eye" onclick="togglePwVisibility('aiGeminiKey',this)" title="Toggle visibility">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+        <div class="ai-cfg-hint">Get your key from <b>Google AI Studio</b> (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--sa)">aistudio.google.com</a>)</div>
+
+        <label class="ai-cfg-label">Model</label>
+        <input class="ai-cfg-input" type="text" id="aiGeminiModel" placeholder="gemini-2.5-flash" maxlength="100" autocomplete="off">
+        <div class="ai-cfg-hint">Leave empty for default (<code>gemini-2.5-flash</code>)</div>
       </div>
     </div>
-    <div class="modal-actions" style="margin-top:.75rem">
+
+    <div class="ai-cfg-actions">
       <button type="button" class="btn btn-outline" onclick="App.closeModal('aiConfigModal')">Cancel</button>
-      <button type="button" class="btn btn-sa" id="aiSaveBtn" onclick="saveAiConfig()">Save</button>
+      <button type="button" class="btn btn-sa" id="aiSaveBtn" onclick="saveAiConfig()">Save Configuration</button>
     </div>
   </div>
 </div>
@@ -473,7 +544,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=8"></script>
+<script src="/js/app.js?v=9"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 var esc = App.esc, $ = App.$, fmtDate = App.fmtDate;
@@ -1060,50 +1131,113 @@ async function fetchLoginQR(orgId, mod, role) {
 }
 
 // ─── AI Config ───
+function togglePwVisibility(inputId, btn) {
+  var inp = $(inputId);
+  if (!inp) return;
+  var isPw = inp.type === 'password';
+  inp.type = isPw ? 'text' : 'password';
+  btn.innerHTML = isPw
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+}
+
+function toggleAiProviderFields() {
+  var provider = $('aiProvider').value;
+  var azureEl = $('azureFields');
+  var geminiEl = $('geminiFields');
+  azureEl.className = 'ai-cfg-provider-fields' + (provider === 'azure-openai' ? ' active' : '');
+  geminiEl.className = 'ai-cfg-provider-fields' + (provider === 'gemini' ? ' active' : '');
+}
+
 async function openAiConfig(orgId, orgName) {
   $('aiOrgId').value = orgId;
   $('aiOrgName').textContent = orgName;
   $('aiEnabled').checked = false;
   $('aiProvider').value = '';
-  $('aiModel').value = '';
-  $('aiApiKey').value = '';
-  $('aiApiKey').placeholder = 'Enter API key (encrypted at rest)';
-  $('aiApiKey').dataset.hasKey = '';
+  // Reset Azure fields
+  $('aiAzureEndpoint').value = '';
+  $('aiAzureKey').value = '';
+  $('aiAzureKey').placeholder = 'Enter Azure API key';
+  $('aiAzureKey').type = 'password';
+  $('aiAzureKey').dataset.hasKey = '';
+  $('aiAzureDeployment').value = '';
+  // Reset Gemini fields
+  $('aiGeminiKey').value = '';
+  $('aiGeminiKey').placeholder = 'Enter Gemini API key';
+  $('aiGeminiKey').type = 'password';
+  $('aiGeminiKey').dataset.hasKey = '';
+  $('aiGeminiModel').value = '';
+
+  toggleAiProviderFields();
   App.hideError('aiConfigError');
   App.openModal('aiConfigModal');
 
   var res = await App.apiFetch('/superadmin/organizations/' + orgId + '/ai-config');
   if (!res || !res.ok) { App.showError('aiConfigError', 'Failed to load AI config'); return; }
   var cfg = await res.json();
+
   $('aiEnabled').checked = cfg.aiEnabled;
   $('aiProvider').value = cfg.aiProvider || '';
-  $('aiModel').value = cfg.aiModel || '';
-  if (cfg.hasApiKey) {
-    $('aiApiKey').placeholder = '••••••••  (key is set — leave blank to keep current)';
-    $('aiApiKey').dataset.hasKey = '1';
+
+  if (cfg.aiProvider === 'azure-openai') {
+    if (cfg.azureEndpoint) $('aiAzureEndpoint').value = cfg.azureEndpoint;
+    $('aiAzureDeployment').value = cfg.aiModel || '';
+    if (cfg.hasApiKey) {
+      $('aiAzureKey').placeholder = '••••••••  (key is set — leave blank to keep)';
+      $('aiAzureKey').dataset.hasKey = '1';
+    }
+  } else if (cfg.aiProvider === 'gemini') {
+    $('aiGeminiModel').value = cfg.aiModel || '';
+    if (cfg.hasApiKey) {
+      $('aiGeminiKey').placeholder = '••••••••  (key is set — leave blank to keep)';
+      $('aiGeminiKey').dataset.hasKey = '1';
+    }
   }
+
+  toggleAiProviderFields();
 }
 
 async function saveAiConfig() {
   var orgId = $('aiOrgId').value;
-  var body = {
-    aiEnabled: $('aiEnabled').checked,
-    aiProvider: $('aiProvider').value || null,
-    aiModel: $('aiModel').value.trim() || null
-  };
+  var provider = $('aiProvider').value;
+  var body = { aiEnabled: $('aiEnabled').checked };
 
-  if ($('aiEnabled').checked && !body.aiProvider) {
+  if ($('aiEnabled').checked && !provider) {
     App.showError('aiConfigError', 'Please select a provider');
     return;
   }
 
-  // Only send API key if user typed something new
-  var keyVal = $('aiApiKey').value.trim();
-  if (keyVal) body.aiApiKey = keyVal;
+  body.aiProvider = provider || null;
 
-  if ($('aiEnabled').checked && !keyVal && !$('aiApiKey').dataset.hasKey) {
-    App.showError('aiConfigError', 'Please enter an API key');
-    return;
+  if (provider === 'azure-openai') {
+    var endpoint = $('aiAzureEndpoint').value.trim();
+    var key = $('aiAzureKey').value.trim();
+    var deployment = $('aiAzureDeployment').value.trim();
+
+    body.aiModel = deployment || null;
+
+    // Build combined key: endpoint|key
+    if (endpoint && key) {
+      body.aiApiKey = endpoint + '|' + key;
+    } else if (key) {
+      body.aiApiKey = key;
+    }
+
+    if ($('aiEnabled').checked && !key && !$('aiAzureKey').dataset.hasKey) {
+      App.showError('aiConfigError', 'Please enter an API key');
+      return;
+    }
+  } else if (provider === 'gemini') {
+    var gKey = $('aiGeminiKey').value.trim();
+    var gModel = $('aiGeminiModel').value.trim();
+
+    body.aiModel = gModel || null;
+    if (gKey) body.aiApiKey = gKey;
+
+    if ($('aiEnabled').checked && !gKey && !$('aiGeminiKey').dataset.hasKey) {
+      App.showError('aiConfigError', 'Please enter an API key');
+      return;
+    }
   }
 
   var btn = $('aiSaveBtn');
@@ -1115,7 +1249,7 @@ async function saveAiConfig() {
     body: JSON.stringify(body)
   });
 
-  btn.disabled = false; btn.textContent = 'Save';
+  btn.disabled = false; btn.textContent = 'Save Configuration';
   if (!res) return;
   if (!res.ok) {
     var d = await res.json().catch(function() { return {}; });

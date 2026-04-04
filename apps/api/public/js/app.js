@@ -339,6 +339,8 @@ window.App = (function () {
     var parts = name.trim().split(/\s+/);
     var initials = parts.length > 1 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : parts[0].substring(0, 2).toUpperCase();
 
+    var roleLabel = user.role === 'SUPER_ADMIN' ? 'Super Admin' : role === 'supervisor' ? 'Supervisor' : 'Admin';
+
     // Build user menu wrap
     var wrap = document.createElement('div');
     wrap.className = 'user-menu-wrap';
@@ -351,8 +353,13 @@ window.App = (function () {
       '<div class="user-menu-dropdown" id="userMenuDropdown">' +
         '<div class="user-menu-header">' +
           '<div class="user-menu-fullname">' + esc(name) + '</div>' +
-          '<div class="user-menu-role">' + esc(user.role === 'SUPER_ADMIN' ? 'Super Admin' : role === 'supervisor' ? 'Supervisor' : 'Admin') + '</div>' +
+          '<div class="user-menu-role">' + esc(roleLabel) + '</div>' +
         '</div>' +
+        '<div class="user-menu-divider"></div>' +
+        '<button class="user-menu-item" id="userMenuProfile">' +
+          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>' +
+          'Profile' +
+        '</button>' +
         '<div class="user-menu-divider"></div>' +
         '<button class="user-menu-item user-menu-logout" id="userMenuLogout">' +
           '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>' +
@@ -387,6 +394,13 @@ window.App = (function () {
       }
     });
 
+    // Profile
+    var profileEl = wrap.querySelector('#userMenuProfile');
+    profileEl.addEventListener('click', function() {
+      dropdown.classList.remove('open');
+      _openProfileModal(role);
+    });
+
     // Logout
     var logoutEl = wrap.querySelector('#userMenuLogout');
     logoutEl.addEventListener('click', function() {
@@ -394,6 +408,90 @@ window.App = (function () {
       else if (role === 'superadmin') { logoutSA(); }
       else { logout(); }
     });
+  }
+
+  // ─── Profile Modal ───
+  function _openProfileModal(role) {
+    // Determine fetcher and token
+    var fetcher = role === 'supervisor' ? supFetch : apiFetch;
+    _showProfileLoading();
+    fetcher('/auth/me').then(function(res) {
+      if (!res || !res.ok) { _showProfileError(); return; }
+      return res.json();
+    }).then(function(data) {
+      if (!data) return;
+      _renderProfileModal(data, role);
+    }).catch(function() {
+      _showProfileError();
+    });
+  }
+
+  function _showProfileLoading() {
+    _ensureProfileModal();
+    $('profileContent').innerHTML =
+      '<div style="text-align:center;padding:2rem;color:var(--text-muted)">' +
+        '<div class="skeleton skeleton-text" style="width:60%;margin:0 auto .5rem"></div>' +
+        '<div class="skeleton skeleton-text" style="width:80%;margin:0 auto .5rem"></div>' +
+        '<div class="skeleton skeleton-text" style="width:40%;margin:0 auto"></div>' +
+      '</div>';
+    openModal('profileModal');
+  }
+
+  function _showProfileError() {
+    $('profileContent').innerHTML =
+      '<div style="text-align:center;padding:2rem;color:var(--danger)">Failed to load profile</div>';
+  }
+
+  function _ensureProfileModal() {
+    if ($('profileModal')) return;
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.id = 'profileModal';
+    overlay.innerHTML =
+      '<div class="modal" style="max-width:440px">' +
+        '<div id="profileContent"></div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+  }
+
+  function _renderProfileModal(data, role) {
+    var name = data.name || 'User';
+    var parts = name.trim().split(/\s+/);
+    var initials = parts.length > 1 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : parts[0].substring(0, 2).toUpperCase();
+    var roleLabel = data.role === 'SUPER_ADMIN' ? 'Super Admin' : data.role === 'SUPERVISOR' ? 'Supervisor' : 'Admin';
+    var since = data.createdAt ? new Date(data.createdAt).toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' }) : '—';
+
+    var html =
+      '<div class="profile-card">' +
+        '<div class="profile-header">' +
+          '<div class="profile-avatar">' + esc(initials) + '</div>' +
+          '<div class="profile-name">' + esc(name) + '</div>' +
+          '<div class="profile-role-badge">' + esc(roleLabel) + '</div>' +
+        '</div>' +
+        '<div class="profile-details">' +
+          _profileRow('Email', data.email, 'M4 4h16c1.1 0 2 .9 2 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V6c0-1.1.9-2 2-2Z|m0 2 8 5 8-5') +
+          _profileRow('Phone', data.phone || '—', 'M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6A19.79 19.79 0 012.12 4.18 2 2 0 014.11 2h3a2 2 0 012 1.72c.13.81.36 1.6.68 2.35a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.75.32 1.54.55 2.35.68A2 2 0 0122 16.92Z') +
+          (data.org ? _profileRow('Organization', data.org.name, 'M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z|M9 22V12h6v10') : '') +
+          _profileRow('Member Since', since, 'M8 2v4|M16 2v4|M3 10h18|M21 8v13a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h14a2 2 0 012 2z') +
+        '</div>' +
+        '<div class="profile-footer">' +
+          '<button class="btn btn-outline btn-sm" onclick="App.closeModal(\'profileModal\')" style="width:100%">Close</button>' +
+        '</div>' +
+      '</div>';
+
+    $('profileContent').innerHTML = html;
+  }
+
+  function _profileRow(label, value, iconPaths) {
+    var pathParts = iconPaths.split('|');
+    var svgPaths = pathParts.map(function(p) { return '<path d="' + p + '"/>'; }).join('');
+    return '<div class="profile-row">' +
+        '<div class="profile-row-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + svgPaths + '</svg></div>' +
+        '<div class="profile-row-body">' +
+          '<div class="profile-row-label">' + esc(label) + '</div>' +
+          '<div class="profile-row-value">' + esc(value || '—') + '</div>' +
+        '</div>' +
+      '</div>';
   }
 
   function _setupMobileNav() {

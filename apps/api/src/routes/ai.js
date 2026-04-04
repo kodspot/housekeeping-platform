@@ -16,7 +16,7 @@ async function callAzureOpenAI(apiKey, model, systemPrompt, userMessage) {
 
   if (parts.length === 2) {
     // Azure format: "https://resource.openai.azure.com|api-key"
-    endpoint = parts[0].replace(/\/$/, '') + '/openai/deployments/' + (model || 'gpt-4o') + '/chat/completions?api-version=2024-08-01-preview';
+    endpoint = parts[0].replace(/\/$/, '') + '/openai/deployments/' + (model || 'gpt-4o') + '/chat/completions?api-version=2025-01-01-preview';
     key = parts[1];
   } else {
     // Standard OpenAI format: just an API key
@@ -54,7 +54,7 @@ async function callAzureOpenAI(apiKey, model, systemPrompt, userMessage) {
 }
 
 async function callGemini(apiKey, model, systemPrompt, userMessage) {
-  const modelName = model || 'gemini-2.0-flash';
+  const modelName = model || 'gemini-2.5-flash';
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
 
   const res = await fetch(endpoint, {

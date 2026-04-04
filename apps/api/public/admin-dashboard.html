@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Dashboard — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=7">
+<link rel="stylesheet" href="/css/design-system.css?v=8">
 <style>
 /* ── Dashboard KPI Cards ── */
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.75rem;margin-bottom:1.25rem}
@@ -127,41 +127,47 @@
 .toggle-switch input:checked+.toggle-slider::before{transform:translateX(18px)}
 
 /* ── AI Chat Widget ── */
-.ai-fab{position:fixed;bottom:1.25rem;right:1.25rem;width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#0ea5a4,#0d9488);color:#fff;border:none;cursor:pointer;box-shadow:0 4px 16px rgba(14,165,164,.35);display:flex;align-items:center;justify-content:center;transition:transform .15s,box-shadow .15s;z-index:90}
-.ai-fab:hover{transform:scale(1.08);box-shadow:0 6px 24px rgba(14,165,164,.45)}
+.ai-fab{position:fixed;bottom:1.25rem;right:1.25rem;width:54px;height:54px;border-radius:50%;background:linear-gradient(135deg,#0ea5a4,#0d9488);color:#fff;border:none;cursor:pointer;box-shadow:0 4px 20px rgba(14,165,164,.4);display:flex;align-items:center;justify-content:center;transition:transform .2s,box-shadow .2s;z-index:90}
+.ai-fab:hover{transform:scale(1.1);box-shadow:0 6px 28px rgba(14,165,164,.5)}
+.ai-fab:active{transform:scale(.95)}
 .ai-fab svg{width:26px;height:26px}
 .ai-fab .ai-fab-close{display:none}
 .ai-fab.open .ai-fab-icon{display:none}
 .ai-fab.open .ai-fab-close{display:block}
+.ai-fab.open{background:linear-gradient(135deg,#64748b,#475569);box-shadow:0 4px 16px rgba(71,85,105,.3)}
 
-.ai-panel{position:fixed;bottom:5rem;right:1.25rem;width:380px;max-width:calc(100vw - 2rem);height:520px;max-height:calc(100vh - 7rem);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:0 12px 40px rgba(0,0,0,.15);z-index:89;display:none;flex-direction:column;overflow:hidden}
-.ai-panel.open{display:flex}
+.ai-panel{position:fixed;bottom:5rem;right:1.25rem;width:400px;max-width:calc(100vw - 2rem);height:540px;max-height:calc(100vh - 7rem);background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.12),0 0 0 1px rgba(0,0,0,.04);z-index:89;flex-direction:column;overflow:hidden;display:flex;opacity:0;visibility:hidden;transform:translateY(12px) scale(.97);transition:opacity .25s ease,transform .25s ease,visibility .25s}
+.ai-panel.open{opacity:1;visibility:visible;transform:translateY(0) scale(1)}
 
-.ai-header{padding:.75rem 1rem;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:.5rem;background:linear-gradient(135deg,#f0fdfa,#f0fdf4)}
-.ai-header-icon{font-size:1.1rem}
-.ai-header-title{font-size:.88rem;font-weight:700;color:var(--text);flex:1}
-.ai-header-badge{font-size:.6rem;background:var(--primary);color:#fff;padding:.1rem .4rem;border-radius:8px;font-weight:600}
+.ai-header{padding:.85rem 1rem;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:.5rem;background:linear-gradient(135deg,#f0fdfa,#ecfdf5)}
+.ai-header-icon{font-size:1.15rem}
+.ai-header-title{font-size:.9rem;font-weight:700;color:var(--text);flex:1}
+.ai-header-badge{font-size:.58rem;background:linear-gradient(135deg,#0ea5a4,#0d9488);color:#fff;padding:.15rem .5rem;border-radius:10px;font-weight:700;letter-spacing:.3px;text-transform:uppercase}
 
-.ai-messages{flex:1;overflow-y:auto;padding:.75rem;display:flex;flex-direction:column;gap:.5rem;overscroll-behavior:contain}
-.ai-msg{max-width:88%;padding:.55rem .75rem;border-radius:var(--radius-lg);font-size:.82rem;line-height:1.45;word-wrap:break-word}
-.ai-msg-bot{background:var(--bg);color:var(--text);align-self:flex-start;border-bottom-left-radius:4px}
-.ai-msg-user{background:var(--primary);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
-.ai-msg-error{background:#fef2f2;color:#dc2626;align-self:flex-start;font-size:.78rem;border:1px solid #fecaca}
+.ai-messages{flex:1;overflow-y:auto;padding:.85rem;display:flex;flex-direction:column;gap:.6rem;overscroll-behavior:contain;scroll-behavior:smooth}
+.ai-msg{max-width:85%;padding:.65rem .85rem;border-radius:16px;font-size:.82rem;line-height:1.5;word-wrap:break-word;animation:aiMsgIn .25s ease}
+.ai-msg b{font-weight:600}
+.ai-msg-bot{background:var(--bg);color:var(--text);align-self:flex-start;border-bottom-left-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.ai-msg-user{background:linear-gradient(135deg,#0ea5a4,#0d9488);color:#fff;align-self:flex-end;border-bottom-right-radius:4px;box-shadow:0 2px 8px rgba(14,165,164,.2)}
+.ai-msg-error{background:#fef2f2;color:#dc2626;align-self:flex-start;font-size:.78rem;border:1px solid #fecaca;border-radius:12px}
+@keyframes aiMsgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 
-.ai-suggestions{padding:.4rem .75rem .2rem;display:flex;flex-wrap:wrap;gap:.35rem}
-.ai-chip{font-size:.7rem;padding:.3rem .6rem;border-radius:20px;border:1px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer;transition:all .15s;white-space:nowrap}
-.ai-chip:hover{background:var(--primary);color:#fff;border-color:var(--primary)}
+.ai-suggestions{padding:.5rem .85rem .25rem;display:flex;flex-wrap:wrap;gap:.35rem}
+.ai-chip{font-size:.72rem;padding:.35rem .7rem;border-radius:20px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;transition:all .15s;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.ai-chip:hover{background:var(--primary);color:#fff;border-color:var(--primary);box-shadow:0 2px 8px rgba(14,165,164,.2);transform:translateY(-1px)}
+.ai-chip:active{transform:translateY(0)}
 
-.ai-input-wrap{padding:.5rem .75rem;border-top:1px solid var(--border);display:flex;gap:.4rem;align-items:center}
-.ai-input{flex:1;border:1px solid var(--border);border-radius:var(--radius);padding:.45rem .65rem;font-size:.82rem;outline:none;transition:border-color .15s;font-family:inherit;resize:none;max-height:80px}
-.ai-input:focus{border-color:var(--primary)}
-.ai-send{width:34px;height:34px;border-radius:50%;background:var(--primary);color:#fff;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:opacity .15s;flex-shrink:0}
-.ai-send:disabled{opacity:.4;cursor:not-allowed}
+.ai-input-wrap{padding:.65rem .85rem;border-top:1px solid var(--border);display:flex;gap:.5rem;align-items:flex-end;background:var(--surface)}
+.ai-input{flex:1;border:1.5px solid var(--border);border-radius:12px;padding:.5rem .75rem;font-size:.82rem;outline:none;transition:border-color .15s,box-shadow .15s;font-family:inherit;resize:none;max-height:80px;line-height:1.4}
+.ai-input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(14,165,164,.08)}
+.ai-send{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#0ea5a4,#0d9488);color:#fff;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s;flex-shrink:0;box-shadow:0 2px 6px rgba(14,165,164,.2)}
+.ai-send:hover:not(:disabled){transform:scale(1.08);box-shadow:0 3px 10px rgba(14,165,164,.3)}
+.ai-send:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
 .ai-typing{display:flex;gap:4px;padding:.3rem 0;align-items:center}
-.ai-typing span{width:6px;height:6px;border-radius:50%;background:var(--text-muted);animation:aiTyping .8s infinite ease-in-out}
+.ai-typing span{width:7px;height:7px;border-radius:50%;background:var(--primary);opacity:.4;animation:aiTyping .8s infinite ease-in-out}
 .ai-typing span:nth-child(2){animation-delay:.15s}
 .ai-typing span:nth-child(3){animation-delay:.3s}
-@keyframes aiTyping{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+@keyframes aiTyping{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-4px)}}
 
 @media(max-width:480px){.ai-panel{bottom:0;right:0;width:100%;height:100vh;max-height:100vh;border-radius:0}.ai-fab{bottom:1rem;right:1rem;width:48px;height:48px}}
 
@@ -423,7 +429,7 @@
   <div class="lightbox-info" id="lbInfo"></div>
 </div>
 
-<script src="/js/app.js?v=8"></script>
+<script src="/js/app.js?v=9"></script>
 <script>
 if (!App.initAdmin('dashboard')) throw '';
 App.initNotifications(App.apiFetch);
