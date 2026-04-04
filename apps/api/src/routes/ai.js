@@ -7,19 +7,14 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 
 // ── Provider Adapters ──
 
-async function callAzureOpenAI(apiKey, model, systemPrompt, userMessage) {
-  // Azure OpenAI expects: https://{resource}.openai.azure.com/openai/deployments/{deployment}/chat/completions?api-version=2024-08-01-preview
-  // But for simplicity, we also support the standard OpenAI-compatible endpoint
-  // The apiKey format: "endpoint|key" (e.g. "https://myresource.openai.azure.com|sk-...")
+async function callAzureOpenAI(apiKey, model, systemPrompt, userMessage, maxTokens) {
   const parts = apiKey.split('|');
   let endpoint, key;
 
   if (parts.length === 2) {
-    // Azure format: "https://resource.openai.azure.com|api-key"
-    endpoint = parts[0].replace(/\/$/, '') + '/openai/deployments/' + (model || 'gpt-4o') + '/chat/completions?api-version=2025-01-01-preview';
+    endpoint = parts[0].replace(/\/$/, '') + '/openai/deployments/' + encodeURIComponent(model || 'gpt-4o') + '/chat/completions?api-version=2025-01-01-preview';
     key = parts[1];
   } else {
-    // Standard OpenAI format: just an API key
     endpoint = 'https://api.openai.com/v1/chat/completions';
     key = apiKey;
   }
@@ -38,7 +33,7 @@ async function callAzureOpenAI(apiKey, model, systemPrompt, userMessage) {
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userMessage }
       ],
-      max_tokens: 800,
+      max_tokens: maxTokens || 800,
       temperature: 0.3
     }),
     signal: AbortSignal.timeout(30000)
@@ -46,25 +41,25 @@ async function callAzureOpenAI(apiKey, model, systemPrompt, userMessage) {
 
   if (!res.ok) {
     const err = await res.text().catch(() => 'Unknown error');
-    throw new Error(`AI provider error (${res.status}): ${err.slice(0, 200)}`);
+    throw new Error(`Azure/OpenAI error (${res.status}): ${err.slice(0, 300)}`);
   }
 
   const data = await res.json();
   return data.choices?.[0]?.message?.content || 'No response generated.';
 }
 
-async function callGemini(apiKey, model, systemPrompt, userMessage) {
-  const modelName = model || 'gemini-2.5-flash';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+async function callGemini(apiKey, model, systemPrompt, userMessage, maxTokens) {
+  const modelName = encodeURIComponent(model || 'gemini-2.0-flash');
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
 
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       system_instruction: { parts: [{ text: systemPrompt }] },
       contents: [{ parts: [{ text: userMessage }] }],
       generationConfig: {
-        maxOutputTokens: 800,
+        maxOutputTokens: maxTokens || 800,
         temperature: 0.3
       }
     }),
@@ -73,11 +68,24 @@ async function callGemini(apiKey, model, systemPrompt, userMessage) {
 
   if (!res.ok) {
     const err = await res.text().catch(() => 'Unknown error');
-    throw new Error(`AI provider error (${res.status}): ${err.slice(0, 200)}`);
+    throw new Error(`Gemini error (${res.status}): ${err.slice(0, 300)}`);
   }
 
   const data = await res.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text || 'No response generated.';
+
+  // Gemini 2.x models may include "thinking" parts — skip them
+  const parts = data.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts)) {
+    for (let i = parts.length - 1; i >= 0; i--) {
+      if (parts[i].text && !parts[i].thought) return parts[i].text;
+    }
+    // Fallback: return last text part regardless
+    for (let i = parts.length - 1; i >= 0; i--) {
+      if (parts[i].text) return parts[i].text;
+    }
+  }
+
+  return 'No response generated.';
 }
 
 const PROVIDERS = {
@@ -109,7 +117,8 @@ async function buildOrgDataContext(orgId) {
         location: { select: { name: true } },
         supervisor: { select: { name: true } },
         workers: { select: { name: true } }
-      }
+      },
+      take: 200
     }),
     prisma.cleaningRecord.groupBy({
       by: ['shift'],
@@ -122,9 +131,10 @@ async function buildOrgDataContext(orgId) {
       take: 10,
       orderBy: { createdAt: 'desc' }
     }),
-    prisma.attendance.findMany({
+    prisma.attendance.groupBy({
+      by: ['status'],
       where: { orgId, date: { gte: weekAgo } },
-      select: { status: true, date: true },
+      _count: true
     })
   ]);
 
@@ -138,12 +148,14 @@ async function buildOrgDataContext(orgId) {
   todayRecords.forEach(r => { shiftBreakdown[r.shift] = (shiftBreakdown[r.shift] || 0) + 1; });
 
   const weeklyByShift = {};
-  weekRecords.forEach(r => { weeklyByShift[r.shift] = r._count; });
+  weekRecords.forEach(r => { weeklyByShift[r.shift] = typeof r._count === 'number' ? r._count : r._count?._all || 0; });
 
-  // Attendance summary
-  const presentDays = recentAttendance.filter(a => a.status === 'PRESENT').length;
-  const absentDays = recentAttendance.filter(a => a.status === 'ABSENT').length;
-  const totalAttendanceEntries = recentAttendance.length;
+  // Attendance summary (from groupBy)
+  const attendanceMap = {};
+  recentAttendance.forEach(a => { attendanceMap[a.status] = typeof a._count === 'number' ? a._count : a._count?._all || 0; });
+  const presentDays = attendanceMap['PRESENT'] || 0;
+  const absentDays = attendanceMap['ABSENT'] || 0;
+  const totalAttendanceEntries = Object.values(attendanceMap).reduce((s, v) => s + v, 0);
 
   return `
 ORGANIZATION: ${org?.name || 'Unknown'} (${org?.type || 'General'})
@@ -232,6 +244,12 @@ const AI_RATE_WINDOW = 60000; // 1 minute
 
 function checkAiRateLimit(userId) {
   const now = Date.now();
+  // Safety cap: prevent unbounded growth
+  if (_aiRateMap.size > 10000) {
+    for (const [key, val] of _aiRateMap) {
+      if (now >= val.resetAt) _aiRateMap.delete(key);
+    }
+  }
   const entry = _aiRateMap.get(userId);
   if (!entry || now >= entry.resetAt) {
     _aiRateMap.set(userId, { count: 1, resetAt: now + AI_RATE_WINDOW });
@@ -248,7 +266,7 @@ setInterval(() => {
   for (const [key, val] of _aiRateMap) {
     if (now >= val.resetAt) _aiRateMap.delete(key);
   }
-}, 300000);
+}, 300000).unref();
 
 // ── Routes ──
 
@@ -282,8 +300,12 @@ async function aiRoutes(fastify, opts) {
       return { suggestions: [] };
     }
 
-    const context = await buildOrgDataContext(request.user.orgId);
-    return { suggestions: generateSuggestions(context) };
+    try {
+      const context = await buildOrgDataContext(request.user.orgId);
+      return { suggestions: generateSuggestions(context) };
+    } catch {
+      return { suggestions: [] };
+    }
   });
 
   // Chat endpoint
@@ -328,25 +350,101 @@ async function aiRoutes(fastify, opts) {
     // Decrypt the API key
     const apiKey = decryptField(org.aiApiKey);
     if (!apiKey) {
+      fastify.log.warn({ orgId: request.user.orgId }, 'AI key decryption failed');
       return reply.code(500).send({
-        error: 'AI configuration error. Please contact your administrator.',
+        error: 'AI configuration error. Please ask your administrator to re-save the API key.',
         code: 'AI_KEY_ERROR'
       });
     }
 
     // Build context and call provider
-    const orgDataContext = await buildOrgDataContext(request.user.orgId);
-    const systemPrompt = buildSystemPrompt(orgDataContext);
+    let orgDataContext, systemPrompt;
+    try {
+      orgDataContext = await buildOrgDataContext(request.user.orgId);
+      systemPrompt = buildSystemPrompt(orgDataContext);
+    } catch (ctxErr) {
+      fastify.log.error({ err: ctxErr, orgId: request.user.orgId }, 'AI context build failed');
+      return reply.code(500).send({
+        error: 'Failed to gather organization data. Please try again.',
+        code: 'AI_CONTEXT_ERROR'
+      });
+    }
 
     try {
       const response = await providerFn(apiKey, org.aiModel, systemPrompt, message);
       return { response, provider: org.aiProvider };
     } catch (err) {
-      fastify.log.error({ err, orgId: request.user.orgId }, 'AI chat error');
-      return reply.code(502).send({
-        error: 'AI service temporarily unavailable. Please try again in a moment.',
+      fastify.log.error({ err: err.message, orgId: request.user.orgId, provider: org.aiProvider }, 'AI chat error');
+      const status = err.message?.includes('timeout') ? 504 : 502;
+      return reply.code(status).send({
+        error: status === 504
+          ? 'AI took too long to respond. Please try a simpler question.'
+          : 'AI service temporarily unavailable. Please try again in a moment.',
         code: 'AI_PROVIDER_ERROR'
       });
+    }
+  });
+
+  // ── Pre-built AI Analysis ──
+  fastify.post('/ai/analyze', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const schema = z.object({
+      type: z.enum([
+        'daily-summary', 'best-performers', 'underperformers',
+        'shift-analysis', 'attendance-insights', 'recommendations',
+        'ticket-analysis', 'weekly-report'
+      ])
+    });
+
+    const { type } = schema.parse(request.body);
+
+    if (!checkAiRateLimit(request.user.id)) {
+      return reply.code(429).send({ error: 'Too many requests. Please wait a moment.', code: 'AI_RATE_LIMIT' });
+    }
+
+    const org = await prisma.organization.findUnique({
+      where: { id: request.user.orgId },
+      select: { aiEnabled: true, aiProvider: true, aiModel: true, aiApiKey: true }
+    });
+
+    if (!org?.aiEnabled || !org?.aiProvider || !org?.aiApiKey) {
+      return reply.code(400).send({ error: 'AI not configured', code: 'AI_NOT_CONFIGURED' });
+    }
+
+    const providerFn = PROVIDERS[org.aiProvider];
+    if (!providerFn) return reply.code(400).send({ error: 'Invalid provider', code: 'AI_INVALID_PROVIDER' });
+
+    const apiKey = decryptField(org.aiApiKey);
+    if (!apiKey) return reply.code(500).send({ error: 'AI key error', code: 'AI_KEY_ERROR' });
+
+    let orgDataContext;
+    try {
+      orgDataContext = await buildOrgDataContext(request.user.orgId);
+    } catch (ctxErr) {
+      fastify.log.error({ err: ctxErr, orgId: request.user.orgId }, 'AI analyze context error');
+      return reply.code(500).send({ error: 'Failed to gather data', code: 'AI_CONTEXT_ERROR' });
+    }
+
+    const PROMPTS = {
+      'daily-summary': `Provide a comprehensive daily operations summary. Include: overall completion rate, which shifts are performing well, any concerning patterns, and 2-3 actionable items for today. Format with clear headings and bullet points.\n\nDATA:\n${orgDataContext}`,
+      'best-performers': `Identify the best performing supervisors and workers. Look at: who has the most cleaned rooms, who is consistently on time (no late submissions), who covers the most shifts. Rank top performers with specific data points. If not enough data, say so.\n\nDATA:\n${orgDataContext}`,
+      'underperformers': `Identify areas needing improvement. Look at: supervisors with late submissions, shifts with low completion, locations frequently pending, attendance issues. Be constructive — suggest specific improvements. If data is limited, acknowledge it.\n\nDATA:\n${orgDataContext}`,
+      'shift-analysis': `Analyze shift performance in detail. Compare Morning, Afternoon, Night, and General shifts. Which have best completion rates? Which have most late submissions? Are there coverage gaps? Provide specific scheduling recommendations.\n\nDATA:\n${orgDataContext}`,
+      'attendance-insights': `Analyze workforce attendance patterns. Overall attendance rate? Concerning absence patterns? How does attendance correlate with cleaning completion? Suggest improvements if needed.\n\nDATA:\n${orgDataContext}`,
+      'recommendations': `Provide 5-7 actionable operational recommendations to improve housekeeping efficiency. Consider: slot optimization, workforce allocation, reducing late submissions, improving completion rates, ticket management. Prioritize by impact (high/medium/low).\n\nDATA:\n${orgDataContext}`,
+      'ticket-analysis': `Analyze open tickets and recent issues. Most common issue types? Which locations have most tickets? Recurring patterns? Suggest preventive measures.\n\nDATA:\n${orgDataContext}`,
+      'weekly-report': `Generate a professional weekly operations report. Include: executive summary, key metrics (completion rate, attendance, tickets), trend analysis, top performers, areas of concern, and next week priorities. Format like a management report.\n\nDATA:\n${orgDataContext}`
+    };
+
+    const systemPrompt = `You are a senior operations analyst for Kodspot, a housekeeping management platform. Provide professional, data-driven insights. Be specific with numbers from the data. Use clear formatting with headings (use **bold**), bullet points, and highlight key metrics. Never make up data — if information is insufficient, say so.`;
+
+    try {
+      const response = await providerFn(apiKey, org.aiModel, systemPrompt, PROMPTS[type], 1500);
+      return { response, type, provider: org.aiProvider };
+    } catch (err) {
+      fastify.log.error({ err: err.message, orgId: request.user.orgId }, 'AI analyze error');
+      return reply.code(502).send({ error: 'AI service temporarily unavailable.', code: 'AI_PROVIDER_ERROR' });
     }
   });
 }

@@ -208,7 +208,6 @@ button { font-family: var(--font); }
 }
 .user-menu-name { font-size: .82rem; font-weight: 500; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-menu-chevron { opacity: .6; transition: transform .2s; flex-shrink: 0; }
-.user-menu-dropdown.open ~ .user-menu-trigger .user-menu-chevron,
 .user-menu-wrap:has(.user-menu-dropdown.open) .user-menu-chevron { transform: rotate(180deg); }
 
 .user-menu-dropdown {
@@ -1296,6 +1295,9 @@ tr:hover td { background: rgba(14,165,164,.02); }
   .modal { padding: var(--sp-md); border-radius: var(--radius-lg); max-height: calc(100dvh - 1rem); }
   .modal-title { font-size: 1.05rem; }
   .modal-overlay { padding: var(--sp-sm); }
+  .profile-header { margin: calc(-1 * var(--sp-md)) calc(-1 * var(--sp-md)) 0; padding: 1rem .75rem .75rem; }
+  .profile-avatar { width: 52px; height: 52px; font-size: 1.1rem; }
+  .profile-name { font-size: .95rem; }
   .form-row { grid-template-columns: 1fr; }
   .toolbar-title { font-size: 1rem; }
   .toast-wrap { right: var(--sp-sm); max-width: calc(100% - 1rem); }

@@ -250,6 +250,27 @@ window.App = (function () {
     { page: 'admin-audit-logs', label: 'Audit Logs' }
   ];
 
+  // AI nav item — injected dynamically when AI is enabled for org
+  function _maybeAddAiNav(activePage) {
+    apiFetch('/ai/status').then(function(res) {
+      if (!res || !res.ok) return;
+      return res.json();
+    }).then(function(data) {
+      if (!data || !data.enabled) return;
+      var navEl = $('topbar-nav');
+      if (!navEl || navEl.querySelector('[data-ai-nav]')) return;
+      // Insert before Audit Logs
+      var auditLink = navEl.querySelector('a[href*="admin-audit-logs"]');
+      var a = document.createElement('a');
+      a.href = orgPath('admin-ai');
+      a.textContent = 'AI Assistant';
+      if (activePage === 'admin-ai') a.className = 'active';
+      a.setAttribute('data-ai-nav', '1');
+      if (auditLink) navEl.insertBefore(a, auditLink);
+      else navEl.appendChild(a);
+    }).catch(function() { /* AI disabled or error — skip */ });
+  }
+
   function initAdmin(activePage) {
     if (!getToken()) { location.href = orgPath('admin-login'); return false; }
     var user = getUser();
@@ -295,6 +316,10 @@ window.App = (function () {
 
     // Mobile nav toggle
     _setupMobileNav();
+
+    // Check AI status and add nav item if enabled
+    _maybeAddAiNav(activePage);
+
     return true;
   }
 
@@ -374,7 +399,7 @@ window.App = (function () {
     // Insert before notification bell (if present) or at the end
     var bellWrap = topRight.querySelector('.notif-bell-wrap');
     if (bellWrap) {
-      topRight.appendChild(wrap);
+      topRight.insertBefore(wrap, bellWrap);
     } else {
       topRight.appendChild(wrap);
     }

@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Dashboard — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=8">
+<link rel="stylesheet" href="/css/design-system.css?v=9">
 <style>
 /* ── Dashboard KPI Cards ── */
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.75rem;margin-bottom:1.25rem}
@@ -1137,26 +1137,35 @@ function toggleAiChat() {
 }
 
 async function loadAiSuggestions() {
-  var res = await App.apiFetch('/ai/suggestions');
-  if (!res || !res.ok) return;
-  var data = await res.json();
-  if (!data.suggestions || !data.suggestions.length) return;
-  var html = data.suggestions.map(function(s) {
-    return '<button class="ai-chip" onclick="askAi(\'' + s.text.replace(/'/g, "\\'") + '\')">' + s.icon + ' ' + esc(s.text) + '</button>';
+  try {
+    var res = await App.apiFetch('/ai/suggestions');
+    if (!res || !res.ok) return;
+    var data = await res.json();
+    if (!data.suggestions || !data.suggestions.length) return;
+    var html = data.suggestions.map(function(s) {
+      return '<button class="ai-chip" data-q="' + esc(s.text) + '">' + esc(s.icon) + ' ' + esc(s.text) + '</button>';
   }).join('');
   $('aiSuggestions').innerHTML = html;
+  $('aiSuggestions').querySelectorAll('.ai-chip').forEach(function(btn) {
+    btn.addEventListener('click', function() { askAi(this.dataset.q); });
+  });
+  } catch(e) { /* non-critical */ }
 }
 
 function addAiMessage(type, text) {
   var el = document.createElement('div');
   el.className = 'ai-msg ai-msg-' + type;
-  // Simple markdown: **bold**, *italic*, bullet points
-  var html = esc(text)
-    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-    .replace(/\*(.+?)\*/g, '<i>$1</i>')
-    .replace(/\n- /g, '\n• ')
-    .replace(/\n/g, '<br>');
-  el.innerHTML = html;
+  if (type === 'user' || type === 'error') {
+    el.textContent = text;
+  } else {
+    // Simple markdown: **bold**, *italic*, bullet points
+    var html = esc(text)
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/\*(\S[^*]*?\S|\S)\*/g, '<i>$1</i>')
+      .replace(/\n- /g, '\n• ')
+      .replace(/\n/g, '<br>');
+    el.innerHTML = html;
+  }
   $('aiMessages').appendChild(el);
   $('aiMessages').scrollTop = $('aiMessages').scrollHeight;
   return el;
@@ -1176,8 +1185,10 @@ function removeAiTyping() {
   if (el) el.remove();
 }
 
+var _aiChatBusy = false;
 async function askAi(text) {
-  if (!text || !text.trim()) return;
+  if (_aiChatBusy || !text || !text.trim()) return;
+  _aiChatBusy = true;
   var msg = text.trim();
   $('aiInput').value = '';
   $('aiSuggestions').innerHTML = '';
@@ -1215,6 +1226,8 @@ async function askAi(text) {
     removeAiTyping();
     $('aiSend').disabled = false;
     addAiMessage('error', 'Network error. Please check your connection.');
+  } finally {
+    _aiChatBusy = false;
   }
 }
 

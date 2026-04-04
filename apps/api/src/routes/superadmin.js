@@ -708,12 +708,25 @@ async function superadminRoutes(fastify, opts) {
       hasApiKey: !!org.aiApiKey
     };
 
-    // For Azure, return the endpoint (non-secret) so UI can pre-fill it
-    if (org.aiProvider === 'azure-openai' && org.aiApiKey) {
+    // Return masked key hints so admin can see which key is configured
+    if (org.aiApiKey) {
       try {
         const decrypted = decryptField(org.aiApiKey);
-        const parts = decrypted.split('|');
-        if (parts.length === 2) result.azureEndpoint = parts[0];
+        if (decrypted) {
+          if (org.aiProvider === 'azure-openai') {
+            const parts = decrypted.split('|');
+            if (parts.length === 2) {
+              result.azureEndpoint = parts[0];
+              result.maskedKey = parts[1].length > 8
+                ? parts[1].slice(0, 4) + '••••••••' + parts[1].slice(-4)
+                : '••••••••••••';
+            }
+          } else if (org.aiProvider === 'gemini') {
+            result.maskedKey = decrypted.length > 8
+              ? decrypted.slice(0, 4) + '••••••••' + decrypted.slice(-4)
+              : '••••••••••••';
+          }
+        }
       } catch { /* ignore decryption errors */ }
     }
 

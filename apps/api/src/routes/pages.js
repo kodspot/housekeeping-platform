@@ -9,7 +9,7 @@ const VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints'];
 const MODULE_PAGES = [
   'admin-login', 'admin-dashboard', 'admin-analytics', 'admin-locations',
   'admin-workers', 'admin-supervisors', 'admin-cleaning', 'admin-tickets',
-  'admin-audit-logs', 'admin-qr-print', 'admin-attendance',
+  'admin-audit-logs', 'admin-qr-print', 'admin-attendance', 'admin-ai',
   'supervisor-login', 'supervisor-scan', 'supervisor-clean', 'supervisor-tickets',
   'supervisor-attendance'
 ];

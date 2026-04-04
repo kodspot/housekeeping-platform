@@ -172,8 +172,8 @@ async function authRoutes(fastify, opts) {
   // Get current user profile
   fastify.get('/auth/me', {
     preHandler: [authenticateJWT]
-  }, async (request) => {
-    return prisma.user.findUnique({
+  }, async (request, reply) => {
+    const user = await prisma.user.findUnique({
       where: { id: request.user.id },
       select: {
         id: true, name: true, email: true, phone: true, role: true, orgId: true,
@@ -181,6 +181,8 @@ async function authRoutes(fastify, opts) {
         org: { select: { id: true, name: true, type: true, slug: true, enabledModules: true } }
       }
     });
+    if (!user) return reply.code(404).send({ error: 'User not found' });
+    return user;
   });
 
   // Change own password

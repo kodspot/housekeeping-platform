@@ -6,9 +6,14 @@ const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
 const TAG_LENGTH = 16;
 
+let _warnedNoKey = false;
+
 function getKey() {
   const hex = process.env.DATA_ENCRYPTION_KEY;
-  if (!hex || hex.length !== 64) return null;
+  if (!hex || hex.length !== 64) {
+    if (!_warnedNoKey) { console.warn('⚠ DATA_ENCRYPTION_KEY not set or invalid — encryption disabled'); _warnedNoKey = true; }
+    return null;
+  }
   return Buffer.from(hex, 'hex');
 }
 
@@ -50,9 +55,9 @@ function decryptField(ciphertext) {
 
     const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
     decipher.setAuthTag(tag);
-    return decipher.update(encrypted) + decipher.final('utf8');
+    return decipher.update(encrypted, undefined, 'utf8') + decipher.final('utf8');
   } catch {
-    return ciphertext; // decryption failed, return as-is (likely not encrypted)
+    return null; // decryption failed — return null so callers can detect failure
   }
 }
 
@@ -66,8 +71,8 @@ function encryptWorkerPII(data) {
 /** Decrypt sensitive worker fields in-place after database read */
 function decryptWorkerPII(worker) {
   if (!worker) return worker;
-  if (worker.aadharNo) worker.aadharNo = decryptField(worker.aadharNo);
-  if (worker.bloodGroup) worker.bloodGroup = decryptField(worker.bloodGroup);
+  if (worker.aadharNo) worker.aadharNo = decryptField(worker.aadharNo) || worker.aadharNo;
+  if (worker.bloodGroup) worker.bloodGroup = decryptField(worker.bloodGroup) || worker.bloodGroup;
   return worker;
 }
 

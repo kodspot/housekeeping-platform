@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Super Admin — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=8">
+<link rel="stylesheet" href="/css/design-system.css?v=9">
 <style>
 :root { --sa: #4338CA; --sa-hover: #3730A3; --sa-light: #EEF2FF; --sa-border: #C7D2FE; }
 .topbar-sa { background: var(--sa); }
@@ -1181,15 +1181,16 @@ async function openAiConfig(orgId, orgName) {
 
   if (cfg.aiProvider === 'azure-openai') {
     if (cfg.azureEndpoint) $('aiAzureEndpoint').value = cfg.azureEndpoint;
+    $('aiAzureEndpoint').dataset.original = cfg.azureEndpoint || '';
     $('aiAzureDeployment').value = cfg.aiModel || '';
     if (cfg.hasApiKey) {
-      $('aiAzureKey').placeholder = '••••••••  (key is set — leave blank to keep)';
+      $('aiAzureKey').placeholder = (cfg.maskedKey || '••••••••') + '  (key is set — leave blank to keep)';
       $('aiAzureKey').dataset.hasKey = '1';
     }
   } else if (cfg.aiProvider === 'gemini') {
     $('aiGeminiModel').value = cfg.aiModel || '';
     if (cfg.hasApiKey) {
-      $('aiGeminiKey').placeholder = '••••••••  (key is set — leave blank to keep)';
+      $('aiGeminiKey').placeholder = (cfg.maskedKey || '••••••••') + '  (key is set — leave blank to keep)';
       $('aiGeminiKey').dataset.hasKey = '1';
     }
   }
@@ -1225,6 +1226,12 @@ async function saveAiConfig() {
 
     if ($('aiEnabled').checked && !key && !$('aiAzureKey').dataset.hasKey) {
       App.showError('aiConfigError', 'Please enter an API key');
+      return;
+    }
+    // If endpoint changed from original, key must be re-entered to update the stored composite value
+    var origEndpoint = $('aiAzureEndpoint').dataset.original || '';
+    if ($('aiEnabled').checked && endpoint && endpoint !== origEndpoint && !key && $('aiAzureKey').dataset.hasKey) {
+      App.showError('aiConfigError', 'Endpoint changed — please re-enter the API key');
       return;
     }
   } else if (provider === 'gemini') {
