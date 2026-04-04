@@ -56,6 +56,23 @@ async function cleaningRoutes(fastify, opts) {
     return shift === getExpectedShiftFromConfig(configs);
   }
 
+  // Check if a shift's time window has already started (rejects future shifts)
+  function hasShiftStarted(shift, configs) {
+    if (shift === 'GENERAL') return true;
+    const c = configs[shift];
+    if (!c) return true;
+    const now = new Date();
+    const nowMins = timeInMinutes(now.getHours(), now.getMinutes());
+    const startMins = timeInMinutes(c.startHour, c.startMin);
+    const endMins = timeInMinutes(c.endHour, c.endMin);
+    if (endMins > startMins) {
+      return nowMins >= startMins;
+    } else {
+      // Overnight shift (e.g. 22:00-6:00)
+      return nowMins >= startMins || nowMins < endMins;
+    }
+  }
+
   // Submit cleaning record (Supervisor) — multipart form
   fastify.post('/cleaning-records', {
     preHandler: [requireRole('SUPERVISOR')]
@@ -104,6 +121,15 @@ async function cleaningRoutes(fastify, opts) {
     const validShifts = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
     if (!validShifts.includes(shift)) {
       return reply.code(400).send({ error: 'Invalid shift value' });
+    }
+
+    // Block future shifts: cannot submit cleaning for a shift that hasn't started yet
+    const shiftConfigs = await getShiftConfigs(orgId);
+    if (!hasShiftStarted(shift, shiftConfigs)) {
+      return reply.code(400).send({
+        error: 'Cannot submit cleaning for ' + shift + ' shift — it has not started yet.',
+        code: 'FUTURE_SHIFT'
+      });
     }
 
     // Duplicate submission guard (configurable per org)
@@ -176,7 +202,6 @@ async function cleaningRoutes(fastify, opts) {
     }
 
     // Shift validation: detect if submission is outside the shift window
-    const shiftConfigs = await getShiftConfigs(orgId);
     const expectedShift = getExpectedShiftFromConfig(shiftConfigs);
     const isLate = !isWithinShiftWindowConfig(shift, shiftConfigs);
 

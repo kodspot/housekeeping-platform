@@ -209,6 +209,23 @@ function getExpectedShift() {
   return 'GENERAL';
 }
 
+// Check if a shift's time window has already started (blocks future shift selection)
+function hasShiftStarted(shift) {
+  if (shift === 'GENERAL') return true;
+  var c = _shiftConfigs[shift];
+  if (!c) return true;
+  var now = new Date();
+  var nowMins = timeInMinutes(now.getHours(), now.getMinutes());
+  var startMins = timeInMinutes(c.startHour, c.startMin);
+  var endMins = timeInMinutes(c.endHour, c.endMin);
+  // For overnight shifts (e.g. NIGHT 22:00-6:00), started if nowMins >= start OR nowMins < end
+  if (endMins > startMins) {
+    return nowMins >= startMins;
+  } else {
+    return nowMins >= startMins || nowMins < endMins;
+  }
+}
+
 function checkShiftMismatch() {
   var selected = $('shift').value;
   var expected = getExpectedShift();
@@ -217,6 +234,13 @@ function checkShiftMismatch() {
   $('lateReasonWrap').style.display = isMismatch ? '' : 'none';
   if (isMismatch) {
     $('shiftWarningText').textContent = 'You selected ' + (shiftLabels[selected] || selected) + ' but the current time falls under ' + (shiftLabels[expected] || expected) + '. A reason is required.';
+  }
+  // Late/cross-shift: allow gallery photos; current shift: camera only
+  var photoInput = $('photoInput');
+  if (isMismatch) {
+    photoInput.removeAttribute('capture');
+  } else {
+    photoInput.setAttribute('capture', 'environment');
   }
 }
 
@@ -262,8 +286,9 @@ async function loadShiftConfig() {
     GENERAL: 'General'
   };
 
-  // Populate dropdown — if room has a schedule, only show those shifts; otherwise show all
-  var shiftsToShow = _roomShifts || ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
+  // Populate dropdown — only shifts that have started (no future shifts)
+  var allShifts = _roomShifts || ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
+  var shiftsToShow = allShifts.filter(function(s) { return hasShiftStarted(s); });
   var sel = $('shift');
   sel.innerHTML = '';
   for (var j = 0; j < shiftsToShow.length; j++) {
