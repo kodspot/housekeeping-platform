@@ -1158,12 +1158,19 @@ function addAiMessage(type, text) {
   if (type === 'user' || type === 'error') {
     el.textContent = text;
   } else {
-    // Simple markdown: **bold**, *italic*, bullet points
-    var html = esc(text)
-      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-      .replace(/\*(\S[^*]*?\S|\S)\*/g, '<i>$1</i>')
-      .replace(/\n- /g, '\n• ')
-      .replace(/\n/g, '<br>');
+    // Markdown: code blocks, inline code, headers, bold, italic, nested bullets
+    var html = esc(text);
+    html = html.replace(/```[\w]*\n([\s\S]*?)```/g, '<pre style="background:var(--bg-secondary);padding:.6rem;border-radius:6px;overflow-x:auto;font-size:.8rem;margin:.5rem 0"><code>$1</code></pre>');
+    html = html.replace(/`([^`]+)`/g, '<code style="background:var(--bg-secondary);padding:1px 4px;border-radius:3px;font-size:.85em">$1</code>');
+    html = html.replace(/^#### (.+)$/gm, '<h5 style="margin:.8rem 0 .3rem;font-size:.85rem;color:var(--primary)">$1</h5>');
+    html = html.replace(/^### (.+)$/gm, '<h4 style="margin:1rem 0 .4rem;font-size:.9rem;color:var(--primary)">$1</h4>');
+    html = html.replace(/^## (.+)$/gm, '<h3 style="margin:1rem 0 .5rem;font-size:.95rem">$1</h3>');
+    html = html.replace(/^# (.+)$/gm, '<h3 style="margin:1rem 0 .5rem;font-size:1rem;font-weight:700">$1</h3>');
+    html = html.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    html = html.replace(/\*(\S[^*]*?\S|\S)\*/g, '<i>$1</i>');
+    html = html.replace(/\n {2,}- /g, '\n&nbsp;&nbsp;&nbsp;&nbsp;◦ ');
+    html = html.replace(/\n- /g, '\n• ');
+    html = html.replace(/\n/g, '<br>');
     el.innerHTML = html;
   }
   $('aiMessages').appendChild(el);

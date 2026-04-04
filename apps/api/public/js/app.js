@@ -144,15 +144,19 @@ window.App = (function () {
 
   function _wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-  // JSON convenience
+  // JSON convenience — checks Content-Type before parsing
   async function apiFetchJson(path, opts) {
     var res = await apiFetch(path, opts);
     if (!res) return null;
+    var ct = (res.headers.get('content-type') || '');
+    if (!ct.includes('application/json')) return null;
     return res.json();
   }
   async function supFetchJson(path, opts) {
     var res = await supFetch(path, opts);
     if (!res) return null;
+    var ct = (res.headers.get('content-type') || '');
+    if (!ct.includes('application/json')) return null;
     return res.json();
   }
 

@@ -33,10 +33,10 @@ async function callAzureOpenAI(apiKey, model, systemPrompt, userMessage, maxToke
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userMessage }
       ],
-      max_tokens: maxTokens || 800,
+      max_tokens: maxTokens || 2048,
       temperature: 0.3
     }),
-    signal: AbortSignal.timeout(30000)
+    signal: AbortSignal.timeout(45000)
   });
 
   if (!res.ok) {
@@ -59,11 +59,11 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, maxTokens) {
       system_instruction: { parts: [{ text: systemPrompt }] },
       contents: [{ parts: [{ text: userMessage }] }],
       generationConfig: {
-        maxOutputTokens: maxTokens || 800,
+        maxOutputTokens: maxTokens || 2048,
         temperature: 0.3
       }
     }),
-    signal: AbortSignal.timeout(30000)
+    signal: AbortSignal.timeout(45000)
   });
 
   if (!res.ok) {
@@ -73,16 +73,14 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, maxTokens) {
 
   const data = await res.json();
 
-  // Gemini 2.x models may include "thinking" parts — skip them
+  // Gemini 2.x models may include "thinking" parts — filter them out
   const parts = data.candidates?.[0]?.content?.parts;
   if (Array.isArray(parts)) {
-    for (let i = parts.length - 1; i >= 0; i--) {
-      if (parts[i].text && !parts[i].thought) return parts[i].text;
-    }
+    const textParts = parts.filter(p => p.text && !p.thought).map(p => p.text);
+    if (textParts.length) return textParts.join('\n');
     // Fallback: return last text part regardless
-    for (let i = parts.length - 1; i >= 0; i--) {
-      if (parts[i].text) return parts[i].text;
-    }
+    const anyText = parts.filter(p => p.text).map(p => p.text);
+    if (anyText.length) return anyText[anyText.length - 1];
   }
 
   return 'No response generated.';
@@ -157,7 +155,7 @@ async function buildOrgDataContext(orgId) {
   const absentDays = attendanceMap['ABSENT'] || 0;
   const totalAttendanceEntries = Object.values(attendanceMap).reduce((s, v) => s + v, 0);
 
-  return `
+  const context = `
 ORGANIZATION: ${org?.name || 'Unknown'} (${org?.type || 'General'})
 
 TODAY'S STATUS (${now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}):
@@ -183,6 +181,12 @@ ${openTickets.length > 0 ? openTickets.map(t => `- ${t.title} at ${t.location?.n
 ATTENDANCE (last 7 days):
 - Total entries: ${totalAttendanceEntries}, Present: ${presentDays}, Absent: ${absentDays}
 `.trim();
+
+  // Safety: trim payload if too large (prevent excessive token usage)
+  if (context.length > 100000) {
+    return context.slice(0, 100000) + '\n\n[Data truncated due to size]';
+  }
+  return context;
 }
 
 // ── System Prompt ──
@@ -370,8 +374,12 @@ async function aiRoutes(fastify, opts) {
       });
     }
 
+    // Inject current date/time so AI knows "today"
+    const now = new Date();
+    const dateTag = `[Today: ${now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}, Current time: ${now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}]\n\n`;
+
     try {
-      const response = await providerFn(apiKey, org.aiModel, systemPrompt, message);
+      const response = await providerFn(apiKey, org.aiModel, systemPrompt, dateTag + message);
       return { response, provider: org.aiProvider };
     } catch (err) {
       fastify.log.error({ err: err.message, orgId: request.user.orgId, provider: org.aiProvider }, 'AI chat error');
@@ -440,7 +448,7 @@ async function aiRoutes(fastify, opts) {
     const systemPrompt = `You are a senior operations analyst for Kodspot, a housekeeping management platform. Provide professional, data-driven insights. Be specific with numbers from the data. Use clear formatting with headings (use **bold**), bullet points, and highlight key metrics. Never make up data — if information is insufficient, say so.`;
 
     try {
-      const response = await providerFn(apiKey, org.aiModel, systemPrompt, PROMPTS[type], 1500);
+      const response = await providerFn(apiKey, org.aiModel, systemPrompt, PROMPTS[type], 4096);
       return { response, type, provider: org.aiProvider };
     } catch (err) {
       fastify.log.error({ err: err.message, orgId: request.user.orgId }, 'AI analyze error');

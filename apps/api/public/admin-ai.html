@@ -214,6 +214,7 @@
     <div class="ai-chat-header">
       <span class="ai-chat-header-icon">🤖</span>
       <span class="ai-chat-header-title">Chat with AI</span>
+      <button id="clearChatBtn" style="margin-left:auto;background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:.75rem;padding:2px 6px;border-radius:4px;display:none" title="Clear chat history">Clear</button>
     </div>
     <div class="ai-chat-messages" id="chatMessages"></div>
     <div class="ai-chat-suggestions" id="chatSuggestions"></div>
@@ -233,6 +234,19 @@ if (!App.initAdmin('admin-ai')) throw '';
 
 var _insightBusy = false;
 var _chatBusy = false;
+
+// ── Chat History (localStorage) ──
+var _chatStorageKey = 'kodspot_ai_chat_' + (App.getOrgSlug() || 'default');
+var _chatHistory = [];
+var _maxChatHistory = 50; // keep last 50 messages
+
+function _saveChatHistory() {
+  try { localStorage.setItem(_chatStorageKey, JSON.stringify(_chatHistory.slice(-_maxChatHistory))); } catch(e) { /* quota */ }
+}
+
+function _loadChatHistory() {
+  try { return JSON.parse(localStorage.getItem(_chatStorageKey) || '[]'); } catch(e) { return []; }
+}
 
 // ── Provider Info ──
 (async function() {
@@ -256,8 +270,14 @@ var _chatBusy = false;
     var pName = s.provider === 'azure-openai' ? 'Azure OpenAI' : s.provider === 'gemini' ? 'Google Gemini' : s.provider;
     $('providerName').textContent = pName + (s.model ? ' · ' + s.model : '');
     container.style.opacity = '1';
+    // Restore chat history or show welcome message
+    _chatHistory = _loadChatHistory();
+    if (_chatHistory.length > 0) {
+      _chatHistory.forEach(function(m) { addChatMessage(m.type, m.text, true); });
+    } else {
+      addChatMessage('bot', "Hi! I'm your operations assistant. Use the insight cards above for quick analysis, or ask me anything about your housekeeping data. 👋");
+    }
     loadChatSuggestions();
-    addChatMessage('bot', "Hi! I'm your operations assistant. Use the insight cards above for quick analysis, or ask me anything about your housekeeping data. 👋");
   } catch(e) {
     container.style.opacity = '1';
   }
@@ -326,15 +346,26 @@ async function runInsight(type, card) {
 
 function formatAiResponse(text) {
   if (!text) return '<p>No response.</p>';
-  return esc(text)
-    .replace(/^### (.+)$/gm, '<h4 style="margin:1rem 0 .4rem;font-size:.9rem;color:var(--primary)">$1</h4>')
-    .replace(/^## (.+)$/gm, '<h3 style="margin:1rem 0 .5rem;font-size:.95rem">$1</h3>')
-    .replace(/^# (.+)$/gm, '<h3 style="margin:1rem 0 .5rem;font-size:1rem;font-weight:700">$1</h3>')
-    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-    .replace(/\*(\S[^*]*?\S|\S)\*/g, '<i>$1</i>')
-    .replace(/\n- /g, '\n• ')
-    .replace(/\n(\d+)\. /g, '\n$1. ')
-    .replace(/\n/g, '<br>');
+  var html = esc(text);
+  // Code blocks (``` ... ```)
+  html = html.replace(/```[\w]*\n([\s\S]*?)```/g, '<pre style="background:var(--bg-secondary);padding:.6rem;border-radius:6px;overflow-x:auto;font-size:.8rem;margin:.5rem 0"><code>$1</code></pre>');
+  // Inline code (`...`)
+  html = html.replace(/`([^`]+)`/g, '<code style="background:var(--bg-secondary);padding:1px 4px;border-radius:3px;font-size:.85em">$1</code>');
+  // Headers (#### → h5, ### → h4, ## → h3, # → h3 bold)
+  html = html.replace(/^#### (.+)$/gm, '<h5 style="margin:.8rem 0 .3rem;font-size:.85rem;color:var(--primary)">$1</h5>');
+  html = html.replace(/^### (.+)$/gm, '<h4 style="margin:1rem 0 .4rem;font-size:.9rem;color:var(--primary)">$1</h4>');
+  html = html.replace(/^## (.+)$/gm, '<h3 style="margin:1rem 0 .5rem;font-size:.95rem">$1</h3>');
+  html = html.replace(/^# (.+)$/gm, '<h3 style="margin:1rem 0 .5rem;font-size:1rem;font-weight:700">$1</h3>');
+  // Bold & italic
+  html = html.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  html = html.replace(/\*(\S[^*]*?\S|\S)\*/g, '<i>$1</i>');
+  // Nested bullets (  - or    -)
+  html = html.replace(/\n {2,}- /g, '\n&nbsp;&nbsp;&nbsp;&nbsp;◦ ');
+  // Top-level bullets
+  html = html.replace(/\n- /g, '\n• ');
+  html = html.replace(/\n(\d+)\. /g, '\n$1. ');
+  html = html.replace(/\n/g, '<br>');
+  return html;
 }
 
 function closeResult() {
@@ -368,7 +399,7 @@ async function loadChatSuggestions() {
   } catch(e) { /* non-critical */ }
 }
 
-function addChatMessage(type, text) {
+function addChatMessage(type, text, skipSave) {
   var el = document.createElement('div');
   el.className = 'ai-chat-msg ai-chat-msg-' + type;
   if (type === 'user') {
@@ -380,6 +411,11 @@ function addChatMessage(type, text) {
   }
   $('chatMessages').appendChild(el);
   $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+  // Persist (skip for welcome message restore and errors)
+  if (!skipSave && type !== 'error') {
+    _chatHistory.push({ type: type, text: text, ts: Date.now() });
+    _saveChatHistory();
+  }
   return el;
 }
 
@@ -427,6 +463,7 @@ async function sendChat(text) {
     var data = await res.json();
     addChatMessage('bot', data.response);
     loadChatSuggestions();
+    $('clearChatBtn').style.display = '';
   } catch (err) {
     removeChatTyping();
     $('chatSend').disabled = false;
@@ -448,6 +485,17 @@ $('chatInput').addEventListener('input', function() {
   this.style.height = 'auto';
   this.style.height = Math.min(this.scrollHeight, 80) + 'px';
 });
+
+// Clear chat history
+$('clearChatBtn').addEventListener('click', function() {
+  _chatHistory = [];
+  _saveChatHistory();
+  $('chatMessages').innerHTML = '';
+  addChatMessage('bot', "Hi! I'm your operations assistant. Use the insight cards above for quick analysis, or ask me anything about your housekeeping data. 👋");
+  this.style.display = 'none';
+});
+// Show clear button if there's history
+if (_chatHistory.length > 1) $('clearChatBtn').style.display = '';
 </script>
 </body>
 </html>
