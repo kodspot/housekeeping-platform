@@ -26,7 +26,8 @@ async function superadminRoutes(fastify, opts) {
       orderBy: { createdAt: 'desc' },
       select: {
         id: true, name: true, slug: true, type: true, address: true, phone: true, email: true,
-        logoUrl: true, status: true, enabledModules: true, createdAt: true, updatedAt: true,
+        logoUrl: true, status: true, enabledModules: true, aiEnabled: true, aiProvider: true, aiModel: true,
+        createdAt: true, updatedAt: true,
         _count: { select: { users: true, workers: true, locations: true } }
       }
     });

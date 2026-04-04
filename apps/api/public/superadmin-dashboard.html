@@ -213,9 +213,9 @@
     </div>
     <div class="table-wrap">
       <table class="sa-table"><thead><tr>
-        <th>Name</th><th>Type</th><th class="hide-mobile">Modules</th><th class="hide-mobile">Phone</th><th>Status</th>
+        <th>Name</th><th>Type</th><th class="hide-mobile">Modules</th><th class="hide-mobile">AI</th><th class="hide-mobile">Phone</th><th>Status</th>
         <th class="hide-mobile">Users</th><th class="hide-mobile">Workers</th><th>Actions</th>
-      </tr></thead><tbody id="orgBody"><tr><td colspan="8" class="loading-center">Loading…</td></tr></tbody></table>
+      </tr></thead><tbody id="orgBody"><tr><td colspan="9" class="loading-center">Loading…</td></tr></tbody></table>
     </div>
   </div>
 
@@ -611,17 +611,25 @@ async function loadOrgs() {
   allOrgs = orgs;
   populateOrgSelects();
   if (!orgs.length) {
-    $('orgBody').innerHTML = '<tr><td colspan="8"><div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".5"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/><path d="M9 18v.01"/></svg></div>No organizations found</div></td></tr>';
+    $('orgBody').innerHTML = '<tr><td colspan="9"><div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".5"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/><path d="M9 18v.01"/></svg></div>No organizations found</div></td></tr>';
     return;
   }
   $('orgBody').innerHTML = orgs.map(function(o) {
     var sCls = o.status === 'ACTIVE' ? 'status-active' : o.status === 'SUSPENDED' ? 'status-suspended' : 'status-deleted';
     var MOD_LABELS = { hk: '🧹', ele: '⚡', civil: '🏗️', asset: '📦', complaints: '📝' };
     var mods = (o.enabledModules || ['hk']).map(function(m) { return '<span title="' + m + '" style="font-size:.9rem">' + (MOD_LABELS[m] || m) + '</span>'; }).join(' ');
+    var aiLabel = '';
+    if (o.aiEnabled && o.aiProvider) {
+      var pName = o.aiProvider === 'azure-openai' ? 'Azure' : o.aiProvider === 'gemini' ? 'Gemini' : o.aiProvider;
+      aiLabel = '<span style="display:inline-flex;align-items:center;gap:3px;background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:10px;font-size:.7rem;font-weight:600;white-space:nowrap" title="' + esc(pName + (o.aiModel ? ' · ' + o.aiModel : '')) + '">🤖 ' + esc(pName) + (o.aiModel ? '<span style="color:#666;font-weight:400"> · ' + esc(o.aiModel) + '</span>' : '') + '</span>';
+    } else {
+      aiLabel = '<span style="color:var(--text-muted);font-size:.7rem">—</span>';
+    }
     return '<tr>' +
       '<td class="name-cell"><b>' + esc(o.name) + '</b></td>' +
       '<td>' + esc(o.type || '—') + '</td>' +
       '<td class="hide-mobile">' + mods + '</td>' +
+      '<td class="hide-mobile">' + aiLabel + '</td>' +
       '<td class="hide-mobile">' + esc(o.phone || '—') + '</td>' +
       '<td><span class="status-badge ' + sCls + '">' + o.status + '</span></td>' +
       '<td class="hide-mobile">' + ((o._count && o._count.users) || 0) + '</td>' +

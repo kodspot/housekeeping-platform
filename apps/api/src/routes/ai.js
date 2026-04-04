@@ -99,16 +99,18 @@ async function buildOrgDataContext(orgId) {
   const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
   const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 7);
 
-  // Run all queries in parallel
+  // Run all queries in parallel — each wrapped so one failure doesn't break all
+  const safe = (promise, fallback) => promise.catch(() => fallback);
+
   const [org, locationCount, workerCount, supervisorCount, todayRecords, weekRecords, openTickets, recentAttendance] = await Promise.all([
-    prisma.organization.findUnique({
+    safe(prisma.organization.findUnique({
       where: { id: orgId },
       select: { name: true, type: true }
-    }),
-    prisma.location.count({ where: { orgId, isActive: true } }),
-    prisma.worker.count({ where: { orgId, isActive: true } }),
-    prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }),
-    prisma.cleaningRecord.findMany({
+    }), null),
+    safe(prisma.location.count({ where: { orgId, isActive: true } }), 0),
+    safe(prisma.worker.count({ where: { orgId, isActive: true } }), 0),
+    safe(prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }), 0),
+    safe(prisma.cleaningRecord.findMany({
       where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } },
       select: {
         shift: true, isLate: true, status: true,
@@ -117,23 +119,23 @@ async function buildOrgDataContext(orgId) {
         workers: { select: { name: true } }
       },
       take: 200
-    }),
-    prisma.cleaningRecord.groupBy({
+    }), []),
+    safe(prisma.cleaningRecord.groupBy({
       by: ['shift'],
       where: { orgId, cleanedAt: { gte: weekAgo } },
       _count: true
-    }),
-    prisma.ticket.findMany({
+    }), []),
+    safe(prisma.ticket.findMany({
       where: { orgId, status: { in: ['OPEN', 'IN_PROGRESS'] } },
       select: { title: true, severity: true, status: true, location: { select: { name: true } } },
       take: 10,
       orderBy: { createdAt: 'desc' }
-    }),
-    prisma.attendance.groupBy({
+    }), []),
+    safe(prisma.attendance.groupBy({
       by: ['status'],
       where: { orgId, date: { gte: weekAgo } },
       _count: true
-    })
+    }), [])
   ]);
 
   // Compute summary stats
