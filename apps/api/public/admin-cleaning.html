@@ -179,6 +179,7 @@
       <option value="location">By Location</option>
     </select>
     <button class="btn btn-sm btn-ghost" onclick="clearFilters()" title="Clear all filters">Clear Filters</button>
+    <button class="btn btn-sm btn-outline" id="csvBtn" onclick="exportCSV()" title="Export CSV"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> CSV</button>
   </div>
 
   <div class="section">
@@ -289,6 +290,46 @@ function clearFilters() {
   $('filterTo').value = '';
   $('sortSelect').value = 'newest';
   loadRecords(1);
+}
+
+// ── Export CSV ──
+async function exportCSV() {
+  var params = [];
+  var loc = $('filterLocation').value; if (loc) params.push('locationId=' + loc);
+  var shift = $('filterShift').value; if (shift) params.push('shift=' + shift);
+  var status = $('filterStatus').value; if (status) params.push('status=' + status);
+  var late = $('filterLate').value; if (late) params.push('isLate=' + late);
+  var from = $('filterFrom').value; if (from) params.push('from=' + from);
+  var to = $('filterTo').value; if (to) params.push('to=' + to);
+  var url = '/cleaning-records/export' + (params.length ? '?' + params.join('&') : '');
+
+  var btn = $('csvBtn');
+  btn.disabled = true;
+  var origHTML = btn.innerHTML;
+  btn.innerHTML = 'Exporting…';
+
+  try {
+    var res = await App.apiFetch(url);
+    if (!res || !res.ok) {
+      var errData = null;
+      try { errData = await res.json(); } catch(e) {}
+      App.toast((errData && errData.error) || 'Failed to export CSV', 'error');
+      btn.disabled = false;
+      btn.innerHTML = origHTML;
+      return;
+    }
+    var blob = await res.blob();
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'cleaning-records' + (from ? '-' + from : '') + (to ? '-to-' + to : '') + '.csv';
+    a.click();
+    setTimeout(function() { URL.revokeObjectURL(a.href); }, 5000);
+  } catch (e) {
+    App.toast('Failed to export CSV', 'error');
+  }
+
+  btn.disabled = false;
+  btn.innerHTML = origHTML;
 }
 
 /* ── Load records ── */

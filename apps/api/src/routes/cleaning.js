@@ -332,6 +332,71 @@ async function cleaningRoutes(fastify, opts) {
     return record;
   });
 
+  // Export cleaning records as CSV (Admin only)
+  fastify.get('/cleaning-records/export', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { locationId, shift, from, to, status, isLate } = request.query;
+
+    const where = { orgId };
+    if (locationId) where.locationId = locationId;
+    if (shift) where.shift = shift;
+    if (status) where.status = status;
+    if (isLate === 'true') where.isLate = true;
+    if (from || to) {
+      where.cleanedAt = {};
+      if (from) where.cleanedAt.gte = new Date(from);
+      if (to) { const d = new Date(to); if (to.length === 10) d.setHours(23, 59, 59, 999); where.cleanedAt.lte = d; }
+    }
+
+    const records = await prisma.cleaningRecord.findMany({
+      where,
+      orderBy: { cleanedAt: 'desc' },
+      take: 5000, // Safety cap
+      include: {
+        location: { select: { name: true, type: true } },
+        supervisor: { select: { name: true } },
+        workers: { select: { name: true } }
+      }
+    });
+
+    // Build CSV
+    const esc = (v) => {
+      if (v == null) return '';
+      let s = String(v);
+      // Guard against CSV formula injection
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+
+    const header = 'Date,Time,Location,Type,Shift,Supervisor,Workers,Status,Late,Late Reason,Notes';
+    const rows = records.map(r => {
+      const d = new Date(r.cleanedAt);
+      return [
+        d.toLocaleDateString('en-IN'),
+        d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        esc(r.location?.name),
+        esc(r.location?.type),
+        r.shift,
+        esc(r.supervisor?.name),
+        esc(r.workers?.map(w => w.name).join('; ')),
+        r.status,
+        r.isLate ? 'Yes' : 'No',
+        esc(r.lateReason),
+        esc(r.notes)
+      ].join(',');
+    });
+
+    const csv = [header, ...rows].join('\n');
+    const filename = `cleaning-records-${new Date().toISOString().split('T')[0]}.csv`;
+
+    reply
+      .header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${filename}"`)
+      .send(csv);
+  });
+
   // Flag / unflag a cleaning record (Admin only)
   fastify.patch('/cleaning-records/:id/flag', {
     preHandler: [requireRole('ADMIN')]

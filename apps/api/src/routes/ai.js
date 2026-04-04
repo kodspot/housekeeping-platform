@@ -406,6 +406,19 @@ async function aiRoutes(fastify, opts) {
 
     try {
       const response = await providerFn(apiKey, org.aiModel, systemPrompt, dateTag + message);
+
+      // Audit log for AI usage (fire-and-forget)
+      prisma.auditLog.create({
+        data: {
+          orgId: request.user.orgId,
+          actorType: 'user',
+          actorId: request.user.id,
+          action: 'ai_chat',
+          entityType: 'AI',
+          newValue: { query: message.substring(0, 200), provider: org.aiProvider, model: org.aiModel }
+        }
+      }).catch(() => {});
+
       return { response, provider: org.aiProvider };
     } catch (err) {
       fastify.log.error({ err: err.message, orgId: request.user.orgId, provider: org.aiProvider }, 'AI chat error');
@@ -490,6 +503,19 @@ async function aiRoutes(fastify, opts) {
 
     try {
       const response = await providerFn(apiKey, org.aiModel, systemPrompt, PROMPTS[type], 4096);
+
+      // Audit log for AI analysis usage (fire-and-forget)
+      prisma.auditLog.create({
+        data: {
+          orgId: request.user.orgId,
+          actorType: 'user',
+          actorId: request.user.id,
+          action: 'ai_analyze',
+          entityType: 'AI',
+          newValue: { type, provider: org.aiProvider, model: org.aiModel }
+        }
+      }).catch(() => {});
+
       return { response, type, provider: org.aiProvider };
     } catch (err) {
       fastify.log.error({ err: err.message, orgId: request.user.orgId }, 'AI analyze error');

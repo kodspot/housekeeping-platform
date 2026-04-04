@@ -5,6 +5,7 @@ const { prisma } = require('../lib/prisma');
 const { uploadToR2 } = require('../lib/r2');
 const { validateImageBuffer } = require('../errors');
 const { notifyAdmins, notifySupervisors, createNotification } = require('./notifications');
+const { emailAdmins, escHtml } = require('../lib/email');
 
 const ISSUE_TYPES = ['NOT_CLEAN', 'BAD_SMELL', 'BROKEN_EQUIPMENT', 'WATER_ISSUE', 'PEST', 'LINEN', 'WASTE', 'OTHER'];
 
@@ -207,6 +208,15 @@ async function publicRoutes(fastify, opts) {
       body: ticket.title,
       entityId: ticket.id
     }).catch(() => {});
+
+    // Email admins about the new complaint
+    emailAdmins(prisma, location.orgId, 'New Public Complaint',
+      `<p><span class="label">Issue:</span> <span class="val">${escHtml(ticket.title)}</span></p>
+       <p><span class="label">Location:</span> <span class="val">${escHtml(location.name)}</span></p>
+       ${data.guestName ? `<p><span class="label">Guest:</span> <span class="val">${escHtml(data.guestName)}</span></p>` : ''}
+       ${data.description ? `<p><span class="label">Details:</span> <span class="val">${escHtml(data.description)}</span></p>` : ''}
+       <p style="margin-top:16px;color:#888;font-size:12px">Please log in to the dashboard to review and assign this ticket.</p>`
+    ).catch(() => {});
 
     return {
       success: true,

@@ -7,6 +7,7 @@ const { uploadToR2 } = require('../lib/r2');
 const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { createNotification, notifyAdmins } = require('./notifications');
+const { sendEmail, emailAdmins, escHtml } = require('../lib/email');
 
 const TICKET_INCLUDE = {
   location: { select: { id: true, name: true, type: true } },
@@ -243,11 +244,14 @@ async function ticketRoutes(fastify, opts) {
     const ticket = await prisma.ticket.findFirst({ where: { id, orgId: request.user.orgId } });
     if (!ticket) return reply.code(404).send({ error: 'Ticket not found' });
 
+    let assigneeEmail = null;
     if (data.assignedToId) {
       const assignee = await prisma.user.findFirst({
-        where: { id: data.assignedToId, orgId: request.user.orgId, role: 'SUPERVISOR', isActive: true }
+        where: { id: data.assignedToId, orgId: request.user.orgId, role: 'SUPERVISOR', isActive: true },
+        select: { id: true, email: true }
       });
       if (!assignee) return reply.code(400).send({ error: 'Assignee not found or not a supervisor' });
+      assigneeEmail = assignee.email;
     }
 
     const updateData = { ...data };
@@ -287,6 +291,17 @@ async function ticketRoutes(fastify, opts) {
         body: updated.title + (updated.location ? ' — ' + updated.location.name : ''),
         entityId: id
       }).catch(() => {});
+
+      // Email the supervisor about the assignment
+      if (assigneeEmail) {
+        sendEmail(assigneeEmail, 'Ticket Assigned to You',
+          `<p>A ticket has been assigned to you.</p>
+           <p><span class="label">Ticket:</span> <span class="val">${escHtml(updated.title)}</span></p>
+           ${updated.location ? `<p><span class="label">Location:</span> <span class="val">${escHtml(updated.location.name)}</span></p>` : ''}
+           <p><span class="label">Priority:</span> <span class="val">${escHtml(updated.priority || 'NORMAL')}</span></p>
+           <p style="margin-top:16px;color:#888;font-size:12px">Please log in to review and accept the ticket.</p>`
+        ).catch(() => {});
+      }
     }
 
     return sanitizeTicket(updated);
@@ -473,6 +488,15 @@ async function ticketRoutes(fastify, opts) {
       body: updated.title + (updated.location ? ' — ' + updated.location.name : ''),
       entityId: id
     }).catch(() => {});
+
+    // Email admins about the resolution
+    emailAdmins(prisma, orgId, 'Ticket Resolved',
+      `<p>A ticket has been resolved.</p>
+       <p><span class="label">Ticket:</span> <span class="val">${escHtml(updated.title)}</span></p>
+       ${updated.location ? `<p><span class="label">Location:</span> <span class="val">${escHtml(updated.location.name)}</span></p>` : ''}
+       ${resolvedNote ? `<p><span class="label">Note:</span> <span class="val">${escHtml(resolvedNote)}</span></p>` : ''}
+       <p style="margin-top:16px;color:#888;font-size:12px">Log in to the dashboard to review the resolution.</p>`
+    ).catch(() => {});
 
     const response = { ...updated };
     if (updated.reviewToken) {

@@ -409,6 +409,85 @@ async function attendanceRoutes(fastify, opts) {
     };
   });
 
+  // ── Download attendance report as CSV ──
+  fastify.get('/attendance/report/csv', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { from, to, workerId, locationId, shift } = request.query;
+
+    if (!from || !to || !isValidDateStr(from) || !isValidDateStr(to)) {
+      return reply.code(400).send({ error: 'Valid from and to dates required (YYYY-MM-DD)' });
+    }
+
+    const fromDate = new Date(from + 'T00:00:00Z');
+    const toDate = new Date(to + 'T00:00:00Z');
+
+    const where = { orgId, date: { gte: fromDate, lte: toDate } };
+    if (shift && VALID_SHIFTS.includes(shift)) where.shift = shift;
+    if (workerId) where.workerId = workerId;
+
+    // Filter by location through duty rosters (same logic as PDF)
+    if (locationId && !workerId) {
+      const rosterWhere = { orgId, date: { gte: fromDate, lte: toDate } };
+      if (locationId) rosterWhere.locationId = locationId;
+      if (shift && VALID_SHIFTS.includes(shift)) rosterWhere.shift = shift;
+      const rosters = await prisma.dutyRoster.findMany({
+        where: rosterWhere,
+        select: { workers: { select: { workerId: true } } }
+      });
+      const rosteredIds = new Set();
+      for (const r of rosters) for (const w of r.workers) rosteredIds.add(w.workerId);
+      if (rosteredIds.size > 0) {
+        where.workerId = { in: [...rosteredIds] };
+      } else {
+        // No workers in this location for the range — return empty CSV
+        const csv = 'Date,Worker,Employee ID,Shift,Status,Marked By,Note';
+        return reply
+          .header('content-type', 'text/csv; charset=utf-8')
+          .header('content-disposition', `attachment; filename="attendance-${from}-to-${to}.csv"`)
+          .send(csv);
+      }
+    }
+
+    const records = await prisma.attendance.findMany({
+      where,
+      include: {
+        worker: { select: { name: true, employeeId: true } },
+        markedBy: { select: { name: true } }
+      },
+      orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }],
+      take: 10000
+    });
+
+    const esc = (v) => {
+      if (v == null) return '';
+      let s = String(v);
+      // Guard against CSV formula injection
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+
+    const header = 'Date,Worker,Employee ID,Shift,Status,Marked By,Note';
+    const rows = records.map(r => [
+      r.date.toISOString().split('T')[0],
+      esc(r.worker?.name),
+      esc(r.worker?.employeeId),
+      r.shift,
+      r.status,
+      esc(r.markedBy?.name),
+      esc(r.note)
+    ].join(','));
+
+    const csv = [header, ...rows].join('\n');
+    const filename = `attendance-${from}-to-${to}.csv`;
+
+    reply
+      .header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${filename}"`)
+      .send(csv);
+  });
+
   // ── Download attendance report as PDF ──
   fastify.get('/attendance/report/pdf', {
     preHandler: [requireRole('ADMIN')]
