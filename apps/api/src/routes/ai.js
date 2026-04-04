@@ -41,7 +41,11 @@ async function callAzureOpenAI(apiKey, model, systemPrompt, userMessage, maxToke
 
   if (!res.ok) {
     const err = await res.text().catch(() => 'Unknown error');
-    throw new Error(`Azure/OpenAI error (${res.status}): ${err.slice(0, 300)}`);
+    const status = res.status;
+    if (status === 401 || status === 403) throw new Error(`AZURE_AUTH_ERROR: Invalid API key or endpoint. Please check your Azure OpenAI configuration.`);
+    if (status === 404) throw new Error(`AZURE_MODEL_NOT_FOUND: Deployment "${model}" not found. Check the deployment name.`);
+    if (status === 429) throw new Error(`AZURE_RATE_LIMIT: API rate limit exceeded. Please wait and try again.`);
+    throw new Error(`Azure/OpenAI error (${status}): ${err.slice(0, 300)}`);
   }
 
   const data = await res.json();
@@ -52,23 +56,36 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, maxTokens) {
   const modelName = encodeURIComponent(model || 'gemini-2.0-flash');
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
 
+  // Gemini 2.5+ models support "thinking" — configure appropriately
+  const isThinkingModel = /gemini-2\.[5-9]|gemini-[3-9]/.test(model || '');
+  const generationConfig = {
+    maxOutputTokens: maxTokens || 2048,
+    temperature: isThinkingModel ? undefined : 0.3  // thinking models manage temperature internally
+  };
+  if (isThinkingModel) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 }; // disable thinking for faster responses
+  }
+
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       system_instruction: { parts: [{ text: systemPrompt }] },
       contents: [{ parts: [{ text: userMessage }] }],
-      generationConfig: {
-        maxOutputTokens: maxTokens || 2048,
-        temperature: 0.3
-      }
+      generationConfig
     }),
     signal: AbortSignal.timeout(45000)
   });
 
   if (!res.ok) {
     const err = await res.text().catch(() => 'Unknown error');
-    throw new Error(`Gemini error (${res.status}): ${err.slice(0, 300)}`);
+    const status = res.status;
+    // Provide specific error classification
+    if (status === 400) throw new Error(`GEMINI_BAD_REQUEST: ${err.slice(0, 300)}`);
+    if (status === 401 || status === 403) throw new Error(`GEMINI_AUTH_ERROR: Invalid API key. Please check your Gemini API key in AI settings.`);
+    if (status === 404) throw new Error(`GEMINI_MODEL_NOT_FOUND: Model "${model}" not found. Check the model name.`);
+    if (status === 429) throw new Error(`GEMINI_RATE_LIMIT: API rate limit exceeded. Please wait and try again.`);
+    throw new Error(`Gemini error (${status}): ${err.slice(0, 300)}`);
   }
 
   const data = await res.json();
@@ -201,6 +218,13 @@ YOUR ROLE:
 - Answer questions ONLY about the organization's housekeeping operations using the data provided below.
 - Be concise, friendly, and professional. Use bullet points and numbers.
 - When suggesting improvements, base them on the actual data (e.g., if there are late submissions, suggest shift timing adjustments).
+
+FORMATTING RULES:
+- Use **bold** for section headings and important metrics.
+- Use - (dash) for bullet points, not * (asterisk).
+- Use numbered lists (1. 2. 3.) for ranked items or steps.
+- Keep responses concise — aim for 3-8 bullet points per section.
+- Use --- for section separators when needed.
 
 STRICT RULES:
 - NEVER answer questions unrelated to housekeeping operations, facility management, or this organization's data.
@@ -385,7 +409,22 @@ async function aiRoutes(fastify, opts) {
       return { response, provider: org.aiProvider };
     } catch (err) {
       fastify.log.error({ err: err.message, orgId: request.user.orgId, provider: org.aiProvider }, 'AI chat error');
-      const status = err.message?.includes('timeout') ? 504 : 502;
+
+      // Return specific errors so the admin knows what's wrong
+      const msg = err.message || '';
+      if (msg.includes('AUTH_ERROR')) {
+        return reply.code(401).send({ error: msg.split(': ').slice(1).join(': '), code: 'AI_AUTH_ERROR' });
+      }
+      if (msg.includes('MODEL_NOT_FOUND')) {
+        return reply.code(400).send({ error: msg.split(': ').slice(1).join(': '), code: 'AI_MODEL_ERROR' });
+      }
+      if (msg.includes('RATE_LIMIT')) {
+        return reply.code(429).send({ error: msg.split(': ').slice(1).join(': '), code: 'AI_RATE_LIMIT' });
+      }
+      if (msg.includes('BAD_REQUEST')) {
+        return reply.code(400).send({ error: 'AI request failed. The model may not support this configuration. Try a different model.', code: 'AI_BAD_REQUEST' });
+      }
+      const status = msg.includes('timeout') ? 504 : 502;
       return reply.code(status).send({
         error: status === 504
           ? 'AI took too long to respond. Please try a simpler question.'
@@ -447,13 +486,26 @@ async function aiRoutes(fastify, opts) {
       'weekly-report': `Generate a professional weekly operations report. Include: executive summary, key metrics (completion rate, attendance, tickets), trend analysis, top performers, areas of concern, and next week priorities. Format like a management report.\n\nDATA:\n${orgDataContext}`
     };
 
-    const systemPrompt = `You are a senior operations analyst for Kodspot, a housekeeping management platform. Provide professional, data-driven insights. Be specific with numbers from the data. Use clear formatting with headings (use **bold**), bullet points, and highlight key metrics. Never make up data — if information is insufficient, say so.`;
+    const systemPrompt = `You are a senior operations analyst for Kodspot, a housekeeping management platform. Provide professional, data-driven insights. Be specific with numbers from the data. Use clear formatting: **bold** for headings and key metrics, - (dash) for bullet points, numbered lists for rankings, and --- for section separators. Never use * for bullet points. Never make up data — if information is insufficient, say so.`;
 
     try {
       const response = await providerFn(apiKey, org.aiModel, systemPrompt, PROMPTS[type], 4096);
       return { response, type, provider: org.aiProvider };
     } catch (err) {
       fastify.log.error({ err: err.message, orgId: request.user.orgId }, 'AI analyze error');
+      const msg = err.message || '';
+      if (msg.includes('AUTH_ERROR')) {
+        return reply.code(401).send({ error: msg.split(': ').slice(1).join(': '), code: 'AI_AUTH_ERROR' });
+      }
+      if (msg.includes('MODEL_NOT_FOUND')) {
+        return reply.code(400).send({ error: msg.split(': ').slice(1).join(': '), code: 'AI_MODEL_ERROR' });
+      }
+      if (msg.includes('RATE_LIMIT')) {
+        return reply.code(429).send({ error: msg.split(': ').slice(1).join(': '), code: 'AI_RATE_LIMIT' });
+      }
+      if (msg.includes('BAD_REQUEST')) {
+        return reply.code(400).send({ error: 'Analysis failed. The model may not support this configuration.', code: 'AI_BAD_REQUEST' });
+      }
       return reply.code(502).send({ error: 'AI service temporarily unavailable.', code: 'AI_PROVIDER_ERROR' });
     }
   });

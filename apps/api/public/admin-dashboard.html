@@ -144,11 +144,12 @@
 .ai-header-title{font-size:.9rem;font-weight:700;color:var(--text);flex:1}
 .ai-header-badge{font-size:.58rem;background:linear-gradient(135deg,#0ea5a4,#0d9488);color:#fff;padding:.15rem .5rem;border-radius:10px;font-weight:700;letter-spacing:.3px;text-transform:uppercase}
 
-.ai-messages{flex:1;overflow-y:auto;padding:.85rem;display:flex;flex-direction:column;gap:.6rem;overscroll-behavior:contain;scroll-behavior:smooth}
-.ai-msg{max-width:85%;padding:.65rem .85rem;border-radius:16px;font-size:.82rem;line-height:1.5;word-wrap:break-word;animation:aiMsgIn .25s ease}
-.ai-msg b{font-weight:600}
+.ai-messages{flex:1;overflow-y:auto;padding:1rem;display:flex;flex-direction:column;gap:.75rem;overscroll-behavior:contain;scroll-behavior:smooth}
+.ai-msg{max-width:85%;padding:.7rem .9rem;border-radius:16px;font-size:.82rem;line-height:1.65;word-wrap:break-word;animation:aiMsgIn .25s ease}
+.ai-msg b{font-weight:700}
+.ai-msg h3,.ai-msg h4,.ai-msg h5{margin-top:.5rem}
 .ai-msg-bot{background:var(--bg);color:var(--text);align-self:flex-start;border-bottom-left-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
-.ai-msg-user{background:linear-gradient(135deg,#0ea5a4,#0d9488);color:#fff;align-self:flex-end;border-bottom-right-radius:4px;box-shadow:0 2px 8px rgba(14,165,164,.2)}
+.ai-msg-user{background:linear-gradient(135deg,#0ea5a4,#0d9488);color:#fff;align-self:flex-end;border-bottom-right-radius:4px;font-weight:500;box-shadow:0 2px 8px rgba(14,165,164,.2)}
 .ai-msg-error{background:#fef2f2;color:#dc2626;align-self:flex-start;font-size:.78rem;border:1px solid #fecaca;border-radius:12px}
 @keyframes aiMsgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 
@@ -429,7 +430,7 @@
   <div class="lightbox-info" id="lbInfo"></div>
 </div>
 
-<script src="/js/app.js?v=9"></script>
+<script src="/js/app.js?v=10"></script>
 <script>
 if (!App.initAdmin('dashboard')) throw '';
 App.initNotifications(App.apiFetch);
@@ -1162,14 +1163,17 @@ function addAiMessage(type, text) {
     var html = esc(text);
     html = html.replace(/```[\w]*\n([\s\S]*?)```/g, '<pre style="background:var(--bg-secondary);padding:.6rem;border-radius:6px;overflow-x:auto;font-size:.8rem;margin:.5rem 0"><code>$1</code></pre>');
     html = html.replace(/`([^`]+)`/g, '<code style="background:var(--bg-secondary);padding:1px 4px;border-radius:3px;font-size:.85em">$1</code>');
+    html = html.replace(/\n---+\n/g, '\n<hr style="border:none;border-top:1px solid var(--border);margin:.75rem 0">\n');
     html = html.replace(/^#### (.+)$/gm, '<h5 style="margin:.8rem 0 .3rem;font-size:.85rem;color:var(--primary)">$1</h5>');
     html = html.replace(/^### (.+)$/gm, '<h4 style="margin:1rem 0 .4rem;font-size:.9rem;color:var(--primary)">$1</h4>');
     html = html.replace(/^## (.+)$/gm, '<h3 style="margin:1rem 0 .5rem;font-size:.95rem">$1</h3>');
     html = html.replace(/^# (.+)$/gm, '<h3 style="margin:1rem 0 .5rem;font-size:1rem;font-weight:700">$1</h3>');
     html = html.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
-    html = html.replace(/\*(\S[^*]*?\S|\S)\*/g, '<i>$1</i>');
-    html = html.replace(/\n {2,}- /g, '\n&nbsp;&nbsp;&nbsp;&nbsp;◦ ');
-    html = html.replace(/\n- /g, '\n• ');
+    html = html.replace(/(?<!\*)\*(\S[^*]*?\S|\S)\*(?!\*)/g, '<i>$1</i>');
+    html = html.replace(/\n {2,}[-*] /g, '\n&nbsp;&nbsp;&nbsp;&nbsp;◦ ');
+    html = html.replace(/\n[-*] /g, '\n• ');
+    html = html.replace(/\n(\d+)\. /g, '\n<span style="font-weight:600;color:var(--primary)">$1.</span> ');
+    html = html.replace(/^[-*] /, '• ');
     html = html.replace(/\n/g, '<br>');
     el.innerHTML = html;
   }
