@@ -170,7 +170,10 @@
 .ai-typing span:nth-child(3){animation-delay:.3s}
 @keyframes aiTyping{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-4px)}}
 
-@media(max-width:480px){.ai-panel{bottom:0;right:0;width:100%;height:100vh;max-height:100vh;border-radius:0}.ai-fab{bottom:1rem;right:1rem;width:48px;height:48px}}
+@media(max-width:480px){.ai-panel{bottom:0;right:0;width:100%;height:100vh;height:100dvh;max-height:100vh;max-height:100dvh;border-radius:0;padding-bottom:env(safe-area-inset-bottom,0)}.ai-fab{bottom:1rem;right:1rem;width:48px;height:48px}.ai-fab.open{display:none !important}.ai-suggestions{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:.5rem}.ai-input-wrap{padding-bottom:calc(.65rem + env(safe-area-inset-bottom,0))}}
+.ai-header-close{display:none;background:none;border:none;color:var(--text-muted);cursor:pointer;padding:.25rem;border-radius:6px;transition:all .15s;line-height:0}
+.ai-header-close:hover{background:var(--bg);color:var(--danger,#dc2626)}
+@media(max-width:480px){.ai-header-close{display:flex;align-items:center;justify-content:center}}
 
 /* ── Work Verification Log ── */
 .work-log{display:flex;flex-direction:column;gap:.75rem}
@@ -1339,6 +1342,9 @@ setTimeout(initAiWidget, 1000);
     <span class="ai-header-icon">🤖</span>
     <span class="ai-header-title">AI Assistant</span>
     <span class="ai-header-badge">BETA</span>
+    <button class="ai-header-close" onclick="toggleAiChat()" title="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+    </button>
   </div>
   <div class="ai-messages" id="aiMessages"></div>
   <div class="ai-suggestions" id="aiSuggestions"></div>

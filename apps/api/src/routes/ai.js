@@ -313,6 +313,7 @@ const SQL_PATTERNS = [
   { re: /\b(how many|how much|total|count)\b.*(clean|room|location|done)/i, handler: 'dashboard' },
   { re: /\b(completion|completion rate|% complete)\b/i, handler: 'dashboard' },
   { re: /\b(what|show|give).*(status|summary|overview|progress|dashboard)\b/i, handler: 'dashboard' },
+  { re: /\b(what|how)\b.*(happened|update).*\btoday\b/i, handler: 'dashboard' },
 
   // Pending / overdue / missed (require room/location/clean context to avoid ticket false positives)
   { re: /\b(pending|overdue|missed|uncleaned|remaining)\b.*(room|location|clean|shift)/i, handler: 'overdue' },
@@ -346,16 +347,35 @@ const SQL_PATTERNS = [
   { re: /\b(shift)\b.*(breakdown|performance|status|completion|analysis|compare)/i, handler: 'shift' },
   { re: /\b(morning|afternoon|night|general)\b.*(shift|status|done|clean|record)/i, handler: 'shift' },
 
-  // Attendance
+  // Attendance (person-specific "attendance of X" routes to person handler first)
   { re: /\b(attendance|present|absent)\b.*(rate|trend|summary|today|week|pattern)/i, handler: 'attendance' },
+  { re: /\battendance\b\s+(of|for)\b/i, handler: 'person-info' },
   { re: /\battendance\b/i, handler: 'attendance' },
 
-  // Room / location status
+  // Specific room (with number) — must come before general room-status
+  { re: /room\s*\d+/i, handler: 'room-info' },
+  // General room / location status board
   { re: /\b(room|location)\b.*(status|board|cleaned|list)/i, handler: 'room-status' },
 
   // Cleaning trend
   { re: /\b(trend|chart|graph|daily count|weekly count)\b.*(clean)/i, handler: 'trend' },
-  { re: /\b(clean)\b.*(trend|chart|graph|pattern)/i, handler: 'trend' }
+  { re: /\b(clean)\b.*(trend|chart|graph|pattern)/i, handler: 'trend' },
+
+  // ── Date-specific queries (yesterday, day names, specific dates) ──
+  { re: /\bday before yesterday\b/i, handler: 'date-summary' },
+  { re: /\byesterday\b/i, handler: 'date-summary' },
+  { re: /\b(last|on|previous)\b\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i, handler: 'date-summary' },
+  { re: /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b.*(status|update|summary|happened|clean|progress)/i, handler: 'date-summary' },
+  { re: /\b(on|for)\b.*\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d/i, handler: 'date-summary' },
+  { re: /\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i, handler: 'date-summary' },
+  { re: /\b\d{4}-\d{1,2}-\d{1,2}\b/, handler: 'date-summary' },
+
+  // ── Person/entity queries (catch-all — handler validates via DB name lookup) ──
+  { re: /\b(info|information|details)\b\s*(of|about|for|on)\b/i, handler: 'person-info' },
+  { re: /\b(tell|know)\b.*\babout\b/i, handler: 'person-info' },
+  { re: /\b(did|has|does)\b.*\b(work|clean|attend|submit)\b/i, handler: 'person-info' },
+  { re: /\b(performance|record|history)\b\s*(of|for)\b/i, handler: 'person-info' },
+  { re: /\b(who)\b.*(work|clean|active|present)\b/i, handler: 'date-summary' }
 ];
 
 function classifyQuery(message) {
@@ -1021,6 +1041,377 @@ async function sqlLateSubmissions(orgId) {
   return md;
 }
 
+// ── Entity detection helpers ──
+
+async function findPersonByName(orgId, message) {
+  const [workers, supervisors] = await Promise.all([
+    prisma.worker.findMany({ where: { orgId, isActive: true }, select: { id: true, name: true } }),
+    prisma.user.findMany({ where: { orgId, role: 'SUPERVISOR', isActive: true }, select: { id: true, name: true } })
+  ]);
+  const msgLower = message.toLowerCase();
+
+  // Full name match (most specific)
+  for (const w of workers) {
+    if (msgLower.includes(w.name.toLowerCase())) return { type: 'worker', id: w.id, name: w.name };
+  }
+  for (const s of supervisors) {
+    if (msgLower.includes(s.name.toLowerCase())) return { type: 'supervisor', id: s.id, name: s.name };
+  }
+
+  // Partial name (first/last name, min 3 chars, word-boundary to avoid substring matches)
+  for (const w of workers) {
+    for (const part of w.name.toLowerCase().split(/\s+/)) {
+      if (part.length >= 3 && new RegExp('\\b' + part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(message)) {
+        return { type: 'worker', id: w.id, name: w.name };
+      }
+    }
+  }
+  for (const s of supervisors) {
+    for (const part of s.name.toLowerCase().split(/\s+/)) {
+      if (part.length >= 3 && new RegExp('\\b' + part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(message)) {
+        return { type: 'supervisor', id: s.id, name: s.name };
+      }
+    }
+  }
+
+  return null;
+}
+
+function extractDate(message) {
+  const now = new Date();
+  const msgLower = message.toLowerCase();
+
+  if (/\bday before yesterday\b/.test(msgLower)) { const d = new Date(now); d.setDate(d.getDate() - 2); d.setHours(0,0,0,0); return d; }
+  if (/\byesterday\b/.test(msgLower)) { const d = new Date(now); d.setDate(d.getDate() - 1); d.setHours(0,0,0,0); return d; }
+
+  const monthMap = { jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11 };
+
+  // "April 5" / "5th April"
+  let m = msgLower.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\b/);
+  if (m && monthMap[m[1]] !== undefined) return new Date(now.getFullYear(), monthMap[m[1]], parseInt(m[2]));
+  m = msgLower.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/);
+  if (m && monthMap[m[2]] !== undefined) return new Date(now.getFullYear(), monthMap[m[2]], parseInt(m[1]));
+
+  // Day names (returns most recent past occurrence)
+  const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  for (let i = 0; i < dayNames.length; i++) {
+    if (new RegExp('\\b' + dayNames[i] + '\\b').test(msgLower)) {
+      let diff = now.getDay() - i;
+      if (diff <= 0) diff += 7;
+      const d = new Date(now); d.setDate(d.getDate() - diff); d.setHours(0,0,0,0);
+      return d;
+    }
+  }
+
+  // ISO: 2026-04-05
+  m = msgLower.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return new Date(parseInt(m[1]), parseInt(m[2]) - 1, parseInt(m[3]));
+
+  return null;
+}
+
+async function findRoomByName(orgId, message) {
+  const locations = await prisma.location.findMany({
+    where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
+    select: { id: true, name: true, type: true, parent: { select: { name: true } } }
+  });
+  const msgLower = message.toLowerCase();
+
+  // Exact name match
+  for (const loc of locations) {
+    if (msgLower.includes(loc.name.toLowerCase())) return loc;
+  }
+
+  // "room NNN" pattern (handles room 1, room 001, room001)
+  const roomMatch = msgLower.match(/room\s*0*(\d+)/);
+  if (roomMatch) {
+    const num = parseInt(roomMatch[1]);
+    const found = locations.find(l => {
+      const m = l.name.match(/room\s*0*(\d+)/i);
+      return m && parseInt(m[1]) === num;
+    });
+    if (found) return found;
+  }
+
+  return null;
+}
+
+// ── Person-specific SQL formatter ──
+
+async function sqlPersonInfo(orgId, message) {
+  const person = await findPersonByName(orgId, message);
+  if (person) {
+    const now = new Date();
+    const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 7);
+    const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
+    const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
+
+    if (person.type === 'worker') {
+      const [allTimeCount, todayRecords, weekRecords, attendance] = await Promise.all([
+        prisma.cleaningRecord.count({ where: { workers: { some: { id: person.id } } } }),
+        prisma.cleaningRecord.findMany({
+          where: { workers: { some: { id: person.id } }, cleanedAt: { gte: todayStart, lte: todayEnd } },
+          select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } }, supervisor: { select: { name: true } } },
+          orderBy: { cleanedAt: 'desc' }
+        }),
+        prisma.cleaningRecord.findMany({
+          where: { workers: { some: { id: person.id } }, cleanedAt: { gte: weekAgo } },
+          select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } } },
+          orderBy: { cleanedAt: 'desc' }, take: 20
+        }),
+        prisma.attendance.findMany({
+          where: { workerId: person.id, date: { gte: weekAgo } },
+          select: { date: true, status: true },
+          orderBy: { date: 'desc' }
+        })
+      ]);
+
+      const flagged7d = weekRecords.filter(r => r.status === 'FLAGGED').length;
+      const late7d = weekRecords.filter(r => r.isLate).length;
+
+      let md = `**\uD83D\uDC64 Worker: ${person.name}**\n\n---\n\n`;
+      md += `**Overall:** ${allTimeCount} cleanings (all-time), ${weekRecords.length} this week\n`;
+      if (flagged7d > 0) md += `- Flagged (7d): **${flagged7d}**\n`;
+      if (late7d > 0) md += `- Late (7d): **${late7d}**\n`;
+      md += `\n`;
+
+      md += `**Today's Activity:**\n`;
+      if (todayRecords.length === 0) {
+        md += `- No cleaning records submitted today.\n`;
+      } else {
+        todayRecords.forEach(r => {
+          const time = new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+          const flags = (r.isLate ? ' \u26A0\uFE0F Late' : '') + (r.status === 'FLAGGED' ? ' \uD83D\uDEA9 Flagged' : '');
+          md += `- **${r.location?.name || '?'}** \u2014 ${r.shift} at ${time} (Sup: ${r.supervisor?.name || '?'})${flags}\n`;
+        });
+      }
+      md += `\n`;
+
+      md += `**Attendance (Last 7 Days):**\n`;
+      if (attendance.length === 0) {
+        md += `- No attendance records found.\n`;
+      } else {
+        const present = attendance.filter(a => a.status === 'PRESENT').length;
+        const absent = attendance.filter(a => a.status === 'ABSENT').length;
+        md += `- ${present} present, ${absent} absent out of ${attendance.length} entries\n`;
+        attendance.slice(0, 7).forEach(a => {
+          const d = new Date(a.date).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
+          const icon = a.status === 'PRESENT' ? '\u2705' : a.status === 'ABSENT' ? '\u274C' : a.status === 'HALF_DAY' ? '\uD83D\uDFE1' : '\uD83D\uDCDD';
+          md += `- ${d}: ${icon} ${a.status}\n`;
+        });
+      }
+      return md;
+    }
+
+    if (person.type === 'supervisor') {
+      const [allTimeCount, todayRecords, weekRecords] = await Promise.all([
+        prisma.cleaningRecord.count({ where: { supervisorId: person.id } }),
+        prisma.cleaningRecord.findMany({
+          where: { supervisorId: person.id, cleanedAt: { gte: todayStart, lte: todayEnd } },
+          select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } }, workers: { select: { name: true } } },
+          orderBy: { cleanedAt: 'desc' }
+        }),
+        prisma.cleaningRecord.findMany({
+          where: { supervisorId: person.id, cleanedAt: { gte: weekAgo } },
+          select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } } },
+          orderBy: { cleanedAt: 'desc' }, take: 20
+        })
+      ]);
+
+      const late7d = weekRecords.filter(r => r.isLate).length;
+
+      let md = `**\uD83E\uDDD1\u200D\uD83D\uDCBC Supervisor: ${person.name}**\n\n---\n\n`;
+      md += `**Overall:** ${allTimeCount} records supervised (all-time), ${weekRecords.length} this week\n`;
+      if (late7d > 0) md += `- Late submissions (7d): **${late7d}**\n`;
+      md += `\n`;
+
+      md += `**Today's Activity:**\n`;
+      if (todayRecords.length === 0) {
+        md += `- No records submitted today.\n`;
+      } else {
+        todayRecords.forEach(r => {
+          const time = new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+          const flags = r.isLate ? ' \u26A0\uFE0F Late' : '';
+          const workers = r.workers?.length ? ' \u2014 Workers: ' + r.workers.map(w => w.name).join(', ') : '';
+          md += `- **${r.location?.name || '?'}** \u2014 ${r.shift} at ${time}${flags}${workers}\n`;
+        });
+      }
+      return md;
+    }
+  }
+
+  // No person found — try room lookup as fallback
+  if (/\b(room|station|corridor|washroom|floor|area|location|door|window|cobweb)\b/i.test(message)) {
+    return sqlRoomInfo(orgId, message);
+  }
+
+  // Extract what might be a name from the query for a helpful message
+  const nameHint = message.replace(/\b(give|me|show|tell|info|information|details|about|of|for|on|what|is|the|status|attendance|record|history|performance|did|has|does|work|clean|attend|submit|know|get|find)\b/gi, '').replace(/[^a-zA-Z\s]/g, '').trim();
+  if (nameHint.length >= 2) {
+    return `I couldn't find a worker or supervisor named **"${nameHint}"** in your organization. Please check the spelling or try searching with their full name.\n\nYou can also ask:\n- "List all workers" to see everyone\n- "List all supervisors" to see supervisor names`;
+  }
+
+  return null;
+}
+
+// ── Room-specific SQL formatter ──
+
+async function sqlRoomInfo(orgId, message) {
+  const room = await findRoomByName(orgId, message);
+  if (!room) return null;
+
+  const now = new Date();
+  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
+  const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
+  const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 7);
+
+  const [schedule, todayRecords, weekRecords, tickets] = await Promise.all([
+    prisma.cleaningSchedule.findFirst({
+      where: { locationId: room.id, isActive: true },
+      select: { shifts: true, frequency: true }
+    }),
+    prisma.cleaningRecord.findMany({
+      where: { locationId: room.id, cleanedAt: { gte: todayStart, lte: todayEnd } },
+      select: { shift: true, isLate: true, status: true, cleanedAt: true, supervisor: { select: { name: true } }, workers: { select: { name: true } } },
+      orderBy: { cleanedAt: 'desc' }
+    }),
+    prisma.cleaningRecord.findMany({
+      where: { locationId: room.id, cleanedAt: { gte: weekAgo } },
+      select: { shift: true, cleanedAt: true },
+      orderBy: { cleanedAt: 'desc' }
+    }),
+    prisma.ticket.findMany({
+      where: { locationId: room.id, status: { in: ['OPEN', 'IN_PROGRESS'] } },
+      select: { title: true, priority: true, status: true, issueType: true },
+      orderBy: { createdAt: 'desc' }, take: 5
+    })
+  ]);
+
+  const parent = room.parent?.name ? room.parent.name + ' \u2192 ' : '';
+  let md = `**\uD83C\uDFE0 ${parent}${room.name}** (${room.type})\n\n---\n\n`;
+
+  const required = schedule?.shifts || [];
+  const completed = todayRecords.map(r => r.shift);
+  const pending = required.filter(s => !completed.includes(s));
+
+  if (schedule) {
+    md += `**Schedule:** ${required.join(', ')} shifts\n\n`;
+  } else {
+    md += `**Schedule:** No active schedule\n\n`;
+  }
+
+  md += `**Today:**\n`;
+  if (todayRecords.length === 0 && required.length > 0) {
+    md += `- \uD83D\uDD34 Not cleaned yet. Pending: ${required.join(', ')}\n`;
+  } else if (todayRecords.length > 0) {
+    todayRecords.forEach(r => {
+      const time = new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+      const late = r.isLate ? ' \u26A0\uFE0F Late' : '';
+      const workers = r.workers?.length ? ' \u2014 ' + r.workers.map(w => w.name).join(', ') : '';
+      md += `- \u2705 ${r.shift} at ${time} by ${r.supervisor?.name || '?'}${workers}${late}\n`;
+    });
+    if (pending.length > 0) md += `- \uD83D\uDFE1 Pending: ${pending.join(', ')}\n`;
+  } else {
+    md += `- No schedule / no records\n`;
+  }
+
+  md += `\n**Last 7 Days:** ${weekRecords.length} cleaning records\n`;
+
+  if (tickets.length > 0) {
+    md += `\n**Open Tickets (${tickets.length}):**\n`;
+    tickets.forEach(t => {
+      md += `- **${t.title}** (${t.priority} / ${t.status})\n`;
+    });
+  }
+
+  return md;
+}
+
+// ── Date-specific SQL formatter ──
+
+async function sqlDateSummary(orgId, message) {
+  const targetDate = extractDate(message);
+  if (!targetDate) return null;
+
+  const dayStart = new Date(targetDate); dayStart.setHours(0, 0, 0, 0);
+  const dayEnd = new Date(targetDate); dayEnd.setHours(23, 59, 59, 999);
+  const isToday = dayStart.toDateString() === new Date().toDateString();
+  if (isToday) return null; // fall through — dashboard handler covers today
+
+  const safe = (p, fb) => p.catch(() => fb);
+  const [records, attendance] = await Promise.all([
+    safe(prisma.cleaningRecord.findMany({
+      where: { orgId, cleanedAt: { gte: dayStart, lte: dayEnd } },
+      select: { shift: true, isLate: true, status: true, location: { select: { name: true } }, supervisor: { select: { name: true } }, workers: { select: { name: true } } },
+      orderBy: { cleanedAt: 'asc' }
+    }), []),
+    safe(prisma.attendance.findMany({
+      where: { orgId, date: { gte: dayStart, lte: dayEnd } },
+      select: { status: true, worker: { select: { name: true } } }
+    }), [])
+  ]);
+
+  const dateLabel = targetDate.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  let md = `**\uD83D\uDCC5 Summary for ${dateLabel}**\n\n---\n\n`;
+
+  if (records.length === 0) {
+    md += `No cleaning records found for this date.\n`;
+    if (attendance.length > 0) {
+      const present = attendance.filter(a => a.status === 'PRESENT').length;
+      md += `\n**Attendance:** ${present} present out of ${attendance.length} entries\n`;
+    }
+    return md;
+  }
+
+  const uniqueLocs = new Set(records.map(r => r.location?.name).filter(Boolean));
+  const lateCount = records.filter(r => r.isLate).length;
+  const flaggedCount = records.filter(r => r.status === 'FLAGGED').length;
+
+  const shiftBreak = {};
+  records.forEach(r => { shiftBreak[r.shift] = (shiftBreak[r.shift] || 0) + 1; });
+
+  const supAct = {};
+  records.forEach(r => { if (r.supervisor?.name) supAct[r.supervisor.name] = (supAct[r.supervisor.name] || 0) + 1; });
+
+  const workerAct = {};
+  records.forEach(r => { (r.workers || []).forEach(w => { workerAct[w.name] = (workerAct[w.name] || 0) + 1; }); });
+
+  md += `**Cleaning Records:** ${records.length} total, ${uniqueLocs.size} unique locations\n`;
+  if (lateCount > 0) md += `- Late: **${lateCount}**\n`;
+  if (flaggedCount > 0) md += `- Flagged: **${flaggedCount}**\n`;
+  md += `\n`;
+
+  md += `**By Shift:**\n`;
+  for (const [s, c] of Object.entries(shiftBreak).sort((a, b) => b[1] - a[1])) {
+    md += `- ${s}: **${c}**\n`;
+  }
+  md += `\n`;
+
+  if (Object.keys(supAct).length > 0) {
+    md += `**Supervisors:**\n`;
+    for (const [n, c] of Object.entries(supAct).sort((a, b) => b[1] - a[1])) {
+      md += `- ${n}: ${c} records\n`;
+    }
+    md += `\n`;
+  }
+
+  if (Object.keys(workerAct).length > 0) {
+    md += `**Workers:**\n`;
+    for (const [n, c] of Object.entries(workerAct).sort((a, b) => b[1] - a[1])) {
+      md += `- ${n}: ${c} cleanings\n`;
+    }
+    md += `\n`;
+  }
+
+  if (attendance.length > 0) {
+    const present = attendance.filter(a => a.status === 'PRESENT').length;
+    const absent = attendance.filter(a => a.status === 'ABSENT').length;
+    md += `**Attendance:** ${present} present, ${absent} absent (${attendance.length} total)\n`;
+  }
+
+  return md;
+}
+
 const SQL_HANDLERS = {
   'dashboard': sqlDashboardSummary,
   'overdue': sqlOverdueSummary,
@@ -1040,7 +1431,10 @@ const SQL_HANDLERS = {
   'shift': sqlShiftAnalysis,
   'attendance': sqlAttendanceSummary,
   'room-status': sqlRoomStatus,
-  'trend': sqlCleaningTrend
+  'trend': sqlCleaningTrend,
+  'person-info': sqlPersonInfo,
+  'room-info': sqlRoomInfo,
+  'date-summary': sqlDateSummary
 };
 
 // ── SQL template formatters for /ai/analyze endpoint ──
@@ -1107,10 +1501,11 @@ function generateSuggestions(orgDataContext) {
 
   suggestions.push(
     { text: 'Give me a daily summary', icon: '📝' },
+    { text: 'What happened yesterday?', icon: '📅' },
     { text: 'Any recommendations to improve?', icon: '💡' }
   );
 
-  return suggestions.slice(0, 6);
+  return suggestions.slice(0, 7);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1220,7 +1615,7 @@ async function aiRoutes(fastify, opts) {
     const sqlHandler = classifyQuery(message);
     if (sqlHandler && SQL_HANDLERS[sqlHandler]) {
       try {
-        const result = await SQL_HANDLERS[sqlHandler](request.user.orgId);
+        const result = await SQL_HANDLERS[sqlHandler](request.user.orgId, message);
         if (result) {
           // Audit log — SQL-only, zero cost
           prisma.auditLog.create({
