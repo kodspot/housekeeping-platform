@@ -59,6 +59,10 @@
 .ai-result-actions{display:flex;gap:.4rem}
 .ai-result-actions button{padding:.3rem .6rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:.72rem;cursor:pointer;color:var(--text-muted);transition:all .15s}
 .ai-result-actions button:hover{border-color:var(--primary);color:var(--primary)}
+.ai-source-badge{display:inline-flex;align-items:center;gap:.25rem;padding:.15rem .5rem;border-radius:10px;font-size:.62rem;font-weight:600;letter-spacing:.3px;text-transform:uppercase}
+.ai-source-badge.instant{background:#ecfdf5;color:#059669;border:1px solid #a7f3d0}
+.ai-source-badge.ai{background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe}
+.ai-token-info{font-size:.62rem;color:var(--text-muted);margin-left:.5rem}
 .ai-result-body{padding:1.5rem;font-size:.84rem;line-height:1.75;color:var(--text);max-height:600px;overflow-y:auto}
 .ai-result-body b,.ai-result-body strong{font-weight:700;color:var(--text)}
 .ai-result-body h3,.ai-result-body h4,.ai-result-body h5{border-bottom:1px solid var(--border-light,#eee);padding-bottom:.3rem}
@@ -203,6 +207,8 @@
       <div class="ai-result-title">
         <span id="resultIcon">📊</span>
         <span id="resultTitle">Analysis</span>
+        <span id="resultSource" class="ai-source-badge" style="display:none"></span>
+        <span id="resultTokens" class="ai-token-info" style="display:none"></span>
       </div>
       <div class="ai-result-actions">
         <button onclick="copyResult()" title="Copy to clipboard">📋 Copy</button>
@@ -280,7 +286,7 @@ function _loadChatHistory() {
     // Restore chat history or show welcome message
     _chatHistory = _loadChatHistory();
     if (_chatHistory.length > 0) {
-      _chatHistory.forEach(function(m) { addChatMessage(m.type, m.text, true); });
+      _chatHistory.forEach(function(m) { addChatMessage(m.type, m.text, true, m.source || null); });
     } else {
       addChatMessage('bot', "Hi! I'm your operations assistant. Use the insight cards above for quick analysis, or ask me anything about your housekeeping data. 👋");
     }
@@ -316,11 +322,13 @@ async function runInsight(type, card) {
   // Show loading on card
   card.classList.add('loading');
 
-  // Show result panel with loading
+  // Show result panel with loading — hide stale badges
   var panel = $('resultPanel');
   panel.classList.add('show');
   $('resultIcon').textContent = meta.icon;
   $('resultTitle').textContent = meta.title;
+  $('resultSource').style.display = 'none';
+  $('resultTokens').style.display = 'none';
   $('resultBody').innerHTML =
     '<div class="ai-result-loading">' +
     '<div class="ai-typing"><span></span><span></span><span></span></div>' +
@@ -337,12 +345,27 @@ async function runInsight(type, card) {
 
     if (!res || !res.ok) {
       var d = await (res ? res.json().catch(function() { return {}; }) : {});
+      $('resultSource').style.display = 'none';
       $('resultBody').innerHTML = '<div style="color:var(--danger);padding:1rem">' + esc(d.error || 'Failed to get analysis. Please try again.') + '</div>';
       return;
     }
 
     var data = await res.json();
     $('resultBody').innerHTML = formatAiResponse(data.response);
+    // Show source badge
+    var srcEl = $('resultSource');
+    var tokEl = $('resultTokens');
+    if (data.source === 'instant') {
+      srcEl.className = 'ai-source-badge instant';
+      srcEl.textContent = '⚡ Instant';
+      srcEl.style.display = 'inline-flex';
+      tokEl.style.display = 'none';
+    } else {
+      srcEl.className = 'ai-source-badge ai';
+      srcEl.textContent = '🤖 AI Generated';
+      srcEl.style.display = 'inline-flex';
+      tokEl.style.display = 'none';
+    }
   } catch (err) {
     card.classList.remove('loading');
     $('resultBody').innerHTML = '<div style="color:var(--danger);padding:1rem">Network error. Please check your connection.</div>';
@@ -382,6 +405,8 @@ function formatAiResponse(text) {
 
 function closeResult() {
   $('resultPanel').classList.remove('show');
+  $('resultSource').style.display = 'none';
+  $('resultTokens').style.display = 'none';
 }
 
 function copyResult() {
@@ -411,7 +436,7 @@ async function loadChatSuggestions() {
   } catch(e) { /* non-critical */ }
 }
 
-function addChatMessage(type, text, skipSave) {
+function addChatMessage(type, text, skipSave, source) {
   var el = document.createElement('div');
   el.className = 'ai-chat-msg ai-chat-msg-' + type;
   if (type === 'user') {
@@ -419,13 +444,19 @@ function addChatMessage(type, text, skipSave) {
   } else if (type === 'error') {
     el.textContent = text;
   } else {
-    el.innerHTML = formatAiResponse(text);
+    // Source indicator for bot messages
+    var srcHtml = '';
+    if (source === 'instant') {
+      srcHtml = '<div style="font-size:.6rem;color:#059669;font-weight:600;margin-bottom:.3rem;letter-spacing:.3px">⚡ INSTANT RESPONSE</div>';
+    } else if (source === 'ai') {
+      srcHtml = '<div style="font-size:.6rem;color:#2563eb;font-weight:600;margin-bottom:.3rem;letter-spacing:.3px">🤖 AI RESPONSE</div>';
+    }
+    el.innerHTML = srcHtml + formatAiResponse(text);
   }
   $('chatMessages').appendChild(el);
   $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
-  // Persist (skip for welcome message restore and errors)
   if (!skipSave && type !== 'error') {
-    _chatHistory.push({ type: type, text: text, ts: Date.now() });
+    _chatHistory.push({ type: type, text: text, ts: Date.now(), source: source || null });
     _saveChatHistory();
   }
   return el;
@@ -466,14 +497,17 @@ async function sendChat(text) {
     removeChatTyping();
     $('chatSend').disabled = false;
 
-    if (!res) return;
+    if (!res) {
+      addChatMessage('error', 'Failed to reach the server. Please try again.');
+      return;
+    }
     if (!res.ok) {
       var d = await res.json().catch(function() { return {}; });
       addChatMessage('error', d.error || 'Something went wrong. Please try again.');
       return;
     }
     var data = await res.json();
-    addChatMessage('bot', data.response);
+    addChatMessage('bot', data.response, false, data.source);
     loadChatSuggestions();
     $('clearChatBtn').style.display = 'block';
   } catch (err) {
