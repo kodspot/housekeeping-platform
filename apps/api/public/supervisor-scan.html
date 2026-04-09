@@ -101,6 +101,8 @@
   <div class="loc-result" id="locationCard"></div>
 </div>
 
+<canvas id="qrCanvas" style="display:none"></canvas>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
 <script src="/js/app.js?v=10"></script>
 <script>
 if (!App.initSupervisor()) throw '';
@@ -123,6 +125,8 @@ async function startCamera() {
     if ('BarcodeDetector' in window) {
       var detector = new BarcodeDetector({ formats: ['qr_code'] });
       scanLoop(detector);
+    } else if (typeof jsQR === 'function') {
+      scanLoopJsQR();
     } else {
       App.showError('cameraError', 'QR scanning not supported on this browser. Please enter code manually.');
     }
@@ -146,6 +150,22 @@ async function scanLoop(detector) {
       }
     } catch(e) {}
     await new Promise(function(r) { setTimeout(r, 300); });
+  }
+}
+
+async function scanLoopJsQR() {
+  var canvas = $('qrCanvas');
+  var ctx = canvas.getContext('2d', { willReadFrequently: true });
+  while (scanning) {
+    if (videoEl.readyState === videoEl.HAVE_ENOUGH_DATA) {
+      canvas.width = videoEl.videoWidth;
+      canvas.height = videoEl.videoHeight;
+      ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+      var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      var qr = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: 'dontInvert' });
+      if (qr && qr.data) { scanning = false; stopCamera(); lookupCode(qr.data); return; }
+    }
+    await new Promise(function(r) { setTimeout(r, 250); });
   }
 }
 
