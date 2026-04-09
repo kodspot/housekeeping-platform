@@ -25,11 +25,19 @@ model Organization {
 
   // AI Assistant settings (managed by superadmin only)
   aiEnabled  Boolean @default(false)
-  aiProvider String? // "azure-openai" | "gemini"
-  aiModel    String? // e.g. "gpt-4o", "gemini-2.0-flash"
-  aiApiKey   String? // Encrypted with DATA_ENCRYPTION_KEY
+  aiProvider String? // "azure-openai" | "gemini" | "vertex-ai"
+  aiModel    String? // e.g. "gpt-4o", "gemini-2.5-flash"
+  aiApiKey   String? // Encrypted with DATA_ENCRYPTION_KEY (not needed for vertex-ai)
+
+  // AI cost control
+  aiMonthlyTokenLimit  Int      @default(500000) // Hard cap per org per month
+  aiTokensUsedThisMonth Int     @default(0)
+  aiTokensResetAt      DateTime @default(now())   // 1st of current month
+  aiDailyUserQueryLimit Int     @default(100)      // Max LLM queries per user per day
 
   status OrgStatus @default(ACTIVE)
+
+  aiUsageLogs AiUsageLog[]
 
   users             User[]
   workers           Worker[]
@@ -475,4 +483,28 @@ model DutyRosterWorker {
 
   @@unique([rosterId, workerId])
   @@index([workerId])
+}
+
+model AiUsageLog {
+  id    String       @id @default(uuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  userId           String
+  source           String  // 'sql' | 'llm'
+  handler          String? // 'dashboard', 'greeting', etc. (null for LLM)
+  provider         String? // 'vertex-ai', 'gemini', 'azure-openai'
+  model            String?
+  query            String? // First 200 chars of user message
+  promptTokens     Int     @default(0)
+  completionTokens Int     @default(0)
+  totalTokens      Int     @default(0)
+  estimatedCostUsd Float   @default(0)
+  flagged          Boolean @default(false) // Suspicious query detected
+
+  createdAt DateTime @default(now())
+
+  @@index([orgId, createdAt])
+  @@index([userId, createdAt])
+  @@index([orgId, source])
 }

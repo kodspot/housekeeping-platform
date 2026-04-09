@@ -172,6 +172,23 @@
 .ai-cfg-provider-fields.active{display:block}
 @keyframes aiCfgFadeIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
 .ai-cfg-actions{display:flex;justify-content:flex-end;gap:.5rem;margin-top:1.25rem;padding-top:.75rem;border-top:1px solid var(--border)}
+.ai-usage-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.5rem}
+.ai-usage-card{background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:.5rem .65rem;text-align:center}
+.ai-usage-val{font-size:1.1rem;font-weight:700;color:var(--text)}
+.ai-usage-label{font-size:.68rem;color:var(--text-muted);margin-top:.1rem}
+.ai-usage-bar-wrap{margin-top:.65rem}
+.ai-usage-bar-bg{width:100%;height:8px;background:var(--border);border-radius:8px;overflow:hidden}
+.ai-usage-bar-fill{height:100%;border-radius:8px;transition:width .3s;background:var(--sa)}
+.ai-usage-bar-fill.warn{background:#f59e0b}
+.ai-usage-bar-fill.danger{background:#ef4444}
+.ai-usage-bar-meta{display:flex;justify-content:space-between;font-size:.68rem;color:var(--text-muted);margin-top:.25rem}
+.ai-cfg-note{background:#eff6ff;border:1px solid #bfdbfe;border-radius:var(--radius);padding:.5rem .65rem;font-size:.75rem;color:#1e40af;margin-top:.5rem;display:flex;align-items:flex-start;gap:.4rem;line-height:1.4}
+.ai-cfg-note svg{flex-shrink:0;margin-top:1px}
+.ai-cfg-note.success{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+.ai-cfg-input-row{display:flex;gap:.75rem}
+.ai-cfg-input-row>div{flex:1}
+.ai-cfg-reset-btn{background:none;border:1px solid var(--border);border-radius:var(--radius);padding:.3rem .65rem;font-size:.72rem;color:var(--text-muted);cursor:pointer;transition:all .15s}
+.ai-cfg-reset-btn:hover{border-color:var(--sa);color:var(--sa)}
 </style>
 </head>
 <body>
@@ -477,6 +494,7 @@
       <label class="ai-cfg-label">Provider <span class="required">*</span></label>
       <select class="ai-cfg-select" id="aiProvider" onchange="toggleAiProviderFields()">
         <option value="">Select provider…</option>
+        <option value="vertex-ai">Google Vertex AI (Keyless) ✨</option>
         <option value="azure-openai">Azure OpenAI</option>
         <option value="gemini">Google Gemini</option>
       </select>
@@ -517,6 +535,65 @@
         <label class="ai-cfg-label">Model</label>
         <input class="ai-cfg-input" type="text" id="aiGeminiModel" placeholder="gemini-2.5-flash" maxlength="100" autocomplete="off">
         <div class="ai-cfg-hint">Leave empty for default (<code>gemini-2.5-flash</code>)</div>
+      </div>
+
+      <!-- Vertex AI Fields -->
+      <div id="vertexFields" class="ai-cfg-provider-fields">
+        <div class="ai-cfg-note success">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <div><b>No API key required!</b> Vertex AI uses keyless authentication via GCP metadata server. Your VM's service account handles auth automatically.</div>
+        </div>
+        <label class="ai-cfg-label">Model</label>
+        <input class="ai-cfg-input" type="text" id="aiVertexModel" placeholder="gemini-2.5-flash" maxlength="100" autocomplete="off">
+        <div class="ai-cfg-hint">Leave empty for default (<code>gemini-2.5-flash</code>). Requires <code>VERTEX_AI_PROJECT</code> and <code>VERTEX_AI_REGION</code> env vars.</div>
+      </div>
+    </div>
+
+    <!-- Cost Controls -->
+    <div class="ai-cfg-section">
+      <div class="ai-cfg-section-title">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        Cost Controls
+      </div>
+      <div class="ai-cfg-input-row">
+        <div>
+          <label class="ai-cfg-label">Daily Query Limit <span class="required">*</span></label>
+          <input class="ai-cfg-input" type="number" id="aiDailyLimit" min="10" max="1000" step="10" placeholder="100">
+          <div class="ai-cfg-hint">Max LLM queries per user per day (10–1000)</div>
+        </div>
+        <div>
+          <label class="ai-cfg-label">Monthly Token Budget <span class="required">*</span></label>
+          <input class="ai-cfg-input" type="number" id="aiMonthlyLimit" min="10000" max="10000000" step="10000" placeholder="500000">
+          <div class="ai-cfg-hint">Total tokens allowed per month (10K–10M)</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Usage Stats -->
+    <div class="ai-cfg-section" id="aiUsageSection" style="display:none">
+      <div class="ai-cfg-section-title">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>
+        Usage This Month
+      </div>
+      <div class="ai-usage-grid">
+        <div class="ai-usage-card">
+          <div class="ai-usage-val" id="aiTokensUsed">0</div>
+          <div class="ai-usage-label">Tokens Used</div>
+        </div>
+        <div class="ai-usage-card">
+          <div class="ai-usage-val" id="aiTokensBudget">0</div>
+          <div class="ai-usage-label">Token Budget</div>
+        </div>
+      </div>
+      <div class="ai-usage-bar-wrap">
+        <div class="ai-usage-bar-bg"><div class="ai-usage-bar-fill" id="aiUsageBar" style="width:0%"></div></div>
+        <div class="ai-usage-bar-meta">
+          <span id="aiUsagePct">0% used</span>
+          <span id="aiUsageReset">Resets: —</span>
+        </div>
+      </div>
+      <div style="margin-top:.5rem;display:flex;justify-content:flex-end">
+        <button type="button" class="ai-cfg-reset-btn" onclick="resetMonthlyTokens()">↻ Reset Token Counter</button>
       </div>
     </div>
 
@@ -620,7 +697,7 @@ async function loadOrgs() {
     var mods = (o.enabledModules || ['hk']).map(function(m) { return '<span title="' + m + '" style="font-size:.9rem">' + (MOD_LABELS[m] || m) + '</span>'; }).join(' ');
     var aiLabel = '';
     if (o.aiEnabled && o.aiProvider) {
-      var pName = o.aiProvider === 'azure-openai' ? 'Azure' : o.aiProvider === 'gemini' ? 'Gemini' : o.aiProvider;
+      var pName = o.aiProvider === 'azure-openai' ? 'Azure' : o.aiProvider === 'gemini' ? 'Gemini' : o.aiProvider === 'vertex-ai' ? 'Vertex AI' : o.aiProvider;
       aiLabel = '<span style="display:inline-flex;align-items:center;gap:3px;background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:10px;font-size:.7rem;font-weight:600;white-space:nowrap" title="' + esc(pName + (o.aiModel ? ' · ' + o.aiModel : '')) + '">🤖 ' + esc(pName) + (o.aiModel ? '<span style="color:#666;font-weight:400"> · ' + esc(o.aiModel) + '</span>' : '') + '</span>';
     } else {
       aiLabel = '<span style="color:var(--text-muted);font-size:.7rem">—</span>';
@@ -1151,10 +1228,9 @@ function togglePwVisibility(inputId, btn) {
 
 function toggleAiProviderFields() {
   var provider = $('aiProvider').value;
-  var azureEl = $('azureFields');
-  var geminiEl = $('geminiFields');
-  azureEl.className = 'ai-cfg-provider-fields' + (provider === 'azure-openai' ? ' active' : '');
-  geminiEl.className = 'ai-cfg-provider-fields' + (provider === 'gemini' ? ' active' : '');
+  $('azureFields').className = 'ai-cfg-provider-fields' + (provider === 'azure-openai' ? ' active' : '');
+  $('geminiFields').className = 'ai-cfg-provider-fields' + (provider === 'gemini' ? ' active' : '');
+  $('vertexFields').className = 'ai-cfg-provider-fields' + (provider === 'vertex-ai' ? ' active' : '');
 }
 
 async function openAiConfig(orgId, orgName) {
@@ -1175,6 +1251,13 @@ async function openAiConfig(orgId, orgName) {
   $('aiGeminiKey').type = 'password';
   $('aiGeminiKey').dataset.hasKey = '';
   $('aiGeminiModel').value = '';
+  // Reset Vertex AI fields
+  $('aiVertexModel').value = '';
+  // Reset cost controls
+  $('aiDailyLimit').value = '';
+  $('aiMonthlyLimit').value = '';
+  // Reset usage section
+  $('aiUsageSection').style.display = 'none';
 
   toggleAiProviderFields();
   App.hideError('aiConfigError');
@@ -1201,6 +1284,28 @@ async function openAiConfig(orgId, orgName) {
       $('aiGeminiKey').placeholder = (cfg.maskedKey || '••••••••') + '  (key is set — leave blank to keep)';
       $('aiGeminiKey').dataset.hasKey = '1';
     }
+  } else if (cfg.aiProvider === 'vertex-ai') {
+    $('aiVertexModel').value = cfg.aiModel || '';
+  }
+
+  // Cost controls
+  $('aiDailyLimit').value = cfg.aiDailyUserQueryLimit || 100;
+  $('aiMonthlyLimit').value = cfg.aiMonthlyTokenLimit || 500000;
+
+  // Usage stats
+  if (cfg.aiEnabled) {
+    $('aiUsageSection').style.display = '';
+    var used = cfg.aiTokensUsedThisMonth || 0;
+    var budget = cfg.aiMonthlyTokenLimit || 500000;
+    var pct = budget > 0 ? Math.min(Math.round((used / budget) * 100), 100) : 0;
+    $('aiTokensUsed').textContent = used.toLocaleString();
+    $('aiTokensBudget').textContent = budget.toLocaleString();
+    $('aiUsageBar').style.width = pct + '%';
+    $('aiUsageBar').className = 'ai-usage-bar-fill' + (pct >= 90 ? ' danger' : pct >= 70 ? ' warn' : '');
+    $('aiUsagePct').textContent = pct + '% used';
+    $('aiUsageReset').textContent = cfg.aiTokensResetAt ? 'Last reset: ' + fmtDate(cfg.aiTokensResetAt) : 'Resets: 1st of month';
+  } else {
+    $('aiUsageSection').style.display = 'none';
   }
 
   toggleAiProviderFields();
@@ -1253,7 +1358,16 @@ async function saveAiConfig() {
       App.showError('aiConfigError', 'Please enter an API key');
       return;
     }
+  } else if (provider === 'vertex-ai') {
+    body.aiModel = $('aiVertexModel').value.trim() || null;
+    body.aiApiKey = null; // No key needed for Vertex AI
   }
+
+  // Cost controls
+  var dailyLimit = parseInt($('aiDailyLimit').value);
+  var monthlyLimit = parseInt($('aiMonthlyLimit').value);
+  if (dailyLimit && dailyLimit >= 10 && dailyLimit <= 1000) body.aiDailyUserQueryLimit = dailyLimit;
+  if (monthlyLimit && monthlyLimit >= 10000 && monthlyLimit <= 10000000) body.aiMonthlyTokenLimit = monthlyLimit;
 
   var btn = $('aiSaveBtn');
   btn.disabled = true; btn.textContent = 'Saving…';
@@ -1273,6 +1387,19 @@ async function saveAiConfig() {
   }
   App.closeModal('aiConfigModal');
   App.toast('AI config updated', 'success');
+  loadOrgs();
+}
+
+async function resetMonthlyTokens() {
+  if (!await App.confirmDialog('Reset the monthly token counter to zero? This cannot be undone.')) return;
+  var orgId = $('aiOrgId').value;
+  var res = await App.apiFetch('/superadmin/organizations/' + orgId + '/ai-config', {
+    method: 'PATCH',
+    body: JSON.stringify({ resetMonthlyTokens: true })
+  });
+  if (!res || !res.ok) { App.toast('Failed to reset tokens', 'error'); return; }
+  App.toast('Token counter reset', 'success');
+  openAiConfig(orgId, $('aiOrgName').textContent);
 }
 
 // ─── Init ───

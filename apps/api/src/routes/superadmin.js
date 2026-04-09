@@ -698,7 +698,11 @@ async function superadminRoutes(fastify, opts) {
     const { id } = request.params;
     const org = await prisma.organization.findUnique({
       where: { id },
-      select: { aiEnabled: true, aiProvider: true, aiModel: true, aiApiKey: true }
+      select: {
+        aiEnabled: true, aiProvider: true, aiModel: true, aiApiKey: true,
+        aiMonthlyTokenLimit: true, aiTokensUsedThisMonth: true, aiTokensResetAt: true,
+        aiDailyUserQueryLimit: true
+      }
     });
     if (!org) return reply.code(404).send({ error: 'Organization not found' });
 
@@ -706,7 +710,11 @@ async function superadminRoutes(fastify, opts) {
       aiEnabled: org.aiEnabled,
       aiProvider: org.aiProvider,
       aiModel: org.aiModel,
-      hasApiKey: !!org.aiApiKey
+      hasApiKey: !!org.aiApiKey,
+      aiMonthlyTokenLimit: org.aiMonthlyTokenLimit,
+      aiTokensUsedThisMonth: org.aiTokensUsedThisMonth,
+      aiTokensResetAt: org.aiTokensResetAt,
+      aiDailyUserQueryLimit: org.aiDailyUserQueryLimit
     };
 
     // Return masked key hints so admin can see which key is configured
@@ -738,9 +746,12 @@ async function superadminRoutes(fastify, opts) {
     const { id } = request.params;
     const schema = z.object({
       aiEnabled: z.boolean().optional(),
-      aiProvider: z.enum(['azure-openai', 'gemini']).nullable().optional(),
+      aiProvider: z.enum(['azure-openai', 'gemini', 'vertex-ai']).nullable().optional(),
       aiModel: z.string().max(100).nullable().optional(),
-      aiApiKey: z.string().max(4000).nullable().optional()
+      aiApiKey: z.string().max(4000).nullable().optional(),
+      aiMonthlyTokenLimit: z.number().int().min(10000).max(10000000).optional(),
+      aiDailyUserQueryLimit: z.number().int().min(10).max(1000).optional(),
+      resetMonthlyTokens: z.boolean().optional()
     });
 
     const data = schema.parse(request.body);
@@ -758,6 +769,9 @@ async function superadminRoutes(fastify, opts) {
     if (data.aiApiKey !== undefined) {
       updateData.aiApiKey = data.aiApiKey ? encryptField(data.aiApiKey) : null;
     }
+    if (data.aiMonthlyTokenLimit !== undefined) updateData.aiMonthlyTokenLimit = data.aiMonthlyTokenLimit;
+    if (data.aiDailyUserQueryLimit !== undefined) updateData.aiDailyUserQueryLimit = data.aiDailyUserQueryLimit;
+    if (data.resetMonthlyTokens) { updateData.aiTokensUsedThisMonth = 0; updateData.aiTokensResetAt = new Date(); }
 
     const updated = await prisma.organization.update({
       where: { id },
