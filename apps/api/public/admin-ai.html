@@ -291,7 +291,7 @@ function _loadChatHistory() {
     if (_chatHistory.length > 0) {
       _chatHistory.forEach(function(m) { addChatMessage(m.type, m.text, true, m.source || null); });
     } else {
-      addChatMessage('bot', "Hi! I'm your operations assistant. Use the insight cards above for quick analysis, or ask me anything about your housekeeping data. 👋");
+      addChatMessage('bot', "Hey there! 👋 I'm your Kodspot AI Assistant. Try the insight cards above for quick reports, or ask me anything — like \"How's today's progress?\" or a worker's name for their details.\n\nI'm here to help! 😊");
     }
     loadChatSuggestions();
   } catch(e) {
@@ -540,7 +540,7 @@ $('clearChatBtn').addEventListener('click', function() {
   _chatHistory = [];
   _saveChatHistory();
   $('chatMessages').innerHTML = '';
-  addChatMessage('bot', "Hi! I'm your operations assistant. Use the insight cards above for quick analysis, or ask me anything about your housekeeping data. 👋");
+  addChatMessage('bot', "Hey there! 👋 I'm your Kodspot AI Assistant. Try the insight cards above for quick reports, or ask me anything — like \"How's today's progress?\" or a worker's name for their details.\n\nI'm here to help! 😊");
   this.style.display = 'none';
 });
 // Show clear button if there's history
