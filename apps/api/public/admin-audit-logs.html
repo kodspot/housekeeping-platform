@@ -160,10 +160,10 @@
         <thead>
           <tr>
             <th>#</th><th>Date &amp; Time</th><th>Actor</th><th>Action</th>
-            <th class="hide-mobile">Entity</th><th>Details</th>
+            <th class="hide-mobile">Device</th><th class="hide-mobile">Entity</th><th>Details</th>
           </tr>
         </thead>
-        <tbody id="logBody"><tr><td colspan="6" class="loading-center">Loading…</td></tr></tbody>
+        <tbody id="logBody"><tr><td colspan="7" class="loading-center">Loading…</td></tr></tbody>
       </table>
     </div>
     <div class="al-pager" id="pager"></div>
@@ -271,7 +271,7 @@ async function loadLogs(page) {
   renderSummary(data.total);
 
   if (!logs.length) {
-    $('logBody').innerHTML = '<tr><td colspan="6" class="empty">No audit logs found</td></tr>';
+    $('logBody').innerHTML = '<tr><td colspan="7" class="empty">No audit logs found</td></tr>';
     $('pager').innerHTML = '';
     return;
   }
@@ -281,11 +281,14 @@ async function loadLogs(page) {
     var roleBadge = l.actorRole ? '<span class="al-actor-role">' + esc(l.actorRole) + '</span>' : '';
     var hasDetail = l.oldValue || l.newValue;
     var actionColor = getActionColor(l.action);
+    var deviceIcon = l.deviceType === 'mobile' ? '📱' : l.deviceType === 'tablet' ? '📋' : l.deviceType === 'desktop' ? '💻' : '—';
+    var deviceLabel = l.deviceType ? deviceIcon + ' ' + l.deviceType.charAt(0).toUpperCase() + l.deviceType.slice(1) : '—';
     return '<tr>' +
       '<td data-label="#">' + num + '</td>' +
       '<td data-label="Date" class="al-time">' + App.fmtDate(l.createdAt) + '</td>' +
       '<td data-label="Actor"><div class="al-actor"><span class="al-actor-name">' + esc(l.actorName) + '</span>' + roleBadge + '</div></td>' +
       '<td data-label="Action"><span class="al-action" style="color:' + actionColor + '">' + esc(formatAction(l.action)) + '</span></td>' +
+      '<td data-label="Device" class="hide-mobile" style="font-size:.8rem">' + deviceLabel + '</td>' +
       '<td data-label="Entity" class="hide-mobile">' + (l.entityType ? '<span class="badge badge-muted al-entity-badge">' + esc(l.entityType) + '</span>' : '—') + '</td>' +
       '<td data-label="Details">' +
         '<button class="btn btn-sm btn-outline" onclick="viewDetail(\'' + l.id + '\')">View</button>' +
@@ -296,6 +299,10 @@ async function loadLogs(page) {
 
 function getActionColor(action) {
   if (!action) return 'inherit';
+  if (action === 'login') return 'var(--success-text)';
+  if (action === 'logout') return '#6366f1';
+  if (action === 'login_failed') return 'var(--danger-text)';
+  if (action === 'password_changed') return 'var(--warning-text)';
   if (action.includes('created') || action.includes('reactivated')) return 'var(--success-text)';
   if (action.includes('deleted') || action.includes('deactivated')) return 'var(--danger-text)';
   if (action.includes('flagged')) return 'var(--warning-text)';
@@ -351,6 +358,13 @@ function showLogDetail(l) {
   html += '<div class="al-detail-row"><span class="al-detail-label">Actor</span><span class="al-detail-val">' + esc(l.actorName) + (l.actorRole ? ' <span class="badge badge-muted" style="font-size:.6rem;vertical-align:middle">' + esc(l.actorRole) + '</span>' : '') + '</span></div>';
   html += '<div class="al-detail-row"><span class="al-detail-label">Date</span><span class="al-detail-val">' + App.fmtDate(l.createdAt) + '</span></div>';
   if (l.entityType) html += '<div class="al-detail-row"><span class="al-detail-label">Entity</span><span class="al-detail-val">' + esc(l.entityType) + (l.entityId ? ' <span style="font-size:.7rem;color:var(--text-light)">' + esc(l.entityId.substring(0, 8)) + '…</span>' : '') + '</span></div>';
+  if (l.deviceType || l.ipAddress) {
+    html += '<div class="al-detail-section" style="margin-top:.5rem"><div class="al-detail-section-title">Session Info</div><table class="al-kv-table"><tbody>';
+    if (l.deviceType) html += '<tr><td>Device</td><td>' + (l.deviceType === 'mobile' ? '📱' : l.deviceType === 'tablet' ? '📋' : '💻') + ' ' + esc(l.deviceType.charAt(0).toUpperCase() + l.deviceType.slice(1)) + '</td></tr>';
+    if (l.ipAddress) html += '<tr><td>IP Address</td><td><code style="font-size:.78rem">' + esc(l.ipAddress) + '</code></td></tr>';
+    if (l.userAgent) html += '<tr><td>Browser</td><td style="font-size:.72rem;word-break:break-all">' + esc(l.userAgent.length > 150 ? l.userAgent.substring(0, 150) + '…' : l.userAgent) + '</td></tr>';
+    html += '</tbody></table></div>';
+  }
 
   var oldVal = l.oldValue && typeof l.oldValue === 'object' ? l.oldValue : null;
   var newVal = l.newValue && typeof l.newValue === 'object' ? l.newValue : null;
@@ -400,7 +414,9 @@ var LABEL_MAP = {
   employeeId: 'Employee ID', department: 'Department', gender: 'Gender',
   bloodGroup: 'Blood Group', dateOfBirth: 'Date of Birth', dateOfJoin: 'Date of Join',
   address: 'Address', aadharNo: 'Aadhar No', designation: 'Designation',
-  resolvedNote: 'Resolution Note', reason: 'Reason', qrCode: 'QR Code'
+  resolvedNote: 'Resolution Note', reason: 'Reason', qrCode: 'QR Code',
+  method: 'Login Method', orgName: 'Organization', deviceType: 'Device',
+  ipAddress: 'IP Address', userAgent: 'Browser'
 };
 
 function friendlyLabel(key) {

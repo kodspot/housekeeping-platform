@@ -281,10 +281,16 @@ model AuditLog {
   oldValue   Json?
   newValue   Json?
 
+  ipAddress  String?
+  userAgent  String?
+  deviceType String?   // "desktop", "mobile", "tablet"
+  sessionId  String?   // JWT jti for session correlation
+
   createdAt DateTime @default(now())
 
   @@index([orgId, createdAt])
   @@index([action, createdAt])
+  @@index([actorId, action])
 }
 
 model Notification {

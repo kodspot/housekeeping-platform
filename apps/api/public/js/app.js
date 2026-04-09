@@ -168,11 +168,14 @@ window.App = (function () {
   function logout() {
     var slug = getOrgSlug();
     var mod = getModule();
+    // Fire-and-forget audit call before clearing token
+    fetch(API + '/auth/logout', { method: 'POST', headers: adminHeaders() }).catch(function(){});
     _clearAuthStorage();
     location.href = slug ? '/' + slug + '/' + mod + '/admin-login' : '/admin-login';
   }
 
   function logoutSA() {
+    fetch(API + '/auth/logout', { method: 'POST', headers: adminHeaders() }).catch(function(){});
     _clearAuthStorage();
     location.href = '/superadmin-login';
   }
@@ -180,6 +183,7 @@ window.App = (function () {
   function logoutSup() {
     var slug = getOrgSlug();
     var mod = getModule();
+    fetch(API + '/auth/logout', { method: 'POST', headers: supHeaders() }).catch(function(){});
     localStorage.removeItem('sup_token');
     localStorage.removeItem('sup_user');
     location.href = slug ? '/' + slug + '/' + mod + '/supervisor-login' : '/supervisor-login';

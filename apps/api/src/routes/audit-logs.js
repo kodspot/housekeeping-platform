@@ -63,6 +63,9 @@ async function auditLogRoutes(fastify, opts) {
         entityId: l.entityId,
         oldValue: l.oldValue,
         newValue: l.newValue,
+        ipAddress: l.ipAddress || null,
+        userAgent: l.userAgent || null,
+        deviceType: l.deviceType || null,
         createdAt: l.createdAt
       })),
       total,

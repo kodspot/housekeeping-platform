@@ -102,7 +102,7 @@
 </div>
 
 <canvas id="qrCanvas" style="display:none"></canvas>
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script src="/js/jsQR.min.js"></script>
 <script src="/js/app.js?v=10"></script>
 <script>
 if (!App.initSupervisor()) throw '';
@@ -121,6 +121,8 @@ async function startCamera() {
     $('videoWrap').style.display = 'block';
     $('stopBtn').style.display = '';
     videoEl.srcObject = stream;
+    // iOS Safari requires explicit play() call
+    await videoEl.play().catch(function(){});
     scanning = true;
     if ('BarcodeDetector' in window) {
       var detector = new BarcodeDetector({ formats: ['qr_code'] });

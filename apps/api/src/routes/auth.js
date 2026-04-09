@@ -11,6 +11,31 @@ const { strictRateLimit, loginRateLimit } = require('../middleware/rateLimits');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { APP_URL } = require('../config/env');
 
+// ── Audit helpers ──
+function getClientIp(request) {
+  // Caddy sets X-Forwarded-For; use first (client) IP
+  const xff = request.headers['x-forwarded-for'];
+  if (xff) return xff.split(',')[0].trim();
+  return request.ip || null;
+}
+
+function parseDeviceType(ua) {
+  if (!ua) return 'unknown';
+  ua = ua.toLowerCase();
+  if (/tablet|ipad|playbook|silk|(android(?!.*mobi))/i.test(ua)) return 'tablet';
+  if (/mobile|iphone|ipod|android.*mobi|blackberry|opera mini|iemobile|wpdesktop/i.test(ua)) return 'mobile';
+  return 'desktop';
+}
+
+function auditContext(request) {
+  const ua = request.headers['user-agent'] || null;
+  return {
+    ipAddress: getClientIp(request),
+    userAgent: ua,
+    deviceType: parseDeviceType(ua)
+  };
+}
+
 // Constant-time comparison that doesn't leak input length
 function safeCompareKeys(input, secret) {
   const hash = (s) => crypto.createHash('sha256').update(s).digest();
@@ -95,6 +120,13 @@ async function authRoutes(fastify, opts) {
         process.env.JWT_SECRET,
         { expiresIn: '24h' }
       );
+      // Audit: super admin login (fire-and-forget)
+      prisma.auditLog.create({ data: {
+        orgId: null, actorType: 'super_admin', actorId: superAdmin.id,
+        action: 'login', entityType: 'User', entityId: superAdmin.id,
+        newValue: { name: superAdmin.name, email: superAdmin.email, role: 'SUPER_ADMIN', method: 'admin_key' },
+        ...auditContext(request)
+      } }).catch(() => {});
       return { token, user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
     }
 
@@ -108,6 +140,13 @@ async function authRoutes(fastify, opts) {
     });
 
     if (users.length === 0) {
+      // Audit: failed login - unknown email (fire-and-forget, no actorId since user unknown)
+      prisma.auditLog.create({ data: {
+        orgId: null, actorType: 'unknown', actorId: null,
+        action: 'login_failed', entityType: 'User', entityId: null,
+        newValue: { email: normalizedEmail, reason: 'unknown_email' },
+        ...auditContext(request)
+      } }).catch(() => {});
       await new Promise(r => setTimeout(r, 500 + Math.random() * 500));
       return reply.code(401).send({ error: 'Invalid credentials' });
     }
@@ -138,6 +177,13 @@ async function authRoutes(fastify, opts) {
 
     const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) {
+      // Audit: failed login - wrong password
+      prisma.auditLog.create({ data: {
+        orgId: user.orgId, actorType: user.role.toLowerCase(), actorId: user.id,
+        action: 'login_failed', entityType: 'User', entityId: user.id,
+        newValue: { name: user.name, email: user.email, role: user.role, reason: 'wrong_password' },
+        ...auditContext(request)
+      } }).catch(() => {});
       await new Promise(r => setTimeout(r, 500 + Math.random() * 500));
       return reply.code(401).send({ error: 'Invalid credentials' });
     }
@@ -162,6 +208,14 @@ async function authRoutes(fastify, opts) {
       process.env.JWT_SECRET,
       { expiresIn: '24h' }
     );
+
+    // Audit: successful login (fire-and-forget)
+    prisma.auditLog.create({ data: {
+      orgId: user.orgId, actorType: user.role.toLowerCase(), actorId: user.id,
+      action: 'login', entityType: 'User', entityId: user.id,
+      newValue: { name: user.name, email: user.email, role: user.role, orgName: orgNameValue || null },
+      ...auditContext(request)
+    } }).catch(() => {});
 
     return {
       token,
@@ -212,6 +266,14 @@ async function authRoutes(fastify, opts) {
       data: { passwordHash, tokenInvalidBefore: new Date() }
     });
 
+    // Audit: password changed
+    prisma.auditLog.create({ data: {
+      orgId: request.user.orgId, actorType: request.user.role.toLowerCase(), actorId: request.user.id,
+      action: 'password_changed', entityType: 'User', entityId: request.user.id,
+      newValue: { note: 'Password changed by user' },
+      ...auditContext(request)
+    } }).catch(() => {});
+
     // Issue a fresh token so the current session stays alive
     const newToken = jwt.sign(
       { userId: request.user.id, orgId: request.user.orgId, role: request.user.role },
@@ -220,6 +282,25 @@ async function authRoutes(fastify, opts) {
     );
 
     return { success: true, message: 'Password updated', token: newToken };
+  });
+
+  // Logout: audit the logout event before client clears token
+  fastify.post('/auth/logout', {
+    preHandler: [authenticateJWT]
+  }, async (request, reply) => {
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.id },
+      select: { id: true, name: true, email: true, role: true, orgId: true }
+    });
+    if (user) {
+      await prisma.auditLog.create({ data: {
+        orgId: user.orgId, actorType: user.role.toLowerCase(), actorId: user.id,
+        action: 'logout', entityType: 'User', entityId: user.id,
+        newValue: { name: user.name, email: user.email, role: user.role },
+        ...auditContext(request)
+      } });
+    }
+    return { success: true };
   });
 
   // DPDP Act Sec 6 — Data portability: export all personal data for the current user
