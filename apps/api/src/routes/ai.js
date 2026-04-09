@@ -207,7 +207,9 @@ async function buildOrgDataContext(orgId) {
   const cleanedToday = todayRecords.length;
   const lateToday = todayRecords.filter(r => r.isLate).length;
   const flaggedToday = todayRecords.filter(r => r.status === 'FLAGGED').length;
-  const pendingToday = Math.max(0, locationCount - cleanedToday);
+  // Unique locations cleaned (one room may have multiple shift records)
+  const uniqueLocationsCleaned = new Set(todayRecords.map(r => r.location?.name).filter(Boolean)).size;
+  const pendingToday = Math.max(0, locationCount - uniqueLocationsCleaned);
 
   const shiftBreakdown = {};
   const lateByShift = {};
@@ -319,8 +321,10 @@ const SQL_PATTERNS = [
   { re: /\b(not clean|not been clean)\b/i, handler: 'overdue' },
 
   // Late submissions
-  { re: /\blate\b.*(submission|submit|record|clean|today)/i, handler: 'dashboard' },
-  { re: /\blate\b.*(report|count|how many)/i, handler: 'dashboard' },
+  { re: /\blate\b.*(submission|submit|record|clean|today)/i, handler: 'late' },
+  { re: /\blate\b.*(report|count|how many)/i, handler: 'late' },
+  { re: /\b(show|list|which|what)\b.*\blate\b/i, handler: 'late' },
+  { re: /\bwhy\b.*\blate\b/i, handler: 'late' },
 
   // Workers / performers
   { re: /\b(best|top|highest)\b.*(worker|performer|staff|team|employee)/i, handler: 'workers' },
@@ -394,7 +398,7 @@ async function sqlDashboardSummary(orgId) {
   md += `- Weekly average: **${d.weeklyAvg}**/day\n`;
   md += `- Completion rate: **${completionPct}**\n`;
   md += `- Open tickets: **${d.openTickets}**\n`;
-  if (overdueCount > 0) md += `- ⚠️ Overdue locations: **${overdueCount}**\n`;
+  if (overdueCount > 0) md += `- ⚠️ Overdue cleanings: **${overdueCount}**\n`;
   md += `\n`;
 
   // Shift progress
@@ -418,9 +422,9 @@ async function sqlOverdueSummary(orgId) {
   if (!data || !data.overdue) return null;
 
   const total = data.summary?.total || 0;
-  if (total === 0) return `**✅ No Overdue Locations**\n\nAll scheduled cleanings are up to date. Great job!`;
+  if (total === 0) return `**✅ No Overdue Cleanings**\n\nAll scheduled cleanings are up to date. Great job!`;
 
-  let md = `**⚠️ Overdue Locations (${total})**\n\n`;
+  let md = `**⚠️ Overdue Cleanings (${total})**\n\n`;
   if (data.summary?.byShift) {
     md += `**By Shift:**\n`;
     for (const [shift, count] of Object.entries(data.summary.byShift)) {
@@ -709,20 +713,47 @@ async function fetchOverdueData(orgId) {
   const now = new Date();
   const todayStr = now.toISOString().split('T')[0];
 
-  const locations = await prisma.location.findMany({
-    where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
-    select: {
-      id: true, name: true,
-      cleaningSchedules: { select: { shifts: true }, where: { isActive: true } }
-    }
-  });
+  // Fetch shift time configs for accurate overdue detection (same as dashboard)
+  const OD_DEFAULTS = {
+    MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
+    AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
+    NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
+    GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
+  };
+  const shiftConfigRows = await prisma.shiftConfig.findMany({ where: { orgId } }).catch(() => []);
+  const odConfigs = { ...OD_DEFAULTS };
+  for (const r of shiftConfigRows) {
+    odConfigs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
+  }
 
-  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
-  const records = await prisma.cleaningRecord.findMany({
-    where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } },
-    select: { locationId: true, shift: true }
-  });
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  function isShiftOverdue(shift) {
+    if (shift === 'GENERAL') return nowMins >= 23 * 60;
+    const c = odConfigs[shift];
+    if (!c) return false;
+    const endMins = c.endHour * 60 + c.endMin;
+    const startMins = c.startHour * 60 + c.startMin;
+    if (endMins > startMins) {
+      return nowMins >= endMins;
+    } else {
+      // Overnight shift (e.g. 22-6): overdue after end time, before start time
+      return nowMins >= endMins && nowMins < startMins;
+    }
+  }
+
+  const [locations, records] = await Promise.all([
+    prisma.location.findMany({
+      where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
+      select: {
+        id: true, name: true,
+        cleaningSchedules: { select: { shifts: true }, where: { isActive: true } }
+      }
+    }),
+    prisma.cleaningRecord.findMany({
+      where: { orgId, cleanedAt: { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()), lte: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999) } },
+      select: { locationId: true, shift: true }
+    })
+  ]);
 
   const doneMap = new Map();
   records.forEach(r => {
@@ -737,6 +768,8 @@ async function fetchOverdueData(orgId) {
     const done = doneMap.get(loc.id) || new Set();
     for (const s of required) {
       if (!done.has(s)) {
+        // Only count as overdue if the shift time window has passed
+        if (!isShiftOverdue(s)) continue;
         overdue.push({ locationId: loc.id, location: loc.name, missingShift: s, date: todayStr });
         byShift[s] = (byShift[s] || 0) + 1;
       }
@@ -747,24 +780,32 @@ async function fetchOverdueData(orgId) {
 }
 
 async function fetchWorkersRanked(orgId) {
-  const weekAgo = new Date(); weekAgo.setDate(weekAgo.getDate() - 7);
-  const records = await prisma.cleaningRecord.findMany({
-    where: { orgId, cleanedAt: { gte: weekAgo } },
-    select: { status: true, workers: { select: { id: true, name: true } } }
+  // Fetch ALL active workers first (so workers with 0 records still appear)
+  const allWorkers = await prisma.worker.findMany({
+    where: { orgId, isActive: true },
+    select: { id: true, name: true }
   });
 
-  const workerMap = new Map();
+  const records = await prisma.cleaningRecord.findMany({
+    where: { orgId },
+    select: { status: true, workers: { select: { id: true } } }
+  });
+
+  const workerStats = new Map();
   for (const r of records) {
     for (const w of r.workers) {
-      if (!workerMap.has(w.id)) workerMap.set(w.id, { name: w.name, cleaningCount: 0, flaggedCount: 0 });
-      const entry = workerMap.get(w.id);
+      if (!workerStats.has(w.id)) workerStats.set(w.id, { cleaningCount: 0, flaggedCount: 0 });
+      const entry = workerStats.get(w.id);
       entry.cleaningCount++;
       if (r.status === 'FLAGGED') entry.flaggedCount++;
     }
   }
 
-  return [...workerMap.values()]
-    .map(w => ({ ...w, score: w.cleaningCount - w.flaggedCount * 3 }))
+  return allWorkers
+    .map(w => {
+      const stats = workerStats.get(w.id) || { cleaningCount: 0, flaggedCount: 0 };
+      return { name: w.name, cleaningCount: stats.cleaningCount, flaggedCount: stats.flaggedCount, score: stats.cleaningCount - stats.flaggedCount * 3 };
+    })
     .sort((a, b) => b.score - a.score);
 }
 
@@ -922,9 +963,68 @@ async function fetchCleaningTrend(orgId) {
 
 // ── SQL handler dispatcher for chat queries ──
 
+async function fetchLateSubmissions(orgId) {
+  const now = new Date();
+  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
+  const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
+
+  return prisma.cleaningRecord.findMany({
+    where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd }, isLate: true },
+    select: {
+      shift: true,
+      expectedShift: true,
+      lateReason: true,
+      cleanedAt: true,
+      location: { select: { name: true } },
+      supervisor: { select: { name: true } },
+      workers: { select: { name: true } }
+    },
+    orderBy: { cleanedAt: 'desc' },
+    take: 30
+  });
+}
+
+async function sqlLateSubmissions(orgId) {
+  const lateRecords = await fetchLateSubmissions(orgId);
+
+  if (!lateRecords || lateRecords.length === 0) {
+    return `**✅ No Late Submissions Today**\n\nAll cleaning records submitted within their scheduled shift windows. Great job!`;
+  }
+
+  let md = `**⏰ Late Submissions Today (${lateRecords.length})**\n\n`;
+
+  // Group by shift
+  const byShift = {};
+  lateRecords.forEach(r => {
+    const shift = r.shift || 'UNKNOWN';
+    if (!byShift[shift]) byShift[shift] = [];
+    byShift[shift].push(r);
+  });
+
+  md += `**By Shift:**\n`;
+  for (const [shift, records] of Object.entries(byShift)) {
+    md += `- ${shift}: **${records.length}** late\n`;
+  }
+  md += `\n`;
+
+  md += `**Details:**\n`;
+  lateRecords.slice(0, 15).forEach(r => {
+    const time = r.cleanedAt ? new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '?';
+    const expected = r.expectedShift ? ` (expected: ${r.expectedShift})` : '';
+    const reason = r.lateReason ? ` — Reason: ${r.lateReason}` : '';
+    const supervisor = r.supervisor?.name ? ` | Sup: ${r.supervisor.name}` : '';
+    const workers = r.workers?.length ? ` | Workers: ${r.workers.map(w => w.name).join(', ')}` : '';
+    md += `- **${r.location?.name || 'Unknown'}** at ${time} — ${r.shift} shift${expected}${reason}${supervisor}${workers}\n`;
+  });
+  if (lateRecords.length > 15) md += `- _...and ${lateRecords.length - 15} more_\n`;
+
+  return md;
+}
+
 const SQL_HANDLERS = {
   'dashboard': sqlDashboardSummary,
   'overdue': sqlOverdueSummary,
+  'late': sqlLateSubmissions,
   'workers': sqlWorkersSummary,
   'supervisors': sqlSupervisorsSummary,
   'tickets': sqlTicketsSummary,
@@ -969,7 +1069,7 @@ const ANALYSIS_SQL_HANDLERS = {
     // Overdue areas
     const overdue = await fetchOverdueData(orgId).catch(() => null);
     if (overdue && overdue.summary?.total > 0) {
-      md += `---\n\n**⚠️ Overdue Locations (${overdue.summary.total}):**\n`;
+      md += `---\n\n**⚠️ Overdue Cleanings (${overdue.summary.total}):**\n`;
       const items = overdue.overdue.slice(0, 8);
       items.forEach(o => { md += `- **${o.location}** — ${o.missingShift} shift\n`; });
     }
@@ -989,7 +1089,6 @@ const ANALYSIS_SQL_HANDLERS = {
 function generateSuggestions(orgDataContext) {
   const suggestions = [
     { text: "How's today's cleaning progress?", icon: '📊' },
-    { text: 'Show me late submissions today', icon: '⏰' },
     { text: 'Which rooms are still pending?', icon: '🏠' }
   ];
 
@@ -998,8 +1097,8 @@ function generateSuggestions(orgDataContext) {
   if (ticketMatch && parseInt(ticketMatch[1]) > 0) {
     suggestions.push({ text: 'What are the open tickets?', icon: '🎫' });
   }
-  if (/Late submissions: [1-9]|late/i.test(orgDataContext)) {
-    suggestions.push({ text: 'Why are there late submissions?', icon: '⚠️' });
+  if (/Late submissions: [1-9]/i.test(orgDataContext)) {
+    suggestions.push({ text: 'Show me late submissions today', icon: '⏰' });
   }
   const absentMatch = orgDataContext.match(/(\d+) absent/i);
   if (absentMatch && parseInt(absentMatch[1]) > 0) {
@@ -1224,7 +1323,7 @@ async function aiRoutes(fastify, opts) {
       select: { aiEnabled: true, aiProvider: true, aiModel: true, aiApiKey: true }
     });
 
-    if (!org?.aiEnabled || !org?.aiProvider || !org?.aiApiKey) {
+    if (!org?.aiEnabled || !org?.aiProvider) {
       return reply.code(400).send({ error: 'AI not configured', code: 'AI_NOT_CONFIGURED' });
     }
 
@@ -1253,6 +1352,10 @@ async function aiRoutes(fastify, opts) {
     }
 
     // ── LLM path: recommendations + weekly-report (+ SQL fallback failures) ──
+    if (!org.aiApiKey) {
+      return reply.code(400).send({ error: 'AI API key is not configured. SQL-based insights still work, but this analysis type requires an AI provider key.', code: 'AI_NOT_CONFIGURED' });
+    }
+
     const providerFn = PROVIDERS[org.aiProvider];
     if (!providerFn) return reply.code(400).send({ error: 'Invalid provider', code: 'AI_INVALID_PROVIDER' });
 
