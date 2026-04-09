@@ -280,6 +280,29 @@
 .img-day-tabs .img-day-tab.active{background:var(--primary);color:#fff;border-color:var(--primary)}
 .img-day-tabs .img-day-tab .img-day-name{display:block;font-size:.6rem;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
 .img-day-tabs .img-day-tab .img-day-date{display:block;font-size:.68rem}
+
+/* ── New Ticket Alert Banner ── */
+.tk-alert-overlay{position:fixed;top:0;left:0;right:0;bottom:0;z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding-top:12vh;background:rgba(0,0,0,.25);opacity:0;transition:opacity .25s;pointer-events:none}
+.tk-alert-overlay.show{opacity:1;pointer-events:auto}
+.tk-alert-card{background:#fff;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.25);max-width:420px;width:92%;overflow:hidden;transform:translateY(-20px) scale(.96);transition:transform .3s cubic-bezier(.34,1.56,.64,1);border-top:4px solid #ef4444}
+.tk-alert-overlay.show .tk-alert-card{transform:translateY(0) scale(1)}
+.tk-alert-top{padding:1rem 1.15rem .75rem;display:flex;align-items:flex-start;gap:.75rem}
+.tk-alert-icon{width:42px;height:42px;border-radius:12px;background:#fef2f2;display:flex;align-items:center;justify-content:center;font-size:1.3rem;flex-shrink:0}
+.tk-alert-info{flex:1;min-width:0}
+.tk-alert-label{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#ef4444;margin-bottom:.2rem}
+.tk-alert-title{font-size:1rem;font-weight:700;color:#1e293b;line-height:1.3;margin-bottom:.15rem}
+.tk-alert-meta{font-size:.78rem;color:#64748b;display:flex;flex-wrap:wrap;gap:.2rem .6rem;margin-top:.3rem}
+.tk-alert-meta span{display:inline-flex;align-items:center;gap:.2rem}
+.tk-alert-close{position:absolute;top:.6rem;right:.6rem;background:none;border:none;cursor:pointer;color:#94a3b8;padding:4px;border-radius:6px;transition:background .15s}
+.tk-alert-close:hover{background:#f1f5f9;color:#64748b}
+.tk-alert-actions{display:flex;gap:.5rem;padding:.65rem 1.15rem;background:#f8fafc;border-top:1px solid #e2e8f0}
+.tk-alert-actions .btn{flex:1;font-size:.82rem;justify-content:center}
+.tk-alert-pri{font-size:.62rem;font-weight:700;padding:.12rem .4rem;border-radius:4px;text-transform:uppercase}
+.tk-alert-pri.urgent{background:#fef2f2;color:#ef4444}
+.tk-alert-pri.high{background:#fff7ed;color:#f97316}
+.tk-alert-pri.normal{background:#f0fdfa;color:#0d9488}
+.tk-alert-pri.low{background:#f8fafc;color:#94a3b8}
+@media(max-width:480px){.tk-alert-card{max-width:96%;border-radius:12px}.tk-alert-top{padding:.85rem .9rem .6rem}.tk-alert-title{font-size:.92rem}.tk-alert-actions{padding:.5rem .9rem}}
 </style>
 </head>
 <body>
@@ -439,6 +462,30 @@
     <div class="modal-actions" style="margin-top:.75rem">
       <button type="button" class="btn btn-outline" onclick="App.closeModal('shiftConfigModal')">Cancel</button>
       <button type="button" class="btn btn-primary" id="saveShiftBtn" onclick="saveShiftConfig()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- New Ticket Alert -->
+<div class="tk-alert-overlay" id="ticketAlert">
+  <div class="tk-alert-card" style="position:relative">
+    <button class="tk-alert-close" onclick="dismissTicketAlert()">&times;</button>
+    <div class="tk-alert-top">
+      <div class="tk-alert-icon">🎫</div>
+      <div class="tk-alert-info">
+        <div class="tk-alert-label">New Ticket Raised</div>
+        <div class="tk-alert-title" id="alertTitle"></div>
+        <div class="tk-alert-meta">
+          <span id="alertPriority"></span>
+          <span id="alertLocation"></span>
+          <span id="alertSource"></span>
+          <span id="alertTime"></span>
+        </div>
+      </div>
+    </div>
+    <div class="tk-alert-actions">
+      <button class="btn btn-outline btn-sm" onclick="dismissTicketAlert()">Dismiss</button>
+      <button class="btn btn-primary btn-sm" onclick="dismissTicketAlert();location.href=App.orgPath('admin-tickets')">View Tickets</button>
     </div>
   </div>
 </div>
@@ -1329,6 +1376,63 @@ function onAiKeydown(e) {
 
 // Init AI widget after page loads
 setTimeout(initAiWidget, 1000);
+
+// ── Ticket Alert Notification ──
+var _lastTicketIds = [];
+var _alertQueue = [];
+var _alertVisible = false;
+var _alertTimer = null;
+
+(async function initTicketWatch() {
+  try {
+    var d = await App.apiFetchJson('/tickets?status=OPEN,IN_PROGRESS&limit=50');
+    if (d && d.tickets) _lastTicketIds = d.tickets.map(function(t){ return t.id; });
+  } catch(e){}
+  setInterval(pollDashboardTickets, 20000);
+})();
+
+async function pollDashboardTickets() {
+  try {
+    var d = await App.apiFetchJson('/tickets?status=OPEN,IN_PROGRESS&limit=50');
+    if (!d || !d.tickets) return;
+    var cur = d.tickets.map(function(t){ return t.id; });
+    var fresh = [];
+    for (var i = 0; i < d.tickets.length; i++) {
+      if (_lastTicketIds.indexOf(d.tickets[i].id) === -1) fresh.push(d.tickets[i]);
+    }
+    _lastTicketIds = cur;
+    if (fresh.length) {
+      for (var j = 0; j < fresh.length; j++) _alertQueue.push(fresh[j]);
+      if (!_alertVisible) showNextDashAlert();
+    }
+  } catch(e){}
+}
+
+function showNextDashAlert() {
+  if (!_alertQueue.length) { _alertVisible = false; return; }
+  _alertVisible = true;
+  var t = _alertQueue.shift();
+  $('alertTitle').textContent = t.title || 'Untitled Ticket';
+  var pri = (t.priority || 'NORMAL').toLowerCase();
+  var priEl = $('alertPriority');
+  priEl.textContent = t.priority || 'NORMAL';
+  priEl.className = 'tk-alert-pri ' + pri;
+  $('alertLocation').textContent =
+    (t.location ? t.location.name : '') + (t.location && t.location.parent ? ' · ' + t.location.parent.name : '');
+  $('alertSource').textContent =
+    (t.source === 'QR_SCAN' ? 'QR Scan' : t.source === 'MANUAL' ? 'Manual' : t.source || '') +
+    ' · ' + new Date(t.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  $('ticketAlert').classList.add('show');
+  if (_alertTimer) clearTimeout(_alertTimer);
+  _alertTimer = setTimeout(dismissTicketAlert, 12000);
+}
+
+function dismissTicketAlert() {
+  if (_alertTimer) { clearTimeout(_alertTimer); _alertTimer = null; }
+  $('ticketAlert').classList.remove('show');
+  _alertVisible = false;
+  setTimeout(function(){ if (_alertQueue.length) showNextDashAlert(); }, 400);
+}
 </script>
 
 <!-- AI Chat Widget -->

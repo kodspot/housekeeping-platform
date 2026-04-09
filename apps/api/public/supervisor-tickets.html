@@ -116,6 +116,27 @@
   .sv-stat{padding:.4rem .2rem}
   .sv-stat-val{font-size:1rem}
 }
+
+/* ── New Ticket Alert Banner ── */
+.tk-alert-overlay{position:fixed;top:0;left:0;right:0;bottom:0;z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding-top:10vh;background:rgba(0,0,0,.3);opacity:0;transition:opacity .25s;pointer-events:none}
+.tk-alert-overlay.show{opacity:1;pointer-events:auto}
+.tk-alert-card{background:var(--surface);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.3);max-width:380px;width:92%;overflow:hidden;transform:translateY(-20px) scale(.96);transition:transform .3s cubic-bezier(.34,1.56,.64,1);border-top:4px solid #ef4444}
+.tk-alert-overlay.show .tk-alert-card{transform:translateY(0) scale(1)}
+.tk-alert-top{padding:.85rem 1rem .65rem;display:flex;align-items:flex-start;gap:.65rem}
+.tk-alert-icon{width:38px;height:38px;border-radius:10px;background:rgba(239,68,68,.1);display:flex;align-items:center;justify-content:center;font-size:1.2rem;flex-shrink:0}
+.tk-alert-info{flex:1;min-width:0}
+.tk-alert-label{font-size:.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#ef4444;margin-bottom:.15rem}
+.tk-alert-title{font-size:.95rem;font-weight:700;color:var(--text);line-height:1.3}
+.tk-alert-meta{font-size:.75rem;color:var(--text-muted);display:flex;flex-wrap:wrap;gap:.15rem .5rem;margin-top:.25rem}
+.tk-alert-meta span{display:inline-flex;align-items:center;gap:.15rem}
+.tk-alert-close{position:absolute;top:.5rem;right:.5rem;background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;border-radius:6px}
+.tk-alert-actions{display:flex;gap:.5rem;padding:.55rem 1rem;background:var(--bg);border-top:1px solid var(--border)}
+.tk-alert-actions .btn{flex:1;font-size:.8rem;justify-content:center}
+.tk-alert-pri{font-size:.6rem;font-weight:700;padding:.1rem .35rem;border-radius:4px;text-transform:uppercase}
+.tk-alert-pri.urgent{background:rgba(239,68,68,.15);color:#f87171}
+.tk-alert-pri.high{background:rgba(249,115,22,.15);color:#fb923c}
+.tk-alert-pri.normal{background:rgba(14,165,164,.15);color:var(--primary)}
+.tk-alert-pri.low{background:var(--bg);color:var(--text-muted)}
 </style>
 </head>
 <body>
@@ -166,6 +187,29 @@
   <div class="tk-detail" id="detailView">
     <button class="tk-detail-back" onclick="showList()">← Back to tickets</button>
     <div class="tk-detail-card" id="detailCard"></div>
+  </div>
+</div>
+
+<!-- New Ticket Alert -->
+<div class="tk-alert-overlay" id="ticketAlert">
+  <div class="tk-alert-card" style="position:relative">
+    <button class="tk-alert-close" onclick="dismissAlert()">&times;</button>
+    <div class="tk-alert-top">
+      <div class="tk-alert-icon">🎫</div>
+      <div class="tk-alert-info">
+        <div class="tk-alert-label">New Ticket Available</div>
+        <div class="tk-alert-title" id="alertTitle"></div>
+        <div class="tk-alert-meta">
+          <span id="alertPriority"></span>
+          <span id="alertLocation"></span>
+          <span id="alertTime"></span>
+        </div>
+      </div>
+    </div>
+    <div class="tk-alert-actions">
+      <button class="btn btn-outline btn-sm" onclick="dismissAlert()">Dismiss</button>
+      <button class="btn btn-primary btn-sm" id="alertViewBtn">View & Pick Up</button>
+    </div>
   </div>
 </div>
 
@@ -520,8 +564,54 @@ function closeLightbox() {
 document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeLightbox(); });
 
 loadTickets();
-// Auto-refresh every 60s when list is visible (low-network friendly)
-setInterval(function() { if ($('listView').style.display !== 'none') loadTickets(); }, 60000);
+// Auto-refresh every 30s when list is visible
+setInterval(function() { if ($('listView').style.display !== 'none') loadTickets(); }, 30000);
+
+// ── New Ticket Detection & Alert ──
+var _lastTicketIds = [];
+var _alertQueue = [];
+var _alertVisible = false;
+var _alertTimer = null;
+
+function detectNewTickets() {
+  var currentIds = allTickets.map(function(t) { return t.id; });
+  if (_lastTicketIds.length > 0) {
+    var newOnes = allTickets.filter(function(t) {
+      return _lastTicketIds.indexOf(t.id) === -1 && (t.status === 'OPEN');
+    });
+    for (var i = 0; i < newOnes.length; i++) _alertQueue.push(newOnes[i]);
+    if (_alertQueue.length && !_alertVisible) showNextAlert();
+  }
+  _lastTicketIds = currentIds;
+}
+
+// Hook into loadTickets to detect new ones
+var _origLoadTickets = loadTickets;
+loadTickets = async function() {
+  await _origLoadTickets();
+  detectNewTickets();
+};
+
+function showNextAlert() {
+  if (!_alertQueue.length) { _alertVisible = false; return; }
+  _alertVisible = true;
+  var t = _alertQueue.shift();
+  $('alertTitle').textContent = t.title;
+  $('alertPriority').innerHTML = '<span class="tk-alert-pri ' + t.priority.toLowerCase() + '">' + t.priority + '</span>';
+  $('alertLocation').textContent = t.location ? '📍 ' + t.location.name : '';
+  $('alertTime').textContent = '🕐 Just now';
+  $('alertViewBtn').onclick = function() { dismissAlert(); showDetail(t.id); };
+  $('ticketAlert').classList.add('show');
+  clearTimeout(_alertTimer);
+  _alertTimer = setTimeout(dismissAlert, 12000);
+}
+
+function dismissAlert() {
+  clearTimeout(_alertTimer);
+  $('ticketAlert').classList.remove('show');
+  _alertVisible = false;
+  setTimeout(function() { if (_alertQueue.length) showNextAlert(); }, 500);
+}
 </script>
 </body>
 </html>

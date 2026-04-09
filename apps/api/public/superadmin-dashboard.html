@@ -468,7 +468,7 @@
 <div class="modal-overlay" id="aiConfigModal">
   <div class="modal" style="max-width:520px">
     <div class="ai-cfg-header">
-      <h2>🤖 AI Assistant Config</h2>
+      <h2>🤖 AI Assistant Config <button type="button" class="ai-cfg-reset-btn" onclick="openAiConfig($('aiOrgId').value,$('aiOrgName').textContent)" title="Refresh config" style="vertical-align:middle;margin-left:.35rem;font-size:.72rem">↻</button></h2>
       <p>Configure the AI assistant for <b id="aiOrgName"></b></p>
     </div>
     <div id="aiConfigError" class="error-msg"></div>

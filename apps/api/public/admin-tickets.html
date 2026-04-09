@@ -117,6 +117,36 @@
   .tk-stat{padding:.5rem}
   .tk-stat-num{font-size:1.1rem}
 }
+
+/* ── New Ticket Alert Banner ── */
+.tk-alert-overlay{position:fixed;top:0;left:0;right:0;bottom:0;z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding-top:12vh;background:rgba(0,0,0,.25);opacity:0;transition:opacity .25s;pointer-events:none}
+.tk-alert-overlay.show{opacity:1;pointer-events:auto}
+.tk-alert-card{background:#fff;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.25);max-width:420px;width:92%;overflow:hidden;transform:translateY(-20px) scale(.96);transition:transform .3s cubic-bezier(.34,1.56,.64,1);border-top:4px solid #ef4444}
+.tk-alert-overlay.show .tk-alert-card{transform:translateY(0) scale(1)}
+.tk-alert-top{padding:1rem 1.15rem .75rem;display:flex;align-items:flex-start;gap:.75rem}
+.tk-alert-icon{width:42px;height:42px;border-radius:12px;background:#fef2f2;display:flex;align-items:center;justify-content:center;font-size:1.3rem;flex-shrink:0}
+.tk-alert-info{flex:1;min-width:0}
+.tk-alert-label{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#ef4444;margin-bottom:.2rem}
+.tk-alert-title{font-size:1rem;font-weight:700;color:#1e293b;line-height:1.3;margin-bottom:.15rem}
+.tk-alert-meta{font-size:.78rem;color:#64748b;display:flex;flex-wrap:wrap;gap:.2rem .6rem;margin-top:.3rem}
+.tk-alert-meta span{display:inline-flex;align-items:center;gap:.2rem}
+.tk-alert-close{position:absolute;top:.6rem;right:.6rem;background:none;border:none;cursor:pointer;color:#94a3b8;padding:4px;border-radius:6px;transition:background .15s}
+.tk-alert-close:hover{background:#f1f5f9;color:#64748b}
+.tk-alert-actions{display:flex;gap:.5rem;padding:.65rem 1.15rem;background:#f8fafc;border-top:1px solid #e2e8f0}
+.tk-alert-actions .btn{flex:1;font-size:.82rem;justify-content:center}
+.tk-alert-pri{font-size:.62rem;font-weight:700;padding:.12rem .4rem;border-radius:4px;text-transform:uppercase}
+.tk-alert-pri.urgent{background:#fef2f2;color:#ef4444}
+.tk-alert-pri.high{background:#fff7ed;color:#f97316}
+.tk-alert-pri.normal{background:#f0fdfa;color:#0d9488}
+.tk-alert-pri.low{background:#f8fafc;color:#94a3b8}
+@media(max-width:480px){
+  .tk-alert-card{max-width:96%;border-radius:12px}
+  .tk-alert-top{padding:.85rem .9rem .6rem}
+  .tk-alert-icon{width:36px;height:36px;font-size:1.1rem}
+  .tk-alert-title{font-size:.92rem}
+  .tk-alert-actions{padding:.5rem .9rem}
+  .tk-alert-actions .btn{font-size:.78rem}
+}
 </style>
 </head>
 <body>
@@ -136,7 +166,10 @@
 <main class="container">
   <div class="toolbar">
     <h2 class="toolbar-title">Tickets</h2>
-    <button class="btn btn-primary" onclick="openCreate()">+ New Ticket</button>
+    <div style="display:flex;gap:.5rem;align-items:center">
+      <button class="btn btn-outline btn-sm" onclick="loadTickets(currentPage)" title="Refresh" id="tkRefreshBtn" style="font-size:.78rem">↻ Refresh</button>
+      <button class="btn btn-primary" onclick="openCreate()">+ New Ticket</button>
+    </div>
   </div>
 
   <!-- Stats cards (clickable to filter) -->
@@ -269,6 +302,30 @@
     <div class="modal-actions">
       <button type="button" class="btn btn-outline" onclick="App.closeModal('detailModal')">Close</button>
       <button type="button" class="btn btn-primary" id="detailEditBtn" onclick="">Edit</button>
+    </div>
+  </div>
+</div>
+
+<!-- New Ticket Alert -->
+<div class="tk-alert-overlay" id="ticketAlert">
+  <div class="tk-alert-card" style="position:relative">
+    <button class="tk-alert-close" onclick="dismissAlert()">&times;</button>
+    <div class="tk-alert-top">
+      <div class="tk-alert-icon">🎫</div>
+      <div class="tk-alert-info">
+        <div class="tk-alert-label">New Ticket Raised</div>
+        <div class="tk-alert-title" id="alertTitle"></div>
+        <div class="tk-alert-meta">
+          <span id="alertPriority"></span>
+          <span id="alertLocation"></span>
+          <span id="alertSource"></span>
+          <span id="alertTime"></span>
+        </div>
+      </div>
+    </div>
+    <div class="tk-alert-actions">
+      <button class="btn btn-outline btn-sm" onclick="dismissAlert()">Dismiss</button>
+      <button class="btn btn-primary btn-sm" id="alertViewBtn">View Ticket</button>
     </div>
   </div>
 </div>
@@ -593,6 +650,69 @@ document.addEventListener('keydown', function(e) { if (e.key === 'Escape') close
 loadLocations();
 loadSupervisors();
 loadTickets(1);
+
+// ── Auto-refresh & New Ticket Detection ──
+var _lastTicketIds = [];
+var _alertQueue = [];
+var _alertVisible = false;
+var _alertTimer = null;
+
+async function pollTickets() {
+  try {
+    var res = await App.apiFetch('/tickets?page=1&limit=20&status=OPEN,IN_PROGRESS');
+    if (!res || !res.ok) return;
+    var data = await res.json();
+    var newTickets = data.tickets || [];
+    if (_lastTicketIds.length > 0) {
+      var newOnes = newTickets.filter(function(t) { return _lastTicketIds.indexOf(t.id) === -1; });
+      for (var i = 0; i < newOnes.length; i++) _alertQueue.push(newOnes[i]);
+      if (_alertQueue.length && !_alertVisible) showNextAlert();
+    }
+    _lastTicketIds = newTickets.map(function(t) { return t.id; });
+    // Silently update stats
+    if (data.stats) updateStats(data.stats);
+  } catch(e) { /* ignore polling errors */ }
+}
+
+function showNextAlert() {
+  if (!_alertQueue.length) { _alertVisible = false; return; }
+  _alertVisible = true;
+  var t = _alertQueue.shift();
+  $('alertTitle').textContent = t.title;
+  $('alertPriority').innerHTML = '<span class="tk-alert-pri ' + t.priority.toLowerCase() + '">' + t.priority + '</span>';
+  $('alertLocation').textContent = t.location ? '📍 ' + t.location.name : '';
+  $('alertSource').textContent = t.source === 'PUBLIC' ? '🔗 Public QR' : '🏠 Internal';
+  $('alertTime').textContent = '🕐 Just now';
+  $('alertViewBtn').onclick = function() { dismissAlert(); viewDetail(t.id); };
+  $('ticketAlert').classList.add('show');
+  // Auto-dismiss after 12 seconds
+  clearTimeout(_alertTimer);
+  _alertTimer = setTimeout(dismissAlert, 12000);
+  // Play subtle sound
+  try { new Audio('data:audio/wav;base64,UklGRl9vT19teleXhYWQAAAAPT1M').play().catch(function(){}); } catch(e) {}
+}
+
+function dismissAlert() {
+  clearTimeout(_alertTimer);
+  $('ticketAlert').classList.remove('show');
+  _alertVisible = false;
+  // Show next queued alert after a short delay
+  setTimeout(function() { if (_alertQueue.length) showNextAlert(); }, 500);
+}
+
+// Initialize polling - first capture current IDs, then poll every 20 seconds
+(async function() {
+  try {
+    var res = await App.apiFetch('/tickets?page=1&limit=20&status=OPEN,IN_PROGRESS');
+    if (res && res.ok) {
+      var data = await res.json();
+      _lastTicketIds = (data.tickets || []).map(function(t) { return t.id; });
+    }
+  } catch(e) {}
+})();
+setInterval(pollTickets, 20000);
+// Also refresh the visible list every 30 seconds
+setInterval(function() { loadTickets(currentPage); }, 30000);
 </script>
 </body>
 </html>
