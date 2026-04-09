@@ -179,6 +179,29 @@
   .an-trend-fill,.shift-bar-fill,.comp-fill,.an-perf-fill{transition:none !important}
   .skeleton{animation:none !important}
 }
+
+/* ── Analytics Image Gallery ── */
+.an-img-tab{padding:.3rem .55rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:.72rem;font-weight:500;color:var(--text-muted);cursor:pointer;transition:all .12s;text-align:center;min-width:60px;line-height:1.3}
+.an-img-tab:hover{border-color:var(--primary);color:var(--primary)}
+.an-img-tab.active{background:var(--primary);color:#fff;border-color:var(--primary)}
+.an-img-tab .an-tab-name{display:block;font-size:.6rem;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.an-img-tab .an-tab-date{display:block;font-size:.68rem}
+.an-wl-card{border-radius:var(--radius-lg);border:1px solid var(--border);background:var(--surface);overflow:hidden;transition:box-shadow .15s;margin-bottom:.6rem}
+.an-wl-card:hover{box-shadow:var(--shadow)}
+.an-wl-card.an-wl-flagged{border-color:#fecaca;background:#fffbfb}
+.an-wl-header{display:flex;align-items:flex-start;justify-content:space-between;padding:.75rem .85rem .5rem;gap:.5rem;flex-wrap:wrap}
+.an-wl-room{font-weight:700;font-size:.88rem;color:var(--text)}
+.an-wl-meta{display:flex;flex-wrap:wrap;gap:.3rem .75rem;padding:0 .85rem .5rem;font-size:.72rem;color:var(--text-muted)}
+.an-wl-meta-item{display:inline-flex;align-items:center;gap:.25rem}
+.an-wl-meta-item b{color:var(--text);font-weight:600}
+.an-wl-photos{display:flex;gap:.4rem;padding:.35rem .85rem .7rem;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.an-wl-thumb{width:110px;height:85px;flex-shrink:0;border-radius:var(--radius);overflow:hidden;cursor:pointer;border:1px solid var(--border-light);position:relative;transition:transform .1s}
+.an-wl-thumb:hover{transform:scale(1.03);box-shadow:var(--shadow-md)}
+.an-wl-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.an-wl-notes{padding:0 .85rem .65rem;font-size:.74rem;color:var(--text-muted);font-style:italic}
+.an-wl-status{font-size:.58rem;padding:.1rem .35rem;border-radius:3px;font-weight:700;text-transform:uppercase;flex-shrink:0}
+.an-wl-status-submitted{background:#f0fdf4;color:#16a34a}
+.an-wl-status-flagged{background:#fef2f2;color:#dc2626}
 </style>
 </head>
 <body>
@@ -288,7 +311,34 @@
       <div id="supPerf"></div>
     </div>
   </div>
+
+  <!-- Cleaning Images Gallery (7-day max) -->
+  <div class="an-section">
+    <div class="an-title" style="justify-content:space-between;flex-wrap:wrap">
+      <span>Cleaning Images <span id="anImgBadge" style="font-size:.68rem;font-weight:400;color:var(--text-muted)"></span></span>
+      <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap">
+        <select class="form-select" id="anImgShift" style="font-size:.72rem;padding:.25rem .4rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text)">
+          <option value="">All Shifts</option>
+          <option value="MORNING">🌅 Morning</option>
+          <option value="AFTERNOON">☀️ Afternoon</option>
+          <option value="NIGHT">🌙 Night</option>
+          <option value="GENERAL">🏠 General</option>
+        </select>
+      </div>
+    </div>
+    <div id="anImgDayTabs" style="display:flex;gap:.3rem;flex-wrap:wrap;margin-bottom:.75rem"></div>
+    <div id="anImgGallery"></div>
+  </div>
 </main>
+
+<!-- Lightbox for Analytics Images -->
+<div class="lightbox-overlay" id="anLightbox" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:200;align-items:center;justify-content:center">
+  <button style="position:absolute;top:1rem;right:1rem;background:none;border:none;color:#fff;font-size:2rem;cursor:pointer;z-index:201;line-height:1" onclick="closeAnLb()">×</button>
+  <button style="position:absolute;left:1rem;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.15);border:none;color:#fff;font-size:1.5rem;cursor:pointer;padding:.5rem .75rem;border-radius:50%;z-index:201" onclick="navAnLb(-1)">‹</button>
+  <button style="position:absolute;right:1rem;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.15);border:none;color:#fff;font-size:1.5rem;cursor:pointer;padding:.5rem .75rem;border-radius:50%;z-index:201" onclick="navAnLb(1)">›</button>
+  <img id="anLbImg" style="max-width:90vw;max-height:85vh;object-fit:contain;border-radius:8px" src="">
+  <div id="anLbInfo" style="position:absolute;bottom:1.5rem;left:50%;transform:translateX(-50%);color:#fff;font-size:.82rem;background:rgba(0,0,0,.6);padding:.4rem .8rem;border-radius:8px;white-space:nowrap"></div>
+</div>
 
 <script src="/js/app.js?v=10"></script>
 <script src="/js/custom-select.js"></script>
@@ -397,6 +447,9 @@ async function loadReport(from, to) {
   renderTicketLocations(data.ticketStats.topLocations);
   renderWorkers(data.topWorkers);
   renderSupervisors(data.topSupervisors);
+
+  // Load cleaning images gallery (capped to last 7 days of the period)
+  initAnImageGallery(from, to);
 }
 
 // ── Renderers ──
@@ -848,6 +901,162 @@ function renderSupervisors(sups) {
   html += '</div>';
   $('supPerf').innerHTML = html;
 }
+
+// ── Analytics Cleaning Image Gallery ──
+var _anImgDates = [];
+var _anImgSelectedDate = '';
+var _anImgShiftFilter = '';
+var _anImgGen = 0;
+var _anLbImages = [];
+var _anLbIndex = 0;
+
+function initAnImageGallery(from, to) {
+  // Calculate dates for day tabs — up to 7 days from end of period, capped within the period
+  var endDate = new Date(to + 'T12:00:00');
+  var startDate = new Date(from + 'T12:00:00');
+  var today = new Date(); today.setHours(12,0,0,0);
+  if (endDate > today) endDate = today;
+
+  // Images older than 7 days are deleted, so cap the range
+  var cutoff = new Date(today);
+  cutoff.setDate(cutoff.getDate() - 6);
+  if (startDate < cutoff) startDate = cutoff;
+  if (endDate < startDate) {
+    $('anImgDayTabs').innerHTML = '';
+    $('anImgGallery').innerHTML = '<div class="an-empty">📷 No images available — images are only retained for 7 days</div>';
+    $('anImgBadge').textContent = '';
+    return;
+  }
+
+  // Build date list (most recent first)
+  _anImgDates = [];
+  var d = new Date(endDate);
+  while (d >= startDate && _anImgDates.length < 7) {
+    _anImgDates.push(d.getFullYear() + '-' + ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2));
+    d.setDate(d.getDate() - 1);
+  }
+  _anImgSelectedDate = _anImgDates[0] || '';
+
+  // Render day tabs
+  var dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  var todayISO = today.getFullYear() + '-' + ('0'+(today.getMonth()+1)).slice(-2) + '-' + ('0'+today.getDate()).slice(-2);
+  var tabsHtml = '';
+  for (var i = 0; i < _anImgDates.length; i++) {
+    var dt = new Date(_anImgDates[i] + 'T12:00:00');
+    var dayLabel = _anImgDates[i] === todayISO ? 'Today' : dayNames[dt.getDay()];
+    var dayNum = dt.getDate() + '/' + (dt.getMonth()+1);
+    tabsHtml += '<button class="an-img-tab' + (i === 0 ? ' active' : '') + '" data-date="' + _anImgDates[i] + '" onclick="selectAnImgDay(this)">' +
+      '<span class="an-tab-name">' + dayLabel + '</span>' +
+      '<span class="an-tab-date">' + dayNum + '</span></button>';
+  }
+  $('anImgDayTabs').innerHTML = tabsHtml;
+
+  // Reset shift filter
+  $('anImgShift').value = _anImgShiftFilter;
+  $('anImgShift').onchange = function() { _anImgShiftFilter = this.value; loadAnImages(); };
+
+  loadAnImages();
+}
+
+function selectAnImgDay(btn) {
+  var tabs = $('anImgDayTabs').querySelectorAll('.an-img-tab');
+  for (var i = 0; i < tabs.length; i++) tabs[i].classList.remove('active');
+  btn.classList.add('active');
+  _anImgSelectedDate = btn.dataset.date;
+  loadAnImages();
+}
+
+async function loadAnImages() {
+  if (!_anImgSelectedDate) return;
+  var gen = ++_anImgGen;
+  $('anImgGallery').innerHTML = '<div class="skeleton" style="height:100px;border-radius:10px;margin-bottom:.5rem"></div>'.repeat(2);
+
+  var url = '/analytics/cleaning-images?date=' + _anImgSelectedDate;
+  if (_anImgShiftFilter) url += '&shift=' + _anImgShiftFilter;
+
+  var data = await App.apiFetchJson(url);
+  if (gen !== _anImgGen) return;
+  if (!data || !data.records) {
+    $('anImgGallery').innerHTML = '<div class="an-error">⚠ Failed to load images</div>';
+    $('anImgBadge').textContent = '';
+    return;
+  }
+
+  var records = data.records;
+  $('anImgBadge').textContent = '(' + records.length + ' record' + (records.length !== 1 ? 's' : '') + ')';
+
+  if (records.length === 0) {
+    $('anImgGallery').innerHTML = '<div class="an-empty">📷 No cleaning images for this day</div>';
+    return;
+  }
+
+  _anLbImages = [];
+  var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',NIGHT:'shift-night',GENERAL:'shift-general'};
+  var statusCls = {SUBMITTED:'an-wl-status-submitted',FLAGGED:'an-wl-status-flagged'};
+  var html = '';
+  for (var i = 0; i < records.length; i++) {
+    var rec = records[i];
+    var room = rec.location ? rec.location.name : '—';
+    var sup = rec.supervisor ? rec.supervisor.name : '—';
+    var shift = rec.shift || 'GENERAL';
+    var time = new Date(rec.cleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    var workers = rec.workers ? rec.workers.map(function(w) { return w.name; }).join(', ') : '—';
+    var flagged = rec.status === 'FLAGGED';
+
+    html += '<div class="an-wl-card' + (flagged ? ' an-wl-flagged' : '') + '">';
+    html += '<div class="an-wl-header"><div>' +
+      '<span class="an-wl-room">' + esc(room) + '</span> ' +
+      '<span class="shift-badge ' + (shiftCls[shift] || '') + '">' + shift + '</span>' +
+      '</div><span class="an-wl-status ' + (statusCls[rec.status] || statusCls.SUBMITTED) + '">' + (rec.status || 'SUBMITTED') + '</span></div>';
+    html += '<div class="an-wl-meta">' +
+      '<span class="an-wl-meta-item">🕐 <b>' + time + '</b></span>' +
+      '<span class="an-wl-meta-item">👤 ' + esc(sup) + '</span>' +
+      '<span class="an-wl-meta-item">🧹 ' + esc(workers) + '</span>' +
+      '<span class="an-wl-meta-item">📷 ' + rec.images.length + ' photo' + (rec.images.length > 1 ? 's' : '') + '</span>' +
+    '</div>';
+    html += '<div class="an-wl-photos">';
+    for (var j = 0; j < rec.images.length; j++) {
+      var imgIdx = _anLbImages.length;
+      var imgSrc = App.imgUrl(rec.images[j].imageUrl);
+      _anLbImages.push({url: imgSrc, room: room, shift: shift, supervisor: sup, time: time});
+      html += '<div class="an-wl-thumb" onclick="openAnLb(' + imgIdx + ')"><img src="' + esc(imgSrc) + '" alt="Cleaning" loading="lazy"></div>';
+    }
+    html += '</div>';
+    if (rec.notes) {
+      html += '<div class="an-wl-notes">"' + esc(rec.notes) + '"</div>';
+    }
+    html += '</div>';
+  }
+  $('anImgGallery').innerHTML = html;
+}
+
+// Analytics lightbox
+function openAnLb(idx) {
+  _anLbIndex = idx;
+  var img = _anLbImages[idx];
+  if (!img) return;
+  $('anLbImg').src = img.url;
+  $('anLbInfo').textContent = img.room + ' · ' + img.shift + ' · ' + img.supervisor + ' · ' + img.time;
+  $('anLightbox').style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+}
+function closeAnLb() {
+  $('anLightbox').style.display = 'none';
+  document.body.style.overflow = '';
+}
+function navAnLb(dir) {
+  _anLbIndex = (_anLbIndex + dir + _anLbImages.length) % _anLbImages.length;
+  var img = _anLbImages[_anLbIndex];
+  $('anLbImg').src = img.url;
+  $('anLbInfo').textContent = img.room + ' · ' + img.shift + ' · ' + img.supervisor + ' · ' + img.time;
+}
+$('anLightbox').addEventListener('click', function(e) { if (e.target === this) closeAnLb(); });
+document.addEventListener('keydown', function(e) {
+  if ($('anLightbox').style.display !== 'flex') return;
+  if (e.key === 'Escape') closeAnLb();
+  if (e.key === 'ArrowLeft') navAnLb(-1);
+  if (e.key === 'ArrowRight') navAnLb(1);
+});
 
 // ── Initial load ──
 var init = periods.today();

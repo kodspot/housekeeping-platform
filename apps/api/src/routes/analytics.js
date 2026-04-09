@@ -1281,6 +1281,68 @@ async function analyticsRoutes(fastify, opts) {
       days
     };
   });
+
+  // ── Cleaning images for a specific date, with shift filter ──
+  // Returns cleaning records that have images for the specified date
+  // Used by dashboard (7-day gallery) and analytics (image review)
+  // GET /analytics/cleaning-images?date=YYYY-MM-DD&shift=MORNING|AFTERNOON|NIGHT|GENERAL
+  fastify.get('/analytics/cleaning-images', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { date, shift } = request.query;
+
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    if (!date || !dateRe.test(date)) {
+      return reply.code(400).send({ error: 'date parameter required (YYYY-MM-DD).' });
+    }
+
+    const dayStart = new Date(date + 'T00:00:00');
+    const dayEnd = new Date(date + 'T23:59:59.999');
+    if (isNaN(dayStart.getTime())) {
+      return reply.code(400).send({ error: 'Invalid date value.' });
+    }
+
+    // Only allow last 7 days (images older than 7 days are deleted by cleanup job)
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 7);
+    cutoff.setHours(0, 0, 0, 0);
+    if (dayStart < cutoff) {
+      return { records: [], message: 'Images older than 7 days are automatically removed.' };
+    }
+
+    const where = {
+      orgId,
+      cleanedAt: { gte: dayStart, lte: dayEnd },
+      images: { some: { imageUrl: { not: '' } } }
+    };
+    if (shift && ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'].includes(shift)) {
+      where.shift = shift;
+    }
+
+    const records = await prisma.cleaningRecord.findMany({
+      where,
+      orderBy: { cleanedAt: 'desc' },
+      take: 200,
+      select: {
+        id: true,
+        shift: true,
+        status: true,
+        cleanedAt: true,
+        notes: true,
+        location: { select: { id: true, name: true, type: true } },
+        supervisor: { select: { id: true, name: true } },
+        workers: { select: { id: true, name: true } },
+        images: {
+          where: { imageUrl: { not: '' } },
+          select: { id: true, imageUrl: true, createdAt: true }
+        }
+      }
+    });
+
+    // Filter out records where all images have been cleaned up (empty URLs)
+    const withImages = records.filter(r => r.images.length > 0);
+
+    return { records: withImages, date };
+  });
 }
 
 module.exports = analyticsRoutes;
