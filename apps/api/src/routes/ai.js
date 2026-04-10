@@ -195,9 +195,10 @@ async function callVertexAI(_unused, model, systemPrompt, userMessage, maxTokens
       _vertexTokenExpiresAt = 0;
       throw new Error(`VERTEX_AUTH_ERROR: ${status} — ${err.slice(0, 200)}`);
     }
+    if (status === 400) throw new Error(`VERTEX_BAD_REQUEST: ${err.slice(0, 200)}`);
     if (status === 404) throw new Error(`VERTEX_MODEL_NOT_FOUND: Model "${modelName}" not available in ${region}.`);
     if (status === 429) throw new Error('VERTEX_RATE_LIMIT: Vertex AI rate limit exceeded.');
-    throw new Error(`Vertex AI error (${status}): ${err.slice(0, 200)}`);
+    throw new Error(`VERTEX_ERROR: Service error (${status}): ${err.slice(0, 200)}`);
   }
 
   const data = await res.json();
@@ -2064,6 +2065,34 @@ setInterval(() => {
 async function aiRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
 
+  // ── Startup: AI provider health check (logs to container stdout + Slack) ──
+  setImmediate(async () => {
+    const status = [];
+    status.push(`LLM enabled: ${isLLMEnabled()}`);
+    status.push(`VERTEX_AI_PROJECT: ${process.env.VERTEX_AI_PROJECT || '(not set)'}`);
+    status.push(`VERTEX_AI_REGION: ${process.env.VERTEX_AI_REGION || 'asia-south1'}`);
+    status.push(`SLACK_WEBHOOK_URL: ${process.env.SLACK_WEBHOOK_URL ? 'set' : '(not set)'}`);
+
+    // Test metadata server reachability
+    try {
+      const res = await fetch(`${GCP_METADATA}/project/project-id`, {
+        headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(3000)
+      });
+      if (res.ok) {
+        const projectId = (await res.text()).trim();
+        status.push(`Metadata server: reachable (project: ${projectId})`);
+      } else {
+        status.push(`Metadata server: HTTP ${res.status}`);
+      }
+    } catch (e) {
+      status.push(`Metadata server: unreachable (${e.message?.slice(0, 80)})`);
+    }
+
+    const summary = `🔧 AI Startup Diagnostic\n${status.join('\n')}`;
+    fastify.log.info(summary);
+    sendAiAlert(summary);
+  });
+
   // ── Suggestion Chips ──
   fastify.get('/ai/suggestions', {
     preHandler: [requireRole('ADMIN')]
@@ -2280,6 +2309,7 @@ async function aiRoutes(fastify, opts) {
       return { response: result.text, provider: org.aiProvider, source: 'ai' };
     } catch (err) {
       fastify.log.error({ err: err.message, orgId, provider: org.aiProvider }, 'AI chat error');
+      sendAiAlert(`🚨 *AI Chat Error*\nOrg: \`${orgId}\`\nProvider: \`${org.aiProvider}\`\nModel: \`${org.aiModel || 'default'}\`\nError: ${(err.message || 'unknown').slice(0, 300)}`);
       return handleProviderError(reply, err);
     }
   });
@@ -2430,7 +2460,8 @@ RULES:
 
       return { response: result.text, type, provider: org.aiProvider, source: 'ai' };
     } catch (err) {
-      fastify.log.error({ err: err.message, orgId }, 'AI analyze error');
+      fastify.log.error({ err: err.message, orgId, provider: org.aiProvider }, 'AI analyze error');
+      sendAiAlert(`🚨 *AI Analyze Error*\nOrg: \`${orgId}\`\nProvider: \`${org.aiProvider}\`\nModel: \`${org.aiModel || 'default'}\`\nType: \`${type}\`\nError: ${(err.message || 'unknown').slice(0, 300)}`);
       return handleProviderError(reply, err);
     }
   });
