@@ -189,6 +189,32 @@
 .ai-cfg-input-row>div{flex:1}
 .ai-cfg-reset-btn{background:none;border:1px solid var(--border);border-radius:var(--radius);padding:.3rem .65rem;font-size:.72rem;color:var(--text-muted);cursor:pointer;transition:all .15s}
 .ai-cfg-reset-btn:hover{border-color:var(--sa);color:var(--sa)}
+
+/* ── AI Health Panel ── */
+.ai-health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.75rem;margin-bottom:1.25rem}
+.ai-health-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:.85rem;text-align:center;position:relative;overflow:hidden}
+.ai-health-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+.ai-health-card.ok::before{background:#10b981}
+.ai-health-card.warn::before{background:#f59e0b}
+.ai-health-card.error::before{background:#ef4444}
+.ai-health-card.info::before{background:var(--sa)}
+.ai-health-icon{font-size:1.3rem;margin-bottom:.25rem}
+.ai-health-val{font-size:1rem;font-weight:700;color:var(--text)}
+.ai-health-label{font-size:.7rem;color:var(--text-muted);margin-top:.15rem}
+.ai-health-section{margin-bottom:1.5rem}
+.ai-health-section-title{font-size:.88rem;font-weight:700;color:var(--sa);margin-bottom:.75rem;display:flex;align-items:center;gap:.4rem;padding-bottom:.4rem;border-bottom:1px solid var(--sa-border)}
+.ai-org-table{width:100%;border-collapse:collapse;font-size:.82rem}
+.ai-org-table thead th{background:var(--sa-light);color:var(--sa);font-weight:600;padding:.5rem .65rem;text-align:left;border-bottom:2px solid var(--sa-border);font-size:.72rem;text-transform:uppercase;letter-spacing:.3px}
+.ai-org-table tbody td{padding:.5rem .65rem;border-bottom:1px solid var(--border);vertical-align:middle}
+.ai-org-table tbody tr:hover{background:var(--sa-light)}
+.ai-diag-btn{background:var(--sa);color:#fff;border:none;border-radius:var(--radius);padding:.4rem .85rem;font-size:.78rem;font-weight:500;cursor:pointer;transition:background .15s}
+.ai-diag-btn:hover{background:var(--sa-hover)}
+.ai-diag-result{background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:.75rem;font-family:monospace;font-size:.75rem;white-space:pre-wrap;max-height:400px;overflow-y:auto;margin-top:.75rem;display:none}
+.ai-pill{display:inline-block;padding:.15rem .45rem;border-radius:10px;font-size:.68rem;font-weight:600}
+.ai-pill-ok{background:#dcfce7;color:#15803d}
+.ai-pill-warn{background:#fef3c7;color:#92400e}
+.ai-pill-err{background:#fee2e2;color:#b91c1c}
+.ai-pill-off{background:#f3f4f6;color:#6b7280}
 </style>
 </head>
 <body>
@@ -218,6 +244,7 @@
     <button class="sa-tab" data-tab="supervisors">Supervisors</button>
     <button class="sa-tab" data-tab="workers">Workers</button>
     <button class="sa-tab" data-tab="analytics">Analytics</button>
+    <button class="sa-tab" data-tab="ai-health">🤖 AI Health</button>
     <button class="sa-tab" data-tab="audit">Audit Logs</button>
   </div>
 
@@ -298,6 +325,11 @@
   </div>
 
   <!-- Audit Logs Tab -->
+  <!-- AI Health Tab -->
+  <div class="tab-panel" id="tab-ai-health">
+    <div id="aiHealthContent"><div class="empty-state">Loading AI health data…</div></div>
+  </div>
+
   <div class="tab-panel" id="tab-audit">
     <div class="sa-toolbar">
       <select class="form-select" id="auditOrgFilter" onchange="loadAuditLogs(true)"><option value="">All Organizations</option></select>
@@ -652,6 +684,7 @@ document.querySelectorAll('.sa-tab').forEach(function(btn) {
     if (tab === 'admins') loadUsers('ADMIN');
     if (tab === 'supervisors') loadUsers('SUPERVISOR');
     if (tab === 'analytics') loadAnalyticsTab();
+    if (tab === 'ai-health') loadAiHealth();
     if (tab === 'audit') loadAuditLogs(true);
   });
 });
@@ -1212,6 +1245,119 @@ async function fetchLoginQR(orgId, mod, role) {
     }
   } catch(e) {
     el.textContent = 'Error';
+  }
+}
+
+// ─── AI Health ───
+async function loadAiHealth() {
+  var c = $('aiHealthContent');
+  c.innerHTML = '<div class="empty-state">Loading AI health data…</div>';
+
+  var res = await App.apiFetch('/superadmin/ai-health');
+  if (!res || !res.ok) { c.innerHTML = '<div class="empty-state">Failed to load AI health data</div>'; return; }
+  var d = await res.json();
+  var inf = d.infrastructure;
+  var u = d.usage;
+
+  // Infrastructure status cards
+  var metaOk = inf.metadataToken === 'ok';
+  var html = '<div class="ai-health-section">' +
+    '<div class="ai-health-section-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg> Infrastructure Status</div>' +
+    '<div class="ai-health-grid">' +
+      aihCard(metaOk ? '✅' : '❌', metaOk ? 'Connected' : inf.metadataToken, 'GCE Metadata Token', metaOk ? 'ok' : 'error') +
+      aihCard(inf.llmEnabled ? '✅' : '⏸️', inf.llmEnabled ? 'Enabled' : 'Disabled', 'LLM Kill Switch', inf.llmEnabled ? 'ok' : 'warn') +
+      aihCard(inf.vertexProject ? '✅' : '❌', inf.vertexProject || 'Not set', 'Vertex AI Project', inf.vertexProject ? 'ok' : 'error') +
+      aihCard('🌏', inf.vertexRegion, 'Vertex AI Region', 'info') +
+      aihCard(inf.encryptionConfigured ? '🔒' : '⚠️', inf.encryptionConfigured ? 'Active' : 'Not Set', 'Data Encryption Key', inf.encryptionConfigured ? 'ok' : 'error') +
+      aihCard(inf.slackConfigured ? '✅' : '—', inf.slackConfigured ? 'Connected' : 'Not Set', 'Slack Alerts', inf.slackConfigured ? 'ok' : 'warn') +
+      aihCard(inf.telegramConfigured ? '✅' : '—', inf.telegramConfigured ? 'Connected' : 'Not Set', 'Telegram Alerts', inf.telegramConfigured ? 'ok' : 'warn') +
+    '</div></div>';
+
+  // Usage stats
+  html += '<div class="ai-health-section">' +
+    '<div class="ai-health-section-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg> Usage Overview</div>' +
+    '<div class="ai-health-grid">' +
+      aihCard('📊', u.todayQueries.toLocaleString(), 'Today\'s Queries', 'info') +
+      aihCard('🔤', u.todayTokens.toLocaleString(), 'Today\'s Tokens', 'info') +
+      aihCard('💰', '$' + u.todayCostUsd, 'Today\'s Cost', 'info') +
+      aihCard('📅', u.monthQueries.toLocaleString(), 'Month Queries', 'info') +
+      aihCard('🔤', u.monthTokens.toLocaleString(), 'Month Tokens', 'info') +
+      aihCard('💰', '$' + u.monthCostUsd, 'Month Cost', 'info') +
+    '</div></div>';
+
+  // Org AI configs table
+  html += '<div class="ai-health-section">' +
+    '<div class="ai-health-section-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg> Organization AI Status</div>';
+
+  if (d.orgs.length) {
+    html += '<div style="overflow-x:auto"><table class="ai-org-table"><thead><tr>' +
+      '<th>Organization</th><th>Status</th><th>Provider</th><th>Model</th><th>API Key</th><th>Tokens Used</th><th>Budget</th>' +
+    '</tr></thead><tbody>';
+    d.orgs.forEach(function(o) {
+      var provName = !o.provider ? '—' : o.provider === 'vertex-ai' ? 'Vertex AI' : o.provider === 'gemini' ? 'Gemini' : o.provider === 'azure-openai' ? 'Azure OpenAI' : o.provider;
+      var statusPill = !o.aiEnabled ? '<span class="ai-pill ai-pill-off">Off</span>' :
+        o.keyMissing ? '<span class="ai-pill ai-pill-err">Key Missing</span>' :
+        '<span class="ai-pill ai-pill-ok">Active</span>';
+      var keyPill = !o.keyRequired ? '<span class="ai-pill ai-pill-ok">N/A</span>' :
+        o.hasApiKey ? '<span class="ai-pill ai-pill-ok">Set</span>' :
+        '<span class="ai-pill ai-pill-err">Missing</span>';
+      var pct = o.tokenLimit > 0 ? Math.round((o.tokensUsed || 0) / o.tokenLimit * 100) : 0;
+      var budgetPill = pct >= 90 ? 'ai-pill-err' : pct >= 70 ? 'ai-pill-warn' : 'ai-pill-ok';
+      html += '<tr>' +
+        '<td><b>' + esc(o.name) + '</b></td>' +
+        '<td>' + statusPill + '</td>' +
+        '<td>' + esc(provName) + '</td>' +
+        '<td>' + esc(o.model || 'default') + '</td>' +
+        '<td>' + keyPill + '</td>' +
+        '<td>' + (o.tokensUsed || 0).toLocaleString() + '</td>' +
+        '<td><span class="ai-pill ' + budgetPill + '">' + pct + '% of ' + (o.tokenLimit || 0).toLocaleString() + '</span></td>' +
+      '</tr>';
+    });
+    html += '</tbody></table></div>';
+  } else {
+    html += '<div class="empty-state">No active organizations found</div>';
+  }
+  html += '</div>';
+
+  // Vertex AI Diagnostic button
+  html += '<div class="ai-health-section">' +
+    '<div class="ai-health-section-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg> Vertex AI Deep Diagnostic</div>' +
+    '<p style="font-size:.78rem;color:var(--text-muted);margin-bottom:.65rem">Run a live diagnostic that tests metadata server auth, service account, access token, and actual Vertex AI model endpoint.</p>' +
+    '<button class="ai-diag-btn" id="runDiagBtn" onclick="runAiDiagnostic()">🔍 Run Diagnostic</button>' +
+    '<div class="ai-diag-result" id="diagResult"></div>' +
+  '</div>';
+
+  c.innerHTML = html;
+}
+
+function aihCard(icon, val, label, cls) {
+  return '<div class="ai-health-card ' + (cls || '') + '">' +
+    '<div class="ai-health-icon">' + icon + '</div>' +
+    '<div class="ai-health-val">' + esc(String(val)) + '</div>' +
+    '<div class="ai-health-label">' + esc(label) + '</div></div>';
+}
+
+async function runAiDiagnostic() {
+  var btn = $('runDiagBtn');
+  var result = $('diagResult');
+  btn.disabled = true; btn.textContent = '⏳ Running…';
+  result.style.display = 'block';
+  result.textContent = 'Running diagnostic…';
+
+  try {
+    var res = await App.apiFetch('/superadmin/ai-diagnostic');
+    if (!res || !res.ok) { result.textContent = 'Failed to run diagnostic'; return; }
+    var data = await res.json();
+    result.textContent = JSON.stringify(data, null, 2);
+    // Color code the summary line
+    if (data.summary) {
+      var color = data.summary.includes('working') || data.summary.includes('operational') ? '#15803d' : '#b91c1c';
+      result.innerHTML = '<div style="font-weight:700;color:' + color + ';margin-bottom:.5rem;font-size:.82rem">' + esc(data.summary) + '</div>' + esc(JSON.stringify(data, null, 2));
+    }
+  } catch(e) {
+    result.textContent = 'Error: ' + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = '🔍 Run Diagnostic';
   }
 }
 

@@ -799,6 +799,80 @@ async function superadminRoutes(fastify, opts) {
     };
   });
 
+  // ── AI System Health Overview ──
+  fastify.get('/superadmin/ai-health', async () => {
+    const result = { infrastructure: {}, orgs: [], usage: {} };
+
+    // Infrastructure checks
+    result.infrastructure.vertexProject = process.env.VERTEX_AI_PROJECT || null;
+    result.infrastructure.vertexRegion = process.env.VERTEX_AI_REGION || 'asia-south1';
+    result.infrastructure.llmEnabled = !process.env.VERTEX_AI_ENABLED || process.env.VERTEX_AI_ENABLED === 'true' || process.env.VERTEX_AI_ENABLED === '1';
+    result.infrastructure.slackConfigured = !!process.env.SLACK_WEBHOOK_URL;
+    result.infrastructure.telegramConfigured = !!(process.env.ALERT_TELEGRAM_BOT_TOKEN && process.env.ALERT_TELEGRAM_CHAT_ID);
+    result.infrastructure.encryptionConfigured = !!(process.env.DATA_ENCRYPTION_KEY && process.env.DATA_ENCRYPTION_KEY.length === 64);
+
+    // Metadata server test
+    try {
+      const res = await fetch('http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token', {
+        headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(3000)
+      });
+      result.infrastructure.metadataToken = res.ok ? 'ok' : `error_${res.status}`;
+    } catch (e) {
+      result.infrastructure.metadataToken = 'unreachable';
+    }
+
+    // Org AI configs
+    const orgs = await prisma.organization.findMany({
+      where: { status: 'ACTIVE' },
+      select: {
+        id: true, name: true, aiEnabled: true, aiProvider: true, aiModel: true,
+        aiApiKey: true, aiMonthlyTokenLimit: true, aiTokensUsedThisMonth: true,
+        aiDailyUserQueryLimit: true
+      },
+      orderBy: { name: 'asc' }
+    });
+
+    result.orgs = orgs.map(o => ({
+      id: o.id, name: o.name, aiEnabled: o.aiEnabled,
+      provider: o.aiProvider, model: o.aiModel,
+      hasApiKey: !!o.aiApiKey,
+      keyRequired: o.aiProvider && o.aiProvider !== 'vertex-ai',
+      keyMissing: o.aiProvider && o.aiProvider !== 'vertex-ai' && !o.aiApiKey,
+      tokensUsed: o.aiTokensUsedThisMonth, tokenLimit: o.aiMonthlyTokenLimit,
+      dailyLimit: o.aiDailyUserQueryLimit
+    }));
+
+    // Global usage stats (last 24h and last 30d)
+    const now = new Date();
+    const day = new Date(now); day.setHours(0, 0, 0, 0);
+    const month = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    const safe = (p, fb) => p.catch(() => fb);
+    const [todayStats, monthStats] = await Promise.all([
+      safe(prisma.aiUsageLog.aggregate({
+        where: { createdAt: { gte: day } },
+        _count: true,
+        _sum: { totalTokens: true, estimatedCostUsd: true }
+      }), { _count: 0, _sum: {} }),
+      safe(prisma.aiUsageLog.aggregate({
+        where: { createdAt: { gte: month } },
+        _count: true,
+        _sum: { totalTokens: true, estimatedCostUsd: true }
+      }), { _count: 0, _sum: {} })
+    ]);
+
+    result.usage = {
+      todayQueries: todayStats._count || 0,
+      todayTokens: todayStats._sum?.totalTokens || 0,
+      todayCostUsd: Math.round((todayStats._sum?.estimatedCostUsd || 0) * 10000) / 10000,
+      monthQueries: monthStats._count || 0,
+      monthTokens: monthStats._sum?.totalTokens || 0,
+      monthCostUsd: Math.round((monthStats._sum?.estimatedCostUsd || 0) * 10000) / 10000
+    };
+
+    return result;
+  });
+
   // ── Vertex AI Diagnostic (superadmin only — already protected by plugin-level hook) ──
   fastify.get('/superadmin/ai-diagnostic', async () => {
     const crypto = require('crypto');
