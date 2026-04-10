@@ -902,7 +902,7 @@ async function superadminRoutes(fastify, opts) {
 
     if (results.metadata.reachable) {
       try {
-        const res = await fetch('http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/access_token', {
+        const res = await fetch('http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token', {
           headers: { 'Metadata-Flavor': 'Google' },
           signal: AbortSignal.timeout(3000)
         });

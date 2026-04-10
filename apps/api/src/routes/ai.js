@@ -109,7 +109,7 @@ async function getVertexAccessToken() {
   if (shouldTryMetadata) {
     try {
       const res = await fetch(
-        `${GCP_METADATA}/instance/service-accounts/default/access_token`,
+        `${GCP_METADATA}/instance/service-accounts/default/token`,
         { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(3000) }
       );
       if (res.ok) {
@@ -2106,7 +2106,7 @@ async function aiRoutes(fastify, opts) {
     // Test metadata access_token (the ACTUAL endpoint Vertex AI uses)
     if (metadataOk) {
       try {
-        const res = await fetch(`${GCP_METADATA}/instance/service-accounts/default/access_token`, {
+        const res = await fetch(`${GCP_METADATA}/instance/service-accounts/default/token`, {
           headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(3000)
         });
         if (res.ok) {
