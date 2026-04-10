@@ -872,6 +872,13 @@ async function superadminRoutes(fastify, opts) {
       }
     }
 
+    // Summary & recommendation
+    if (results.metadata.reachable && results.metadata.tokenAvailable) {
+      results.summary = 'Vertex AI is fully operational via GCE metadata server.';
+    } else {
+      results.summary = 'GCE metadata server is NOT reachable from Docker. Vertex AI will auto-fallback to Gemini API using the org\'s stored API key (same models, same results). To enable native Vertex AI, run on the VM: sudo iptables -t nat -A POSTROUTING -d 169.254.169.254 -p tcp --dport 80 -j MASQUERADE && sudo iptables -A FORWARD -d 169.254.169.254 -p tcp --dport 80 -j ACCEPT';
+    }
+
     return results;
   });
 }

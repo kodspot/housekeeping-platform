@@ -16,6 +16,7 @@ let _vertexProjectId = null;
 
 // Use IP directly — Docker bridge networks can't resolve metadata.google.internal
 const GCP_METADATA = 'http://169.254.169.254/computeMetadata/v1';
+let _metadataReachable = null; // null = unknown, true/false after first check
 
 async function getVertexAccessToken() {
   const now = Date.now();
@@ -25,11 +26,14 @@ async function getVertexAccessToken() {
     `${GCP_METADATA}/instance/service-accounts/default/access_token`,
     { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(5000) }
   );
-  if (!res.ok) throw new Error('VERTEX_AUTH_ERROR: Failed to get access token from GCP metadata server. Ensure this runs on a GCP VM with Vertex AI User role.');
+  if (!res.ok) {
+    _metadataReachable = false;
+    throw new Error('VERTEX_AUTH_ERROR: Failed to get access token from GCP metadata server.');
+  }
 
+  _metadataReachable = true;
   const data = await res.json();
   _vertexAccessToken = data.access_token;
-  // Refresh 5 minutes before expiry (tokens last ~3600s)
   _vertexTokenExpiresAt = now + (data.expires_in - 300) * 1000;
   return _vertexAccessToken;
 }
@@ -50,70 +54,83 @@ async function getVertexProjectId() {
   return _vertexProjectId;
 }
 
-async function callVertexAI(_unused, model, systemPrompt, userMessage, maxTokens) {
-  const project = await getVertexProjectId();
-  const region = process.env.VERTEX_AI_REGION || 'asia-south1';
-
-  const modelName = model || 'gemini-2.5-flash';
-  const endpoint = `https://${region}-aiplatform.googleapis.com/v1/projects/${project}/locations/${region}/publishers/google/models/${modelName}:generateContent`;
-
-  const accessToken = await getVertexAccessToken();
-
-  const isThinkingModel = /gemini-2\.[5-9]|gemini-[3-9]/.test(modelName);
-  const generationConfig = {
-    maxOutputTokens: maxTokens || 1024,
-    temperature: isThinkingModel ? undefined : 0.3
-  };
-  if (isThinkingModel) {
-    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+async function callVertexAI(apiKeyFallback, model, systemPrompt, userMessage, maxTokens) {
+  // If metadata was previously unreachable and we have a Gemini API key, skip to fallback
+  if (_metadataReachable === false && apiKeyFallback) {
+    return callGemini(apiKeyFallback, model, systemPrompt, userMessage, maxTokens);
   }
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemPrompt }] },
-      contents: [{ parts: [{ text: userMessage }] }],
-      generationConfig
-    }),
-    signal: AbortSignal.timeout(30000)
-  });
+  try {
+    const project = await getVertexProjectId();
+    const region = process.env.VERTEX_AI_REGION || 'asia-south1';
 
-  if (!res.ok) {
-    const err = await res.text().catch(() => 'Unknown error');
-    const status = res.status;
-    if (status === 401 || status === 403) {
-      // Invalidate cached token so next request refreshes
-      _vertexAccessToken = null;
-      _vertexTokenExpiresAt = 0;
-      throw new Error('VERTEX_AUTH_ERROR: Service account lacks Vertex AI permissions. Check IAM role.');
+    const modelName = model || 'gemini-2.5-flash';
+    const endpoint = `https://${region}-aiplatform.googleapis.com/v1/projects/${project}/locations/${region}/publishers/google/models/${modelName}:generateContent`;
+
+    const accessToken = await getVertexAccessToken();
+
+    const isThinkingModel = /gemini-2\.[5-9]|gemini-[3-9]/.test(modelName);
+    const generationConfig = {
+      maxOutputTokens: maxTokens || 1024,
+      temperature: isThinkingModel ? undefined : 0.3
+    };
+    if (isThinkingModel) {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
     }
-    if (status === 404) throw new Error(`VERTEX_MODEL_NOT_FOUND: Model "${modelName}" not available in ${region}.`);
-    if (status === 429) throw new Error('VERTEX_RATE_LIMIT: Vertex AI rate limit exceeded.');
-    throw new Error(`Vertex AI error (${status}): ${err.slice(0, 200)}`);
-  }
 
-  const data = await res.json();
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ parts: [{ text: userMessage }] }],
+        generationConfig
+      }),
+      signal: AbortSignal.timeout(30000)
+    });
 
-  let text = 'No response generated.';
-  const contentParts = data.candidates?.[0]?.content?.parts;
-  if (Array.isArray(contentParts)) {
-    const textParts = contentParts.filter(p => p.text && !p.thought).map(p => p.text);
-    if (textParts.length) text = textParts.join('\n');
-    else {
-      const anyText = contentParts.filter(p => p.text).map(p => p.text);
-      if (anyText.length) text = anyText[anyText.length - 1];
+    if (!res.ok) {
+      const err = await res.text().catch(() => 'Unknown error');
+      const status = res.status;
+      if (status === 401 || status === 403) {
+        _vertexAccessToken = null;
+        _vertexTokenExpiresAt = 0;
+        throw new Error('VERTEX_AUTH_ERROR: Service account lacks Vertex AI permissions. Check IAM role.');
+      }
+      if (status === 404) throw new Error(`VERTEX_MODEL_NOT_FOUND: Model "${modelName}" not available in ${region}.`);
+      if (status === 429) throw new Error('VERTEX_RATE_LIMIT: Vertex AI rate limit exceeded.');
+      throw new Error(`Vertex AI error (${status}): ${err.slice(0, 200)}`);
     }
+
+    const data = await res.json();
+
+    let text = 'No response generated.';
+    const contentParts = data.candidates?.[0]?.content?.parts;
+    if (Array.isArray(contentParts)) {
+      const textParts = contentParts.filter(p => p.text && !p.thought).map(p => p.text);
+      if (textParts.length) text = textParts.join('\n');
+      else {
+        const anyText = contentParts.filter(p => p.text).map(p => p.text);
+        if (anyText.length) text = anyText[anyText.length - 1];
+      }
+    }
+
+    const um = data.usageMetadata;
+    const usage = um ? {
+      promptTokens: um.promptTokenCount || 0,
+      completionTokens: um.candidatesTokenCount || 0,
+      totalTokens: um.totalTokenCount || 0
+    } : null;
+
+    return { text, usage };
+  } catch (err) {
+    // If metadata/auth failed and we have a Gemini API key, fallback transparently
+    if (apiKeyFallback && (err.message.includes('AUTH_ERROR') || err.message.includes('CONFIG_ERROR') || err.message.includes('fetch failed') || err.message.includes('ECONNREFUSED') || err.message.includes('ETIMEDOUT') || err.message.includes('AbortError'))) {
+      _metadataReachable = false;
+      return callGemini(apiKeyFallback, model, systemPrompt, userMessage, maxTokens);
+    }
+    throw err;
   }
-
-  const um = data.usageMetadata;
-  const usage = um ? {
-    promptTokens: um.promptTokenCount || 0,
-    completionTokens: um.candidatesTokenCount || 0,
-    totalTokens: um.totalTokenCount || 0
-  } : null;
-
-  return { text, usage };
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -2106,10 +2123,11 @@ async function aiRoutes(fastify, opts) {
       });
     }
 
+    // Always try to decrypt API key (Vertex AI uses it as Gemini fallback)
     let apiKey = null;
-    if (!isVertexAI) {
+    if (org.aiApiKey) {
       apiKey = decryptField(org.aiApiKey);
-      if (!apiKey) {
+      if (!apiKey && !isVertexAI) {
         fastify.log.warn({ orgId }, 'AI key decryption failed');
         return reply.code(500).send({
           error: 'AI configuration error. Please contact your administrator.',
@@ -2260,10 +2278,11 @@ async function aiRoutes(fastify, opts) {
     const providerFn = PROVIDERS[org.aiProvider];
     if (!providerFn) return reply.code(400).send({ error: 'AI configuration error.', code: 'AI_INVALID_PROVIDER' });
 
+    // Always try to decrypt API key (Vertex AI uses it as Gemini fallback)
     let apiKey = null;
-    if (!isVertexAI) {
+    if (org.aiApiKey) {
       apiKey = decryptField(org.aiApiKey);
-      if (!apiKey) return reply.code(500).send({ error: 'AI configuration error. Please contact your administrator.', code: 'AI_KEY_ERROR' });
+      if (!apiKey && !isVertexAI) return reply.code(500).send({ error: 'AI configuration error. Please contact your administrator.', code: 'AI_KEY_ERROR' });
     }
 
     let orgDataContext;
