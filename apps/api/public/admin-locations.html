@@ -235,7 +235,6 @@
       <div class="qr-actions">
         <button class="btn btn-primary btn-sm" onclick="downloadQR()">⬇ Download PNG</button>
         <button class="btn btn-outline btn-sm" onclick="copyCode()">📋 Copy Code</button>
-        <button class="btn btn-outline btn-sm" onclick="regenerateQR()" id="regenBtn" title="Generate a new QR code (old QR stickers will stop working)">🔄 Regenerate</button>
         <button class="btn btn-outline btn-sm" onclick="App.closeModal('qrModal')">Close</button>
       </div>
     </div>
@@ -641,10 +640,8 @@ $('schedForm').addEventListener('submit', async function(e) {
 
 // ── QR Modal ──
 var currentQRName = '';
-var currentQRId = '';
 async function showQR(id, name, qrCode) {
   currentQRName = name;
-  currentQRId = id;
   $('qrModalTitle').textContent = name;
   $('qrSvg').innerHTML = '<div style="color:var(--text-muted);padding:2rem">Loading…</div>';
   $('qrCodeText').textContent = qrCode || '';
@@ -686,32 +683,6 @@ function copyCode() {
   var code = $('qrCodeText').textContent;
   if (!code) return;
   navigator.clipboard.writeText(code).then(function() { App.toast('Code copied!', 'success'); });
-}
-
-async function regenerateQR() {
-  if (!currentQRId) return;
-  if (!await App.confirmDialog('Regenerate QR code for "' + currentQRName + '"?\n\nThe old QR code / printed sticker will stop working. You will need to reprint.')) return;
-  $('regenBtn').disabled = true;
-  $('regenBtn').textContent = '⏳ Working…';
-  try {
-    var res = await App.apiFetch('/locations/' + currentQRId + '/regenerate-qr', { method: 'POST' });
-    if (!res || !res.ok) { App.toast('Failed to regenerate QR', 'error'); return; }
-    var data = await res.json();
-    $('qrCodeText').textContent = data.qrCode;
-    // Reload the SVG
-    var svgRes = await App.apiFetch('/locations/' + currentQRId + '/qr-image');
-    if (svgRes && svgRes.ok) {
-      var svg = await svgRes.text();
-      $('qrSvg').innerHTML = svg;
-      var svgEl = $('qrSvg').querySelector('svg');
-      if (svgEl) { svgEl.style.width = '220px'; svgEl.style.height = '220px'; }
-    }
-    App.toast('QR code regenerated! Reprint the sticker.', 'success');
-    loadTree();
-  } finally {
-    $('regenBtn').disabled = false;
-    $('regenBtn').textContent = '🔄 Regenerate';
-  }
 }
 
 // ── Activate location ──

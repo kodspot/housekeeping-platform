@@ -120,35 +120,6 @@ async function locationRoutes(fastify, opts) {
     return location;
   });
 
-  // Regenerate QR code for a location (Admin only)
-  fastify.post('/locations/:id/regenerate-qr', {
-    preHandler: [requireRole('ADMIN')]
-  }, async (request, reply) => {
-    const { id } = request.params;
-    const orgId = request.user.orgId;
-    const location = await prisma.location.findFirst({ where: { id, orgId } });
-    if (!location) return reply.code(404).send({ error: 'Location not found' });
-
-    const oldCode = location.qrCode;
-    const newCode = await generateUniqueQrCode();
-    await prisma.location.update({ where: { id }, data: { qrCode: newCode } });
-
-    await prisma.auditLog.create({
-      data: {
-        orgId,
-        actorType: 'admin',
-        actorId: request.user.id,
-        action: 'qr_code_regenerated',
-        entityType: 'Location',
-        entityId: id,
-        oldValue: { qrCode: oldCode },
-        newValue: { qrCode: newCode }
-      }
-    });
-
-    return { qrCode: newCode };
-  });
-
   // Generate QR image (SVG) for printing
   fastify.get('/locations/:id/qr-image', {
     preHandler: [requireRole('ADMIN')]
@@ -196,10 +167,21 @@ async function locationRoutes(fastify, opts) {
 
     const qrCode = await generateUniqueQrCode();
 
-    const location = await prisma.location.create({
-      data: { ...data, orgId, qrCode },
-      include: { parent: { select: { id: true, name: true, type: true } } }
-    });
+    // Retry-safe: if a race condition causes duplicate qrCode (P2002), retry with a new code
+    let location;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const code = attempt === 0 ? qrCode : await generateUniqueQrCode();
+        location = await prisma.location.create({
+          data: { ...data, orgId, qrCode: code },
+          include: { parent: { select: { id: true, name: true, type: true } } }
+        });
+        break;
+      } catch (err) {
+        if (err.code === 'P2002' && attempt < 2) continue;
+        throw err;
+      }
+    }
 
     await prisma.auditLog.create({
       data: {
@@ -209,7 +191,7 @@ async function locationRoutes(fastify, opts) {
         action: 'location_created',
         entityType: 'Location',
         entityId: location.id,
-        newValue: { name: data.name, type: data.type, qrCode }
+        newValue: { name: data.name, type: data.type, qrCode: location.qrCode }
       }
     });
 
