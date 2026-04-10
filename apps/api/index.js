@@ -1,4 +1,5 @@
 ﻿// Load env + validate before anything else
+// Deployment: host networking + metadata auth for Vertex AI
 const { APP_URL } = require('./src/config/env');
 
 const fastify = require('fastify')({
