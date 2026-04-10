@@ -9,17 +9,41 @@ const { APP_URL } = require('../config/env');
 
 const LOCATION_TYPES = ['BUILDING', 'FLOOR', 'ROOM', 'CORRIDOR', 'WASHROOM', 'ICU', 'LOBBY', 'KITCHEN', 'WARD', 'MEETING_ROOM', 'OTHER'];
 
-// Generate 8-char alphanumeric QR code
+// Generate 8-char alphanumeric QR code (A-Z, 0-9 only — no _ or - to avoid URL/regex issues)
+const QR_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 async function generateUniqueQrCode(maxAttempts = 10) {
   for (let i = 0; i < maxAttempts; i++) {
-    const code = crypto.randomBytes(6).toString('base64url').substring(0, 8).toUpperCase();
+    let code = '';
+    for (let j = 0; j < 8; j++) code += QR_CHARS[crypto.randomInt(36)];
     const existing = await prisma.location.findUnique({ where: { qrCode: code } });
     if (!existing) return code;
   }
   throw new Error('Failed to generate unique QR code');
 }
 
+// One-time startup: fix any existing QR codes that contain _ or - (from old base64url generation)
+async function migrateSpecialCharQrCodes() {
+  try {
+    const bad = await prisma.$queryRawUnsafe(
+      `SELECT id, "qrCode", name FROM "Location" WHERE "qrCode" ~ '[^A-Z0-9]'`
+    );
+    if (!bad.length) return;
+    console.log(`[QR-migration] Found ${bad.length} QR code(s) with special characters — regenerating...`);
+    for (const loc of bad) {
+      const newCode = await generateUniqueQrCode();
+      await prisma.location.update({ where: { id: loc.id }, data: { qrCode: newCode } });
+      console.log(`[QR-migration]   ${loc.qrCode} → ${newCode}  (${loc.name})`);
+    }
+    console.log(`[QR-migration] Done. ${bad.length} code(s) fixed.`);
+  } catch (err) {
+    console.error('[QR-migration] Error:', err.message);
+  }
+}
+
 async function locationRoutes(fastify, opts) {
+  // Run migration once on first route registration
+  migrateSpecialCharQrCodes();
+
   fastify.addHook('preHandler', authenticateJWT);
 
   // List locations (flat or tree)
@@ -94,6 +118,35 @@ async function locationRoutes(fastify, opts) {
       return reply.code(410).send({ error: 'Location is deactivated' });
     }
     return location;
+  });
+
+  // Regenerate QR code for a location (Admin only)
+  fastify.post('/locations/:id/regenerate-qr', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const orgId = request.user.orgId;
+    const location = await prisma.location.findFirst({ where: { id, orgId } });
+    if (!location) return reply.code(404).send({ error: 'Location not found' });
+
+    const oldCode = location.qrCode;
+    const newCode = await generateUniqueQrCode();
+    await prisma.location.update({ where: { id }, data: { qrCode: newCode } });
+
+    await prisma.auditLog.create({
+      data: {
+        orgId,
+        actorType: 'admin',
+        actorId: request.user.id,
+        action: 'qr_code_regenerated',
+        entityType: 'Location',
+        entityId: id,
+        oldValue: { qrCode: oldCode },
+        newValue: { qrCode: newCode }
+      }
+    });
+
+    return { qrCode: newCode };
   });
 
   // Generate QR image (SVG) for printing

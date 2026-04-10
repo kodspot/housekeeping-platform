@@ -196,7 +196,7 @@ async function lookupCode(raw) {
   try {
   var code = raw;
   // Extract code from full URL patterns: /s/CODE, /scan/CODE, or just the code
-  var urlMatch = raw.match(/\/s(?:can)?\/([A-Za-z0-9]+)/i);
+  var urlMatch = raw.match(/\/s(?:can)?\/([A-Za-z0-9_-]+)/i);
   if (urlMatch) code = urlMatch[1];
   code = code.toUpperCase().trim();
   $('manualCode').value = code;
