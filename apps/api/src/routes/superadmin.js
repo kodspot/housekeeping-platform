@@ -799,10 +799,8 @@ async function superadminRoutes(fastify, opts) {
     };
   });
 
-  // ── Vertex AI Diagnostic (superadmin only) ──
-  fastify.get('/superadmin/ai-diagnostic', {
-    preHandler: [requireSuperAdmin]
-  }, async () => {
+  // ── Vertex AI Diagnostic (superadmin only — already protected by plugin-level hook) ──
+  fastify.get('/superadmin/ai-diagnostic', async () => {
     const results = { metadata: {}, vertex: {}, env: {} };
 
     // Check env vars
