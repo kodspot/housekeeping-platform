@@ -202,6 +202,7 @@
         <div class="tk-alert-meta">
           <span id="alertPriority"></span>
           <span id="alertLocation"></span>
+          <span id="alertSource"></span>
           <span id="alertTime"></span>
         </div>
       </div>
@@ -573,24 +574,35 @@ var _alertQueue = [];
 var _alertVisible = false;
 var _alertTimer = null;
 
-function detectNewTickets() {
-  var currentIds = allTickets.map(function(t) { return t.id; });
-  if (_lastTicketIds.length > 0) {
-    var newOnes = allTickets.filter(function(t) {
-      return _lastTicketIds.indexOf(t.id) === -1 && (t.status === 'OPEN');
-    });
-    for (var i = 0; i < newOnes.length; i++) _alertQueue.push(newOnes[i]);
-    if (_alertQueue.length && !_alertVisible) showNextAlert();
-  }
-  _lastTicketIds = currentIds;
-}
+// Cold-start: capture current ticket IDs so first poll doesn't false-alert
+(async function initTicketWatch() {
+  try {
+    var res = await App.apiFetch('/tickets?status=OPEN,IN_PROGRESS&limit=50');
+    if (res && res.ok) {
+      var d = await res.json();
+      _lastTicketIds = (d.tickets || []).map(function(t){ return t.id; });
+    }
+  } catch(e){}
+  setInterval(pollTickets, 20000);
+})();
 
-// Hook into loadTickets to detect new ones
-var _origLoadTickets = loadTickets;
-loadTickets = async function() {
-  await _origLoadTickets();
-  detectNewTickets();
-};
+async function pollTickets() {
+  try {
+    var res = await App.apiFetch('/tickets?status=OPEN,IN_PROGRESS&limit=50');
+    if (!res || !res.ok) return;
+    var data = await res.json();
+    var tickets = data.tickets || [];
+    var cur = tickets.map(function(t){ return t.id; });
+    if (_lastTicketIds.length > 0) {
+      var newOnes = tickets.filter(function(t) {
+        return _lastTicketIds.indexOf(t.id) === -1;
+      });
+      for (var i = 0; i < newOnes.length; i++) _alertQueue.push(newOnes[i]);
+      if (_alertQueue.length && !_alertVisible) showNextAlert();
+    }
+    _lastTicketIds = cur;
+  } catch(e){}
+}
 
 function showNextAlert() {
   if (!_alertQueue.length) { _alertVisible = false; return; }
@@ -599,6 +611,7 @@ function showNextAlert() {
   $('alertTitle').textContent = t.title;
   $('alertPriority').innerHTML = '<span class="tk-alert-pri ' + t.priority.toLowerCase() + '">' + t.priority + '</span>';
   $('alertLocation').textContent = t.location ? '📍 ' + t.location.name : '';
+  $('alertSource').textContent = t.source === 'PUBLIC' ? '🔗 Public QR' : '🏠 Internal';
   $('alertTime').textContent = '🕐 Just now';
   $('alertViewBtn').onclick = function() { dismissAlert(); showDetail(t.id); };
   $('ticketAlert').classList.add('show');

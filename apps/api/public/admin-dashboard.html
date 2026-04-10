@@ -1413,15 +1413,10 @@ function showNextDashAlert() {
   _alertVisible = true;
   var t = _alertQueue.shift();
   $('alertTitle').textContent = t.title || 'Untitled Ticket';
-  var pri = (t.priority || 'NORMAL').toLowerCase();
-  var priEl = $('alertPriority');
-  priEl.textContent = t.priority || 'NORMAL';
-  priEl.className = 'tk-alert-pri ' + pri;
-  $('alertLocation').textContent =
-    (t.location ? t.location.name : '') + (t.location && t.location.parent ? ' · ' + t.location.parent.name : '');
-  $('alertSource').textContent =
-    (t.source === 'QR_SCAN' ? 'QR Scan' : t.source === 'MANUAL' ? 'Manual' : t.source || '') +
-    ' · ' + new Date(t.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  $('alertPriority').innerHTML = '<span class="tk-alert-pri ' + (t.priority || 'NORMAL').toLowerCase() + '">' + (t.priority || 'NORMAL') + '</span>';
+  $('alertLocation').textContent = t.location ? '📍 ' + t.location.name : '';
+  $('alertSource').textContent = t.source === 'PUBLIC' ? '🔗 Public QR' : '🏠 Internal';
+  $('alertTime').textContent = '🕐 Just now';
   $('ticketAlert').classList.add('show');
   if (_alertTimer) clearTimeout(_alertTimer);
   _alertTimer = setTimeout(dismissTicketAlert, 12000);

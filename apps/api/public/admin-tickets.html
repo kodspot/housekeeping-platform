@@ -659,7 +659,7 @@ var _alertTimer = null;
 
 async function pollTickets() {
   try {
-    var res = await App.apiFetch('/tickets?page=1&limit=20&status=OPEN,IN_PROGRESS');
+    var res = await App.apiFetch('/tickets?page=1&limit=50&status=OPEN,IN_PROGRESS');
     if (!res || !res.ok) return;
     var data = await res.json();
     var newTickets = data.tickets || [];
@@ -703,7 +703,7 @@ function dismissAlert() {
 // Initialize polling - first capture current IDs, then poll every 20 seconds
 (async function() {
   try {
-    var res = await App.apiFetch('/tickets?page=1&limit=20&status=OPEN,IN_PROGRESS');
+    var res = await App.apiFetch('/tickets?page=1&limit=50&status=OPEN,IN_PROGRESS');
     if (res && res.ok) {
       var data = await res.json();
       _lastTicketIds = (data.tickets || []).map(function(t) { return t.id; });

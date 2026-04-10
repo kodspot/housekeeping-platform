@@ -12,13 +12,17 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 
 let _vertexAccessToken = null;
 let _vertexTokenExpiresAt = 0;
+let _vertexProjectId = null;
+
+// Use IP directly — Docker bridge networks can't resolve metadata.google.internal
+const GCP_METADATA = 'http://169.254.169.254/computeMetadata/v1';
 
 async function getVertexAccessToken() {
   const now = Date.now();
   if (_vertexAccessToken && now < _vertexTokenExpiresAt) return _vertexAccessToken;
 
   const res = await fetch(
-    'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/access_token',
+    `${GCP_METADATA}/instance/service-accounts/default/access_token`,
     { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(5000) }
   );
   if (!res.ok) throw new Error('VERTEX_AUTH_ERROR: Failed to get access token from GCP metadata server. Ensure this runs on a GCP VM with Vertex AI User role.');
@@ -30,10 +34,25 @@ async function getVertexAccessToken() {
   return _vertexAccessToken;
 }
 
+async function getVertexProjectId() {
+  if (_vertexProjectId) return _vertexProjectId;
+  // Prefer env var, fall back to GCP metadata server
+  if (process.env.VERTEX_AI_PROJECT) {
+    _vertexProjectId = process.env.VERTEX_AI_PROJECT;
+    return _vertexProjectId;
+  }
+  const res = await fetch(
+    `${GCP_METADATA}/project/project-id`,
+    { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(5000) }
+  );
+  if (!res.ok) throw new Error('VERTEX_CONFIG_ERROR: VERTEX_AI_PROJECT not set and failed to auto-detect from GCP metadata.');
+  _vertexProjectId = (await res.text()).trim();
+  return _vertexProjectId;
+}
+
 async function callVertexAI(_unused, model, systemPrompt, userMessage, maxTokens) {
-  const project = process.env.VERTEX_AI_PROJECT;
+  const project = await getVertexProjectId();
   const region = process.env.VERTEX_AI_REGION || 'asia-south1';
-  if (!project) throw new Error('VERTEX_CONFIG_ERROR: VERTEX_AI_PROJECT not set.');
 
   const modelName = model || 'gemini-2.5-flash';
   const endpoint = `https://${region}-aiplatform.googleapis.com/v1/projects/${project}/locations/${region}/publishers/google/models/${modelName}:generateContent`;
@@ -312,9 +331,11 @@ async function addMonthlyTokenUsage(orgId, tokens) {
 // it's off-topic → return polite redirect (zero cost)
 // ═══════════════════════════════════════════════════════════════════
 
-const BUSINESS_KEYWORDS = /\b(clean|room|location|worker|staff|employee|supervisor|shift|morning|afternoon|night|general|attendance|present|absent|ticket|issue|complaint|overdue|pending|late|flag|schedule|duty|roster|performance|trend|report|summary|dashboard|status|progress|rate|today|yesterday|week|month)\b/i;
+const BUSINESS_KEYWORDS = /\b(clean|room|location|worker|staff|employee|supervisor|shift|morning|afternoon|night|general|attendance|present|absent|ticket|issue|complaint|overdue|pending|late|flag|schedule|duty|roster|performance|trend|report|summary|dashboard|status|progress|rate|today|yesterday|week|month|floor|building|block|wing|area|zone|data|info|detail|show|give|list|tell|which|what|how|help|count|total|average|daily|weekly|monthly|assign|inspect|check|washroom|toilet|bathroom|lobby|corridor|hall|stair|lift|elevator|canteen|office|entry|exit|gate|parking|garden|terrace|basement|ground|first|second|third|fourth|fifth)\b/i;
 
 function isBusinessRelated(message) {
+  // Short messages (≤3 words) are likely operational queries, allow them through
+  if (message.trim().split(/\s+/).length <= 3) return true;
   return BUSINESS_KEYWORDS.test(message);
 }
 

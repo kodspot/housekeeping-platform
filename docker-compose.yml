@@ -30,6 +30,8 @@ services:
     build: ./apps/api
     container_name: housekeeping-api
     restart: unless-stopped
+    extra_hosts:
+      - "metadata.google.internal:169.254.169.254"
     security_opt:
       - no-new-privileges:true
     read_only: true

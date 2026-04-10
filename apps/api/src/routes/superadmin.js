@@ -798,6 +798,84 @@ async function superadminRoutes(fastify, opts) {
       hasApiKey: !!updated.aiApiKey
     };
   });
+
+  // ── Vertex AI Diagnostic (superadmin only) ──
+  fastify.get('/superadmin/ai-diagnostic', {
+    preHandler: [requireSuperAdmin]
+  }, async () => {
+    const results = { metadata: {}, vertex: {}, env: {} };
+
+    // Check env vars
+    results.env.VERTEX_AI_PROJECT = process.env.VERTEX_AI_PROJECT || '(not set)';
+    results.env.VERTEX_AI_REGION = process.env.VERTEX_AI_REGION || 'asia-south1 (default)';
+    results.env.VERTEX_AI_ENABLED = process.env.VERTEX_AI_ENABLED ?? 'true (default)';
+
+    // Test metadata server connectivity
+    try {
+      const res = await fetch('http://169.254.169.254/computeMetadata/v1/project/project-id', {
+        headers: { 'Metadata-Flavor': 'Google' },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (res.ok) {
+        results.metadata.projectId = (await res.text()).trim();
+        results.metadata.reachable = true;
+      } else {
+        results.metadata.reachable = false;
+        results.metadata.status = res.status;
+      }
+    } catch (e) {
+      results.metadata.reachable = false;
+      results.metadata.error = e.message;
+    }
+
+    // Test access token
+    try {
+      const res = await fetch('http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/access_token', {
+        headers: { 'Metadata-Flavor': 'Google' },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        results.metadata.tokenAvailable = true;
+        results.metadata.tokenExpiresIn = data.expires_in + 's';
+      } else {
+        results.metadata.tokenAvailable = false;
+        results.metadata.tokenStatus = res.status;
+      }
+    } catch (e) {
+      results.metadata.tokenAvailable = false;
+      results.metadata.tokenError = e.message;
+    }
+
+    // Test Vertex AI endpoint (list models)
+    if (results.metadata.reachable && results.metadata.tokenAvailable) {
+      try {
+        const project = results.metadata.projectId;
+        const region = process.env.VERTEX_AI_REGION || 'asia-south1';
+        const tokenRes = await fetch('http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/access_token', {
+          headers: { 'Metadata-Flavor': 'Google' },
+          signal: AbortSignal.timeout(5000)
+        });
+        const tokenData = await tokenRes.json();
+
+        const testRes = await fetch(
+          `https://${region}-aiplatform.googleapis.com/v1/projects/${project}/locations/${region}/publishers/google/models/gemini-2.5-flash`,
+          { headers: { 'Authorization': `Bearer ${tokenData.access_token}` }, signal: AbortSignal.timeout(10000) }
+        );
+        results.vertex.status = testRes.status;
+        results.vertex.ok = testRes.ok;
+        if (!testRes.ok) {
+          results.vertex.error = (await testRes.text()).slice(0, 500);
+        } else {
+          results.vertex.modelAccessible = true;
+        }
+      } catch (e) {
+        results.vertex.error = e.message;
+      }
+    }
+
+    return results;
+  });
 }
 
 module.exports = superadminRoutes;
