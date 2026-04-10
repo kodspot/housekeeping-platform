@@ -22,6 +22,9 @@ let _saCredentialsLoaded = false;
 
 const GCP_METADATA = 'http://169.254.169.254/computeMetadata/v1';
 let _metadataReachable = null;
+let _metadataLastFailure = ''; // capture reason for diagnostic reporting
+let _metadataFailedAt = 0;     // timestamp — retry after cooldown instead of permanent disable
+const METADATA_RETRY_INTERVAL = 60000; // retry metadata every 60s after failure
 
 // Load service account credentials from GOOGLE_SA_KEY env var (JSON or base64-encoded JSON)
 function loadServiceAccountCredentials() {
@@ -99,7 +102,11 @@ async function getVertexAccessToken() {
   if (_vertexAccessToken && now < _vertexTokenExpiresAt) return _vertexAccessToken;
 
   // Method 1: GCE Metadata Server (primary — works with network_mode: host on GCE)
-  if (_metadataReachable !== false) {
+  // Retry after cooldown instead of permanently disabling on failure
+  const shouldTryMetadata = _metadataReachable === null || _metadataReachable === true ||
+    (now - _metadataFailedAt > METADATA_RETRY_INTERVAL);
+
+  if (shouldTryMetadata) {
     try {
       const res = await fetch(
         `${GCP_METADATA}/instance/service-accounts/default/access_token`,
@@ -107,14 +114,20 @@ async function getVertexAccessToken() {
       );
       if (res.ok) {
         _metadataReachable = true;
+        _metadataLastFailure = '';
         const data = await res.json();
         _vertexAccessToken = data.access_token;
         _vertexTokenExpiresAt = now + (data.expires_in - 300) * 1000;
         return _vertexAccessToken;
       }
+      const errBody = await res.text().catch(() => '');
       _metadataReachable = false;
-    } catch (_) {
+      _metadataFailedAt = now;
+      _metadataLastFailure = `HTTP ${res.status}: ${errBody.slice(0, 200)}`;
+    } catch (e) {
       _metadataReachable = false;
+      _metadataFailedAt = now;
+      _metadataLastFailure = e.message?.slice(0, 200) || 'fetch error';
     }
   }
 
@@ -127,7 +140,7 @@ async function getVertexAccessToken() {
     return _vertexAccessToken;
   }
 
-  throw new Error('VERTEX_AUTH_ERROR: Metadata server unreachable and no SA key available. Ensure API container uses network_mode: host in docker-compose.yml.');
+  throw new Error(`VERTEX_AUTH_ERROR: Metadata token failed${_metadataLastFailure ? ' (' + _metadataLastFailure + ')' : ''} and no SA key available.`);
 }
 
 async function getVertexProjectId() {
@@ -2073,19 +2086,51 @@ async function aiRoutes(fastify, opts) {
     status.push(`VERTEX_AI_REGION: ${process.env.VERTEX_AI_REGION || 'asia-south1'}`);
     status.push(`SLACK_WEBHOOK_URL: ${process.env.SLACK_WEBHOOK_URL ? 'set' : '(not set)'}`);
 
-    // Test metadata server reachability
+    // Test metadata server reachability (project-id)
+    let metadataOk = false;
     try {
       const res = await fetch(`${GCP_METADATA}/project/project-id`, {
         headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(3000)
       });
       if (res.ok) {
         const projectId = (await res.text()).trim();
-        status.push(`Metadata server: reachable (project: ${projectId})`);
+        status.push(`Metadata project-id: reachable (${projectId})`);
+        metadataOk = true;
       } else {
-        status.push(`Metadata server: HTTP ${res.status}`);
+        status.push(`Metadata project-id: HTTP ${res.status}`);
       }
     } catch (e) {
-      status.push(`Metadata server: unreachable (${e.message?.slice(0, 80)})`);
+      status.push(`Metadata project-id: unreachable (${e.message?.slice(0, 80)})`);
+    }
+
+    // Test metadata access_token (the ACTUAL endpoint Vertex AI uses)
+    if (metadataOk) {
+      try {
+        const res = await fetch(`${GCP_METADATA}/instance/service-accounts/default/access_token`, {
+          headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(3000)
+        });
+        if (res.ok) {
+          const data = await res.json();
+          status.push(`Metadata access_token: OK (expires_in: ${data.expires_in}s, type: ${data.token_type})`);
+        } else {
+          const errBody = await res.text().catch(() => '');
+          status.push(`Metadata access_token: FAILED HTTP ${res.status} — ${errBody.slice(0, 150)}`);
+        }
+      } catch (e) {
+        status.push(`Metadata access_token: FAILED (${e.message?.slice(0, 100)})`);
+      }
+
+      // Test VM scopes
+      try {
+        const res = await fetch(`${GCP_METADATA}/instance/service-accounts/default/scopes`, {
+          headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(3000)
+        });
+        if (res.ok) {
+          const scopes = (await res.text()).trim();
+          const hasCloudPlatform = scopes.includes('cloud-platform');
+          status.push(`VM scopes: ${hasCloudPlatform ? 'cloud-platform ✓' : 'LIMITED — ' + scopes.slice(0, 200)}`);
+        }
+      } catch (_) { /* non-critical */ }
     }
 
     const summary = `🔧 AI Startup Diagnostic\n${status.join('\n')}`;
