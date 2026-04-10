@@ -1,136 +1,225 @@
 'use strict';
 
 const { z } = require('zod');
+const crypto = require('crypto');
 const { prisma } = require('../lib/prisma');
 const { decryptField } = require('../lib/crypto');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 
 // ═══════════════════════════════════════════════════════════════════
-// VERTEX AI — Keyless auth via GCP Compute Engine metadata server
-// No API keys needed. Uses IAM role: Vertex AI User
+// VERTEX AI — Auth via GCE Metadata Server (primary) or SA Key (fallback)
+// With network_mode: host, the container shares the VM's network
+// and can reach the metadata server at 169.254.169.254 directly.
+// SA key auth is kept as a fallback for non-GCE environments.
 // ═══════════════════════════════════════════════════════════════════
 
 let _vertexAccessToken = null;
 let _vertexTokenExpiresAt = 0;
 let _vertexProjectId = null;
+let _saCredentials = null;
+let _saCredentialsLoaded = false;
 
-// Use IP directly — Docker bridge networks can't resolve metadata.google.internal
 const GCP_METADATA = 'http://169.254.169.254/computeMetadata/v1';
-let _metadataReachable = null; // null = unknown, true/false after first check
+let _metadataReachable = null;
+
+// Load service account credentials from GOOGLE_SA_KEY env var (JSON or base64-encoded JSON)
+function loadServiceAccountCredentials() {
+  if (_saCredentialsLoaded) return _saCredentials;
+  _saCredentialsLoaded = true;
+
+  const saKeyRaw = process.env.GOOGLE_SA_KEY;
+  if (saKeyRaw) {
+    try {
+      const parsed = JSON.parse(saKeyRaw);
+      if (parsed.private_key && parsed.client_email) {
+        _saCredentials = parsed;
+        return _saCredentials;
+      }
+    } catch (_) {
+      try {
+        const parsed = JSON.parse(Buffer.from(saKeyRaw, 'base64').toString('utf8'));
+        if (parsed.private_key && parsed.client_email) {
+          _saCredentials = parsed;
+          return _saCredentials;
+        }
+      } catch (_2) { /* not valid JSON or base64 */ }
+    }
+  }
+
+  // Try file path via GOOGLE_APPLICATION_CREDENTIALS
+  const credPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  if (credPath) {
+    try {
+      const parsed = JSON.parse(require('fs').readFileSync(credPath, 'utf8'));
+      if (parsed.private_key && parsed.client_email) {
+        _saCredentials = parsed;
+        return _saCredentials;
+      }
+    } catch (_) { /* file not found or invalid */ }
+  }
+  return null;
+}
+
+// Generate OAuth2 access token from service account key using JWT
+async function getAccessTokenFromSAKey(creds) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({
+    iss: creds.client_email,
+    sub: creds.client_email,
+    aud: 'https://oauth2.googleapis.com/token',
+    scope: 'https://www.googleapis.com/auth/cloud-platform',
+    iat: now,
+    exp: now + 3600
+  })).toString('base64url');
+
+  const signature = crypto.createSign('RSA-SHA256')
+    .update(`${header}.${payload}`)
+    .sign(creds.private_key, 'base64url');
+
+  const jwt = `${header}.${payload}.${signature}`;
+
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${jwt}`,
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`SA_TOKEN_ERROR: Token exchange failed (${res.status}): ${errText.slice(0, 200)}`);
+  }
+  return res.json();
+}
 
 async function getVertexAccessToken() {
   const now = Date.now();
   if (_vertexAccessToken && now < _vertexTokenExpiresAt) return _vertexAccessToken;
 
-  const res = await fetch(
-    `${GCP_METADATA}/instance/service-accounts/default/access_token`,
-    { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(5000) }
-  );
-  if (!res.ok) {
-    _metadataReachable = false;
-    throw new Error('VERTEX_AUTH_ERROR: Failed to get access token from GCP metadata server.');
+  // Method 1: GCE Metadata Server (primary — works with network_mode: host on GCE)
+  if (_metadataReachable !== false) {
+    try {
+      const res = await fetch(
+        `${GCP_METADATA}/instance/service-accounts/default/access_token`,
+        { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(3000) }
+      );
+      if (res.ok) {
+        _metadataReachable = true;
+        const data = await res.json();
+        _vertexAccessToken = data.access_token;
+        _vertexTokenExpiresAt = now + (data.expires_in - 300) * 1000;
+        return _vertexAccessToken;
+      }
+      _metadataReachable = false;
+    } catch (_) {
+      _metadataReachable = false;
+    }
   }
 
-  _metadataReachable = true;
-  const data = await res.json();
-  _vertexAccessToken = data.access_token;
-  _vertexTokenExpiresAt = now + (data.expires_in - 300) * 1000;
-  return _vertexAccessToken;
+  // Method 2: Service Account Key (fallback — for non-GCE or if metadata is down)
+  const creds = loadServiceAccountCredentials();
+  if (creds) {
+    const data = await getAccessTokenFromSAKey(creds);
+    _vertexAccessToken = data.access_token;
+    _vertexTokenExpiresAt = now + ((data.expires_in || 3600) - 300) * 1000;
+    return _vertexAccessToken;
+  }
+
+  throw new Error('VERTEX_AUTH_ERROR: Metadata server unreachable and no SA key available. Ensure API container uses network_mode: host in docker-compose.yml.');
 }
 
 async function getVertexProjectId() {
   if (_vertexProjectId) return _vertexProjectId;
-  // Prefer env var, fall back to GCP metadata server
   if (process.env.VERTEX_AI_PROJECT) {
     _vertexProjectId = process.env.VERTEX_AI_PROJECT;
     return _vertexProjectId;
   }
-  const res = await fetch(
-    `${GCP_METADATA}/project/project-id`,
-    { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(5000) }
-  );
-  if (!res.ok) throw new Error('VERTEX_CONFIG_ERROR: VERTEX_AI_PROJECT not set and failed to auto-detect from GCP metadata.');
-  _vertexProjectId = (await res.text()).trim();
-  return _vertexProjectId;
+  // Try from SA key
+  const creds = loadServiceAccountCredentials();
+  if (creds && creds.project_id) {
+    _vertexProjectId = creds.project_id;
+    return _vertexProjectId;
+  }
+  // Try metadata server
+  if (_metadataReachable !== false) {
+    try {
+      const res = await fetch(
+        `${GCP_METADATA}/project/project-id`,
+        { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(3000) }
+      );
+      if (res.ok) {
+        _vertexProjectId = (await res.text()).trim();
+        return _vertexProjectId;
+      }
+    } catch (_) { /* metadata unreachable */ }
+  }
+  throw new Error('VERTEX_CONFIG_ERROR: VERTEX_AI_PROJECT not set, no SA key, and metadata unreachable.');
 }
 
-async function callVertexAI(apiKeyFallback, model, systemPrompt, userMessage, maxTokens) {
-  // If metadata was previously unreachable and we have a Gemini API key, skip to fallback
-  if (_metadataReachable === false && apiKeyFallback) {
-    return callGemini(apiKeyFallback, model, systemPrompt, userMessage, maxTokens);
+async function callVertexAI(_unused, model, systemPrompt, userMessage, maxTokens) {
+  const project = await getVertexProjectId();
+  const region = process.env.VERTEX_AI_REGION || 'asia-south1';
+
+  const modelName = model || 'gemini-2.5-flash';
+  const endpoint = `https://${region}-aiplatform.googleapis.com/v1/projects/${project}/locations/${region}/publishers/google/models/${modelName}:generateContent`;
+
+  const accessToken = await getVertexAccessToken();
+
+  const isThinkingModel = /gemini-2\.[5-9]|gemini-[3-9]/.test(modelName);
+  const generationConfig = {
+    maxOutputTokens: maxTokens || 1024,
+    temperature: isThinkingModel ? undefined : 0.3
+  };
+  if (isThinkingModel) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
 
-  try {
-    const project = await getVertexProjectId();
-    const region = process.env.VERTEX_AI_REGION || 'asia-south1';
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
+    body: JSON.stringify({
+      system_instruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+      generationConfig
+    }),
+    signal: AbortSignal.timeout(30000)
+  });
 
-    const modelName = model || 'gemini-2.5-flash';
-    const endpoint = `https://${region}-aiplatform.googleapis.com/v1/projects/${project}/locations/${region}/publishers/google/models/${modelName}:generateContent`;
-
-    const accessToken = await getVertexAccessToken();
-
-    const isThinkingModel = /gemini-2\.[5-9]|gemini-[3-9]/.test(modelName);
-    const generationConfig = {
-      maxOutputTokens: maxTokens || 1024,
-      temperature: isThinkingModel ? undefined : 0.3
-    };
-    if (isThinkingModel) {
-      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  if (!res.ok) {
+    const err = await res.text().catch(() => 'Unknown error');
+    const status = res.status;
+    if (status === 401 || status === 403) {
+      _vertexAccessToken = null;
+      _vertexTokenExpiresAt = 0;
+      throw new Error(`VERTEX_AUTH_ERROR: ${status} — ${err.slice(0, 200)}`);
     }
-
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ parts: [{ text: userMessage }] }],
-        generationConfig
-      }),
-      signal: AbortSignal.timeout(30000)
-    });
-
-    if (!res.ok) {
-      const err = await res.text().catch(() => 'Unknown error');
-      const status = res.status;
-      if (status === 401 || status === 403) {
-        _vertexAccessToken = null;
-        _vertexTokenExpiresAt = 0;
-        throw new Error('VERTEX_AUTH_ERROR: Service account lacks Vertex AI permissions. Check IAM role.');
-      }
-      if (status === 404) throw new Error(`VERTEX_MODEL_NOT_FOUND: Model "${modelName}" not available in ${region}.`);
-      if (status === 429) throw new Error('VERTEX_RATE_LIMIT: Vertex AI rate limit exceeded.');
-      throw new Error(`Vertex AI error (${status}): ${err.slice(0, 200)}`);
-    }
-
-    const data = await res.json();
-
-    let text = 'No response generated.';
-    const contentParts = data.candidates?.[0]?.content?.parts;
-    if (Array.isArray(contentParts)) {
-      const textParts = contentParts.filter(p => p.text && !p.thought).map(p => p.text);
-      if (textParts.length) text = textParts.join('\n');
-      else {
-        const anyText = contentParts.filter(p => p.text).map(p => p.text);
-        if (anyText.length) text = anyText[anyText.length - 1];
-      }
-    }
-
-    const um = data.usageMetadata;
-    const usage = um ? {
-      promptTokens: um.promptTokenCount || 0,
-      completionTokens: um.candidatesTokenCount || 0,
-      totalTokens: um.totalTokenCount || 0
-    } : null;
-
-    return { text, usage };
-  } catch (err) {
-    // If metadata/auth failed and we have a Gemini API key, fallback transparently
-    if (apiKeyFallback && (err.message.includes('AUTH_ERROR') || err.message.includes('CONFIG_ERROR') || err.message.includes('fetch failed') || err.message.includes('ECONNREFUSED') || err.message.includes('ETIMEDOUT') || err.message.includes('AbortError'))) {
-      _metadataReachable = false;
-      return callGemini(apiKeyFallback, model, systemPrompt, userMessage, maxTokens);
-    }
-    throw err;
+    if (status === 404) throw new Error(`VERTEX_MODEL_NOT_FOUND: Model "${modelName}" not available in ${region}.`);
+    if (status === 429) throw new Error('VERTEX_RATE_LIMIT: Vertex AI rate limit exceeded.');
+    throw new Error(`Vertex AI error (${status}): ${err.slice(0, 200)}`);
   }
+
+  const data = await res.json();
+
+  let text = 'No response generated.';
+  const contentParts = data.candidates?.[0]?.content?.parts;
+  if (Array.isArray(contentParts)) {
+    const textParts = contentParts.filter(p => p.text && !p.thought).map(p => p.text);
+    if (textParts.length) text = textParts.join('\n');
+    else {
+      const anyText = contentParts.filter(p => p.text).map(p => p.text);
+      if (anyText.length) text = anyText[anyText.length - 1];
+    }
+  }
+
+  const um = data.usageMetadata;
+  const usage = um ? {
+    promptTokens: um.promptTokenCount || 0,
+    completionTokens: um.candidatesTokenCount || 0,
+    totalTokens: um.totalTokenCount || 0
+  } : null;
+
+  return { text, usage };
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -207,7 +296,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, maxTokens) {
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       system_instruction: { parts: [{ text: systemPrompt }] },
-      contents: [{ parts: [{ text: userMessage }] }],
+      contents: [{ role: 'user', parts: [{ text: userMessage }] }],
       generationConfig
     }),
     signal: AbortSignal.timeout(30000)
@@ -2123,7 +2212,6 @@ async function aiRoutes(fastify, opts) {
       });
     }
 
-    // Always try to decrypt API key (Vertex AI uses it as Gemini fallback)
     let apiKey = null;
     if (org.aiApiKey) {
       apiKey = decryptField(org.aiApiKey);
@@ -2278,7 +2366,7 @@ async function aiRoutes(fastify, opts) {
     const providerFn = PROVIDERS[org.aiProvider];
     if (!providerFn) return reply.code(400).send({ error: 'AI configuration error.', code: 'AI_INVALID_PROVIDER' });
 
-    // Always try to decrypt API key (Vertex AI uses it as Gemini fallback)
+    // Always try to decrypt API key
     let apiKey = null;
     if (org.aiApiKey) {
       apiKey = decryptField(org.aiApiKey);

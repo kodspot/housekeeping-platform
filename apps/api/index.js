@@ -90,7 +90,10 @@ async function start() {
 
     await fastify.listen({
       port: parseInt(process.env.PORT) || 3000,
-      host: '0.0.0.0'
+      // Bind to localhost only — Caddy (also on host network) reverse-proxies
+      // to 127.0.0.1:3000. This prevents direct internet access to the API
+      // port, even if GCP firewall rules allow port 3000.
+      host: '127.0.0.1'
     });
 
     // Start image cleanup scheduler (7-day retention)

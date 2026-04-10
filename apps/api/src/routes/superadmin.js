@@ -801,18 +801,92 @@ async function superadminRoutes(fastify, opts) {
 
   // ── Vertex AI Diagnostic (superadmin only — already protected by plugin-level hook) ──
   fastify.get('/superadmin/ai-diagnostic', async () => {
-    const results = { metadata: {}, vertex: {}, env: {} };
+    const crypto = require('crypto');
+    const results = { auth: {}, metadata: {}, vertex: {}, env: {} };
 
     // Check env vars
     results.env.VERTEX_AI_PROJECT = process.env.VERTEX_AI_PROJECT || '(not set)';
     results.env.VERTEX_AI_REGION = process.env.VERTEX_AI_REGION || 'asia-south1 (default)';
     results.env.VERTEX_AI_ENABLED = process.env.VERTEX_AI_ENABLED ?? 'true (default)';
+    results.env.GOOGLE_APPLICATION_CREDENTIALS = process.env.GOOGLE_APPLICATION_CREDENTIALS || '(not set)';
 
-    // Test metadata server connectivity
+    // Check if SA key file exists
+    const credPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    let saKeyFileExists = false;
+    if (credPath) {
+      try {
+        require('fs').accessSync(credPath);
+        saKeyFileExists = true;
+        results.env.saKeyFileExists = true;
+      } catch (_) {
+        results.env.saKeyFileExists = false;
+        results.env.saKeyFileError = 'File not found at: ' + credPath;
+      }
+    }
+
+    // === Method 1: Service Account Key file ===
+    let saKeyToken = null;
+    let saCreds = null;
+    if (credPath && saKeyFileExists) {
+      try { saCreds = JSON.parse(require('fs').readFileSync(credPath, 'utf8')); } catch (e) {
+        results.auth.fileParseError = e.message;
+      }
+    }
+    // Fallback: GOOGLE_SA_KEY env var (if someone set it directly)
+    if (!saCreds) {
+      const saKeyRaw = process.env.GOOGLE_SA_KEY;
+      if (saKeyRaw) {
+        try {
+          saCreds = JSON.parse(saKeyRaw);
+        } catch (_) {
+          try { saCreds = JSON.parse(Buffer.from(saKeyRaw, 'base64').toString('utf8')); } catch (_2) {}
+        }
+      }
+    }
+
+    if (saCreds) {
+      results.auth.saKeyFound = true;
+      results.auth.clientEmail = saCreds.client_email;
+      results.auth.projectId = saCreds.project_id;
+      try {
+        const now = Math.floor(Date.now() / 1000);
+        const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+        const payload = Buffer.from(JSON.stringify({
+          iss: saCreds.client_email, sub: saCreds.client_email,
+          aud: 'https://oauth2.googleapis.com/token',
+          scope: 'https://www.googleapis.com/auth/cloud-platform',
+          iat: now, exp: now + 3600
+        })).toString('base64url');
+        const signature = crypto.createSign('RSA-SHA256').update(`${header}.${payload}`).sign(saCreds.private_key, 'base64url');
+        const jwt = `${header}.${payload}.${signature}`;
+        const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${jwt}`,
+          signal: AbortSignal.timeout(10000)
+        });
+        if (tokenRes.ok) {
+          const tokenData = await tokenRes.json();
+          results.auth.saTokenOk = true;
+          results.auth.tokenExpiresIn = tokenData.expires_in + 's';
+          saKeyToken = tokenData.access_token;
+        } else {
+          results.auth.saTokenOk = false;
+          results.auth.saTokenError = (await tokenRes.text()).slice(0, 300);
+        }
+      } catch (e) {
+        results.auth.saTokenOk = false;
+        results.auth.saTokenError = e.message;
+      }
+    } else {
+      results.auth.saKeyFound = false;
+    }
+
+    // === Method 2: GCE Metadata Server ===
     try {
       const res = await fetch('http://169.254.169.254/computeMetadata/v1/project/project-id', {
         headers: { 'Metadata-Flavor': 'Google' },
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(3000)
       });
       if (res.ok) {
         results.metadata.projectId = (await res.text()).trim();
@@ -823,42 +897,36 @@ async function superadminRoutes(fastify, opts) {
       }
     } catch (e) {
       results.metadata.reachable = false;
-      results.metadata.error = e.message;
+      results.metadata.error = e.message.slice(0, 200);
     }
 
-    // Test access token
-    try {
-      const res = await fetch('http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/access_token', {
-        headers: { 'Metadata-Flavor': 'Google' },
-        signal: AbortSignal.timeout(5000)
-      });
-      if (res.ok) {
-        const data = await res.json();
-        results.metadata.tokenAvailable = true;
-        results.metadata.tokenExpiresIn = data.expires_in + 's';
-      } else {
-        results.metadata.tokenAvailable = false;
-        results.metadata.tokenStatus = res.status;
-      }
-    } catch (e) {
-      results.metadata.tokenAvailable = false;
-      results.metadata.tokenError = e.message;
-    }
-
-    // Test Vertex AI endpoint (list models)
-    if (results.metadata.reachable && results.metadata.tokenAvailable) {
+    if (results.metadata.reachable) {
       try {
-        const project = results.metadata.projectId;
-        const region = process.env.VERTEX_AI_REGION || 'asia-south1';
-        const tokenRes = await fetch('http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/access_token', {
+        const res = await fetch('http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/access_token', {
           headers: { 'Metadata-Flavor': 'Google' },
-          signal: AbortSignal.timeout(5000)
+          signal: AbortSignal.timeout(3000)
         });
-        const tokenData = await tokenRes.json();
+        if (res.ok) {
+          const data = await res.json();
+          results.metadata.tokenAvailable = true;
+          results.metadata.tokenExpiresIn = data.expires_in + 's';
+          if (!saKeyToken) saKeyToken = data.access_token;
+        } else {
+          results.metadata.tokenAvailable = false;
+        }
+      } catch (e) {
+        results.metadata.tokenAvailable = false;
+      }
+    }
 
+    // === Test actual Vertex AI endpoint ===
+    if (saKeyToken) {
+      try {
+        const project = process.env.VERTEX_AI_PROJECT || saCreds?.project_id || results.metadata.projectId;
+        const region = process.env.VERTEX_AI_REGION || 'asia-south1';
         const testRes = await fetch(
           `https://${region}-aiplatform.googleapis.com/v1/projects/${project}/locations/${region}/publishers/google/models/gemini-2.5-flash`,
-          { headers: { 'Authorization': `Bearer ${tokenData.access_token}` }, signal: AbortSignal.timeout(10000) }
+          { headers: { 'Authorization': `Bearer ${saKeyToken}` }, signal: AbortSignal.timeout(10000) }
         );
         results.vertex.status = testRes.status;
         results.vertex.ok = testRes.ok;
@@ -870,13 +938,23 @@ async function superadminRoutes(fastify, opts) {
       } catch (e) {
         results.vertex.error = e.message;
       }
+    } else {
+      results.vertex.skipped = 'No access token available from SA key or metadata server';
     }
 
-    // Summary & recommendation
-    if (results.metadata.reachable && results.metadata.tokenAvailable) {
-      results.summary = 'Vertex AI is fully operational via GCE metadata server.';
+    // === Summary ===
+    if (results.metadata.reachable && results.metadata.tokenAvailable && results.vertex.ok) {
+      results.summary = 'Vertex AI working via GCE metadata server (host networking). Everything is operational.';
+    } else if (results.auth.saTokenOk && results.vertex.ok) {
+      results.summary = 'Vertex AI working via Service Account Key (fallback). Everything is operational.';
+    } else if (!results.metadata.reachable && !results.auth.saKeyFound) {
+      results.summary = 'BROKEN: Metadata server unreachable and no SA key found. Ensure API container uses network_mode: host in docker-compose.yml.';
+    } else if (results.metadata.reachable && !results.metadata.tokenAvailable) {
+      results.summary = 'Metadata server reachable but token unavailable. Check VM service account has Vertex AI User role.';
+    } else if (results.auth.saKeyFound && !results.auth.saTokenOk) {
+      results.summary = 'SA key found but token exchange failed. Check private_key in GOOGLE_SA_KEY.';
     } else {
-      results.summary = 'GCE metadata server is NOT reachable from Docker. Vertex AI will auto-fallback to Gemini API using the org\'s stored API key (same models, same results). To enable native Vertex AI, run on the VM: sudo iptables -t nat -A POSTROUTING -d 169.254.169.254 -p tcp --dport 80 -j MASQUERADE && sudo iptables -A FORWARD -d 169.254.169.254 -p tcp --dport 80 -j ACCEPT';
+      results.summary = 'Vertex AI is not working. Check auth section and vertex section for details.';
     }
 
     return results;

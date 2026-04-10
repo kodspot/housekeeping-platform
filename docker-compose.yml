@@ -23,15 +23,15 @@ services:
           memory: 400M
         reservations:
           memory: 100M
-    networks:
-      - app-network
 
   api:
     build: ./apps/api
     container_name: housekeeping-api
     restart: unless-stopped
-    extra_hosts:
-      - "metadata.google.internal:169.254.169.254"
+    # Host networking: shares VM's network stack so the container can reach
+    # the GCE metadata server (169.254.169.254) for Vertex AI auth.
+    # This is Google's recommended approach for containers on Compute Engine.
+    network_mode: host
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -62,6 +62,10 @@ services:
       - SES_SMTP_PASS=${SES_SMTP_PASS:-}
       - SES_FROM_EMAIL=${SES_FROM_EMAIL:-}
       - DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY:-}
+      - RATE_LIMIT_MAX=${RATE_LIMIT_MAX:-}
+      - RATE_LIMIT_WINDOW=${RATE_LIMIT_WINDOW:-}
+      - ADMIN_RATE_LIMIT_MAX=${ADMIN_RATE_LIMIT_MAX:-}
+      - ADMIN_RATE_LIMIT_WINDOW=${ADMIN_RATE_LIMIT_WINDOW:-}
       - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}
       - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID:-}
       - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
@@ -83,17 +87,12 @@ services:
           memory: 400M
         reservations:
           memory: 100M
-    networks:
-      - app-network
 
   caddy:
     image: caddy:2-alpine
     container_name: housekeeping-caddy
     restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+    network_mode: host
     volumes:
       - ./infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -105,15 +104,9 @@ services:
       resources:
         limits:
           memory: 100M
-    networks:
-      - app-network
 
 volumes:
   postgres-data:
   caddy-data:
   caddy-config:
   app-logs:
-
-networks:
-  app-network:
-    driver: bridge

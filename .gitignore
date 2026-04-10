@@ -3,6 +3,9 @@
 .env.local
 .env.production
 
+# GCP Service Account Key (NEVER commit)
+sa-key.json
+
 # Data volumes (postgres, caddy, logs)
 data/
 
