@@ -541,12 +541,10 @@ async function resolveTicket(id) {
   var result = await res.json();
   App.toast('Ticket resolved!', 'success');
 
-  // If PUBLIC ticket, show review link for guest
+  // If PUBLIC ticket, copy review link and show toast (no disruptive alert())
   if (result.reviewUrl) {
     var reviewLink = window.location.origin + result.reviewUrl;
-    var copyMsg = 'Share this link with the guest so they can review the resolution:\\n' + reviewLink;
-    try { await navigator.clipboard.writeText(reviewLink); App.toast('Review link copied to clipboard!', 'info'); } catch(e) { /* ignore */ }
-    alert(copyMsg);
+    try { await navigator.clipboard.writeText(reviewLink); App.toast('Review link copied to clipboard', 'info'); } catch(e) {}
   }
 
   showDetail(id);
@@ -565,49 +563,129 @@ function closeLightbox() {
 document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeLightbox(); });
 
 loadTickets();
-// Auto-refresh every 30s when list is visible
-setInterval(function() { if ($('listView').style.display !== 'none') loadTickets(); }, 30000);
 
-// ── New Ticket Detection & Alert ──
-var _lastTicketIds = [];
+// ── Adaptive Polling & Alert Chime ──
+var _lastKnownId = null;
 var _alertQueue = [];
 var _alertVisible = false;
 var _alertTimer = null;
+var _pollInterval = null;
+var _pollMs = 5000; // 5s foreground default
+var _idleTimer = null;
+var _isIdle = false;
 
-// Cold-start: capture current ticket IDs so first poll doesn't false-alert
-(async function initTicketWatch() {
+// Web Audio chime: two gentle tones (C5 → E5), professional notification sound
+function playAlertChime() {
   try {
-    var res = await App.apiFetch('/tickets?status=OPEN,IN_PROGRESS&limit=50');
-    if (res && res.ok) {
-      var d = await res.json();
-      _lastTicketIds = (d.tickets || []).map(function(t){ return t.id; });
-    }
-  } catch(e){}
-  setInterval(pollTickets, 20000);
-})();
+    var ctx = new (window.AudioContext || window.webkitAudioContext)();
+    var gain = ctx.createGain();
+    gain.connect(ctx.destination);
+    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
+    // Tone 1: C5 (523 Hz)
+    var osc1 = ctx.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.value = 523;
+    osc1.connect(gain);
+    osc1.start(ctx.currentTime);
+    osc1.stop(ctx.currentTime + 0.2);
+    // Tone 2: E5 (659 Hz)
+    var gain2 = ctx.createGain();
+    gain2.connect(ctx.destination);
+    gain2.gain.setValueAtTime(0.12, ctx.currentTime + 0.2);
+    gain2.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
+    var osc2 = ctx.createOscillator();
+    osc2.type = 'sine';
+    osc2.frequency.value = 659;
+    osc2.connect(gain2);
+    osc2.start(ctx.currentTime + 0.2);
+    osc2.stop(ctx.currentTime + 0.45);
+    setTimeout(function() { ctx.close(); }, 1000);
+  } catch(e) {}
+}
 
-async function pollTickets() {
+// Lightweight poll: ~100 bytes response
+var _inFlight = false;
+async function pollCheck() {
+  if (_inFlight) return;
+  _inFlight = true;
   try {
-    var res = await App.apiFetch('/tickets?status=OPEN,IN_PROGRESS&limit=50');
+    var res = await App.supFetch('/tickets/poll-check');
     if (!res || !res.ok) return;
     var data = await res.json();
-    var tickets = data.tickets || [];
-    var cur = tickets.map(function(t){ return t.id; });
-    if (_lastTicketIds.length > 0) {
-      var newOnes = tickets.filter(function(t) {
-        return _lastTicketIds.indexOf(t.id) === -1;
-      });
-      for (var i = 0; i < newOnes.length; i++) _alertQueue.push(newOnes[i]);
-      if (_alertQueue.length && !_alertVisible) showNextAlert();
+    if (_lastKnownId && data.latestId && data.latestId !== _lastKnownId) {
+      // New ticket detected — fetch recent ones for alert details
+      var fullRes = await App.supFetch('/tickets?status=OPEN,IN_PROGRESS&limit=10');
+      if (fullRes && fullRes.ok) {
+        var fullData = await fullRes.json();
+        var newTickets = (fullData.tickets || []).filter(function(t) { return new Date(t.createdAt) > new Date(_lastKnownAt); });
+        for (var i = 0; i < newTickets.length; i++) _alertQueue.push(newTickets[i]);
+        if (_alertQueue.length && !_alertVisible) showNextAlert();
+      }
+      // Refresh the full list (don't overwrite with partial data)
+      if ($('listView').style.display !== 'none') loadTickets();
     }
-    _lastTicketIds = cur;
-  } catch(e){}
+    _lastKnownId = data.latestId;
+    _lastKnownAt = data.latestAt;
+  } catch(e) {} finally { _inFlight = false; }
 }
+
+// Initialize: capture baseline
+var _lastKnownAt = null;
+(async function initTicketWatch() {
+  try {
+    var res = await App.supFetch('/tickets/poll-check');
+    if (res && res.ok) {
+      var d = await res.json();
+      _lastKnownId = d.latestId;
+      _lastKnownAt = d.latestAt;
+    }
+  } catch(e) {}
+  startPolling();
+})();
+
+function startPolling() {
+  clearInterval(_pollInterval);
+  _pollInterval = setInterval(pollCheck, _pollMs);
+}
+
+function setPollSpeed(ms) {
+  if (_pollMs === ms) return;
+  _pollMs = ms;
+  startPolling();
+}
+
+// Adaptive: faster when active, slower when idle or background
+document.addEventListener('visibilitychange', function() {
+  if (document.hidden) {
+    setPollSpeed(30000); // 30s in background
+  } else {
+    setPollSpeed(_isIdle ? 10000 : 5000);
+    // Immediate check on return to foreground
+    pollCheck();
+  }
+});
+
+// Idle detection: slow down after 2 minutes of no interaction
+function resetIdleTimer() {
+  _isIdle = false;
+  if (!document.hidden) setPollSpeed(5000);
+  clearTimeout(_idleTimer);
+  _idleTimer = setTimeout(function() { _isIdle = true; if (!document.hidden) setPollSpeed(10000); }, 120000);
+}
+['click', 'touchstart', 'scroll', 'keydown'].forEach(function(evt) {
+  document.addEventListener(evt, resetIdleTimer, { passive: true });
+});
+resetIdleTimer();
+
+// Also do a full list refresh every 30s when list is visible
+setInterval(function() { if ($('listView').style.display !== 'none') loadTickets(); }, 30000);
 
 function showNextAlert() {
   if (!_alertQueue.length) { _alertVisible = false; return; }
   _alertVisible = true;
   var t = _alertQueue.shift();
+  playAlertChime();
   $('alertTitle').textContent = t.title;
   $('alertPriority').innerHTML = '<span class="tk-alert-pri ' + t.priority.toLowerCase() + '">' + t.priority + '</span>';
   $('alertLocation').textContent = t.location ? '📍 ' + t.location.name : '';

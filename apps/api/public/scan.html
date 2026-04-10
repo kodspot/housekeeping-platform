@@ -6,105 +6,168 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
-<link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
-<title>Report Issue — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=9">
+<link rel="manifest" href="/site.webmanifest">
+<title>Report Issue</title>
 <style>
-body{background:var(--bg);min-height:100dvh}
-.scan-wrap{max-width:480px;margin:0 auto;padding:1.5rem 1rem}
-.scan-header{text-align:center;margin-bottom:1.5rem}
-.scan-logo{font-size:1.3rem;font-weight:700;color:var(--primary);letter-spacing:-.02em}
-.scan-loc{margin-top:.75rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1rem}
-.scan-loc-name{font-size:1.1rem;font-weight:700;color:var(--text)}
-.scan-loc-meta{font-size:.78rem;color:var(--text-muted);margin-top:.15rem}
-.scan-loc-org{font-size:.72rem;color:var(--text-light);margin-top:.35rem}
-.scan-divider{display:flex;align-items:center;gap:.75rem;margin:1.5rem 0;color:var(--text-muted);font-size:.75rem}
-.scan-divider::before,.scan-divider::after{content:'';flex:1;height:1px;background:var(--border)}
-.role-cards{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-bottom:1.5rem}
-.role-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.25rem 1rem;text-align:center;cursor:pointer;transition:all .15s}
-.role-card:hover{border-color:var(--primary);box-shadow:0 2px 8px rgba(14,165,164,.1)}
-.role-card.active{border-color:var(--primary);background:rgba(14,165,164,.04)}
-.role-icon{font-size:1.6rem;margin-bottom:.35rem;display:block}
-.role-label{font-size:.85rem;font-weight:600;color:var(--text)}
-.role-desc{font-size:.68rem;color:var(--text-muted);margin-top:.15rem}
+/* Inline critical CSS — no external dependency for first paint */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--pri:#0ea5a4;--pri-dark:#0d8e8e;--bg:#f8fafb;--surface:#fff;--border:#e5e7eb;--border-light:#f1f3f5;--text:#1e293b;--text-muted:#64748b;--text-light:#94a3b8;--danger:#ef4444;--success:#16a34a;--radius:8px;--radius-lg:12px;--shadow:0 1px 3px rgba(0,0,0,.08);--shadow-lg:0 8px 30px rgba(0,0,0,.1)}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100dvh;-webkit-text-size-adjust:100%;line-height:1.5}
+.wrap{max-width:480px;margin:0 auto;padding:1rem .85rem 2rem;min-height:100dvh;display:flex;flex-direction:column}
 
-/* Complaint form */
-.complaint-form{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.25rem}
-.complaint-form h3{font-size:1rem;font-weight:600;margin-bottom:.75rem;color:var(--text)}
+/* Location card */
+.loc-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1rem 1.15rem;margin-bottom:1.25rem;box-shadow:var(--shadow)}
+.loc-name{font-size:1.05rem;font-weight:700;color:var(--text);line-height:1.3}
+.loc-meta{font-size:.75rem;color:var(--text-muted);margin-top:.1rem}
+.loc-org{display:inline-flex;align-items:center;gap:.3rem;font-size:.68rem;color:var(--text-light);margin-top:.4rem;padding:.15rem .5rem;border-radius:20px;background:rgba(14,165,164,.06);border:1px solid rgba(14,165,164,.1)}
+
+/* Form sections */
+.form-section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.15rem;margin-bottom:.85rem;box-shadow:var(--shadow)}
+.form-section h3{font-size:.92rem;font-weight:700;color:var(--text);margin-bottom:.15rem}
+.form-hint{font-size:.75rem;color:var(--text-muted);margin-bottom:.85rem}
+.form-label{display:block;font-size:.78rem;font-weight:600;color:var(--text);margin-bottom:.3rem}
+.form-label .opt{font-weight:400;color:var(--text-light);font-size:.7rem}
+.form-input,.form-textarea{display:block;width:100%;padding:.55rem .7rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.84rem;font-family:inherit;color:var(--text);background:var(--bg);transition:border-color .15s;outline:none}
+.form-input:focus,.form-textarea:focus{border-color:var(--pri)}
+.form-textarea{resize:vertical;min-height:52px}
+.form-group{margin-bottom:.85rem}
+.form-group:last-child{margin-bottom:0}
+
+/* Issue grid */
 .issue-grid{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
-.issue-opt{border:1px solid var(--border);border-radius:var(--radius);padding:.5rem .6rem;cursor:pointer;text-align:center;transition:all .15s;font-size:.78rem;font-weight:500;color:var(--text);background:var(--bg);min-height:var(--touch-min)}
-.issue-opt:hover{border-color:var(--primary)}
-.issue-opt.selected{border-color:var(--primary);background:rgba(14,165,164,.06);color:var(--primary);font-weight:600}
-.issue-opt .io-icon{display:block;font-size:1.1rem;margin-bottom:.15rem}
-.photo-upload{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
-.photo-upload label{display:flex;align-items:center;gap:.4rem;padding:.45rem .75rem;border:1px dashed var(--border);border-radius:var(--radius);cursor:pointer;font-size:.78rem;color:var(--text-muted);transition:border-color .15s;min-height:var(--touch-min)}
-.photo-upload label:hover{border-color:var(--primary);color:var(--primary)}
-.photo-preview{width:48px;height:48px;border-radius:var(--radius-sm);object-fit:cover;border:1px solid var(--border);display:none}
+.issue-opt{border:1.5px solid var(--border);border-radius:var(--radius);padding:.55rem .5rem;cursor:pointer;text-align:center;transition:all .15s;font-size:.76rem;font-weight:500;color:var(--text);background:var(--bg);-webkit-tap-highlight-color:transparent}
+.issue-opt:active{transform:scale(.97)}
+.issue-opt.selected{border-color:var(--pri);background:rgba(14,165,164,.06);color:var(--pri-dark);font-weight:700}
+.issue-opt .io-icon{display:block;font-size:1.15rem;margin-bottom:.1rem}
+
+/* Photo upload */
+.photo-area{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.photo-label{display:inline-flex;align-items:center;gap:.35rem;padding:.45rem .75rem;border:1.5px dashed var(--border);border-radius:var(--radius);cursor:pointer;font-size:.78rem;color:var(--text-muted);transition:border-color .15s}
+.photo-label:active{border-color:var(--pri);color:var(--pri)}
+.photo-thumb{width:44px;height:44px;border-radius:6px;object-fit:cover;border:1px solid var(--border);display:none}
+
+/* Submit button */
+.btn-submit{display:block;width:100%;padding:.7rem;border:none;border-radius:var(--radius);font-size:.88rem;font-weight:700;color:#fff;background:var(--pri);cursor:pointer;transition:background .15s,opacity .15s;-webkit-tap-highlight-color:transparent}
+.btn-submit:active:not(:disabled){background:var(--pri-dark)}
+.btn-submit:disabled{opacity:.5;cursor:default}
+
+/* Consent */
+.consent{display:flex;align-items:flex-start;gap:.5rem;font-size:.72rem;color:var(--text-muted);cursor:pointer}
+.consent a{color:var(--pri)}
+.consent input{margin-top:2px;flex-shrink:0}
 
 /* States */
-.scan-loading,.scan-error,.scan-success{text-align:center;padding:3rem 1rem}
-.scan-loading{color:var(--text-muted);font-size:.9rem}
-.scan-error{color:var(--danger)}
-.scan-error-icon{font-size:2rem;margin-bottom:.5rem;display:block}
-.scan-error-text{font-size:.95rem;font-weight:600}
-.scan-error-sub{font-size:.82rem;color:var(--text-muted);margin-top:.3rem}
-.scan-success{color:var(--success)}
-.success-icon{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:50%;background:#f0fdf4;margin-bottom:.75rem}
-.success-icon svg{width:28px;height:28px;stroke:#16a34a;stroke-width:2.5;fill:none}
-.success-title{font-size:1.1rem;font-weight:700;color:var(--text)}
-.success-sub{font-size:.82rem;color:var(--text-muted);margin-top:.3rem}
-.success-id{font-size:.72rem;color:var(--text-light);margin-top:.5rem;font-family:monospace}
+.state-loading{text-align:center;padding:3rem 1rem;color:var(--text-muted)}
+.skeleton{height:14px;border-radius:6px;background:linear-gradient(90deg,#e5e7eb 25%,#f1f3f5 50%,#e5e7eb 75%);background-size:400% 100%;animation:shimmer 1.5s infinite}
+@keyframes shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+.state-error{text-align:center;padding:3rem 1rem}
+.state-error .icon{font-size:2.2rem;margin-bottom:.5rem}
+.state-error .title{font-size:.95rem;font-weight:700;color:var(--danger)}
+.state-error .sub{font-size:.82rem;color:var(--text-muted);margin-top:.25rem}
 
-@media(max-width:480px){
-  .scan-wrap{padding:1rem .75rem}
-  .complaint-form{padding:1rem}
-  .issue-grid{gap:.3rem}
-  .issue-opt{padding:.4rem .5rem;font-size:.72rem}
+/* Success + Status Tracker */
+.status-wrap{text-align:center}
+.success-check{width:56px;height:56px;border-radius:50%;background:#f0fdf4;display:inline-flex;align-items:center;justify-content:center;margin-bottom:.75rem}
+.success-check svg{width:28px;height:28px;stroke:var(--success);stroke-width:2.5;fill:none}
+.status-title{font-size:1.05rem;font-weight:700;color:var(--text)}
+.status-sub{font-size:.82rem;color:var(--text-muted);margin-top:.25rem}
+.status-ref{font-size:.68rem;color:var(--text-light);margin-top:.4rem;font-family:'SF Mono',Monaco,Consolas,monospace;letter-spacing:.03em}
+
+/* Timeline */
+.timeline{text-align:left;margin:1.5rem 0;padding:0 .25rem}
+.tl-step{display:flex;gap:.75rem;position:relative;padding-bottom:1.15rem}
+.tl-step:last-child{padding-bottom:0}
+.tl-step::before{content:'';position:absolute;left:11px;top:24px;bottom:0;width:2px;background:var(--border)}
+.tl-step:last-child::before{display:none}
+.tl-dot{width:24px;height:24px;border-radius:50%;border:2px solid var(--border);background:var(--surface);flex-shrink:0;display:flex;align-items:center;justify-content:center;z-index:1;transition:all .3s}
+.tl-dot.active{border-color:var(--pri);background:var(--pri)}
+.tl-dot.active svg{stroke:#fff}
+.tl-dot.done{border-color:var(--success);background:var(--success)}
+.tl-dot.done svg{stroke:#fff}
+.tl-dot svg{width:12px;height:12px;stroke:var(--text-light);stroke-width:2.5;fill:none}
+.tl-content{flex:1;padding-top:2px}
+.tl-label{font-size:.82rem;font-weight:600;color:var(--text)}
+.tl-step.inactive .tl-label{color:var(--text-light)}
+.tl-time{font-size:.68rem;color:var(--text-muted);margin-top:.1rem}
+.tl-action{margin-top:.5rem}
+.tl-action a{display:inline-flex;align-items:center;gap:.3rem;padding:.4rem .75rem;border:1px solid var(--pri);border-radius:var(--radius);font-size:.78rem;font-weight:600;color:var(--pri);text-decoration:none;transition:all .15s}
+.tl-action a:active{background:rgba(14,165,164,.06)}
+
+/* Secondary actions */
+.sec-actions{display:flex;gap:.5rem;margin-top:1.25rem;justify-content:center}
+.btn-outline{display:inline-flex;align-items:center;gap:.3rem;padding:.5rem 1rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.8rem;font-weight:600;color:var(--text);background:var(--surface);cursor:pointer;transition:border-color .15s;text-decoration:none}
+.btn-outline:active{border-color:var(--pri);color:var(--pri)}
+
+/* Module picker */
+.mod-cards{display:grid;gap:.6rem;margin-top:.5rem}
+.mod-card{display:flex;align-items:center;gap:.75rem;padding:.85rem 1rem;background:var(--surface);border:1.5px solid var(--border);border-radius:var(--radius-lg);cursor:pointer;transition:all .15s;-webkit-tap-highlight-color:transparent}
+.mod-card:active{border-color:var(--pri);background:rgba(14,165,164,.03)}
+.mod-icon{font-size:1.3rem;flex-shrink:0}
+.mod-info{flex:1}
+.mod-label{font-size:.85rem;font-weight:600;color:var(--text)}
+.mod-desc{font-size:.7rem;color:var(--text-muted);margin-top:.1rem}
+
+/* Footer */
+.footer{margin-top:auto;text-align:center;padding:1rem 0 .25rem;font-size:.62rem;color:var(--text-light);letter-spacing:.02em}
+.footer a{color:var(--text-light);text-decoration:none}
+
+/* Form error */
+.form-error{color:var(--danger);font-size:.78rem;text-align:center;margin-top:.5rem;display:none}
+
+/* Divider */
+.divider{display:flex;align-items:center;gap:.6rem;margin:.85rem 0;color:var(--text-light);font-size:.72rem;font-weight:500}
+.divider::before,.divider::after{content:'';flex:1;height:1px;background:var(--border)}
+
+/* Pulse animation for active step */
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(14,165,164,.3)}50%{box-shadow:0 0 0 6px rgba(14,165,164,0)}}
+.tl-dot.active{animation:pulse 2s infinite}
+
+@media(max-width:380px){
+  .wrap{padding:.75rem .6rem 1.5rem}
+  .form-section{padding:.85rem}
+  .issue-opt{padding:.4rem .35rem;font-size:.7rem}
 }
 </style>
 </head>
 <body>
-<div class="scan-wrap" id="root">
-  <div class="scan-loading" id="loadingState">
-    <div class="skeleton" style="width:80%;height:1.2rem;margin:0 auto .5rem"></div>
-    <div class="skeleton" style="width:60%;height:.9rem;margin:0 auto"></div>
-    <div style="margin-top:.3rem;font-size:.82rem;color:var(--text-light)">Looking up location…</div>
+<div class="wrap" id="root">
+  <div class="state-loading">
+    <div class="skeleton" style="width:75%;height:16px;margin:0 auto .5rem"></div>
+    <div class="skeleton" style="width:55%;height:12px;margin:0 auto"></div>
+    <div style="margin-top:.4rem;font-size:.78rem;color:var(--text-light)">Loading…</div>
   </div>
 </div>
 
 <script>
 (function() {
   var root = document.getElementById('root');
+  var STORAGE_KEY = 'kodspot_tickets';
 
-  // Extract QR code from URL: /s/ABC123 or /scan/ABC123
+  // Extract QR code from URL
   var pathParts = location.pathname.split('/');
   var qrCode = '';
   var sIdx = pathParts.indexOf('s');
   var scanIdx = pathParts.indexOf('scan');
-  if (sIdx >= 0 && pathParts[sIdx + 1]) {
-    qrCode = pathParts[sIdx + 1].trim();
-  } else if (scanIdx >= 0 && pathParts[scanIdx + 1]) {
-    qrCode = pathParts[scanIdx + 1].trim();
-  }
+  if (sIdx >= 0 && pathParts[sIdx + 1]) qrCode = pathParts[sIdx + 1].trim();
+  else if (scanIdx >= 0 && pathParts[scanIdx + 1]) qrCode = pathParts[scanIdx + 1].trim();
 
-  if (!qrCode) {
-    showError('Invalid QR Code', 'This link does not contain a valid room code. Please scan the QR code again.');
-    return;
-  }
+  if (!qrCode) { showError('Invalid QR Code', 'Please scan the QR code again.'); return; }
 
-  // Check if supervisor is logged in
+  // Supervisor redirect
   var supToken = null;
   try { supToken = localStorage.getItem('sup_token'); } catch(e) {}
-
   if (supToken) {
-    // Supervisor: redirect to cleaning flow (module-scoped)
     var slug = localStorage.getItem('orgSlug') || '';
     var mod = localStorage.getItem('activeModule') || 'hk';
     var cleanPath = slug ? '/' + slug + '/' + mod + '/supervisor-clean' : '/supervisor-clean';
     location.href = cleanPath + '?qr=' + encodeURIComponent(qrCode);
     return;
   }
+
+  // Check if there's a recent ticket we can show status for
+  var savedTickets = loadSavedTickets();
+  var recentTicket = savedTickets.find(function(t) { return t.qrCode === qrCode && (Date.now() - t.savedAt) < 3600000; });
 
   var MODULE_META = {
     hk: { label: 'Housekeeping', icon: '🧹', desc: 'Report cleaning or maintenance issues' },
@@ -114,7 +177,6 @@ body{background:var(--bg);min-height:100dvh}
     complaints: { label: 'Complaints', icon: '📝', desc: 'General facility complaints' }
   };
 
-  // Guest user: fetch location info and show complaint form
   loadLocation(qrCode);
 
   async function loadLocation(code) {
@@ -122,25 +184,24 @@ body{background:var(--bg);min-height:100dvh}
       var res = await fetch('/api/public/location/' + encodeURIComponent(code));
       if (!res.ok) {
         var err = await res.json().catch(function() { return {}; });
-        if (res.status === 404) {
-          showError('Location Not Found', 'This QR code is not linked to any active room. Please contact the front desk.');
-        } else if (res.status === 410) {
-          showError('Unavailable', err.error || 'This facility is not currently accepting feedback.');
-        } else {
-          showError('Error', err.error || 'Something went wrong. Please try again.');
-        }
+        if (res.status === 404) showError('Location Not Found', 'This QR code is not linked to any active room.');
+        else if (res.status === 410) showError('Unavailable', err.error || 'Facility not accepting feedback.');
+        else showError('Error', err.error || 'Something went wrong.');
         return;
       }
       var loc = await res.json();
-      var modules = loc.enabledModules || ['hk'];
-      if (modules.length > 1) {
-        showModulePicker(loc, code, modules);
-      } else {
-        localStorage.setItem('activeModule', modules[0]);
-        showComplaintForm(loc, code);
+
+      // If there's a recent complaint for this location, show its status
+      if (recentTicket) {
+        showStatusTracker(recentTicket, loc);
+        return;
       }
+
+      var modules = loc.enabledModules || ['hk'];
+      if (modules.length > 1) showModulePicker(loc, code, modules);
+      else { try { localStorage.setItem('activeModule', modules[0]); } catch(e){} showComplaintForm(loc, code); }
     } catch(e) {
-      showError('Connection Error', 'Could not connect to the server. Please check your internet and try again.');
+      showError('Connection Error', 'Could not connect. Please check your internet.');
     }
   }
 
@@ -148,46 +209,40 @@ body{background:var(--bg);min-height:100dvh}
 
   function showModulePicker(loc, code, modules) {
     var parentInfo = loc.parentName ? esc(loc.parentName) + ' → ' + esc(loc.name) : esc(loc.name);
-    var typeLabel = loc.type.replace(/_/g, ' ');
     root.innerHTML =
-      '<div class="scan-header">' +
-        '<div class="scan-logo">🏥 Kodspot</div>' +
-        '<div class="scan-loc">' +
-          '<div class="scan-loc-name">' + parentInfo + '</div>' +
-          '<div class="scan-loc-meta">' + typeLabel + '</div>' +
-          '<div class="scan-loc-org">' + esc(loc.orgName) + '</div>' +
-        '</div>' +
-      '</div>' +
-      '<div style="text-align:center;margin-bottom:1rem"><p style="font-size:.85rem;font-weight:600;color:var(--text)">What type of issue?</p>' +
-      '<p style="font-size:.78rem;color:var(--text-muted)">Select the service category for your report</p></div>' +
-      '<div class="role-cards" style="grid-template-columns:1fr">' +
+      '<div class="loc-card"><div class="loc-name">' + parentInfo + '</div>' +
+      '<div class="loc-meta">' + loc.type.replace(/_/g, ' ') + '</div>' +
+      '<div class="loc-org">' + esc(loc.orgName) + '</div></div>' +
+      '<div class="form-section"><h3>What type of issue?</h3>' +
+      '<p class="form-hint">Select the service category</p>' +
+      '<div class="mod-cards">' +
       modules.map(function(m) {
         var meta = MODULE_META[m] || { label: m, icon: '📋', desc: 'Report an issue' };
-        return '<div class="role-card" onclick="window._pickModule(\'' + m + '\')" style="text-align:left;padding:1rem 1.15rem">' +
-          '<span class="role-icon" style="font-size:1.3rem;display:inline;margin-right:.4rem">' + meta.icon + '</span>' +
-          '<span class="role-label">' + meta.label + '</span>' +
-          '<div class="role-desc" style="margin-top:.15rem">' + meta.desc + '</div>' +
+        return '<div class="mod-card" data-mod="' + esc(m) + '" onclick="window._pickMod(this.dataset.mod)">' +
+          '<span class="mod-icon">' + meta.icon + '</span>' +
+          '<div class="mod-info"><div class="mod-label">' + meta.label + '</div><div class="mod-desc">' + meta.desc + '</div></div>' +
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="' + 'var(--text-light)' + '" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>' +
         '</div>';
-      }).join('') +
-      '</div>';
+      }).join('') + '</div></div>' +
+      '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
 
-    window._pickModule = function(mod) {
-      localStorage.setItem('activeModule', mod);
+    window._pickMod = function(mod) {
+      try { localStorage.setItem('activeModule', mod); } catch(e){}
       showComplaintForm(loc, code);
     };
   }
 
   function showError(title, sub) {
     root.innerHTML =
-      '<div class="scan-header"><div class="scan-logo">🏥 Kodspot</div></div>' +
-      '<div class="scan-error"><span class="scan-error-icon">⚠️</span>' +
-      '<div class="scan-error-text">' + esc(title) + '</div>' +
-      '<div class="scan-error-sub">' + esc(sub) + '</div></div>';
+      '<div style="flex:1;display:flex;align-items:center;justify-content:center">' +
+      '<div class="state-error"><div class="icon">⚠️</div>' +
+      '<div class="title">' + esc(title) + '</div>' +
+      '<div class="sub">' + esc(sub) + '</div></div></div>' +
+      '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
   }
 
   function showComplaintForm(loc, code) {
     var parentInfo = loc.parentName ? esc(loc.parentName) + ' → ' + esc(loc.name) : esc(loc.name);
-    var typeLabel = loc.type.replace(/_/g, ' ');
 
     var ISSUES = [
       { key: 'NOT_CLEAN', icon: '🧹', label: 'Not Clean' },
@@ -201,59 +256,57 @@ body{background:var(--bg);min-height:100dvh}
     ];
 
     root.innerHTML =
-      '<div class="scan-header">' +
-        '<div class="scan-logo">🏥 Kodspot</div>' +
-        '<div class="scan-loc">' +
-          '<div class="scan-loc-name">' + parentInfo + '</div>' +
-          '<div class="scan-loc-meta">' + typeLabel + '</div>' +
-          '<div class="scan-loc-org">' + esc(loc.orgName) + '</div>' +
-        '</div>' +
-      '</div>' +
-      '<div class="complaint-form">' +
+      '<div class="loc-card"><div class="loc-name">' + parentInfo + '</div>' +
+      '<div class="loc-meta">' + loc.type.replace(/_/g, ' ') + '</div>' +
+      '<div class="loc-org">' + esc(loc.orgName) + '</div></div>' +
+
+      '<div class="form-section">' +
         '<h3>Report an Issue</h3>' +
-        '<p style="font-size:.8rem;color:var(--text-muted);margin-bottom:1rem">Select the type of issue you want to report. Our team will be notified immediately.</p>' +
+        '<p class="form-hint">Select the problem type. Our team will be notified immediately.</p>' +
         '<div class="form-group">' +
           '<div class="form-label">What\'s the problem? <span style="color:var(--danger)">*</span></div>' +
           '<div class="issue-grid" id="issueGrid">' +
-            ISSUES.map(function(i) {
-              return '<div class="issue-opt" data-issue="' + i.key + '"><span class="io-icon">' + i.icon + '</span>' + i.label + '</div>';
-            }).join('') +
+            ISSUES.map(function(i) { return '<div class="issue-opt" data-issue="' + i.key + '"><span class="io-icon">' + i.icon + '</span>' + i.label + '</div>'; }).join('') +
           '</div>' +
         '</div>' +
         '<div class="form-group">' +
-          '<label class="form-label">Description <span class="optional">(optional)</span></label>' +
-          '<textarea class="form-textarea" id="descField" placeholder="Any additional details…" maxlength="500"></textarea>' +
+          '<label class="form-label">Details <span class="opt">(optional)</span></label>' +
+          '<textarea class="form-textarea" id="descField" placeholder="Any additional details…" maxlength="500" rows="2"></textarea>' +
         '</div>' +
         '<div class="form-group">' +
-          '<label class="form-label">Photo <span class="optional">(optional)</span></label>' +
-          '<div class="photo-upload">' +
-            '<label for="photoInput">📷 Attach photo</label>' +
-            '<input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" style="display:none">' +
-            '<img id="photoPreview" class="photo-preview">' +
-            '<span id="photoName" style="font-size:.72rem;color:var(--text-muted)"></span>' +
+          '<label class="form-label">Photo <span class="opt">(optional)</span></label>' +
+          '<div class="photo-area">' +
+            '<label class="photo-label" for="photoInput">📷 Attach photo</label>' +
+            '<input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" capture="environment" style="display:none">' +
+            '<img id="photoPreview" class="photo-thumb">' +
+            '<span id="photoName" style="font-size:.7rem;color:var(--text-muted)"></span>' +
           '</div>' +
         '</div>' +
-        '<div class="scan-divider">Your info (optional)</div>' +
+      '</div>' +
+
+      '<div class="form-section">' +
         '<div class="form-group">' +
-          '<label class="form-label">Name <span class="optional">(optional)</span></label>' +
+          '<label class="form-label">Your Name <span class="opt">(optional)</span></label>' +
           '<input type="text" class="form-input" id="nameField" placeholder="Your name" maxlength="100">' +
         '</div>' +
         '<div class="form-group">' +
-          '<label class="form-label">Phone <span class="optional">(optional)</span></label>' +
+          '<label class="form-label">Phone <span class="opt">(optional)</span></label>' +
           '<input type="tel" class="form-input" id="phoneField" placeholder="Phone number" maxlength="20">' +
-          '<div class="form-hint">So we can follow up if needed</div>' +
+          '<div style="font-size:.68rem;color:var(--text-light);margin-top:.15rem">So we can follow up if needed</div>' +
         '</div>' +
-        '<div class="form-group" style="margin-top:.5rem">' +
-          '<label style="display:flex;align-items:flex-start;gap:.5rem;font-size:.78rem;color:var(--text-secondary);cursor:pointer">' +
-            '<input type="checkbox" id="consentCheck" style="margin-top:2px;flex-shrink:0">' +
-            '<span>I consent to my name and phone being collected to process this complaint, per the <a href="/privacy" target="_blank" style="color:var(--primary)">Privacy Policy</a>.</span>' +
+        '<div class="form-group">' +
+          '<label class="consent">' +
+            '<input type="checkbox" id="consentCheck">' +
+            '<span>I consent to my info being collected per the <a href="/privacy" target="_blank">Privacy Policy</a>.</span>' +
           '</label>' +
         '</div>' +
-        '<button class="btn btn-primary" id="submitBtn" style="width:100%" disabled>Select an issue to submit</button>' +
-        '<div id="formError" style="color:var(--danger);font-size:.78rem;text-align:center;margin-top:.5rem;display:none"></div>' +
-      '</div>';
+      '</div>' +
 
-    // Wire up issue selection
+      '<button class="btn-submit" id="submitBtn" disabled>Select an issue to submit</button>' +
+      '<div class="form-error" id="formError"></div>' +
+      '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
+
+    // Wire issue selection
     var selectedIssue = null;
     var grid = document.getElementById('issueGrid');
     var submitBtn = document.getElementById('submitBtn');
@@ -275,12 +328,8 @@ body{background:var(--bg);min-height:100dvh}
     photoInput.addEventListener('change', function() {
       if (photoInput.files && photoInput.files[0]) {
         var file = photoInput.files[0];
-        if (file.size > 5 * 1024 * 1024) {
-          photoName.textContent = 'Too large (max 5MB)';
-          photoName.style.color = 'var(--danger)';
-          photoInput.value = '';
-          return;
-        }
+        if (file.size > 5 * 1024 * 1024) { photoName.textContent = 'Too large (max 5MB)'; photoName.style.color = 'var(--danger)'; photoInput.value = ''; return; }
+        if (photoPreview.src) URL.revokeObjectURL(photoPreview.src);
         photoPreview.src = URL.createObjectURL(file);
         photoPreview.style.display = 'block';
         photoName.textContent = file.name;
@@ -295,7 +344,6 @@ body{background:var(--bg);min-height:100dvh}
       errEl.style.display = 'none';
       submitBtn.disabled = true;
       submitBtn.textContent = 'Submitting…';
-
       try {
         var form = new FormData();
         form.append('locationId', loc.id);
@@ -309,20 +357,18 @@ body{background:var(--bg);min-height:100dvh}
         }
         if (name) form.append('guestName', name);
         if (phone) form.append('guestPhone', phone);
-        if (photoInput.files && photoInput.files[0]) {
-          form.append('image', photoInput.files[0]);
-        }
+        if (photoInput.files && photoInput.files[0]) form.append('image', photoInput.files[0]);
 
         var res = await fetch('/api/public/complaint', { method: 'POST', body: form });
         var result = await res.json();
+        if (!res.ok) throw new Error(result.error || 'Failed to submit');
 
-        if (!res.ok) {
-          throw new Error(result.error || 'Failed to submit');
-        }
+        // Save ticket to localStorage for status tracking
+        saveTicket({ id: result.ticket.id, qrCode: code, title: result.ticket.title, location: result.ticket.location, createdAt: result.ticket.createdAt, savedAt: Date.now() });
 
-        showSuccess(result.ticket);
+        showStatusTracker({ id: result.ticket.id, title: result.ticket.title, location: result.ticket.location, createdAt: result.ticket.createdAt }, loc, true);
       } catch(e) {
-        errEl.textContent = e.message || 'Something went wrong. Please try again.';
+        errEl.textContent = e.message || 'Something went wrong.';
         errEl.style.display = 'block';
         submitBtn.disabled = false;
         submitBtn.textContent = 'Submit Complaint';
@@ -330,16 +376,135 @@ body{background:var(--bg);min-height:100dvh}
     });
   }
 
-  function showSuccess(ticket) {
-    root.innerHTML =
-      '<div class="scan-header"><div class="scan-logo">🏥 Kodspot</div></div>' +
-      '<div class="scan-success">' +
-        '<div class="success-icon"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>' +
-        '<div class="success-title">Complaint Submitted!</div>' +
-        '<div class="success-sub">Thank you for reporting. Our team has been notified and will address this as soon as possible.</div>' +
-        '<div class="success-id">Reference: ' + esc(ticket.id.substring(0, 8).toUpperCase()) + '</div>' +
-        '<div style="margin-top:1.5rem"><button class="btn btn-outline" onclick="location.reload()">Report Another Issue</button></div>' +
-      '</div>';
+  function showStatusTracker(ticket, loc, justSubmitted) {
+    var steps = [
+      { key: 'submitted', label: 'Complaint Submitted', icon: '<polyline points="20 6 9 17 4 12"/>' },
+      { key: 'inprogress', label: 'Team Working On It', icon: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>' },
+      { key: 'resolved', label: 'Issue Resolved', icon: '<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>' },
+      { key: 'confirmed', label: 'You Confirmed', icon: '<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>' }
+    ];
+
+    function renderTracker(status, reviewUrl, reviewStatus) {
+      var stateMap = { OPEN: 1, IN_PROGRESS: 2, RESOLVED: 3, CLOSED: 4 };
+      var current = stateMap[status] || 1;
+      if (reviewStatus === 'CONFIRMED') current = 4;
+
+      var ref = ticket.id.substring(0, 8).toUpperCase();
+      var html = '<div class="status-wrap">';
+
+      if (justSubmitted) {
+        html += '<div class="success-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>';
+        html += '<div class="status-title">Complaint Submitted!</div>';
+        html += '<div class="status-sub">Our team has been notified and will address this promptly.</div>';
+      } else {
+        html += '<div class="status-title" style="margin-top:.5rem">Your Complaint</div>';
+        html += '<div class="status-sub">' + esc(ticket.title || ticket.location || '') + '</div>';
+      }
+      html += '<div class="status-ref">REF: ' + ref + '</div>';
+
+      html += '<div class="timeline">';
+      for (var i = 0; i < steps.length; i++) {
+        var step = steps[i];
+        var isDone = (i + 1) < current;
+        var isActive = (i + 1) === current;
+        var inactive = !isDone && !isActive;
+        var dotCls = isDone ? 'done' : isActive ? 'active' : '';
+        var stepCls = inactive ? ' inactive' : '';
+
+        html += '<div class="tl-step' + stepCls + '">';
+        html += '<div class="tl-dot ' + dotCls + '"><svg viewBox="0 0 24 24">' + step.icon + '</svg></div>';
+        html += '<div class="tl-content"><div class="tl-label">' + step.label + '</div>';
+
+        if (i === 0 && ticket.createdAt) {
+          html += '<div class="tl-time">' + fmtTime(ticket.createdAt) + '</div>';
+        }
+        if (i === 2 && isActive && reviewUrl) {
+          html += '<div class="tl-action"><a href="' + esc(reviewUrl) + '">✓ Review & Confirm Resolution</a></div>';
+        }
+        if (i === 3 && isDone && reviewStatus === 'REJECTED') {
+          html += '<div class="tl-time" style="color:var(--danger)">You requested re-work</div>';
+        }
+        if (i === 0 && reviewStatus === 'REJECTED') {
+          html += '<div class="tl-time" style="color:#f59e0b">Re-opened after your feedback</div>';
+        }
+        html += '</div></div>';
+      }
+      html += '</div>';
+
+      html += '<div class="sec-actions">';
+      html += '<button class="btn-outline" onclick="location.reload()">↻ Refresh Status</button>';
+      html += '<button class="btn-outline" onclick="window._newComplaint()">+ New Issue</button>';
+      html += '</div>';
+
+      html += '</div>';
+      html += '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
+      root.innerHTML = html;
+    }
+
+    // Initial render with what we know
+    renderTracker(justSubmitted ? 'OPEN' : 'OPEN', null, null);
+
+    // Fetch live status
+    fetchTicketStatus(ticket.id, renderTracker);
+
+    window._newComplaint = function() {
+      recentTicket = null;
+      justSubmitted = false;
+      if (loc) {
+        var modules = loc.enabledModules || ['hk'];
+        if (modules.length > 1) showModulePicker(loc, qrCode, modules);
+        else showComplaintForm(loc, qrCode);
+      } else {
+        location.reload();
+      }
+    };
+  }
+
+  async function fetchTicketStatus(ticketId, renderCb) {
+    try {
+      var res = await fetch('/api/public/ticket-status/' + ticketId);
+      if (!res.ok) return;
+      var data = await res.json();
+      renderCb(data.status, data.reviewUrl || null, data.reviewStatus || null);
+    } catch(e) {}
+  }
+
+  function fmtTime(dateStr) {
+    try {
+      var d = new Date(dateStr);
+      var now = new Date();
+      var diffMs = now - d;
+      var mins = Math.floor(diffMs / 60000);
+      if (mins < 1) return 'Just now';
+      if (mins < 60) return mins + ' min ago';
+      var hrs = Math.floor(mins / 60);
+      if (hrs < 24) return hrs + 'h ago';
+      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    } catch(e) { return ''; }
+  }
+
+  // localStorage helpers — auto-expire after 24h, keep max 5
+  function loadSavedTickets() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      var arr = JSON.parse(raw);
+      // Clean expired (>24h)
+      var now = Date.now();
+      arr = arr.filter(function(t) { return (now - t.savedAt) < 86400000; });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
+      return arr;
+    } catch(e) { return []; }
+  }
+
+  function saveTicket(t) {
+    try {
+      var arr = loadSavedTickets();
+      arr = arr.filter(function(x) { return x.id !== t.id; });
+      arr.unshift(t);
+      if (arr.length > 5) arr = arr.slice(0, 5);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
+    } catch(e) {}
   }
 })();
 </script>

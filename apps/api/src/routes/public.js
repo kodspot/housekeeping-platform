@@ -230,6 +230,59 @@ async function publicRoutes(fastify, opts) {
     };
   });
 
+  // ── Public: Track ticket status (no auth, rate-limited) ──
+  fastify.get('/public/ticket-status/:id', {
+    config: {
+      rateLimit: {
+        max: 30,
+        timeWindow: 60000,
+        keyGenerator: (req) => req.ip
+      }
+    }
+  }, async (request, reply) => {
+    const { id } = request.params;
+    if (!id || id.length < 10) return reply.code(400).send({ error: 'Invalid ticket ID' });
+
+    const ticket = await prisma.ticket.findFirst({
+      where: { id, source: 'PUBLIC' },
+      select: {
+        id: true,
+        status: true,
+        title: true,
+        issueType: true,
+        createdAt: true,
+        resolvedAt: true,
+        reviewStatus: true,
+        reviewToken: true,
+        reviewExpiresAt: true,
+        location: { select: { name: true } }
+      }
+    });
+
+    if (!ticket) return reply.code(404).send({ error: 'Ticket not found' });
+
+    const result = {
+      id: ticket.id,
+      status: ticket.status,
+      title: ticket.title,
+      issueType: ticket.issueType,
+      location: ticket.location?.name || null,
+      createdAt: ticket.createdAt,
+      resolvedAt: ticket.resolvedAt
+    };
+
+    // If resolved and review is pending, include the review URL
+    if (ticket.reviewToken && ticket.reviewStatus === 'PENDING' && ticket.reviewExpiresAt > new Date()) {
+      result.reviewUrl = '/review/' + ticket.reviewToken;
+      result.reviewExpiresAt = ticket.reviewExpiresAt;
+    }
+    if (ticket.reviewStatus && ticket.reviewStatus !== 'PENDING') {
+      result.reviewStatus = ticket.reviewStatus;
+    }
+
+    return result;
+  });
+
   // ── Public: Get review page data (no auth required) ──
   fastify.get('/public/review/:token', {
     config: {

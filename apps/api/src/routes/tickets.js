@@ -212,6 +212,37 @@ async function ticketRoutes(fastify, opts) {
     return { tickets, total, page: Math.floor(skip / take) + 1, pages: Math.ceil(total / take), stats, unassignedCount };
   });
 
+  // ── Lightweight poll-check: ~100 bytes, safe to call every 5s ──
+  fastify.get('/tickets/poll-check', async (request) => {
+    const orgId = request.user.orgId;
+    const where = { orgId, status: { in: ['OPEN', 'IN_PROGRESS'] } };
+    if (request.user.role === 'SUPERVISOR') {
+      where.OR = [
+        { assignedToId: request.user.id },
+        { assignedToId: null, status: 'OPEN' }
+      ];
+      delete where.status;
+      where.AND = [{ status: { in: ['OPEN', 'IN_PROGRESS'] } }];
+    }
+    const latest = await prisma.ticket.findFirst({
+      where,
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, createdAt: true }
+    });
+    const counts = await prisma.ticket.groupBy({
+      by: ['status'],
+      where: { orgId, ...(request.user.role === 'SUPERVISOR' ? { OR: [{ assignedToId: request.user.id }, { assignedToId: null, status: 'OPEN' }] } : {}) },
+      _count: true
+    });
+    const c = {};
+    for (const s of counts) c[s.status] = s._count;
+    return {
+      latestId: latest?.id || null,
+      latestAt: latest?.createdAt || null,
+      counts: c
+    };
+  });
+
   // ── Get single ticket ──
   fastify.get('/tickets/:id', async (request, reply) => {
     const { id } = request.params;
