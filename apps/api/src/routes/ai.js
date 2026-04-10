@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { prisma } = require('../lib/prisma');
 const { decryptField } = require('../lib/crypto');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { postToSlack } = require('../errors');
 
 // ═══════════════════════════════════════════════════════════════════
 // VERTEX AI — Auth via GCE Metadata Server (primary) or SA Key (fallback)
@@ -555,22 +556,29 @@ function logAiUsage(orgId, userId, data) {
 
 const _aiAlertCooldown = new Map();
 function sendAiAlert(message) {
-  const token = process.env.ALERT_TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.ALERT_TELEGRAM_CHAT_ID;
-  if (!token || !chatId) return;
-
   // Cooldown: 1 alert per message type per 5 min
   const key = message.slice(0, 50);
   const last = _aiAlertCooldown.get(key) || 0;
   if (Date.now() - last < 300000) return;
   _aiAlertCooldown.set(key, Date.now());
 
-  fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat_id: chatId, text: message, parse_mode: 'Markdown' }),
-    signal: AbortSignal.timeout(5000)
-  }).catch(() => {});
+  const env = process.env.NODE_ENV || 'unknown';
+  const fullMessage = `${message}\nEnv: \`${env}\``;
+
+  // Slack
+  postToSlack({ text: fullMessage });
+
+  // Telegram
+  const token = process.env.ALERT_TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.ALERT_TELEGRAM_CHAT_ID;
+  if (token && chatId) {
+    fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: fullMessage, parse_mode: 'Markdown' }),
+      signal: AbortSignal.timeout(5000)
+    }).catch(() => {});
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════

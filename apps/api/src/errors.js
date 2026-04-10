@@ -5,6 +5,53 @@ const { isProduction } = require('./config/env');
 // Maximum error log size in bytes (50 MB) — auto-truncated to prevent disk fill
 const MAX_LOG_SIZE = 50 * 1024 * 1024;
 
+// ═══════════════════════════════════════════════════════════════════
+// SLACK WEBHOOK — shared helper with throttle + 1 retry
+// ═══════════════════════════════════════════════════════════════════
+
+let _slackLastSentAt = 0;
+const SLACK_MIN_INTERVAL_MS = 1000; // max 1 Slack request per second (global throttle)
+const SLACK_TIMEOUT_MS = 3000;
+const SLACK_RETRY_DELAY_MS = 3000;
+
+/**
+ * Post a payload to Slack. Fire-and-forget with 1 async retry.
+ * Global throttle: max 1 request/sec to prevent burst-hammering Slack.
+ * @param {object} payload — Slack message payload ({ text } or { blocks })
+ */
+function postToSlack(payload) {
+  const url = process.env.SLACK_WEBHOOK_URL;
+  if (!url) return;
+
+  const now = Date.now();
+  if (now - _slackLastSentAt < SLACK_MIN_INTERVAL_MS) return; // throttle
+  _slackLastSentAt = now;
+
+  const body = JSON.stringify(payload);
+  const opts = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    signal: AbortSignal.timeout(SLACK_TIMEOUT_MS)
+  };
+
+  fetch(url, opts).then(res => {
+    if (!res.ok) throw new Error(`Slack ${res.status}`);
+  }).catch(() => {
+    // 1 retry after 3s
+    setTimeout(() => {
+      fetch(url, { ...opts, signal: AbortSignal.timeout(SLACK_TIMEOUT_MS) }).catch(() => {});
+    }, SLACK_RETRY_DELAY_MS);
+  });
+}
+
+/** Strip potential PII (emails, phone numbers) from error messages */
+function sanitizeMessage(msg) {
+  return msg
+    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[email]')
+    .replace(/(\+?\d[\d\s\-()]{7,}\d)/g, '[phone]');
+}
+
 async function logError(err) {
   try {
     const logDir = path.join(__dirname, '../../../data/logs');
@@ -27,23 +74,25 @@ async function logError(err) {
 
 /**
  * Send a lightweight alert for server errors (5xx).
- * Supports Telegram bot webhook and/or a generic webhook URL.
+ * Channels: Slack (Block Kit), Telegram, generic webhook — all best-effort.
  *
  * Env vars (all optional — alerting is best-effort, never blocks responses):
+ *   SLACK_WEBHOOK_URL       — Slack incoming webhook (primary)
  *   ALERT_TELEGRAM_BOT_TOKEN — Telegram bot token
  *   ALERT_TELEGRAM_CHAT_ID  — Telegram chat/group ID
- *   ALERT_WEBHOOK_URL       — Generic POST webhook (Slack, Discord, etc.)
+ *   ALERT_WEBHOOK_URL       — Generic POST webhook (Discord, PagerDuty, etc.)
  */
 const _alertCooldown = new Map(); // route → lastAlertTs (debounce per route)
 const ALERT_COOLDOWN_MS = 60_000; // max 1 alert per route per 60 seconds
 
 async function sendErrorAlert(error, request) {
   try {
+    const slackUrl = process.env.SLACK_WEBHOOK_URL;
     const telegramToken = process.env.ALERT_TELEGRAM_BOT_TOKEN;
     const telegramChatId = process.env.ALERT_TELEGRAM_CHAT_ID;
     const webhookUrl = process.env.ALERT_WEBHOOK_URL;
 
-    if (!telegramToken && !webhookUrl) return; // alerting not configured
+    if (!slackUrl && !telegramToken && !webhookUrl) return; // alerting not configured
 
     // Debounce: don't spam alerts for the same route
     const routeKey = `${request.method}:${request.routeOptions?.url || request.url}`;
@@ -53,15 +102,51 @@ async function sendErrorAlert(error, request) {
 
     const timestamp = new Date().toISOString();
     const statusCode = error.statusCode || 500;
-    const errMsg = (error.message || 'Unknown error').slice(0, 200).replace(/[_*`\[\]]/g, '\\$&');
+    const env = process.env.NODE_ENV || 'unknown';
+    const rawMsg = (error.message || 'Unknown error').slice(0, 200);
+    const errMsg = sanitizeMessage(rawMsg).replace(/[_*`\[\]]/g, '\\$&');
+    const orgId = request.user?.orgId || 'N/A';
+
+    // Telegram / generic webhook message (Markdown)
     const message = [
       `🚨 *Server Error ${statusCode}*`,
+      `Env: \`${env}\``,
       `Route: \`${request.method} ${request.url}\``,
       `Error: ${errMsg}`,
       `Request ID: \`${request.id}\``,
       `Time: ${timestamp}`,
-      `Org: ${request.user?.orgId || 'N/A'}`
+      `Org: ${orgId}`
     ].join('\n');
+
+    // Slack — Block Kit format
+    if (slackUrl) {
+      postToSlack({
+        text: `🚨 Server Error ${statusCode} — ${request.method} ${request.url}`,
+        blocks: [
+          {
+            type: 'header',
+            text: { type: 'plain_text', text: `🚨 Server Error ${statusCode}`, emoji: true }
+          },
+          {
+            type: 'section',
+            fields: [
+              { type: 'mrkdwn', text: `*Route:*\n\`${request.method} ${request.url}\`` },
+              { type: 'mrkdwn', text: `*Env:*\n\`${env}\`` },
+              { type: 'mrkdwn', text: `*Request ID:*\n\`${request.id}\`` },
+              { type: 'mrkdwn', text: `*Org:*\n${orgId}` }
+            ]
+          },
+          {
+            type: 'section',
+            text: { type: 'mrkdwn', text: `*Error:*\n${sanitizeMessage(rawMsg)}` }
+          },
+          {
+            type: 'context',
+            elements: [{ type: 'mrkdwn', text: `${timestamp}` }]
+          }
+        ]
+      });
+    }
 
     // Telegram notification
     if (telegramToken && telegramChatId) {
@@ -74,12 +159,12 @@ async function sendErrorAlert(error, request) {
       }).catch(() => {}); // fire-and-forget
     }
 
-    // Generic webhook (Slack, Discord, etc.)
+    // Generic webhook (Discord, PagerDuty, etc.)
     if (webhookUrl) {
       fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: message, error: error.message, route: request.url, requestId: request.id, timestamp }),
+        body: JSON.stringify({ text: message, error: sanitizeMessage(rawMsg), route: request.url, requestId: request.id, timestamp }),
         signal: AbortSignal.timeout(5000)
       }).catch(() => {}); // fire-and-forget
     }
@@ -166,4 +251,4 @@ function registerErrorHandlers(fastify) {
   });
 }
 
-module.exports = { logError, validateImageBuffer, registerErrorHandlers };
+module.exports = { logError, postToSlack, validateImageBuffer, registerErrorHandlers };
