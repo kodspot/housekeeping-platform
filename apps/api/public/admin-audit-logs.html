@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Audit Logs — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=14">
+<link rel="stylesheet" href="/css/design-system.css?v=15">
 <style>
 /* ── Summary bar ── */
 .al-summary{display:flex;gap:1rem;flex-wrap:wrap;padding:.6rem 0 .5rem;border-bottom:1px solid var(--border-light);margin-bottom:.75rem}
@@ -85,9 +85,8 @@
   .al-tbl tbody td{display:flex;justify-content:space-between;align-items:center;padding:.35rem 1rem;border:none;font-size:.82rem}
   .al-tbl tbody td::before{content:attr(data-label);font-weight:600;font-size:.65rem;color:var(--text-light);text-transform:uppercase;letter-spacing:.05em;flex-shrink:0;margin-right:.75rem}
 
-  /* # badge */
-  .al-tbl tbody td[data-label="#"]{position:absolute;top:.65rem;right:.75rem;padding:.05rem .5rem;font-size:.7rem;font-weight:600;color:var(--text-light);background:var(--bg);border:1px solid var(--border-light);border-radius:8px;z-index:1}
-  .al-tbl tbody td[data-label="#"]::before{display:none}
+  /* # — hide on mobile for audit logs (date + actor already identifies them) */
+  .al-tbl tbody td[data-label="#"]{display:none}
 
   /* Date — hero header */
   .al-tbl tbody td[data-label="Date"]{padding:.85rem 1rem .35rem;font-size:.82rem;color:var(--text);justify-content:flex-start;border-bottom:1px solid var(--border-light)}
@@ -203,7 +202,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=15"></script>
+<script src="/js/app.js?v=16"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('audit')) throw '';

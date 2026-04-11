@@ -1457,6 +1457,22 @@ tr:hover td { background: rgba(14,165,164,.02); }
   th { position: static; }
 }
 
+/* ── Landscape orientation advisory (mobile only) ── */
+.landscape-advisory {
+  display: none;
+  position: fixed; inset: 0; z-index: 99999;
+  background: var(--primary-dark, #0f5e4b);
+  color: #fff;
+  flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 2rem;
+}
+.landscape-advisory svg { width: 56px; height: 56px; margin-bottom: 1rem; opacity: .85; }
+.landscape-advisory h3 { font-size: 1.1rem; font-weight: 700; margin: 0 0 .4rem; }
+.landscape-advisory p { font-size: .82rem; opacity: .75; margin: 0; line-height: 1.4; }
+@media (max-width: 960px) and (orientation: landscape) and (hover: none) and (pointer: coarse) {
+  .landscape-advisory { display: flex; }
+}
+
 /* === PRINT === */
 @media print {
   .topbar, .sa-banner, .toast-wrap, .toolbar button, .nav-toggle { display: none !important; }

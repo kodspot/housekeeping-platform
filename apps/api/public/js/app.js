@@ -1209,3 +1209,13 @@ try {
     screen.orientation.lock('portrait').catch(function() {});
   }
 } catch(e) {}
+
+// Inject landscape advisory overlay (CSS shows it only on mobile landscape)
+(function() {
+  var adv = document.createElement('div');
+  adv.className = 'landscape-advisory';
+  adv.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>' +
+    '<h3>Please rotate your device</h3>' +
+    '<p>This app works best in portrait mode.<br>Turn your phone upright for the best experience.</p>';
+  document.body.appendChild(adv);
+})();
