@@ -420,6 +420,13 @@ function renderNodes(nodes, depth) {
             (inactive
               ? '<button class="act-btn act-activate" title="Activate" data-action="activate" data-id="' + n.id + '">' + ICO.activate + '</button>'
               : '<button class="act-btn act-delete" title="Deactivate" data-action="delete" data-id="' + n.id + '">' + ICO.trash + '</button>') +
+          '</div>' +
+        '</div>';
+      if (n.children && n.children.length) {
+        html += '<div class="loc-group-children">' + renderNodes(n.children, depth + 1) + '</div>';
+      }
+      html += '</div>'; // close .loc-group
+    } else {
       var ri = ROOM_ICONS[n.type] || ROOM_ICONS.OTHER;
       var schedHtml = '';
       var shifts = getShifts(n);
@@ -464,9 +471,6 @@ function renderNodes(nodes, depth) {
             : '<button class="act-btn act-delete" title="Deactivate" data-action="delete" data-id="' + n.id + '">' + ICO.trash + '</button>') +
         '</div>' +
       '</div>';
-      if (n.children && n.children.length) {
-        html += '<div class="loc-group-children">' + renderNodes(n.children, depth + 1) + '</div>';
-      }
     }
   }
   return html;
