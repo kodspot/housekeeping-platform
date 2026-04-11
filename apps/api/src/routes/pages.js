@@ -199,7 +199,7 @@ self.addEventListener('fetch', (event) => {
 
   // ── Org slug resolver API ──
   fastify.get('/api/org/:slug', {
-    config: { rateLimit: { max: 30, timeWindow: 60000, keyGenerator: (req) => req.ip } }
+    config: { rateLimit: { max: 200, timeWindow: 60000, keyGenerator: (req) => req.ip } }
   }, async (request, reply) => {
     const { slug } = request.params;
     const org = await prisma.organization.findUnique({

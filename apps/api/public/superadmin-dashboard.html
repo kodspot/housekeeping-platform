@@ -380,11 +380,13 @@
       <div class="form-group" id="orgLogoGroup" style="display:none">
         <label class="form-label">Organization Logo</label>
         <div style="display:flex;align-items:center;gap:1rem">
-          <div id="orgLogoPreview" style="width:64px;height:64px;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden;background:#f1f5f9;flex-shrink:0">
+          <div id="orgLogoPreview" style="width:64px;height:64px;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden;background:#f1f5f9;flex-shrink:0;cursor:pointer" onclick="$('orgLogoFile').click()" title="Click to upload logo">
             <span style="color:#94a3b8;font-size:.7rem">No logo</span>
           </div>
           <div style="flex:1">
-            <input class="form-input" type="file" id="orgLogoFile" accept="image/jpeg,image/png,image/webp,image/gif" style="font-size:.8rem">
+            <input type="file" id="orgLogoFile" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none">
+            <button type="button" class="btn btn-outline btn-sm" onclick="$('orgLogoFile').click()" style="margin-bottom:.35rem">📷 Upload Logo</button>
+            <div id="orgLogoFileName" style="font-size:.72rem;color:var(--text-muted);margin-bottom:.2rem"></div>
             <small style="color:#666">JPEG, PNG, WebP or GIF. Max 5 MB. Used on QR cards.</small>
           </div>
         </div>
@@ -806,7 +808,9 @@ function openOrgModal() {
   $('orgForm').reset(); $('orgId').value = '';
   $('orgModalTitle').textContent = 'New Organization';
   $('orgStatusGroup').style.display = 'none';
-  $('orgLogoGroup').style.display = 'none';
+  $('orgLogoGroup').style.display = '';
+  $('orgLogoPreview').innerHTML = '<span style="color:#94a3b8;font-size:.7rem">No logo</span>';
+  $('orgLogoFileName').textContent = '';
   $('orgSlug').readOnly = false;
   MOD.buildCheckboxes('orgModules');
   App.hideError('orgError');
@@ -828,6 +832,22 @@ $('orgName').addEventListener('input', function() {
   if ($('orgId').value) return; // Don't auto-slug when editing
   var slug = this.value.toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').substring(0, 50);
   $('orgSlug').value = slug;
+});
+
+// Logo file change preview
+$('orgLogoFile').addEventListener('change', function() {
+  var file = this.files[0];
+  var lp = $('orgLogoPreview');
+  var fn = $('orgLogoFileName');
+  if (file) {
+    fn.textContent = file.name;
+    var reader = new FileReader();
+    reader.onload = function(e) { lp.innerHTML = '<img src="' + e.target.result + '" style="width:100%;height:100%;object-fit:cover">'; };
+    reader.readAsDataURL(file);
+  } else {
+    fn.textContent = '';
+    lp.innerHTML = '<span style="color:#94a3b8;font-size:.7rem">No logo</span>';
+  }
 });
 
 async function editOrg(id) {
@@ -852,6 +872,7 @@ async function editOrg(id) {
     lp.innerHTML = '<span style="color:#94a3b8;font-size:.7rem">No logo</span>';
   }
   $('orgLogoFile').value = '';
+  $('orgLogoFileName').textContent = '';
   MOD.buildCheckboxes('orgModules');
   setModuleCheckboxes(org.enabledModules || ['hk']);
   var attMode = org.attendanceMode || 'basic';

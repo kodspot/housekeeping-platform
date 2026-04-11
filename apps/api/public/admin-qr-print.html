@@ -134,13 +134,32 @@
 </main>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/qr-card.js?v=2"></script>
+<script src="/js/qr-card.js?v=3"></script>
 <script src="/js/app.js?v=16"></script>
 <script>
 (function() {
   var _booted = false;
   function safeBoot() { if (!_booted) { _booted = true; boot(); } }
+
+  // Try reading session from URL hash (PWA → browser transfer)
+  function readHashSession() {
+    try {
+      var hash = location.hash;
+      if (hash && hash.indexOf('#s=') === 0) {
+        var data = JSON.parse(atob(hash.substring(3)));
+        if (data && data.token) {
+          for (var k in data) { if (data.hasOwnProperty(k)) localStorage.setItem(k, data[k]); }
+          history.replaceState(null, '', location.pathname + location.search);
+          return true;
+        }
+      }
+    } catch(e) { /* ignore parse errors */ }
+    return false;
+  }
+
+  readHashSession();
   if (localStorage.getItem('token')) { safeBoot(); return; }
+
   function onMessage(e) {
     if (e.origin !== location.origin) return;
     if (e.data && e.data.type === 'session-transfer' && e.data.data) {
@@ -166,7 +185,7 @@ var _orgInfo = null;
 var _logoUrl = '';
 var _cardBlobs = {};
 var _blobUrls = [];
-var _selectedTheme = 'medicalBlue';
+var _selectedTheme = 'cleanBlue';
 var _generating = false;
 
 async function boot() {
