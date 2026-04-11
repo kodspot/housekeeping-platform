@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Cleaning Records — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=13">
+<link rel="stylesheet" href="/css/design-system.css?v=14">
 <style>
 /* ── Summary bar ── */
 .cr-summary{display:flex;gap:1rem;flex-wrap:wrap;padding:.6rem 0 .5rem;border-bottom:1px solid var(--border-light);margin-bottom:.75rem}
@@ -73,20 +73,47 @@
 .cr-pager button:disabled{opacity:.4;cursor:default}
 .cr-pager-info{font-size:.75rem;color:var(--text-muted);margin:0 .5rem}
 
-/* ── Responsive: phones ≤640px ── */
+/* ── Responsive: phones ≤640px — premium card layout ── */
 @media(max-width:640px){
   .cr-search{min-width:100%;max-width:100%}
   .cr-filter-sel,.cr-date-input{flex:1 1 45%}
+
   .cr-tbl thead{display:none}
-  .cr-tbl tbody tr{display:block;padding:.75rem;margin-bottom:.5rem;border:1px solid var(--border-light);border-radius:var(--radius);background:var(--surface)}
+  .cr-tbl tbody tr{display:block;position:relative;padding:0;margin-bottom:.75rem;border:1px solid var(--border-light);border-radius:14px;background:var(--surface);box-shadow:0 1px 4px rgba(0,0,0,.05);overflow:hidden}
   .cr-tbl tbody tr:nth-child(even){background:var(--surface)}
-  .cr-tbl tbody td{display:flex;justify-content:space-between;align-items:center;padding:.25rem 0;border:none;font-size:.82rem}
-  .cr-tbl tbody td::before{content:attr(data-label);font-weight:600;font-size:.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.03em;flex-shrink:0;margin-right:.5rem}
-  .cr-tbl tbody td:first-child{padding-top:0}
-  .cr-tbl tbody td:last-child{padding-top:.35rem;justify-content:flex-start}
-  .cr-tbl tbody td:last-child::before{display:none}
-  .cr-actions{width:100%}
-  .cr-loc-type{display:inline;margin-top:0;margin-left:.25rem}
+  .cr-tbl tbody tr:hover{box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  .cr-row-flagged{border-left:3px solid var(--danger)!important}
+  .cr-tbl tbody td{display:flex;justify-content:space-between;align-items:center;padding:.35rem 1rem;border:none;font-size:.82rem}
+  .cr-tbl tbody td::before{content:attr(data-label);font-weight:600;font-size:.65rem;color:var(--text-light);text-transform:uppercase;letter-spacing:.05em;flex-shrink:0;margin-right:.75rem}
+
+  /* # badge */
+  .cr-tbl tbody td[data-label="#"]{position:absolute;top:.65rem;right:.75rem;padding:.05rem .5rem;font-size:.7rem;font-weight:600;color:var(--text-light);background:var(--bg);border:1px solid var(--border-light);border-radius:8px;z-index:1}
+  .cr-tbl tbody td[data-label="#"]::before{display:none}
+
+  /* Location — hero */
+  .cr-tbl tbody td[data-label="Location"]{padding:.85rem 1rem .55rem;font-size:.95rem;font-weight:700;color:var(--text);justify-content:flex-start;flex-direction:column;align-items:flex-start;border-bottom:1px solid var(--border-light)}
+  .cr-tbl tbody td[data-label="Location"]::before{display:none}
+  .cr-loc-cell{font-size:.95rem;font-weight:700}
+  .cr-loc-type{display:block;font-size:.68rem;color:var(--text-muted);margin-top:2px;font-weight:500;text-transform:capitalize}
+
+  /* Shift — badge row */
+  .cr-tbl tbody td[data-label="Shift"]{padding:.4rem 1rem}
+
+  /* Photos — accent */
+  .cr-photos{font-size:.9rem;font-weight:800;color:var(--primary)}
+
+  /* Status */
+  .cr-tbl tbody td[data-label="Status"]{padding:.35rem 1rem .4rem}
+
+  /* Actions footer */
+  .cr-tbl tbody td[data-label="Actions"]{padding:.65rem 1rem;border-top:1px solid var(--border-light);background:rgba(248,250,252,.6);justify-content:flex-start}
+  .cr-tbl tbody td[data-label="Actions"]::before{display:none}
+  .cr-actions{width:100%;gap:6px}
+  .cr-actions .btn-sm{font-size:.72rem;padding:.3rem .65rem;border-radius:8px;font-weight:600;min-height:32px}
+  .cr-actions .btn-outline{background:rgba(14,165,164,.06);border-color:rgba(14,165,164,.2);color:var(--primary)}
+  .cr-actions .btn-warning{border-radius:8px}
+  .cr-actions .btn-success{border-radius:8px}
+
   .cr-detail-grid{grid-template-columns:1fr}
   .cr-gallery-img{width:90px;height:68px}
 }
@@ -113,6 +140,8 @@
 @media(max-width:380px){
   .cr-summary{flex-direction:column;gap:.25rem}
   .cr-pager button{padding:.2rem .4rem;font-size:.72rem;min-height:28px}
+  .cr-tbl tbody td[data-label="Location"]{padding:.75rem .85rem .45rem}
+  .cr-tbl tbody td{padding-left:.85rem;padding-right:.85rem}
 }
 
 /* ── Reduced motion ── */
@@ -240,7 +269,7 @@
   <img id="lightboxImg" src="" alt="Photo">
 </div>
 
-<script src="/js/app.js?v=14"></script>
+<script src="/js/app.js?v=15"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('cleaning')) throw '';

@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Workers — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=13">
+<link rel="stylesheet" href="/css/design-system.css?v=14">
 <style>
 /* ── Summary bar ── */
 .wk-summary{display:flex;gap:1rem;flex-wrap:wrap;padding:.6rem 0 .5rem;border-bottom:1px solid var(--border-light);margin-bottom:.75rem}
@@ -84,20 +84,47 @@
 .wk-form-section{display:none}
 .wk-form-section.active{display:block}
 
-/* ── Responsive: phones ≤640px — card fallback ── */
+/* ── Responsive: phones ≤640px — premium card layout ── */
 @media(max-width:640px){
   .wk-search{min-width:100%;max-width:100%}
   .wk-dept-filter,.wk-sort{flex:1 1 45%}
+
   .wk-tbl thead{display:none}
-  .wk-tbl tbody tr{display:block;padding:.75rem;margin-bottom:.5rem;border:1px solid var(--border-light);border-radius:var(--radius);background:var(--surface)}
+  .wk-tbl tbody tr{display:block;position:relative;padding:0;margin-bottom:.75rem;border:1px solid var(--border-light);border-radius:14px;background:var(--surface);box-shadow:0 1px 4px rgba(0,0,0,.05);overflow:hidden}
   .wk-tbl tbody tr:nth-child(even){background:var(--surface)}
-  .wk-tbl tbody td{display:flex;justify-content:space-between;align-items:center;padding:.25rem 0;border:none;font-size:.82rem}
-  .wk-tbl tbody td::before{content:attr(data-label);font-weight:600;font-size:.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.03em;flex-shrink:0;margin-right:.5rem}
-  .wk-tbl tbody td:first-child{padding-top:0}
-  .wk-tbl tbody td:last-child{padding-top:.35rem;justify-content:flex-start}
-  .wk-tbl tbody td:last-child::before{display:none}
-  .wk-actions{width:100%}
-  .wk-desig-sub{display:inline;margin-top:0;margin-left:.25rem}
+  .wk-tbl tbody tr:hover{box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  .wk-row-inactive{opacity:.55}
+  .wk-tbl tbody td{display:flex;justify-content:space-between;align-items:center;padding:.35rem 1rem;border:none;font-size:.82rem}
+  .wk-tbl tbody td::before{content:attr(data-label);font-weight:600;font-size:.65rem;color:var(--text-light);text-transform:uppercase;letter-spacing:.05em;flex-shrink:0;margin-right:.75rem}
+
+  /* # badge — top-right floating pill */
+  .wk-tbl tbody td[data-label="#"]{position:absolute;top:.65rem;right:.75rem;padding:.05rem .5rem;font-size:.7rem;font-weight:600;color:var(--text-light);background:var(--bg);border:1px solid var(--border-light);border-radius:8px;z-index:1}
+  .wk-tbl tbody td[data-label="#"]::before{display:none}
+
+  /* Name — hero header */
+  .wk-tbl tbody td[data-label="Name"]{padding:.85rem 1rem .55rem;font-size:.95rem;font-weight:700;color:var(--text);justify-content:flex-start;flex-direction:column;align-items:flex-start;border-bottom:1px solid var(--border-light)}
+  .wk-tbl tbody td[data-label="Name"]::before{display:none}
+  .wk-name-cell{font-size:.95rem;font-weight:700}
+  .wk-desig-sub{display:block;font-size:.72rem;color:var(--text-muted);margin-top:2px;font-weight:500}
+
+  /* Emp ID — subtle row */
+  .wk-tbl tbody td[data-label="Emp ID"]{padding:.4rem 1rem .2rem}
+
+  /* Cleanings — accent */
+  .wk-cleans{font-size:.9rem;font-weight:800;color:var(--primary)}
+
+  /* Status — centered badge */
+  .wk-tbl tbody td[data-label="Status"]{padding:.35rem 1rem .4rem}
+
+  /* Actions footer */
+  .wk-tbl tbody td[data-label="Actions"]{padding:.65rem 1rem;border-top:1px solid var(--border-light);background:rgba(248,250,252,.6);justify-content:flex-start}
+  .wk-tbl tbody td[data-label="Actions"]::before{display:none}
+  .wk-actions{width:100%;gap:6px}
+  .wk-actions .btn-sm{font-size:.72rem;padding:.3rem .65rem;border-radius:8px;font-weight:600;min-height:32px}
+  .wk-actions .btn-outline{background:rgba(14,165,164,.06);border-color:rgba(14,165,164,.2);color:var(--primary)}
+  .wk-actions .btn-danger{border-radius:8px}
+  .wk-actions .btn-success{border-radius:8px}
+
   .wk-detail-grid{grid-template-columns:1fr}
 }
 
@@ -125,6 +152,8 @@
   .wk-summary{flex-direction:column;gap:.25rem}
   .wk-pager button{padding:.2rem .4rem;font-size:.72rem;min-height:28px}
   .wk-stat-val{font-size:1.15rem}
+  .wk-tbl tbody td[data-label="Name"]{padding:.75rem .85rem .45rem}
+  .wk-tbl tbody td{padding-left:.85rem;padding-right:.85rem}
 }
 
 /* ── Reduced motion ── */
@@ -293,7 +322,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=14"></script>
+<script src="/js/app.js?v=15"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('workers')) throw '';
