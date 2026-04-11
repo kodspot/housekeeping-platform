@@ -1,7 +1,7 @@
 // Kodspot Housekeeping — Service Worker
 // Enables PWA install on desktop & mobile, provides offline fallback
 
-const CACHE_NAME = 'kodspot-v21';
+const CACHE_NAME = 'kodspot-v22';
 const OFFLINE_URL = '/offline.html';
 
 // Pre-cache essential assets on install
@@ -11,6 +11,7 @@ self.addEventListener('install', (event) => {
       cache.addAll([
         OFFLINE_URL,
         '/css/design-system.css?v=9',
+        '/js/modules.js?v=1',
         '/js/app.js?v=10',
         '/site.webmanifest',
         '/favicon-32x32.png',

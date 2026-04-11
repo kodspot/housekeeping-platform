@@ -10,6 +10,7 @@
 <meta name="theme-color" content="#1a7f64">
 <title>Dashboard — Kodspot</title>
 <link rel="stylesheet" href="/css/design-system.css?v=9">
+<script src="/js/modules.js?v=1"></script>
 <style>
 /* ── Dashboard KPI Cards ── */
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.75rem;margin-bottom:1.25rem}
@@ -1089,7 +1090,7 @@ var _refreshInterval = setInterval(function() {
 }, 5 * 60 * 1000);
 
 // ── Login QR Codes ──
-var MOD_QR_NAMES = { hk: '🧹 Housekeeping', ele: '⚡ Electrical', civil: '🏗️ Civil', asset: '📦 Assets', complaints: '📝 Complaints' };
+
 
 async function showAdminQR() {
   $('adminQrBody').innerHTML = '<div class="empty-state">Loading QR codes…</div>';
@@ -1107,7 +1108,7 @@ async function showAdminQR() {
   for (var i = 0; i < mods.length; i++) {
     var mod = mods[i];
     html += '<div class="qr-mod-section">';
-    html += '<div class="qr-mod-label">' + (MOD_QR_NAMES[mod] || mod) + '</div>';
+    html += '<div class="qr-mod-label">' + MOD.nameOf(mod) + '</div>';
     html += '<div class="qr-grid">';
     html += adminQrCard(mod, 'admin', slug);
     html += adminQrCard(mod, 'supervisor', slug);

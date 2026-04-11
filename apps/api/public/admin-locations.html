@@ -270,6 +270,7 @@
   </div>
 </div>
 
+<script src="/js/modules.js?v=1"></script>
 <script src="/js/app.js?v=10"></script>
 <script src="/js/custom-select.js"></script>
 <script>
@@ -279,6 +280,7 @@ var esc = App.esc, $ = App.$;
 var allLocations = [];
 var _treeData = null;
 var _nodeMap = {};
+var _orgModules = ['hk'];
 var CONTAINER_TYPES = ['BUILDING', 'FLOOR'];
 var ROOM_ICONS = {
   ROOM:{t:'RM',bg:'#f0fdfa',c:'#0d9488'},CORRIDOR:{t:'CR',bg:'#fff7ed',c:'#ea580c'},
@@ -307,6 +309,7 @@ function openQRPrint() {
 }
 
 App.showSkeletonRows('treeContainer');
+App.getOrgModules().then(function(m) { _orgModules = m; });
 
 async function loadTree() {
   var showInactive = $('showInactive').checked;
@@ -413,7 +416,7 @@ function renderNodes(nodes, depth) {
               '<span class="pill pill-tickets' + ticketCls + '">' + stats.tickets + ' tickets</span>' +
             '</div>' +
             '<button class="act-btn act-edit" title="Edit" data-action="edit" data-id="' + n.id + '">' + ICO.edit + '</button>' +
-            (n.type === 'FLOOR' ? '<button class="act-btn act-qr" title="QR Code (Nursing)" data-action="qr" data-id="' + n.id + '" style="color:#7c3aed">' + ICO.qr + '</button>' : '') +
+            (n.type === 'FLOOR' && _orgModules.indexOf('nursing') !== -1 ? '<button class="act-btn act-qr" title="QR Code (Nursing)" data-action="qr" data-id="' + n.id + '" style="color:#7c3aed">' + ICO.qr + '</button>' : '') +
             (inactive
               ? '<button class="act-btn act-activate" title="Activate" data-action="activate" data-id="' + n.id + '">' + ICO.activate + '</button>'
               : '<button class="act-btn act-delete" title="Deactivate" data-action="delete" data-id="' + n.id + '">' + ICO.trash + '</button>') +

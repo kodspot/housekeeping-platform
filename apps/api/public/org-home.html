@@ -9,6 +9,7 @@
 <meta name="theme-color" content="#1a7f64">
 <title>Kodspot</title>
 <link rel="stylesheet" href="/css/design-system.css?v=9">
+<script src="/js/modules.js?v=1"></script>
 <style>
 .org-home{max-width:520px;margin:0 auto;padding:2rem 1rem;text-align:center}
 .org-name{font-size:1.5rem;font-weight:700;color:var(--text);margin-bottom:.25rem}
@@ -40,13 +41,7 @@
 </footer>
 <script>
 (function() {
-  var MODULE_META = {
-    hk:         { label: 'Housekeeping', icon: '🧹', desc: 'Cleaning & maintenance', color: '#1a7f64' },
-    ele:        { label: 'Electrical',   icon: '⚡', desc: 'Electrical services',    color: '#d97706' },
-    civil:      { label: 'Civil',        icon: '🏗️', desc: 'Civil maintenance',      color: '#6366f1' },
-    asset:      { label: 'Assets',       icon: '📦', desc: 'Asset management',       color: '#0891b2' },
-    complaints: { label: 'Complaints',   icon: '📝', desc: 'Complaint management',   color: '#e11d48' }
-  };
+  var MODULE_META = window.MOD_REGISTRY;
 
   var slug = location.pathname.split('/').filter(Boolean)[0];
   if (!slug) { location.href = '/'; return; }

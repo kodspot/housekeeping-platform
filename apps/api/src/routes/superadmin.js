@@ -650,7 +650,7 @@ async function superadminRoutes(fastify, opts) {
   });
 
   // === Login QR Code Generator (for superadmin) ===
-  const VALID_MODULES_QR = ['hk', 'ele', 'civil', 'asset', 'complaints'];
+  const VALID_MODULES_QR = ['hk', 'ele', 'civil', 'asset', 'complaints', 'nursing'];
   const VALID_ROLES_QR = ['admin', 'supervisor'];
 
   fastify.get('/superadmin/organizations/:id/login-qr', async (request, reply) => {

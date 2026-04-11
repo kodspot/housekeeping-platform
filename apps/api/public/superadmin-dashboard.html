@@ -10,8 +10,17 @@
 <meta name="theme-color" content="#1a7f64">
 <title>Super Admin — Kodspot</title>
 <link rel="stylesheet" href="/css/design-system.css?v=9">
+<script src="/js/modules.js?v=1"></script>
 <style>
 :root { --sa: #4338CA; --sa-hover: #3730A3; --sa-light: #EEF2FF; --sa-border: #C7D2FE; }
+/* Module toggle chips */
+.mod-cat-group{margin-bottom:.5rem}
+.mod-cat-label{font-size:.68rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:.3rem}
+.mod-cat-items{display:flex;flex-wrap:wrap;gap:.35rem .5rem}
+.mod-toggle{display:flex;align-items:center;cursor:pointer}
+.mod-toggle input{display:none}
+.mod-chip{display:inline-flex;align-items:center;gap:.25rem;padding:.3rem .65rem;border-radius:20px;font-size:.78rem;font-weight:500;border:1.5px solid var(--border);background:var(--surface);color:var(--text-muted);transition:all .15s;user-select:none}
+.mod-toggle input:checked+.mod-chip{background:color-mix(in srgb,var(--mc) 12%,white);border-color:var(--mc);color:var(--mc);font-weight:600;box-shadow:0 1px 4px color-mix(in srgb,var(--mc) 18%,transparent)}
 .topbar-sa { background: var(--sa); }
 .sa-badge { display: inline-block; font-size: .65rem; font-weight: 600; background: rgba(255,255,255,.15); color: rgba(255,255,255,.9); padding: .15rem .5rem; border-radius: 50px; letter-spacing: .03em; white-space: nowrap; }
 .btn-sa { background: var(--sa); color: #fff; border-color: var(--sa); }
@@ -362,7 +371,7 @@
       <div class="form-group"><label class="form-label">Slug (URL path) *</label><input class="form-input" type="text" id="orgSlug" required maxlength="50" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="e.g. kle" style="font-family:monospace"><small style="color:#666">Lowercase letters, numbers, hyphens only. Used in URLs like /kle/admin-login</small></div>
       <div class="form-row">
         <div class="form-group"><label class="form-label">Type</label>
-          <select class="form-select" id="orgType"><option value="HOTEL">Hotel</option><option value="HOSPITAL">Hospital</option><option value="OTHER">Other</option></select>
+          <select class="form-select" id="orgType"><option value="HOTEL">Hotel</option><option value="HOSPITAL">Hospital</option><option value="HOSTEL">Hostel</option><option value="OFFICE">Office</option><option value="OTHER">Other</option></select>
         </div>
         <div class="form-group"><label class="form-label">Phone</label><input class="form-input" type="tel" id="orgPhone" maxlength="20"></div>
       </div>
@@ -370,13 +379,7 @@
       <div class="form-group"><label class="form-label">Address</label><textarea class="form-textarea" id="orgAddress" rows="2" maxlength="500"></textarea></div>
       <div class="form-group">
         <label class="form-label">Enabled Modules *</label>
-        <div id="orgModules" style="display:flex;flex-wrap:wrap;gap:.5rem .75rem">
-          <label style="display:flex;align-items:center;gap:.3rem;font-size:.82rem;cursor:pointer"><input type="checkbox" value="hk" checked> 🧹 Housekeeping</label>
-          <label style="display:flex;align-items:center;gap:.3rem;font-size:.82rem;cursor:pointer"><input type="checkbox" value="ele"> ⚡ Electrical</label>
-          <label style="display:flex;align-items:center;gap:.3rem;font-size:.82rem;cursor:pointer"><input type="checkbox" value="civil"> 🏗️ Civil</label>
-          <label style="display:flex;align-items:center;gap:.3rem;font-size:.82rem;cursor:pointer"><input type="checkbox" value="asset"> 📦 Assets</label>
-          <label style="display:flex;align-items:center;gap:.3rem;font-size:.82rem;cursor:pointer"><input type="checkbox" value="complaints"> 📝 Complaints</label>
-        </div>
+        <div id="orgModules"></div>
         <small style="color:#666">Select which service modules are available for this organization</small>
       </div>
       <div class="form-group" id="orgStatusGroup" style="display:none"><label class="form-label">Status</label>
@@ -726,8 +729,7 @@ async function loadOrgs() {
   }
   $('orgBody').innerHTML = orgs.map(function(o) {
     var sCls = o.status === 'ACTIVE' ? 'status-active' : o.status === 'SUSPENDED' ? 'status-suspended' : 'status-deleted';
-    var MOD_LABELS = { hk: '🧹', ele: '⚡', civil: '🏗️', asset: '📦', complaints: '📝' };
-    var mods = (o.enabledModules || ['hk']).map(function(m) { return '<span title="' + m + '" style="font-size:.9rem">' + (MOD_LABELS[m] || m) + '</span>'; }).join(' ');
+    var mods = (o.enabledModules || ['hk']).map(function(m) { var meta = MOD.get(m); return '<span title="' + meta.label + '" style="font-size:.75rem;padding:.1rem .4rem;border-radius:10px;background:color-mix(in srgb,' + meta.color + ' 12%,white);color:' + meta.color + ';font-weight:600;white-space:nowrap">' + meta.icon + ' ' + meta.label + '</span>'; }).join(' ');
     var aiLabel = '';
     if (o.aiEnabled && o.aiProvider) {
       var pName = o.aiProvider === 'azure-openai' ? 'Azure' : o.aiProvider === 'gemini' ? 'Gemini' : o.aiProvider === 'vertex-ai' ? 'Vertex AI' : o.aiProvider;
@@ -781,7 +783,7 @@ function openOrgModal() {
   $('orgModalTitle').textContent = 'New Organization';
   $('orgStatusGroup').style.display = 'none';
   $('orgSlug').readOnly = false;
-  setModuleCheckboxes(['hk']);
+  MOD.buildCheckboxes('orgModules');
   App.hideError('orgError');
   App.openModal('orgModal');
 }
@@ -816,6 +818,7 @@ async function editOrg(id) {
   $('orgAddress').value = org.address || '';
   $('orgStatus').value = org.status;
   $('orgStatusGroup').style.display = '';
+  MOD.buildCheckboxes('orgModules');
   setModuleCheckboxes(org.enabledModules || ['hk']);
   App.hideError('orgError');
   App.openModal('orgModal');
@@ -1187,7 +1190,7 @@ function formatAction(action) {
 }
 
 // ─── Login QR Codes ───
-var MOD_NAMES = { hk: '🧹 Housekeeping', ele: '⚡ Electrical', civil: '🏗️ Civil', asset: '📦 Assets', complaints: '📝 Complaints' };
+
 
 async function showLoginQR(orgId) {
   var org = allOrgs.find(function(o) { return o.id === orgId; });
@@ -1202,7 +1205,7 @@ async function showLoginQR(orgId) {
   for (var i = 0; i < mods.length; i++) {
     var mod = mods[i];
     html += '<div class="qr-mod-section">';
-    html += '<div class="qr-mod-label">' + (MOD_NAMES[mod] || mod) + '</div>';
+    html += '<div class="qr-mod-label">' + MOD.nameOf(mod) + '</div>';
     html += '<div class="qr-grid">';
     html += qrCardPlaceholder(orgId, mod, 'admin', org.slug);
     html += qrCardPlaceholder(orgId, mod, 'supervisor', org.slug);

@@ -139,6 +139,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   </div>
 </div>
 
+<script src="/js/modules.js?v=1"></script>
 <script>
 (function() {
   var root = document.getElementById('root');
@@ -169,14 +170,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   var savedTickets = loadSavedTickets();
   var recentTicket = savedTickets.find(function(t) { return t.qrCode === qrCode && (Date.now() - t.savedAt) < 3600000; });
 
-  var MODULE_META = {
-    hk: { label: 'Housekeeping', icon: '🧹', desc: 'Report cleaning or maintenance issues' },
-    ele: { label: 'Electrical', icon: '⚡', desc: 'Report electrical problems' },
-    civil: { label: 'Civil', icon: '🏗️', desc: 'Report civil or structural issues' },
-    asset: { label: 'Assets', icon: '📦', desc: 'Report asset-related issues' },
-    complaints: { label: 'Complaints', icon: '📝', desc: 'General facility complaints' },
-    nursing: { label: 'Nursing Report', icon: '🏥', desc: 'Report hygiene or facility issues (nurses)' }
-  };
+  var MODULE_META = window.MOD_REGISTRY;
 
   loadLocation(qrCode);
 

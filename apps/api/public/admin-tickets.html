@@ -198,7 +198,6 @@
         <option value="">All Sources</option>
         <option value="INTERNAL">Internal</option>
         <option value="PUBLIC">Public QR</option>
-        <option value="NURSING">🏥 Nursing</option>
       </select>
     </div>
     <div class="tk-filter-row">
@@ -337,6 +336,7 @@
   <img class="lightbox-img" id="lightboxImg" onclick="event.stopPropagation()">
 </div>
 
+<script src="/js/modules.js?v=1"></script>
 <script src="/js/app.js?v=11"></script>
 <script src="/js/custom-select.js"></script>
 <script>
@@ -346,6 +346,14 @@ var esc = App.esc, $ = App.$;
 var currentPage = 1, totalPages = 1, PAGE_SIZE = 20;
 var searchTimer = null;
 var locations = [], supervisors = [];
+
+// Add NURSING source filter if module is enabled
+App.hasModule('nursing').then(function(yes) {
+  if (yes) {
+    var sel = $('filterSource');
+    if (sel) { var o = document.createElement('option'); o.value = 'NURSING'; o.textContent = '🏥 Nursing'; sel.appendChild(o); }
+  }
+});
 
 function debounceSearch() { clearTimeout(searchTimer); searchTimer = setTimeout(function() { loadTickets(1); }, 300); }
 

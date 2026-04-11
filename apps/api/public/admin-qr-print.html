@@ -56,6 +56,7 @@
   </div>
 </main>
 
+<script src="/js/modules.js?v=1"></script>
 <script src="/js/app.js?v=10"></script>
 <script>
 // If localStorage is empty, wait for session transfer from opener
@@ -140,8 +141,9 @@ async function loadQRCodes() {
     }
   }
 
-  // Render nursing floor QR cards (if any floors exist)
-  if (floorLocations.length > 0) {
+  // Render nursing floor QR cards (only if nursing module enabled AND floors exist)
+  var hasNursingMod = await App.hasModule('nursing');
+  if (hasNursingMod && floorLocations.length > 0) {
     $('nursingSection').style.display = '';
     $('nursingCountLabel').textContent = floorLocations.length + ' floor' + (floorLocations.length !== 1 ? 's' : '');
     for (var fb = 0; fb < floorLocations.length; fb += BATCH) {
