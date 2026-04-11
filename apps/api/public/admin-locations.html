@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Locations — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=10">
+<link rel="stylesheet" href="/css/design-system.css?v=11">
 <style>
 /* ── Location Tree ── */
 .loc-tree{margin-top:.25rem}
@@ -271,7 +271,7 @@
 </div>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/app.js?v=11"></script>
+<script src="/js/app.js?v=12"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('locations')) throw '';
@@ -312,10 +312,11 @@ App.showSkeletonRows('treeContainer');
 App.getOrgModules().then(function(m) { _orgModules = m; });
 
 async function loadTree() {
+  try {
   var showInactive = $('showInactive').checked;
   var res = await App.apiFetch('/locations/tree' + (showInactive ? '' : '?active=true'));
-  if (!res) {
-    $('treeContainer').innerHTML = '<div class="loc-error">⚠ Failed to load locations. Please refresh.</div>';
+  if (!res || !res.ok) {
+    $('treeContainer').innerHTML = '<div class="loc-error">⚠ Failed to load locations. <button onclick="loadTree()" style="color:var(--primary);text-decoration:underline;background:none;border:none;cursor:pointer;font:inherit">Retry</button></div>';
     $('searchBar').innerHTML = '';
     return;
   }
@@ -348,6 +349,11 @@ async function loadTree() {
     bindCollapseToggles();
   }
   populateParentSelect();
+  } catch (err) {
+    console.error('loadTree error:', err);
+    $('treeContainer').innerHTML = '<div class="loc-error">⚠ Failed to load locations. <button onclick="loadTree()" style="color:var(--primary);text-decoration:underline;background:none;border:none;cursor:pointer;font:inherit">Retry</button></div>';
+    $('searchBar').innerHTML = '';
+  }
 }
 
 function getShifts(n) {

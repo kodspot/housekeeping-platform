@@ -189,10 +189,11 @@ function registerErrorHandlers(fastify) {
     await logError(error);
 
     if (error.statusCode === 429) {
+      const retryAfter = reply.getHeader('retry-after') || error.retryAfter || '60';
       return reply.status(429).send({
         error: 'Too many requests',
-        retryAfter: error.after,
-        message: `Rate limit exceeded. Retry after ${error.after}`
+        retryAfter,
+        message: `Rate limit exceeded. Retry after ${retryAfter} seconds`
       });
     }
 

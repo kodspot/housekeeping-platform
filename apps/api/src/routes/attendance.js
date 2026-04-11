@@ -358,7 +358,42 @@ async function attendanceRoutes(fastify, opts) {
     const fromDate = new Date(from + 'T00:00:00Z');
     const toDate = new Date(to + 'T00:00:00Z');
 
-    // Get roster data for working days calculation
+    // ── Calculate business days from calendar ──
+    const holidays = await prisma.holiday.findMany({
+      where: { orgId, date: { gte: fromDate, lte: toDate } },
+      select: { date: true, name: true, type: true }
+    });
+    const holidayMap = {};
+    const holidayList = [];
+    for (const h of holidays) {
+      const dk = h.date.toISOString().split('T')[0];
+      holidayMap[dk] = h.type; // "full" | "half" | "optional"
+      holidayList.push({ date: dk, name: h.name, type: h.type });
+    }
+
+    let totalCalendarDays = 0, sundays = 0, fullHolidays = 0, halfHolidays = 0;
+    const businessDates = []; // all working date keys
+    let dt = new Date(fromDate);
+    while (dt <= toDate) {
+      totalCalendarDays++;
+      const dk = dt.toISOString().split('T')[0];
+      const isSunday = dt.getUTCDay() === 0;
+      const hType = holidayMap[dk];
+      if (isSunday) {
+        sundays++;
+      } else if (hType === 'full') {
+        fullHolidays++;
+      } else {
+        businessDates.push(dk);
+        if (hType === 'half') halfHolidays++;
+      }
+      dt = new Date(dt.getTime() + 86400000);
+    }
+    // Half holidays are business days but count as 0.5
+    const totalBusinessDays = businessDates.length;
+    const effectiveWorkingDays = totalBusinessDays - halfHolidays * 0.5;
+
+    // ── Get roster data for location/shift filtering ──
     const rosterWhere = { orgId, date: { gte: fromDate, lte: toDate } };
     if (shift && VALID_SHIFTS.includes(shift)) rosterWhere.shift = shift;
     if (locationId) rosterWhere.locationId = locationId;
@@ -368,18 +403,12 @@ async function attendanceRoutes(fastify, opts) {
       select: { date: true, workers: { select: { workerId: true } } }
     });
 
-    const workingDaysMap = {};
     const rosteredIds = new Set();
     for (const r of allRosters) {
-      const dk = r.date.toISOString().split('T')[0];
-      for (const w of r.workers) {
-        rosteredIds.add(w.workerId);
-        if (!workingDaysMap[w.workerId]) workingDaysMap[w.workerId] = new Set();
-        workingDaysMap[w.workerId].add(dk);
-      }
+      for (const w of r.workers) rosteredIds.add(w.workerId);
     }
 
-    // Build attendance filter
+    // ── Build attendance filter ──
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
     if (shift && VALID_SHIFTS.includes(shift)) where.shift = shift;
     let workerIdFilter = null;
@@ -401,31 +430,33 @@ async function attendanceRoutes(fastify, opts) {
       orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }]
     });
 
-    // Get details for all rostered workers (includes those with zero attendance)
-    const rosteredWorkers = rosteredIds.size > 0
-      ? await prisma.worker.findMany({
-          where: { id: { in: [...rosteredIds] }, orgId },
-          select: { id: true, name: true, employeeId: true }
-        })
-      : [];
+    // ── Get all workers for the org (or filtered by roster location) ──
+    const workerWhere = { orgId };
+    if (workerIdFilter) workerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
+    else if (locationId && rosteredIds.size > 0) workerWhere.id = { in: [...rosteredIds] };
 
-    // Initialize stats from roster
+    const allWorkers = await prisma.worker.findMany({
+      where: workerWhere,
+      select: { id: true, name: true, employeeId: true }
+    });
+
+    // ── Initialize stats for all workers ──
     const workerStats = {};
-    for (const w of rosteredWorkers) {
+    for (const w of allWorkers) {
       workerStats[w.id] = {
         worker: w, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
-        workingDays: workingDaysMap[w.id]?.size || 0
+        workingDays: totalBusinessDays
       };
     }
 
-    // Fill in attendance records — deduplicate per worker per day (keep best status)
+    // ── Fill in attendance records — deduplicate per worker per day (keep best status) ──
     const PRIO = { PRESENT: 4, HALF_DAY: 3, LEAVE: 2, ABSENT: 1 };
-    const workerDayBest = {}; // workerId -> { dateKey -> bestStatus }
+    const workerDayBest = {};
     for (const r of records) {
       if (!workerStats[r.workerId]) {
         workerStats[r.workerId] = {
           worker: r.worker, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
-          workingDays: workingDaysMap[r.workerId]?.size || 0
+          workingDays: totalBusinessDays
         };
       }
       const dk = r.date.toISOString().split('T')[0];
@@ -437,9 +468,10 @@ async function attendanceRoutes(fastify, opts) {
       }
     }
 
-    // Now count from deduplicated day-level statuses
-    for (const [workerId, days] of Object.entries(workerDayBest)) {
-      const s = workerStats[workerId];
+    // ── Count from deduplicated day-level statuses ──
+    for (const [wkId, days] of Object.entries(workerDayBest)) {
+      const s = workerStats[wkId];
+      if (!s) continue;
       for (const status of Object.values(days)) {
         s.total++;
         if (status === 'PRESENT') s.present++;
@@ -449,9 +481,9 @@ async function attendanceRoutes(fastify, opts) {
       }
     }
 
-    // Calculate percentages using working days as denominator
+    // ── Calculate percentages using business days as denominator ──
     const workerSummaries = Object.values(workerStats).map(s => {
-      const wd = s.workingDays || s.total;
+      const wd = s.workingDays;
       const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
       return {
         ...s,
@@ -478,6 +510,15 @@ async function attendanceRoutes(fastify, opts) {
         halfDay: totH,
         unmarked: totU,
         attendancePercent: totWD > 0 ? Math.min(Math.round(((totP + totH * 0.5) / totWD) * 100), 100) : 0
+      },
+      calendar: {
+        totalCalendarDays,
+        sundays,
+        fullHolidays,
+        halfHolidays,
+        totalBusinessDays,
+        effectiveWorkingDays,
+        holidays: holidayList
       },
       dateRange: { from, to }
     };
@@ -576,7 +617,34 @@ async function attendanceRoutes(fastify, opts) {
     const fromDate = new Date(from + 'T00:00:00Z');
     const toDate = new Date(to + 'T00:00:00Z');
 
-    // Get roster data for working days + date-wise grid
+    // ── Calculate business days from calendar (same as report endpoint) ──
+    const pdfHolidays = await prisma.holiday.findMany({
+      where: { orgId, date: { gte: fromDate, lte: toDate } },
+      select: { date: true, name: true, type: true }
+    });
+    const pdfHolidayMap = {};
+    const pdfHolidayList = [];
+    for (const h of pdfHolidays) {
+      const dk = h.date.toISOString().split('T')[0];
+      pdfHolidayMap[dk] = h.type;
+      pdfHolidayList.push({ date: dk, name: h.name, type: h.type });
+    }
+
+    let pdfSundays = 0, pdfFullHolidays = 0, pdfHalfHolidays = 0;
+    const pdfBusinessDates = [];
+    let pdt = new Date(fromDate);
+    while (pdt <= toDate) {
+      const dk = pdt.toISOString().split('T')[0];
+      const isSunday = pdt.getUTCDay() === 0;
+      const hType = pdfHolidayMap[dk];
+      if (isSunday) { pdfSundays++; }
+      else if (hType === 'full') { pdfFullHolidays++; }
+      else { pdfBusinessDates.push(dk); if (hType === 'half') pdfHalfHolidays++; }
+      pdt = new Date(pdt.getTime() + 86400000);
+    }
+    const pdfTotalBusinessDays = pdfBusinessDates.length;
+
+    // ── Get roster data for location/shift filtering + date-wise grid ──
     const rosterWhere = { orgId, date: { gte: fromDate, lte: toDate } };
     if (shift && VALID_SHIFTS.includes(shift)) rosterWhere.shift = shift;
     if (locationId) rosterWhere.locationId = locationId;
@@ -586,17 +654,11 @@ async function attendanceRoutes(fastify, opts) {
       select: { date: true, workers: { select: { workerId: true } } }
     });
 
-    const workingDaysMap = {};
     const rosteredIds = new Set();
-    const dateStatusMap = {}; // workerId -> dateKey -> status (null = rostered but unmarked)
+    const dateStatusMap = {}; // workerId -> dateKey -> status
     for (const r of allRosters) {
-      const dk = r.date.toISOString().split('T')[0];
       for (const w of r.workers) {
         rosteredIds.add(w.workerId);
-        if (!workingDaysMap[w.workerId]) workingDaysMap[w.workerId] = new Set();
-        workingDaysMap[w.workerId].add(dk);
-        if (!dateStatusMap[w.workerId]) dateStatusMap[w.workerId] = {};
-        dateStatusMap[w.workerId][dk] = null;
       }
     }
 
@@ -633,28 +695,30 @@ async function attendanceRoutes(fastify, opts) {
       }
     }
 
-    // Get rostered worker details
-    const rosteredWorkers = rosteredIds.size > 0
-      ? await prisma.worker.findMany({
-          where: { id: { in: [...rosteredIds] }, orgId },
-          select: { id: true, name: true, employeeId: true }
-        })
-      : [];
+    // Get all workers for this org (or filtered)
+    const pdfWorkerWhere = { orgId };
+    if (workerIdFilter) pdfWorkerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
+    else if (locationId && rosteredIds.size > 0) pdfWorkerWhere.id = { in: [...rosteredIds] };
+
+    const allPdfWorkers = await prisma.worker.findMany({
+      where: pdfWorkerWhere,
+      select: { id: true, name: true, employeeId: true }
+    });
 
     // Aggregate per worker from deduplicated day-level statuses
     const workerStats = {};
-    for (const w of rosteredWorkers) {
+    for (const w of allPdfWorkers) {
       workerStats[w.id] = {
         worker: w, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
-        workingDays: workingDaysMap[w.id]?.size || 0
+        workingDays: pdfTotalBusinessDays
       };
     }
-    // Also register non-rostered workers that have attendance records
+    // Also register workers that have attendance records but weren't in worker query
     for (const r of records) {
       if (!workerStats[r.workerId]) {
         workerStats[r.workerId] = {
           worker: r.worker, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
-          workingDays: workingDaysMap[r.workerId]?.size || 0
+          workingDays: pdfTotalBusinessDays
         };
       }
     }
@@ -663,7 +727,7 @@ async function attendanceRoutes(fastify, opts) {
       if (!workerStats[wid]) continue;
       const s = workerStats[wid];
       for (const status of Object.values(days)) {
-        if (!status) continue; // rostered but unmarked
+        if (!status) continue;
         s.total++;
         if (status === 'PRESENT') s.present++;
         else if (status === 'ABSENT') s.absent++;
@@ -673,7 +737,7 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     const rows = Object.values(workerStats).map(s => {
-      const wd = s.workingDays || s.total;
+      const wd = s.workingDays;
       const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
       return {
         ...s, workingDays: wd,
@@ -730,6 +794,18 @@ async function attendanceRoutes(fastify, opts) {
     if (shift) infoLine += '   |   Shift: ' + shift.charAt(0) + shift.slice(1).toLowerCase();
     if (locationLabel) infoLine += '   |   Location: ' + locationLabel;
     doc.fontSize(9).fillColor('#333333').text(infoLine, { align: 'center' });
+    doc.moveDown(0.5);
+
+    // Calendar breakdown line
+    let calLine = 'Calendar Days: ' + (pdfBusinessDates.length + pdfSundays + pdfFullHolidays) + '   |   Sundays: ' + pdfSundays + '   |   Holidays: ' + pdfFullHolidays;
+    if (pdfHalfHolidays > 0) calLine += '   |   Half Holidays: ' + pdfHalfHolidays;
+    calLine += '   |   Business Days: ' + pdfTotalBusinessDays;
+    doc.fontSize(8).fillColor('#555555').text(calLine, { align: 'center' });
+    if (pdfHolidayList.length > 0) {
+      doc.moveDown(0.2);
+      const hNames = pdfHolidayList.map(h => h.name + (h.type === 'half' ? ' (½)' : '')).join(', ');
+      doc.fontSize(7).fillColor('#777777').text('Holidays: ' + hNames, { align: 'center' });
+    }
     doc.moveDown(0.8);
 
     // Summary box
@@ -740,7 +816,7 @@ async function attendanceRoutes(fastify, opts) {
     const sY = boxY + 12;
     const sumColW = pageW / 7;
     const summaryItems = [
-      ['Working Days', String(totWD)],
+      ['Business Days', String(pdfTotalBusinessDays)],
       ['Present', String(totP)],
       ['Absent', String(totA)],
       ['Leave', String(totL)],
