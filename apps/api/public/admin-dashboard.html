@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Dashboard — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=12">
+<link rel="stylesheet" href="/css/design-system.css?v=13">
 <script src="/js/modules.js?v=1"></script>
 <style>
 /* ── Dashboard KPI Cards ── */
@@ -500,7 +500,7 @@
   <div class="lightbox-info" id="lbInfo"></div>
 </div>
 
-<script src="/js/app.js?v=13"></script>
+<script src="/js/app.js?v=14"></script>
 <script>
 if (!App.initAdmin('dashboard')) throw '';
 App.initNotifications(App.apiFetch);
@@ -1104,31 +1104,82 @@ async function showAdminQR() {
   var slug = App.getOrgSlug() || org.slug;
   if (!slug) { $('adminQrBody').innerHTML = '<div class="empty-state">Organization URL not configured</div>'; return; }
 
-  var html = '';
+  // Group modules that share the same login pages to avoid duplicate QR codes.
+  // e.g. HK login page also serves complaints, so we show one combined section.
+  var LOGIN_GROUPS = {
+    'admin-login':      {},   // page -> { key: firstMod, labels: [...] }
+    'supervisor-login':  {}
+  };
+  var groupOrder = [];        // ordered unique group keys
   for (var i = 0; i < mods.length; i++) {
     var mod = mods[i];
+    var reg = window.MOD_REGISTRY[mod];
+    if (!reg) continue;
+    var roles = reg.roles || [];
+    for (var r = 0; r < roles.length; r++) {
+      var page = roles[r].page || (roles[r].key === 'admin' ? 'admin-login' : 'supervisor-login');
+      var bucket = LOGIN_GROUPS[page];
+      if (!bucket) { bucket = {}; LOGIN_GROUPS[page] = bucket; }
+      // The first module whose role maps to this page becomes the QR key
+      var role = roles[r].key === 'admin' ? 'admin' : 'supervisor';
+      var gKey = page + '::' + role;
+      if (!bucket[gKey]) {
+        bucket[gKey] = { mod: mod, role: role, page: page, labels: [MOD.nameOf(mod)] };
+        groupOrder.push(gKey);
+      } else {
+        bucket[gKey].labels.push(MOD.nameOf(mod));
+      }
+    }
+  }
+
+  // Build unique groups across all pages
+  var groups = [];
+  for (var g = 0; g < groupOrder.length; g++) {
+    var gk = groupOrder[g];
+    var pg = gk.split('::')[0];
+    var bucket2 = LOGIN_GROUPS[pg];
+    if (bucket2 && bucket2[gk]) groups.push(bucket2[gk]);
+  }
+
+  // Render: one section per unique login-page+role combo
+  var html = '';
+  var fetchList = [];
+  // Group groups by their first module for section headers
+  var sectionMap = {};  // mod -> [{group}]
+  for (var h = 0; h < groups.length; h++) {
+    var grp = groups[h];
+    if (!sectionMap[grp.mod]) sectionMap[grp.mod] = [];
+    sectionMap[grp.mod].push(grp);
+  }
+  var sectionKeys = Object.keys(sectionMap);
+  for (var s = 0; s < sectionKeys.length; s++) {
+    var sk = sectionKeys[s];
+    var items = sectionMap[sk];
+    var sectionLabel = items[0].labels.join(' & ');
     html += '<div class="qr-mod-section">';
-    html += '<div class="qr-mod-label">' + MOD.nameOf(mod) + '</div>';
+    html += '<div class="qr-mod-label">' + sectionLabel + '</div>';
     html += '<div class="qr-grid">';
-    html += adminQrCard(mod, 'admin', slug);
-    html += adminQrCard(mod, 'supervisor', slug);
+    for (var t = 0; t < items.length; t++) {
+      html += adminQrCard(items[t].mod, items[t].role, slug, items[t].labels);
+      fetchList.push({ mod: items[t].mod, role: items[t].role });
+    }
     html += '</div></div>';
   }
   $('adminQrBody').innerHTML = html;
 
-  for (var j = 0; j < mods.length; j++) {
-    fetchAdminQR(mods[j], 'admin');
-    fetchAdminQR(mods[j], 'supervisor');
+  for (var j = 0; j < fetchList.length; j++) {
+    fetchAdminQR(fetchList[j].mod, fetchList[j].role);
   }
 }
 
-function adminQrCard(mod, role, slug) {
+function adminQrCard(mod, role, slug, labels) {
   var label = role === 'admin' ? 'Admin Login' : 'Supervisor Login';
   var page = role === 'admin' ? 'admin-login' : 'supervisor-login';
   var url = '/' + slug + '/' + mod + '/' + page;
+  var subLabel = labels && labels.length > 1 ? labels.join(' & ') : MOD.nameOf(mod);
   return '<div class="qr-card">' +
     '<div class="qr-card-title">' + label + '</div>' +
-    '<div class="qr-card-sub">' + mod.toUpperCase() + ' module</div>' +
+    '<div class="qr-card-sub">' + subLabel + '</div>' +
     '<div id="aqr-' + mod + '-' + role + '" style="width:100%;max-width:160px;aspect-ratio:1;margin:0 auto .5rem;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:.75rem">Loading…</div>' +
     '<div class="qr-card-url">' + esc(url) + '</div>' +
   '</div>';

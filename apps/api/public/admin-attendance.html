@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Attendance — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=12">
+<link rel="stylesheet" href="/css/design-system.css?v=13">
 <style>
 /* ── Today's Overview ── */
 .att-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.65rem;margin-bottom:1.25rem}
@@ -126,8 +126,8 @@
 <div class="sa-banner" id="sa-banner" style="display:none"></div>
 <nav class="topbar">
   <div class="topbar-left">
+    <button class="nav-toggle" id="nav-toggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg></button>
     <span class="topbar-brand">Kodspot</span>
-    <button class="nav-toggle" id="nav-toggle" aria-label="Menu">☰</button>
     <div class="topbar-nav" id="topbar-nav"></div>
   </div>
   <div class="topbar-right">
@@ -281,7 +281,7 @@
   </div>
 </main>
 
-<script src="/js/app.js?v=13"></script>
+<script src="/js/app.js?v=14"></script>
 <script>
 if (!App.initAdmin('admin-attendance')) throw '';
 var esc = App.esc, $ = App.$;

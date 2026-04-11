@@ -357,7 +357,7 @@ async function authRoutes(fastify, opts) {
   });
 
   // === Login QR Code Generator (for admin panel) ===
-  const VALID_MODULES_QR = ['hk', 'ele', 'civil', 'asset', 'complaints'];
+  const VALID_MODULES_QR = ['hk', 'ele', 'civil', 'asset', 'complaints', 'nursing'];
   const VALID_ROLES_QR = ['admin', 'supervisor'];
 
   fastify.get('/auth/login-qr', {
