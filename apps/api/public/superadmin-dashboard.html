@@ -377,6 +377,18 @@
       </div>
       <div class="form-group"><label class="form-label">Email</label><input class="form-input" type="email" id="orgEmail" maxlength="200"></div>
       <div class="form-group"><label class="form-label">Address</label><textarea class="form-textarea" id="orgAddress" rows="2" maxlength="500"></textarea></div>
+      <div class="form-group" id="orgLogoGroup" style="display:none">
+        <label class="form-label">Organization Logo</label>
+        <div style="display:flex;align-items:center;gap:1rem">
+          <div id="orgLogoPreview" style="width:64px;height:64px;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden;background:#f1f5f9;flex-shrink:0">
+            <span style="color:#94a3b8;font-size:.7rem">No logo</span>
+          </div>
+          <div style="flex:1">
+            <input class="form-input" type="file" id="orgLogoFile" accept="image/jpeg,image/png,image/webp,image/gif" style="font-size:.8rem">
+            <small style="color:#666">JPEG, PNG, WebP or GIF. Max 5 MB. Used on QR cards.</small>
+          </div>
+        </div>
+      </div>
       <div class="form-group">
         <label class="form-label">Enabled Modules *</label>
         <div id="orgModules"></div>
@@ -794,6 +806,7 @@ function openOrgModal() {
   $('orgForm').reset(); $('orgId').value = '';
   $('orgModalTitle').textContent = 'New Organization';
   $('orgStatusGroup').style.display = 'none';
+  $('orgLogoGroup').style.display = 'none';
   $('orgSlug').readOnly = false;
   MOD.buildCheckboxes('orgModules');
   App.hideError('orgError');
@@ -830,6 +843,15 @@ async function editOrg(id) {
   $('orgAddress').value = org.address || '';
   $('orgStatus').value = org.status;
   $('orgStatusGroup').style.display = '';
+  $('orgLogoGroup').style.display = '';
+  // Show existing logo preview
+  var lp = $('orgLogoPreview');
+  if (org.logoUrl) {
+    lp.innerHTML = '<img src="' + App.imgUrl(org.logoUrl) + '" style="width:100%;height:100%;object-fit:cover">';
+  } else {
+    lp.innerHTML = '<span style="color:#94a3b8;font-size:.7rem">No logo</span>';
+  }
+  $('orgLogoFile').value = '';
   MOD.buildCheckboxes('orgModules');
   setModuleCheckboxes(org.enabledModules || ['hk']);
   var attMode = org.attendanceMode || 'basic';
@@ -853,6 +875,18 @@ $('orgForm').addEventListener('submit', async function(e) {
   btn.disabled = false; btn.textContent = 'Save';
   if (!res) return;
   if (!res.ok) { var d = await res.json(); App.showError('orgError', d.error || 'Failed'); return; }
+  // Upload logo if a file was selected (only on edit)
+  var logoFile = $('orgLogoFile').files[0];
+  var orgId = id;
+  if (!orgId) {
+    try { var created = await res.json(); orgId = created.id; } catch(e) {}
+  }
+  if (logoFile && orgId) {
+    var fd = new FormData();
+    fd.append('file', logoFile);
+    var lr = await App.apiFetch('/superadmin/organizations/' + orgId + '/logo', { method: 'POST', body: fd });
+    if (lr && !lr.ok) { App.toast('Org saved but logo upload failed', 'error'); }
+  }
   App.closeModal('orgModal'); App.toast(id ? 'Organization updated' : 'Organization created', 'success');
   loadOrgs(); loadStats();
 });

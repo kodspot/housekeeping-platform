@@ -101,7 +101,9 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
           Generate Cards
         </button>
-        <button class="btn btn-outline btn-sm" id="downloadAllBtn" style="display:none" onclick="downloadAllCards()">Download All</button>
+        <button class="btn btn-outline btn-sm" id="downloadAllBtn" style="display:none" onclick="downloadAllCards()">Download All PNGs</button>
+        <button class="btn btn-outline btn-sm" id="downloadA4Btn" style="display:none" onclick="downloadSheets('a4')">📄 A4 Print (4/page)</button>
+        <button class="btn btn-outline btn-sm" id="downloadA3Btn" style="display:none" onclick="downloadSheets('a3')">📄 A3 Print (8/page)</button>
       </div>
     </div>
   </div>
@@ -132,7 +134,7 @@
 </main>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/qr-card.js?v=1"></script>
+<script src="/js/qr-card.js?v=2"></script>
 <script src="/js/app.js?v=16"></script>
 <script>
 (function() {
@@ -358,6 +360,7 @@ async function generateCards() {
         return HospitalQR.generateCard({
           theme: theme,
           orgName: orgName,
+          orgType: (_orgInfo && _orgInfo.type) || '',
           logoUrl: _logoUrl || '',
           serviceTitle: nursing ? nursingTitle : serviceTitle,
           locationName: loc.name,
@@ -403,8 +406,10 @@ async function generateCards() {
   btn.disabled = false;
   _generating = false;
 
-  // Show download all button
+  // Show download buttons
   $('downloadAllBtn').style.display = '';
+  $('downloadA4Btn').style.display = '';
+  $('downloadA3Btn').style.display = '';
 }
 
 /* ── Download Single Card ── */
@@ -433,7 +438,41 @@ async function downloadAllCards() {
     }
   }
   btn.disabled = false;
-  btn.textContent = 'Download All';
+  btn.textContent = 'Download All PNGs';
+}
+
+/* ── Download Print Sheets (A4 / A3) ── */
+async function downloadSheets(format) {
+  var blobs = [];
+  var allLocs = _locations.slice();
+  if (_floorLocations.length > 0 && $('nursingSection').style.display !== 'none') {
+    allLocs = allLocs.concat(_floorLocations);
+  }
+  for (var i = 0; i < allLocs.length; i++) {
+    var b = _cardBlobs[allLocs[i].id];
+    if (b) blobs.push(b);
+  }
+  if (!blobs.length) { App.toast('Generate cards first', 'error'); return; }
+
+  var btnId = format === 'a3' ? 'downloadA3Btn' : 'downloadA4Btn';
+  var btn = $(btnId);
+  btn.disabled = true;
+  btn.textContent = 'Generating…';
+
+  try {
+    var sheets = await HospitalQR.generateSheet(blobs, format);
+    for (var j = 0; j < sheets.length; j++) {
+      var name = 'QR-Cards-' + format.toUpperCase() + '-Page' + (j + 1) + '.png';
+      HospitalQR.downloadBlob(sheets[j], name);
+      if (j < sheets.length - 1) await new Promise(function(r) { setTimeout(r, 400); });
+    }
+  } catch(e) {
+    console.error('Sheet generation error:', e);
+    App.toast('Failed to generate print sheets', 'error');
+  }
+
+  btn.disabled = false;
+  btn.textContent = format === 'a3' ? '📄 A3 Print (8/page)' : '📄 A4 Print (4/page)';
 }
 </script>
 </body>

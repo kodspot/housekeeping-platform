@@ -7,6 +7,7 @@ const { prisma } = require('../lib/prisma');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII, encryptField, decryptField } = require('../lib/crypto');
+const { uploadToR2, deleteFromR2 } = require('../lib/r2');
 const { APP_URL } = require('../config/env');
 
 async function superadminRoutes(fastify, opts) {
@@ -149,6 +150,38 @@ async function superadminRoutes(fastify, opts) {
     });
 
     return { success: true, message: 'Organization soft-deleted' };
+  });
+
+  // === Organization Logo Upload ===
+  fastify.post('/superadmin/organizations/:id/logo', async (request, reply) => {
+    const { id } = request.params;
+    const org = await prisma.organization.findUnique({ where: { id }, select: { id: true, status: true, logoUrl: true } });
+    if (!org || org.status === 'DELETED') return reply.code(404).send({ error: 'Organization not found' });
+
+    if (!request.isMultipart()) return reply.code(400).send({ error: 'Multipart form data required' });
+
+    const file = await request.file();
+    if (!file) return reply.code(400).send({ error: 'No file uploaded' });
+
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowed.includes(file.mimetype)) return reply.code(400).send({ error: 'Only JPEG, PNG, WebP or GIF allowed' });
+
+    const buffer = await file.toBuffer();
+    if (buffer.length > 5 * 1024 * 1024) return reply.code(400).send({ error: 'File too large (5 MB max)' });
+
+    // Delete old logo if exists
+    if (org.logoUrl) {
+      try { await deleteFromR2(org.logoUrl); } catch (e) { fastify.log.warn('Failed to delete old logo:', e.message); }
+    }
+
+    const logoPath = await uploadToR2(buffer, file.mimetype, id);
+    await prisma.organization.update({ where: { id }, data: { logoUrl: logoPath } });
+
+    await prisma.auditLog.create({
+      data: { orgId: id, actorType: 'super_admin', actorId: request.user.id, action: 'organization_logo_updated', entityType: 'Organization', entityId: id }
+    });
+
+    return { logoUrl: logoPath };
   });
 
   // === Admin Users ===

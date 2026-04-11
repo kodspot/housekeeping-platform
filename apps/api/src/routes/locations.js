@@ -5,6 +5,7 @@ const QRCode = require('qrcode');
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { uploadToR2, deleteFromR2 } = require('../lib/r2');
 const { APP_URL } = require('../config/env');
 
 const LOCATION_TYPES = ['BUILDING', 'FLOOR', 'ROOM', 'CORRIDOR', 'WASHROOM', 'ICU', 'LOBBY', 'KITCHEN', 'WARD', 'MEETING_ROOM', 'OTHER'];
@@ -386,6 +387,39 @@ async function locationRoutes(fastify, opts) {
     }
 
     return roots.map(clean);
+  });
+
+  // ── Admin Logo Upload ──
+  fastify.post('/locations/org-logo', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    if (!request.isMultipart()) return reply.code(400).send({ error: 'Multipart form data required' });
+
+    const file = await request.file();
+    if (!file) return reply.code(400).send({ error: 'No file uploaded' });
+
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowed.includes(file.mimetype)) return reply.code(400).send({ error: 'Only JPEG, PNG, WebP or GIF allowed' });
+
+    const buffer = await file.toBuffer();
+    if (buffer.length > 5 * 1024 * 1024) return reply.code(400).send({ error: 'File too large (5 MB max)' });
+
+    const orgId = request.user.orgId;
+    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { logoUrl: true } });
+
+    // Delete old logo if exists
+    if (org && org.logoUrl) {
+      try { await deleteFromR2(org.logoUrl); } catch (e) { fastify.log.warn('Failed to delete old logo:', e.message); }
+    }
+
+    const logoPath = await uploadToR2(buffer, file.mimetype, orgId);
+    await prisma.organization.update({ where: { id: orgId }, data: { logoUrl: logoPath } });
+
+    await prisma.auditLog.create({
+      data: { orgId, actorType: 'admin', actorId: request.user.id, action: 'organization_logo_updated', entityType: 'Organization', entityId: orgId }
+    });
+
+    return { logoUrl: logoPath };
   });
 }
 

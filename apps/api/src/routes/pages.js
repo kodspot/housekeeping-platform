@@ -204,7 +204,7 @@ self.addEventListener('fetch', (event) => {
     const { slug } = request.params;
     const org = await prisma.organization.findUnique({
       where: { slug },
-      select: { id: true, name: true, slug: true, status: true, logoUrl: true, enabledModules: true }
+      select: { id: true, name: true, slug: true, type: true, status: true, logoUrl: true, enabledModules: true }
     });
     if (!org || org.status === 'DELETED') {
       return reply.code(404).send({ error: 'Organization not found' });

@@ -1,5 +1,5 @@
 /**
- * KODSPOT — Hospital QR Card Generator v1.0
+ * KODSPOT — Hospital QR Card Generator v2.0
  * 600 DPI A6 · Premium healthcare-themed print design
  * Used by admin-qr-print.html
  */
@@ -263,7 +263,9 @@ var HospitalQR = (function () {
     }
 
     if (!logoLoaded) {
-      // Fallback: white circle with "H" (hospital)
+      // Fallback: white circle with type initial
+      var typeInitials = { HOSPITAL: 'H', HOTEL: '🏨', HOSTEL: '🏠', OFFICE: '🏢', OTHER: '★' };
+      var fallbackChar = (cfg.orgType && typeInitials[cfg.orgType.toUpperCase()]) || cfg.orgName ? cfg.orgName.charAt(0).toUpperCase() : 'H';
       ctx.fillStyle = 'rgba(255,255,255,0.15)';
       ctx.beginPath();
       ctx.arc(cx, y + logoSz / 2, logoSz / 2 + 10, 0, Math.PI * 2);
@@ -276,7 +278,7 @@ var HospitalQR = (function () {
       ctx.font = 'bold 90px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('H', cx, y + logoSz / 2 + 2);
+      ctx.fillText(fallbackChar, cx, y + logoSz / 2 + 2);
       y += logoSz + 40;
     }
 
@@ -562,39 +564,34 @@ var HospitalQR = (function () {
   }
 
   /* ══════════════════════════════════════════════════════════════════════
-   *  DRAW: FOOTER — gradient band with curved top edge
+   *  DRAW: FOOTER — subtle thin bar at bottom
    * ══════════════════════════════════════════════════════════════════════ */
   function drawFooter(ctx) {
-    var fH = 210;
+    var fH = 90;
     var fTop = H - fH;
     var cx = W / 2;
 
-    // Gradient footer
+    // Subtle gradient bar
     var g = ctx.createLinearGradient(0, fTop, W, H);
     g.addColorStop(0, T.footerBg);
     g.addColorStop(1, T.footerBgEnd);
 
-    // Curved top edge
+    // Slightly curved top
     ctx.beginPath();
     ctx.moveTo(0, H);
-    ctx.lineTo(0, fTop + 50);
-    ctx.quadraticCurveTo(cx, fTop - 25, W, fTop + 50);
+    ctx.lineTo(0, fTop + 20);
+    ctx.quadraticCurveTo(cx, fTop - 8, W, fTop + 20);
     ctx.lineTo(W, H);
     ctx.closePath();
     ctx.fillStyle = g;
     ctx.fill();
 
-    // "Powered by" text
+    // Small "Powered by Kodspot" text
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.font = '400 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText('Powered by', cx, H - fH / 2 - 10);
-
-    // "Kodspot" name
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 52px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText('Kodspot', cx, H - fH / 2 + 38);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = '400 26px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('Powered by Kodspot', cx, H - fH / 2 + 10);
   }
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -603,6 +600,7 @@ var HospitalQR = (function () {
    *  cfg = {
    *    theme:        'medicalBlue' | 'teal' | 'emerald' | 'slate' | 'purple' | 'coral',
    *    orgName:      'City Hospital',
+   *    orgType:      'HOSPITAL',
    *    logoUrl:      '/api/images/uploads/orgId/logo.webp?token=...',
    *    serviceTitle: 'Housekeeping',
    *    locationName: 'Room 101',
@@ -670,10 +668,115 @@ var HospitalQR = (function () {
   }
 
   /* ══════════════════════════════════════════════════════════════════════
+   *  PDF-LIKE SHEET GENERATION — A4 (4 cards) & A3 (8 cards)
+   *  Creates a single PNG image with cards arranged in a grid.
+   *  A4 portrait = 2 cols × 2 rows = 4 cards
+   *  A3 portrait = 2 cols × 4 rows = 8 cards
+   * ══════════════════════════════════════════════════════════════════════ */
+
+  // A4 at 300 DPI = 2480 × 3508 (same as A6 at 600 DPI, coincidentally)
+  // But for PRINT quality: A4 at 300 DPI = 2480 × 3508
+  // A3 at 300 DPI = 3508 × 4960
+  // Each A6 card in the grid is scaled to fit
+
+  function generateSheet(blobs, format) {
+    // format: 'a4' (4 cards, 2×2) or 'a3' (8 cards, 2×4)
+    var cols = 2;
+    var rows = format === 'a3' ? 4 : 2;
+    var perPage = cols * rows;
+
+    // Sheet dimensions at 300 DPI
+    var sheetW, sheetH;
+    if (format === 'a3') {
+      sheetW = 3508; sheetH = 4961; // A3 portrait at 300 DPI
+    } else {
+      sheetW = 2480; sheetH = 3508; // A4 portrait at 300 DPI
+    }
+
+    var margin = 40;
+    var gap = 30;
+    var cellW = Math.floor((sheetW - margin * 2 - gap * (cols - 1)) / cols);
+    var cellH = Math.floor((sheetH - margin * 2 - gap * (rows - 1)) / rows);
+
+    // Aspect ratio of A6 card
+    var cardAspect = W / H;
+    var fitW, fitH;
+    if (cellW / cellH > cardAspect) {
+      fitH = cellH;
+      fitW = Math.floor(fitH * cardAspect);
+    } else {
+      fitW = cellW;
+      fitH = Math.floor(fitW / cardAspect);
+    }
+
+    var pages = [];
+    var totalPages = Math.ceil(blobs.length / perPage);
+
+    var loadPromises = blobs.map(function(blob) {
+      return new Promise(function(ok) {
+        var url = URL.createObjectURL(blob);
+        var img = new Image();
+        img.onload = function() { ok({ img: img, url: url }); };
+        img.onerror = function() { ok({ img: null, url: url }); };
+        img.src = url;
+      });
+    });
+
+    return Promise.all(loadPromises).then(function(loaded) {
+      var sheetPromises = [];
+
+      for (var p = 0; p < totalPages; p++) {
+        var canvas = document.createElement('canvas');
+        canvas.width = sheetW;
+        canvas.height = sheetH;
+        var ctx = canvas.getContext('2d');
+
+        // White background
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, sheetW, sheetH);
+
+        // Thin border
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(10, 10, sheetW - 20, sheetH - 20);
+
+        for (var i = 0; i < perPage; i++) {
+          var idx = p * perPage + i;
+          if (idx >= loaded.length) break;
+          var item = loaded[idx];
+          if (!item.img) continue;
+
+          var col = i % cols;
+          var row = Math.floor(i / cols);
+          var x = margin + col * (cellW + gap) + Math.floor((cellW - fitW) / 2);
+          var y = margin + row * (cellH + gap) + Math.floor((cellH - fitH) / 2);
+
+          ctx.drawImage(item.img, x, y, fitW, fitH);
+
+          // Light border around each card
+          ctx.strokeStyle = '#CBD5E1';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, y, fitW, fitH);
+        }
+
+        sheetPromises.push(new Promise(function(ok) {
+          canvas.toBlob(function(blob) { ok(blob); }, 'image/png', 1.0);
+        }));
+      }
+
+      // Clean up blob URLs
+      for (var j = 0; j < loaded.length; j++) URL.revokeObjectURL(loaded[j].url);
+
+      return Promise.all(sheetPromises);
+    });
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════
    *  PUBLIC API
    * ══════════════════════════════════════════════════════════════════════ */
   return {
     generateCard: generateCard,
+    generateSheet: generateSheet,
     downloadBlob: downloadBlob,
     safeName: safeName,
     W: W,

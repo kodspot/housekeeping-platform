@@ -224,15 +224,17 @@
   </div>
 </div>
 
-<!-- QR Modal -->
+<!-- QR Modal — Premium A6 Card Preview -->
 <div class="modal-overlay" id="qrModal">
-  <div class="modal" style="max-width:380px">
+  <div class="modal" style="max-width:480px">
     <h2 class="modal-title" id="qrModalTitle">QR Code</h2>
     <div class="qr-modal-inner">
-      <div id="qrSvg"></div>
-      <div class="qr-code-display" id="qrCodeText"></div>
+      <div id="qrCardPreview" style="width:100%;aspect-ratio:2480/3508;background:#f1f5f9;border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center">
+        <span style="color:var(--text-muted);font-size:.8rem">Generating card…</span>
+      </div>
+      <div class="qr-code-display" id="qrCodeText" style="margin-top:.5rem"></div>
       <div class="qr-hint">Share this code with supervisors for manual entry</div>
-      <div class="qr-actions">
+      <div class="qr-actions" style="flex-wrap:wrap">
         <button class="btn btn-primary btn-sm" onclick="downloadQR()">⬇ Download PNG</button>
         <button class="btn btn-outline btn-sm" onclick="copyCode()">📋 Copy Code</button>
         <button class="btn btn-outline btn-sm" onclick="App.closeModal('qrModal')">Close</button>
@@ -271,6 +273,7 @@
 </div>
 
 <script src="/js/modules.js?v=1"></script>
+<script src="/js/qr-card.js?v=2"></script>
 <script src="/js/app.js?v=16"></script>
 <script src="/js/custom-select.js"></script>
 <script>
@@ -645,25 +648,87 @@ $('schedForm').addEventListener('submit', async function(e) {
   App.closeModal('scheduleModal'); App.toast('Schedule saved', 'success'); loadTree();
 });
 
-// ── QR Modal ──
+// ── QR Modal — Premium A6 Card ──
 var currentQRName = '';
+var _currentQRBlob = null;
+var _currentQRBlobUrl = null;
+var _orgInfo = null;
+var _logoUrl = '';
+
+// Load org info once for card generation
+(async function loadOrgInfoOnce() {
+  var slug = App.getOrgSlug();
+  if (!slug) return;
+  try {
+    var res = await App.apiFetch('/org/' + slug);
+    if (res && res.ok) {
+      _orgInfo = await res.json();
+      if (_orgInfo.logoUrl) _logoUrl = App.imgUrl(_orgInfo.logoUrl);
+    }
+  } catch(e) {}
+})();
+
 async function showQR(id, name, qrCode) {
   currentQRName = name;
+  _currentQRBlob = null;
+  if (_currentQRBlobUrl) { URL.revokeObjectURL(_currentQRBlobUrl); _currentQRBlobUrl = null; }
   $('qrModalTitle').textContent = name;
-  $('qrSvg').innerHTML = '<div style="color:var(--text-muted);padding:2rem">Loading…</div>';
+  $('qrCardPreview').innerHTML = '<span style="color:var(--text-muted);font-size:.8rem">Generating card…</span>';
   $('qrCodeText').textContent = qrCode || '';
   App.openModal('qrModal');
-  var res = await App.apiFetch('/locations/' + id + '/qr-image');
-  if (res && res.ok) {
+
+  try {
+    var res = await App.apiFetch('/locations/' + id + '/qr-image');
+    if (!res || !res.ok) { $('qrCardPreview').innerHTML = '<span class="error-msg" style="display:block">Failed to load QR</span>'; return; }
     var svg = await res.text();
-    $('qrSvg').innerHTML = svg;
-    var svgEl = $('qrSvg').querySelector('svg');
-    if (svgEl) { svgEl.style.width = '220px'; svgEl.style.height = '220px'; }
-  } else { $('qrSvg').innerHTML = '<div class="error-msg" style="display:block">Failed to load QR</div>'; }
+
+    // Check if it's a nursing floor QR
+    var isNursing = false;
+    for (var k in _nodeMap) {
+      if (_nodeMap[k] && _nodeMap[k].id === id && _nodeMap[k].type === 'FLOOR') { isNursing = _orgModules.indexOf('nursing') !== -1; break; }
+    }
+
+    if (typeof HospitalQR !== 'undefined') {
+      var orgName = (_orgInfo && _orgInfo.name) || localStorage.getItem('orgName') || 'Organization';
+      var orgType = (_orgInfo && _orgInfo.type) || '';
+      var features = isNursing
+        ? ['Report hygiene issues', 'Request floor cleaning', 'Quick assistance call']
+        : ['Raise a cleaning request', 'Report a concern', 'Get quick assistance'];
+      var blob = await HospitalQR.generateCard({
+        theme: 'medicalBlue',
+        orgName: orgName,
+        orgType: orgType,
+        logoUrl: _logoUrl || '',
+        serviceTitle: isNursing ? 'Floor Hygiene' : 'Housekeeping',
+        locationName: name,
+        qrCode: qrCode,
+        qrSvg: svg,
+        features: features
+      });
+      if (blob) {
+        _currentQRBlob = blob;
+        _currentQRBlobUrl = URL.createObjectURL(blob);
+        $('qrCardPreview').innerHTML = '<img src="' + _currentQRBlobUrl + '" style="width:100%;height:100%;object-fit:contain">';
+        return;
+      }
+    }
+    // Fallback: show plain SVG if HospitalQR unavailable
+    $('qrCardPreview').innerHTML = '<div style="padding:1.5rem">' + svg + '</div>';
+    var svgEl = $('qrCardPreview').querySelector('svg');
+    if (svgEl) { svgEl.style.width = '220px'; svgEl.style.height = '220px'; svgEl.style.margin = '0 auto'; svgEl.style.display = 'block'; }
+  } catch(e) {
+    console.error('showQR error:', e);
+    $('qrCardPreview').innerHTML = '<span class="error-msg" style="display:block">Failed to generate card</span>';
+  }
 }
 
 function downloadQR() {
-  var svgEl = $('qrSvg').querySelector('svg');
+  if (_currentQRBlob && typeof HospitalQR !== 'undefined') {
+    HospitalQR.downloadBlob(_currentQRBlob, 'QR-' + HospitalQR.safeName(currentQRName) + '.png');
+    return;
+  }
+  // Fallback: plain QR download
+  var svgEl = $('qrCardPreview').querySelector('svg');
   if (!svgEl) return;
   var canvas = document.createElement('canvas');
   canvas.width = 512; canvas.height = 512;
