@@ -380,14 +380,14 @@
       <div class="form-group" id="orgLogoGroup" style="display:none">
         <label class="form-label">Organization Logo</label>
         <div style="display:flex;align-items:center;gap:1rem">
-          <div id="orgLogoPreview" style="width:64px;height:64px;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden;background:#f1f5f9;flex-shrink:0;cursor:pointer" onclick="$('orgLogoFile').click()" title="Click to upload logo">
+          <div id="orgLogoPreview" style="width:64px;height:64px;border-radius:12px;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden;background:#f1f5f9;flex-shrink:0;cursor:pointer" onclick="$('orgLogoFile').click()" title="Click to upload logo">
             <span style="color:#94a3b8;font-size:.7rem">No logo</span>
           </div>
           <div style="flex:1">
-            <input type="file" id="orgLogoFile" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none">
+            <input type="file" id="orgLogoFile" accept="image/*,.svg" style="display:none">
             <button type="button" class="btn btn-outline btn-sm" onclick="$('orgLogoFile').click()" style="margin-bottom:.35rem">📷 Upload Logo</button>
             <div id="orgLogoFileName" style="font-size:.72rem;color:var(--text-muted);margin-bottom:.2rem"></div>
-            <small style="color:#666">JPEG, PNG, WebP or GIF. Max 5 MB. Used on QR cards.</small>
+            <small style="color:#666">JPEG, PNG, WebP, GIF or SVG. Max 5 MB. Any shape supported.</small>
           </div>
         </div>
       </div>

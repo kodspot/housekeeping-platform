@@ -165,6 +165,7 @@
 
     // Click on option
     dropdown.addEventListener('click', function (e) {
+      e.stopPropagation();
       var item = e.target.closest('.cs-option');
       if (!item || item.classList.contains('cs-option-disabled')) return;
       var val = item.getAttribute('data-value');

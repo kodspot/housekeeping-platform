@@ -395,11 +395,11 @@ async function locationRoutes(fastify, opts) {
   }, async (request, reply) => {
     if (!request.isMultipart()) return reply.code(400).send({ error: 'Multipart form data required' });
 
-    const file = await request.file();
-    if (!file) return reply.code(400).send({ error: 'No file uploaded' });
+    const file = request.body.file;
+    if (!file || !file.mimetype) return reply.code(400).send({ error: 'No file uploaded' });
 
-    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!allowed.includes(file.mimetype)) return reply.code(400).send({ error: 'Only JPEG, PNG, WebP or GIF allowed' });
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml'];
+    if (!allowed.includes(file.mimetype)) return reply.code(400).send({ error: 'Only JPEG, PNG, WebP, GIF or SVG allowed' });
 
     const buffer = await file.toBuffer();
     if (buffer.length > 5 * 1024 * 1024) return reply.code(400).send({ error: 'File too large (5 MB max)' });
