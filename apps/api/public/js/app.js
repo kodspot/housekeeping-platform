@@ -8,7 +8,7 @@ window.App = (function () {
   const API = '/api';
 
   // ─── Valid Module Codes ───
-  var VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints'];
+  var VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints', 'nursing'];
 
   // ─── Org & Module Routing ───
   var NON_ORG_PREFIXES = ['superadmin-login', 'superadmin-dashboard', 's', 'api', 'scan'];
@@ -1171,3 +1171,10 @@ window.App = (function () {
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(function() {});
 }
+
+// Lock PWA to portrait orientation
+try {
+  if (screen.orientation && screen.orientation.lock) {
+    screen.orientation.lock('portrait').catch(function() {});
+  }
+} catch(e) {}

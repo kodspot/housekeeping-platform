@@ -413,16 +413,10 @@ function renderNodes(nodes, depth) {
               '<span class="pill pill-tickets' + ticketCls + '">' + stats.tickets + ' tickets</span>' +
             '</div>' +
             '<button class="act-btn act-edit" title="Edit" data-action="edit" data-id="' + n.id + '">' + ICO.edit + '</button>' +
+            (n.type === 'FLOOR' ? '<button class="act-btn act-qr" title="QR Code (Nursing)" data-action="qr" data-id="' + n.id + '" style="color:#7c3aed">' + ICO.qr + '</button>' : '') +
             (inactive
               ? '<button class="act-btn act-activate" title="Activate" data-action="activate" data-id="' + n.id + '">' + ICO.activate + '</button>'
               : '<button class="act-btn act-delete" title="Deactivate" data-action="delete" data-id="' + n.id + '">' + ICO.trash + '</button>') +
-          '</div>' +
-        '</div>';
-      if (n.children && n.children.length) {
-        html += '<div class="loc-group-children">' + renderNodes(n.children, depth + 1) + '</div>';
-      }
-      html += '</div>';
-    } else {
       var ri = ROOM_ICONS[n.type] || ROOM_ICONS.OTHER;
       var schedHtml = '';
       var shifts = getShifts(n);
