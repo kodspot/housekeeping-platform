@@ -808,29 +808,55 @@ async function attendanceRoutes(fastify, opts) {
     }
     doc.moveDown(0.8);
 
-    // Summary box
+    // Summary box — two-row layout: Calendar breakdown + Attendance stats
     doc.save();
     const boxY = doc.y;
-    doc.roundedRect(40, boxY, pageW, 50, 4).fillAndStroke('#f0fdf4', '#d1fae5');
-    doc.fillColor('#333333').fontSize(9).font('Helvetica-Bold');
-    const sY = boxY + 12;
-    const sumColW = pageW / 7;
-    const summaryItems = [
-      ['Business Days', String(pdfTotalBusinessDays)],
-      ['Present', String(totP)],
-      ['Absent', String(totA)],
-      ['Leave', String(totL)],
-      ['Half Day', String(totH)],
-      ['Unmarked', String(totU)],
-      ['Avg Attendance', avgPct + '%']
+    const boxH = 75;
+    doc.roundedRect(40, boxY, pageW, boxH, 4).fillAndStroke('#f0fdf4', '#d1fae5');
+
+    // Row 1: Calendar breakdown (Total → Sundays → Holidays → Business Days)
+    const row1Y = boxY + 8;
+    const calItems = [
+      ['Total Days', String(pdfBusinessDates.length + pdfSundays + pdfFullHolidays)],
+      ['Sundays', String(pdfSundays)],
+      ['Holidays', String(pdfFullHolidays)]
     ];
-    for (let i = 0; i < summaryItems.length; i++) {
-      const x = 40 + i * sumColW;
-      doc.fontSize(12).font('Helvetica-Bold').fillColor('#166534').text(summaryItems[i][1], x, sY, { width: sumColW, align: 'center' });
-      doc.fontSize(7).font('Helvetica').fillColor('#555555').text(summaryItems[i][0], x, sY + 16, { width: sumColW, align: 'center' });
+    if (pdfHalfHolidays > 0) calItems.push(['Half Holidays', String(pdfHalfHolidays)]);
+    calItems.push(['Business Days', String(pdfTotalBusinessDays)]);
+    const calColW = pageW / calItems.length;
+    for (let i = 0; i < calItems.length; i++) {
+      const x = 40 + i * calColW;
+      const isLast = i === calItems.length - 1;
+      doc.fontSize(11).font('Helvetica-Bold').fillColor(isLast ? '#166534' : '#555555');
+      doc.text(calItems[i][1], x, row1Y, { width: calColW, align: 'center' });
+      doc.fontSize(6.5).font('Helvetica').fillColor('#777777');
+      doc.text(calItems[i][0], x, row1Y + 14, { width: calColW, align: 'center' });
     }
+
+    // Divider line
+    doc.moveTo(50, boxY + 32).lineTo(40 + pageW - 10, boxY + 32).strokeColor('#d1fae5').lineWidth(0.5).stroke();
+
+    // Row 2: Attendance stats (Present → Absent → Leave → Half → Unmarked → Avg%)
+    const row2Y = boxY + 38;
+    const attItems = [
+      ['Present', String(totP), '#166534'],
+      ['Absent', String(totA), '#991b1b'],
+      ['Leave', String(totL), '#92400e'],
+      ['Half Day', String(totH), '#1e40af'],
+      ['Unmarked', String(totU), '#6b7280'],
+      ['Avg Attendance', avgPct + '%', avgPct >= 80 ? '#166534' : avgPct >= 50 ? '#92400e' : '#991b1b']
+    ];
+    const attColW = pageW / attItems.length;
+    for (let i = 0; i < attItems.length; i++) {
+      const x = 40 + i * attColW;
+      doc.fontSize(11).font('Helvetica-Bold').fillColor(attItems[i][2]);
+      doc.text(attItems[i][1], x, row2Y, { width: attColW, align: 'center' });
+      doc.fontSize(6.5).font('Helvetica').fillColor('#777777');
+      doc.text(attItems[i][0], x, row2Y + 14, { width: attColW, align: 'center' });
+    }
+
     doc.restore();
-    doc.y = boxY + 60;
+    doc.y = boxY + boxH + 10;
 
     // Worker summary table
     const cols = [
@@ -902,81 +928,124 @@ async function attendanceRoutes(fastify, opts) {
       doc.fontSize(10).font('Helvetica').fillColor('#999999').text('No attendance records found for this period.', { align: 'center' });
     }
 
-    // ── Page 2+: Date-wise Breakdown ──
+    // ── Page 2+: Date-wise Breakdown (paginated in chunks that fit) ──
     if (rows.length > 0 && allDates.length > 0) {
-      doc.addPage();
-      doc.fontSize(13).font('Helvetica-Bold').fillColor('#333333').text('Date-wise Breakdown', { align: 'center' });
-      doc.moveDown(0.3);
-      doc.fontSize(9).font('Helvetica').fillColor('#555555').text(infoLine, { align: 'center' });
-      doc.moveDown(0.6);
-
       const nameW = 100;
       const idW = 60;
       const fixedW = nameW + idW;
-      const dateColW = Math.min(38, Math.max(18, (pageW - fixedW) / allDates.length));
-      const gridW = fixedW + dateColW * allDates.length;
-      const fs = allDates.length > 20 ? 5.5 : allDates.length > 10 ? 6.5 : 7.5;
-      const rowH = allDates.length > 20 ? 14 : 16;
-
-      function drawDateHeader(startY) {
-        doc.save();
-        doc.rect(40, startY, gridW, 28).fill('#0d9488');
-        doc.fontSize(fs).font('Helvetica-Bold').fillColor('#ffffff');
-        doc.text('Worker', 42, startY + 10, { width: nameW - 4 });
-        doc.text('ID', 40 + nameW + 2, startY + 10, { width: idW - 4 });
-        for (let i = 0; i < allDates.length; i++) {
-          const x = 40 + fixedW + i * dateColW;
-          const dd = new Date(allDates[i] + 'T00:00:00Z');
-          const day = String(dd.getUTCDate());
-          const mon = dd.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }).substring(0, 3);
-          doc.fontSize(fs).text(day, x, startY + 4, { width: dateColW, align: 'center' });
-          doc.fontSize(fs - 1.5).text(mon, x, startY + 4 + fs + 1, { width: dateColW, align: 'center' });
-        }
-        doc.restore();
-        return startY + 28;
+      const minDateColW = 18;
+      const maxDateColW = 38;
+      // How many date columns fit on one page?
+      const maxDateCols = Math.floor((pageW - fixedW) / minDateColW);
+      // Split allDates into chunks
+      const dateChunks = [];
+      for (let ci = 0; ci < allDates.length; ci += maxDateCols) {
+        dateChunks.push(allDates.slice(ci, ci + maxDateCols));
       }
 
       const statusColors = { PRESENT: '#166534', ABSENT: '#991b1b', LEAVE: '#92400e', HALF_DAY: '#1e40af' };
       const statusLabels = { PRESENT: 'P', ABSENT: 'A', LEAVE: 'L', HALF_DAY: 'H' };
 
-      function drawDateRow(row, startY) {
-        const bg = '#ffffff';
-        doc.save();
-        doc.rect(40, startY, gridW, rowH).fill(bg);
-        doc.moveTo(40, startY + rowH).lineTo(40 + gridW, startY + rowH).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
-        doc.fontSize(fs).font('Helvetica').fillColor('#334155');
-        doc.text(row.worker.name, 42, startY + (rowH - fs) / 2, { width: nameW - 4, ellipsis: true });
-        doc.fontSize(fs - 0.5).fillColor('#94a3b8');
-        doc.text(row.worker.employeeId || '\u2014', 40 + nameW + 2, startY + (rowH - fs) / 2, { width: idW - 4 });
-        for (let i = 0; i < allDates.length; i++) {
-          const x = 40 + fixedW + i * dateColW;
-          const status = dateStatusMap[row.worker.id]?.[allDates[i]];
-          if (status) {
-            doc.fontSize(fs).font('Helvetica-Bold').fillColor(statusColors[status] || '#334155');
-            doc.text(statusLabels[status] || '?', x, startY + (rowH - fs) / 2, { width: dateColW, align: 'center' });
-          } else if (status === null) {
-            doc.fontSize(fs).font('Helvetica').fillColor('#94a3b8');
-            doc.text('\u2014', x, startY + (rowH - fs) / 2, { width: dateColW, align: 'center' });
+      for (let chunkIdx = 0; chunkIdx < dateChunks.length; chunkIdx++) {
+        const chunkDates = dateChunks[chunkIdx];
+        doc.addPage();
+
+        const dateColW = Math.min(maxDateColW, Math.max(minDateColW, (pageW - fixedW) / chunkDates.length));
+        const gridW = fixedW + dateColW * chunkDates.length;
+        const fs = chunkDates.length > 20 ? 5.5 : chunkDates.length > 10 ? 6.5 : 7.5;
+        const rowH = chunkDates.length > 20 ? 14 : 16;
+
+        doc.fontSize(13).font('Helvetica-Bold').fillColor('#333333').text('Date-wise Breakdown', { align: 'center' });
+        doc.moveDown(0.2);
+        doc.fontSize(9).font('Helvetica').fillColor('#555555').text(infoLine, { align: 'center' });
+        if (dateChunks.length > 1) {
+          doc.moveDown(0.15);
+          doc.fontSize(7).fillColor('#999999').text('Page ' + (chunkIdx + 1) + ' of ' + dateChunks.length + ' (dates ' + chunkDates[0].substring(8) + ' – ' + chunkDates[chunkDates.length - 1].substring(8) + ')', { align: 'center' });
+        }
+        doc.moveDown(0.4);
+
+        function drawDateHeader(startY) {
+          doc.save();
+          doc.rect(40, startY, gridW, 28).fill('#0d9488');
+          doc.fontSize(fs).font('Helvetica-Bold').fillColor('#ffffff');
+          doc.text('Worker', 42, startY + 10, { width: nameW - 4 });
+          doc.text('ID', 40 + nameW + 2, startY + 10, { width: idW - 4 });
+          for (let i = 0; i < chunkDates.length; i++) {
+            const x = 40 + fixedW + i * dateColW;
+            const dd = new Date(chunkDates[i] + 'T00:00:00Z');
+            const day = String(dd.getUTCDate());
+            const mon = dd.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }).substring(0, 3);
+            // Highlight Sundays and holidays
+            const isSun = dd.getUTCDay() === 0;
+            const isHol = pdfHolidayMap[chunkDates[i]];
+            if (isSun || isHol) {
+              doc.save();
+              doc.rect(x, startY, dateColW, 28).fill(isSun ? '#0f766e' : '#0e7490');
+              doc.fontSize(fs).font('Helvetica-Bold').fillColor('#fef3c7');
+              doc.text(day, x, startY + 4, { width: dateColW, align: 'center' });
+              doc.fontSize(fs - 1.5).text(isSun ? 'Sun' : mon, x, startY + 4 + fs + 1, { width: dateColW, align: 'center' });
+              doc.restore();
+            } else {
+              doc.fontSize(fs).text(day, x, startY + 4, { width: dateColW, align: 'center' });
+              doc.fontSize(fs - 1.5).text(mon, x, startY + 4 + fs + 1, { width: dateColW, align: 'center' });
+            }
           }
+          doc.restore();
+          return startY + 28;
         }
-        doc.restore();
-        return startY + rowH;
-      }
 
-      let gridY = drawDateHeader(doc.y);
-      for (let i = 0; i < rows.length; i++) {
-        if (gridY + rowH + 4 > doc.page.height - 60) {
-          doc.addPage();
-          gridY = drawDateHeader(40);
+        function drawDateRow(row, startY) {
+          doc.save();
+          doc.rect(40, startY, gridW, rowH).fill('#ffffff');
+          doc.moveTo(40, startY + rowH).lineTo(40 + gridW, startY + rowH).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
+          doc.fontSize(fs).font('Helvetica').fillColor('#334155');
+          doc.text(row.worker.name, 42, startY + (rowH - fs) / 2, { width: nameW - 4, ellipsis: true });
+          doc.fontSize(fs - 0.5).fillColor('#94a3b8');
+          doc.text(row.worker.employeeId || '\u2014', 40 + nameW + 2, startY + (rowH - fs) / 2, { width: idW - 4 });
+          for (let i = 0; i < chunkDates.length; i++) {
+            const x = 40 + fixedW + i * dateColW;
+            const dk = chunkDates[i];
+            const dd = new Date(dk + 'T00:00:00Z');
+            const isSun = dd.getUTCDay() === 0;
+            const isHol = pdfHolidayMap[dk] === 'full';
+            // Grey background for Sundays / holidays
+            if (isSun || isHol) {
+              doc.save();
+              doc.rect(x, startY, dateColW, rowH).fill('#f1f5f9');
+              doc.restore();
+            }
+            const status = dateStatusMap[row.worker.id]?.[dk];
+            if (status) {
+              doc.fontSize(fs).font('Helvetica-Bold').fillColor(statusColors[status] || '#334155');
+              doc.text(statusLabels[status] || '?', x, startY + (rowH - fs) / 2, { width: dateColW, align: 'center' });
+            } else if (status === null) {
+              doc.fontSize(fs).font('Helvetica').fillColor('#94a3b8');
+              doc.text('\u2014', x, startY + (rowH - fs) / 2, { width: dateColW, align: 'center' });
+            }
+          }
+          doc.restore();
+          return startY + rowH;
         }
-        gridY = drawDateRow(rows[i], gridY);
-      }
 
-      // Legend
-      gridY += 15;
-      if (gridY + 30 > doc.page.height - 60) { doc.addPage(); gridY = 50; }
-      doc.fontSize(7).font('Helvetica').fillColor('#555555');
-      doc.text('P = Present    A = Absent    L = Leave    H = Half Day    \u2014 = Rostered (Unmarked)    (blank) = Not Rostered', 40, gridY, { width: pageW });
+        let gridY = drawDateHeader(doc.y);
+        for (let i = 0; i < rows.length; i++) {
+          if (gridY + rowH + 4 > doc.page.height - 60) {
+            doc.addPage();
+            gridY = drawDateHeader(40);
+          }
+          gridY = drawDateRow(rows[i], gridY);
+        }
+
+        // Legend on last chunk page
+        if (chunkIdx === dateChunks.length - 1) {
+          gridY += 15;
+          if (gridY + 30 > doc.page.height - 60) { doc.addPage(); gridY = 50; }
+          doc.fontSize(7).font('Helvetica').fillColor('#555555');
+          doc.text('P = Present    A = Absent    L = Leave    H = Half Day    \u2014 = Rostered (Unmarked)    (blank) = Not Rostered', 40, gridY, { width: pageW });
+          gridY += 12;
+          doc.text('Highlighted columns = Sundays / Holidays (not counted as business days)', 40, gridY, { width: pageW });
+        }
+      }
     }
 
     // Footer on last page
