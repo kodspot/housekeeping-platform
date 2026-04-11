@@ -274,13 +274,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
           '<textarea class="form-textarea" id="descField" placeholder="Any additional details…" maxlength="500" rows="2"></textarea>' +
         '</div>' +
         '<div class="form-group">' +
-          '<label class="form-label">Photo <span class="opt">(optional)</span></label>' +
-          '<div class="photo-area">' +
-            '<label class="photo-label" for="photoInput">📷 Attach photo</label>' +
-            '<input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" capture="environment" style="display:none">' +
-            '<img id="photoPreview" class="photo-thumb">' +
-            '<span id="photoName" style="font-size:.7rem;color:var(--text-muted)"></span>' +
+          '<label class="form-label">Photos <span class="opt">(optional, max 5)</span></label>' +
+          '<div class="photo-area" id="photoArea">' +
+            '<label class="photo-label" for="photoInput">📷 Attach photos</label>' +
+            '<input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" capture="environment" multiple style="display:none">' +
           '</div>' +
+          '<div id="photoGrid" style="display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.4rem"></div>' +
         '</div>' +
       '</div>' +
 
@@ -321,20 +320,56 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       submitBtn.textContent = 'Submit Complaint';
     });
 
-    // Photo preview
+    // Photo preview — multi-image support (max 5)
     var photoInput = document.getElementById('photoInput');
-    var photoPreview = document.getElementById('photoPreview');
-    var photoName = document.getElementById('photoName');
+    var photoGrid = document.getElementById('photoGrid');
+    var photoArea = document.getElementById('photoArea');
+    var selectedFiles = []; // Track selected files
+
     photoInput.addEventListener('change', function() {
-      if (photoInput.files && photoInput.files[0]) {
-        var file = photoInput.files[0];
-        if (file.size > 5 * 1024 * 1024) { photoName.textContent = 'Too large (max 5MB)'; photoName.style.color = 'var(--danger)'; photoInput.value = ''; return; }
-        if (photoPreview.src) URL.revokeObjectURL(photoPreview.src);
-        photoPreview.src = URL.createObjectURL(file);
-        photoPreview.style.display = 'block';
-        photoName.textContent = file.name;
-        photoName.style.color = 'var(--text-muted)';
+      if (!photoInput.files || !photoInput.files.length) return;
+      var newFiles = Array.from(photoInput.files);
+      var skipped = 0;
+      // Validate each file
+      for (var i = 0; i < newFiles.length; i++) {
+        if (selectedFiles.length >= 5) { skipped += (newFiles.length - i); break; }
+        var file = newFiles[i];
+        if (file.size > 5 * 1024 * 1024) { skipped++; continue; }
+        selectedFiles.push(file);
       }
+      renderPhotoGrid();
+      photoInput.value = '';
+      if (skipped > 0) {
+        var errEl = document.getElementById('formError');
+        errEl.textContent = skipped + ' file(s) skipped (too large or max 5 reached).';
+        errEl.style.display = 'block';
+        setTimeout(function() { errEl.style.display = 'none'; }, 3000);
+      }
+    });
+
+    function renderPhotoGrid() {
+      // Hide the original "Attach photos" label once we have photos, show "+" in grid instead
+      photoArea.style.display = selectedFiles.length > 0 ? 'none' : '';
+
+      if (!selectedFiles.length) { photoGrid.innerHTML = ''; return; }
+
+      photoGrid.innerHTML = selectedFiles.map(function(file, idx) {
+        var url = URL.createObjectURL(file);
+        return '<div style="position:relative;width:52px;height:52px">' +
+          '<img src="' + url + '" style="width:52px;height:52px;border-radius:6px;object-fit:cover;border:1px solid var(--border)">' +
+          '<div data-rm-idx="' + idx + '" style="position:absolute;top:-4px;right:-4px;width:18px;height:18px;background:var(--danger);color:#fff;border-radius:50%;font-size:12px;line-height:18px;text-align:center;cursor:pointer">×</div>' +
+        '</div>';
+      }).join('') +
+      (selectedFiles.length < 5 ? '<label for="photoInput" style="width:52px;height:52px;border:1.5px dashed var(--border);border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:1.2rem;color:var(--text-light)">+</label>' : '') +
+      '<div style="width:100%;font-size:.68rem;color:var(--text-muted);margin-top:.15rem">' + selectedFiles.length + '/5 photos</div>';
+    }
+
+    photoGrid.addEventListener('click', function(e) {
+      var rmBtn = e.target.closest('[data-rm-idx]');
+      if (!rmBtn) return;
+      var idx = parseInt(rmBtn.dataset.rmIdx);
+      selectedFiles.splice(idx, 1);
+      renderPhotoGrid();
     });
 
     // Submit
@@ -357,7 +392,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         }
         if (name) form.append('guestName', name);
         if (phone) form.append('guestPhone', phone);
-        if (photoInput.files && photoInput.files[0]) form.append('image', photoInput.files[0]);
+        // Append all selected photos as 'images' array
+        for (var fi = 0; fi < selectedFiles.length; fi++) {
+          form.append('images', selectedFiles[fi]);
+        }
 
         var res = await fetch('/api/public/complaint', { method: 'POST', body: form });
         var result = await res.json();

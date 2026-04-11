@@ -181,7 +181,12 @@ body{background:var(--bg);min-height:100dvh}
       '<div class="rv-card">' +
         '<h3>🤔 Was this resolved to your satisfaction?</h3>' +
         '<div class="rv-note-box" id="noteBox">' +
-          '<textarea id="reviewNote" placeholder="Optional: Tell us more..." maxlength="500"></textarea>' +
+          '<textarea id="reviewNote" placeholder="Tell us what\'s still wrong..." maxlength="500"></textarea>' +
+          '<div style="margin-top:.5rem">' +
+            '<label style="display:inline-flex;align-items:center;gap:.35rem;padding:.4rem .65rem;border:1.5px dashed var(--border);border-radius:var(--radius);cursor:pointer;font-size:.78rem;color:var(--text-muted)" for="rejectImgInput">📷 Attach photo of issue</label>' +
+            '<input type="file" id="rejectImgInput" accept="image/jpeg,image/png,image/webp" capture="environment" style="display:none">' +
+            '<div id="rejectImgPreview" style="margin-top:.35rem"></div>' +
+          '</div>' +
         '</div>' +
         '<div class="rv-actions">' +
           '<button class="btn-confirm" id="btnConfirm" onclick="submitReview(\'CONFIRM\')">✅ Yes, Looks Good</button>' +
@@ -219,6 +224,21 @@ body{background:var(--bg);min-height:100dvh}
       box.classList.add('show');
       document.getElementById('reviewNote').focus();
     }
+
+    // Wire up rejection image preview
+    var rejectImgInput = document.getElementById('rejectImgInput');
+    var rejectImgPreview = document.getElementById('rejectImgPreview');
+    if (rejectImgInput && !rejectImgInput._wired) {
+      rejectImgInput._wired = true;
+      rejectImgInput.addEventListener('change', function() {
+        if (rejectImgInput.files && rejectImgInput.files[0]) {
+          var file = rejectImgInput.files[0];
+          if (file.size > 5 * 1024 * 1024) { rejectImgPreview.innerHTML = '<span style="color:var(--danger);font-size:.72rem">Too large (max 5MB)</span>'; rejectImgInput.value = ''; return; }
+          rejectImgPreview.innerHTML = '<img src="' + URL.createObjectURL(file) + '" style="width:64px;height:64px;border-radius:6px;object-fit:cover;border:1px solid var(--border)">';
+        }
+      });
+    }
+
     // Switch reject button to actual submit
     var btn = document.getElementById('btnReject');
     if (btn) {
@@ -232,19 +252,29 @@ body{background:var(--bg);min-height:100dvh}
     var btnReject = document.getElementById('btnReject');
     var noteEl = document.getElementById('reviewNote');
     var note = noteEl ? noteEl.value.trim() : '';
+    var rejectImgInput = document.getElementById('rejectImgInput');
 
     // Disable buttons
     if (btnConfirm) { btnConfirm.disabled = true; btnConfirm.style.opacity = '.5'; }
     if (btnReject) { btnReject.disabled = true; btnReject.style.opacity = '.5'; }
 
-    var body = { action: action };
-    if (note) body.note = note;
+    // Use FormData for rejection (supports image upload), JSON for confirm
+    var useMultipart = action === 'REJECT' && rejectImgInput && rejectImgInput.files && rejectImgInput.files[0];
 
-    fetch('/api/public/review/' + encodeURIComponent(token), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    })
+    var fetchOpts;
+    if (useMultipart) {
+      var formData = new FormData();
+      formData.append('action', action);
+      if (note) formData.append('note', note);
+      formData.append('reviewImage', rejectImgInput.files[0]);
+      fetchOpts = { method: 'POST', body: formData };
+    } else {
+      var body = { action: action };
+      if (note) body.note = note;
+      fetchOpts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    }
+
+    fetch('/api/public/review/' + encodeURIComponent(token), fetchOpts)
     .then(function(r) {
       if (!r.ok) return r.json().then(function(d) { throw new Error(d.error || 'Failed'); });
       return r.json();
@@ -259,12 +289,17 @@ body{background:var(--bg);min-height:100dvh}
             '<div class="rv-result-sub">' + esc(result.message) + '</div>' +
           '</div>';
       } else {
+        var escalatedHtml = result.escalated
+          ? '<div style="margin-top:.75rem;padding:.5rem .75rem;background:#fef3c7;border:1px solid #f59e0b;border-radius:var(--radius);font-size:.78rem;color:#92400e">⚠️ This issue has been escalated to urgent priority due to multiple rejections.</div>'
+          : '';
         root.innerHTML =
           '<div class="rv-header"><div class="rv-logo">🏥 Kodspot</div></div>' +
           '<div class="rv-result">' +
-            '<div class="rv-result-icon info"><svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>' +
-            '<div class="rv-result-title">Feedback Received</div>' +
-            '<div class="rv-result-sub">' + esc(result.message) + '</div>' +
+            '<div class="rv-result-icon info"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></div>' +
+            '<div class="rv-result-title">Issue Re-Opened</div>' +
+            '<div class="rv-result-sub">Your complaint has been re-opened and our team will address it again. You will receive a new review link once the issue is re-resolved.</div>' +
+            escalatedHtml +
+            '<div style="margin-top:1rem;font-size:.75rem;color:var(--text-light)">You can close this page. We\'ll send you a new review link when ready.</div>' +
           '</div>';
       }
     })

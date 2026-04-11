@@ -23,9 +23,10 @@ function setLogger(l) {
 }
 
 async function uploadToR2(buffer, mimetype, orgId) {
-  // Compress and convert to WebP for optimal delivery
+  // Auto-apply EXIF orientation, compress and convert to WebP for optimal delivery
   try {
     buffer = await sharp(buffer)
+      .rotate() // Auto-rotate based on EXIF orientation data (fixes portrait photos)
       .resize(800, 800, { fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 80 })
       .toBuffer();

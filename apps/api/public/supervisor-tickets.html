@@ -286,8 +286,11 @@ function renderList() {
     if (activeTab === 'done') return t.status === 'RESOLVED' || t.status === 'CLOSED';
     return t.status === activeTab;
   });
-  // Sort: urgent/high first, then newest first
+  // Sort: status (OPEN first) → priority (urgent first) → newest first
   filtered.sort(function(a, b) {
+    var st = { OPEN: 0, IN_PROGRESS: 1, RESOLVED: 2, CLOSED: 3 };
+    var sa = st[a.status] != null ? st[a.status] : 9, sb = st[b.status] != null ? st[b.status] : 9;
+    if (sa !== sb) return sa - sb;
     var pr = { URGENT: 0, HIGH: 1, NORMAL: 2, LOW: 3 };
     var pa = pr[a.priority] || 2, pb = pr[b.priority] || 2;
     if (pa !== pb) return pa - pb;
@@ -312,7 +315,9 @@ function renderList() {
     var src = t.source === 'PUBLIC' ? '<span class="tk-source">QR</span>' : '';
     var timeAgo = getTimeAgo(t.createdAt);
     var locName = t.location ? t.location.name : '—';
-    var imgThumb = t.imageUrl ? '<div class="tk-img-row"><img class="tk-img-thumb" src="' + esc(App.imgUrl(t.imageUrl)) + '" loading="lazy"></div>' : '';
+    var firstImg = (t.imageUrls && t.imageUrls.length) ? t.imageUrls[0] : t.imageUrl;
+    var imgCount = (t.imageUrls && t.imageUrls.length) ? t.imageUrls.length : (t.imageUrl ? 1 : 0);
+    var imgThumb = firstImg ? '<div class="tk-img-row"><img class="tk-img-thumb" src="' + esc(App.imgUrl(firstImg)) + '" loading="lazy">' + (imgCount > 1 ? '<span style="font-size:.68rem;color:var(--text-muted);margin-left:.25rem">+' + (imgCount-1) + '</span>' : '') + '</div>' : '';
     return '<div class="tk-card' + cardCls + '" onclick="showDetail(\'' + t.id + '\')">' +
       '<div class="tk-header"><div class="tk-title">' + esc(t.title) + src + '</div>' +
       '<span class="tk-priority ' + priCls + '">' + t.priority + '</span></div>' +
@@ -380,8 +385,16 @@ async function showDetail(id) {
 
   html += '</div>';
 
-  if (t.imageUrl) {
-    html += '<img class="tk-detail-img" src="' + esc(App.imgUrl(t.imageUrl)) + '" onclick="openLightbox(this.src)" loading="lazy" alt="Complaint photo">';
+  // Complaint photos (multi-image support)
+  var complaintImages = t.imageUrls && t.imageUrls.length ? t.imageUrls : (t.imageUrl ? [t.imageUrl] : []);
+  if (complaintImages.length) {
+    html += '<div style="padding:0 1.15rem;margin:.5rem 0">';
+    html += '<div style="font-size:.72rem;font-weight:600;color:var(--text-muted);margin-bottom:.35rem">Complaint Photos</div>';
+    html += '<div style="display:flex;gap:.35rem;flex-wrap:wrap">';
+    complaintImages.forEach(function(url) {
+      html += '<img style="width:72px;height:72px;border-radius:6px;object-fit:cover;border:1px solid var(--border);cursor:pointer" src="' + esc(App.imgUrl(url)) + '" onclick="openLightbox(this.src)" loading="lazy" alt="Complaint photo">';
+    });
+    html += '</div></div>';
   }
 
   if (t.resolvedImageUrl || t.resolvedNote) {
@@ -399,6 +412,8 @@ async function showDetail(id) {
       var rvLabel = t.reviewStatus === 'CONFIRMED' ? '✅ Guest Confirmed' : t.reviewStatus === 'REJECTED' ? '❌ Guest Rejected' : '⏳ Awaiting Guest Review';
       html += '<div style="margin-top:.5rem"><span class="badge ' + rvCls + '" style="font-size:.72rem">' + rvLabel + '</span></div>';
       if (t.reviewNote) html += '<p style="font-size:.72rem;margin-top:.25rem;color:var(--text-muted)"><b>Guest note:</b> ' + esc(t.reviewNote) + '</p>';
+      if (t.reviewImageUrl) html += '<div style="margin-top:.35rem"><div style="font-size:.68rem;color:var(--text-muted);margin-bottom:.2rem">Guest photo:</div><img style="width:80px;height:80px;border-radius:6px;object-fit:cover;border:1px solid var(--border);cursor:pointer" src="' + esc(App.imgUrl(t.reviewImageUrl)) + '" onclick="openLightbox(this.src)" loading="lazy"></div>';
+      if (t.rejectionCount > 1) html += '<p style="font-size:.72rem;margin-top:.25rem;color:var(--danger);font-weight:600">⚠️ Rejected ' + t.rejectionCount + ' times — escalated</p>';
       if (t.reviewUrl) {
         html += '<p style="font-size:.68rem;margin-top:.3rem"><a href="' + esc(t.reviewUrl) + '" target="_blank" style="color:var(--primary)">🔗 Copy review link</a></p>';
       }

@@ -63,7 +63,7 @@ async function publicRoutes(fastify, opts) {
     }
   }, async (request, reply) => {
     let data, imageUrl = null;
-    let _pendingImageBuffer = null, _pendingImageMime = null;
+    let _pendingImages = []; // Array of { buffer, mimetype }
 
     if (request.isMultipart()) {
       const fieldValue = (f) => {
@@ -80,24 +80,29 @@ async function publicRoutes(fastify, opts) {
         guestPhone: fieldValue(request.body.guestPhone)?.trim() || null
       };
 
-      const imageFile = request.body.image;
-      if (imageFile && imageFile.mimetype) {
-        const file = Array.isArray(imageFile) ? imageFile[0] : imageFile;
+      // Support multiple images: field name "images" (array) or legacy "image" (single)
+      let imageFiles = request.body.images || request.body.image;
+      if (imageFiles) {
+        if (!Array.isArray(imageFiles)) imageFiles = [imageFiles];
+        // Limit to 5 images
+        if (imageFiles.length > 5) {
+          return reply.code(400).send({ error: 'Maximum 5 images allowed.' });
+        }
         const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
-        if (!allowedTypes.includes(file.mimetype)) {
-          return reply.code(400).send({ error: 'Invalid image type. Use JPEG, PNG or WebP.' });
+        for (const file of imageFiles) {
+          if (!file || !file.mimetype) continue;
+          if (!allowedTypes.includes(file.mimetype)) {
+            return reply.code(400).send({ error: 'Invalid image type. Use JPEG, PNG or WebP.' });
+          }
+          const buffer = await file.toBuffer();
+          if (buffer.length > 5 * 1024 * 1024) {
+            return reply.code(400).send({ error: 'Each image must be under 5MB.' });
+          }
+          if (!validateImageBuffer(buffer, file.mimetype)) {
+            return reply.code(400).send({ error: 'Invalid image file' });
+          }
+          _pendingImages.push({ buffer, mimetype: file.mimetype });
         }
-        const buffer = await file.toBuffer();
-        if (buffer.length > 5 * 1024 * 1024) {
-          return reply.code(400).send({ error: 'Image too large. Max 5MB.' });
-        }
-        if (!validateImageBuffer(buffer, file.mimetype)) {
-          return reply.code(400).send({ error: 'Invalid image file' });
-        }
-        // Store buffer for upload after we get orgId from location
-        _pendingImageBuffer = buffer;
-        _pendingImageMime = file.mimetype;
-        imageUrl = '__pending__';
       }
     } else {
       const schema = z.object({
@@ -138,10 +143,14 @@ async function publicRoutes(fastify, opts) {
       return reply.code(410).send({ error: 'This facility is currently not accepting complaints' });
     }
 
-    // Handle image upload with proper orgId
-    if (imageUrl === '__pending__' && _pendingImageBuffer) {
-      imageUrl = await uploadToR2(_pendingImageBuffer, _pendingImageMime, location.orgId);
+    // Handle image uploads with proper orgId
+    let imageUrls = [];
+    if (_pendingImages.length > 0) {
+      const uploadPromises = _pendingImages.map(img => uploadToR2(img.buffer, img.mimetype, location.orgId));
+      imageUrls = await Promise.all(uploadPromises);
     }
+    // Set legacy imageUrl to first image for backward compat
+    imageUrl = imageUrls.length > 0 ? imageUrls[0] : null;
 
     // Map issue type to a readable title
     const ISSUE_LABELS = {
@@ -163,7 +172,8 @@ async function publicRoutes(fastify, opts) {
         locationId: data.locationId,
         title,
         description: data.description || null,
-        imageUrl: imageUrl && imageUrl !== '__pending__' ? imageUrl : null,
+        imageUrl: imageUrl,
+        imageUrls: imageUrls.filter(Boolean),
         priority: 'NORMAL',
         source: 'PUBLIC',
         guestName: data.guestName || null,
@@ -415,6 +425,7 @@ async function publicRoutes(fastify, opts) {
   });
 
   // ── Public: Submit review (confirm/reject resolution) ──
+  // Supports multipart for image upload on rejection
   fastify.post('/public/review/:token', {
     config: {
       rateLimit: {
@@ -429,15 +440,45 @@ async function publicRoutes(fastify, opts) {
       return reply.code(404).send({ error: 'Invalid review link' });
     }
 
-    const schema = z.object({
-      action: z.enum(['CONFIRM', 'REJECT']),
-      note: z.string().max(500).optional()
-    });
+    let action, note, reviewImageBuffer = null, reviewImageMime = null;
 
-    let data;
-    try {
-      data = schema.parse(request.body);
-    } catch {
+    if (request.isMultipart()) {
+      const fieldValue = (f) => {
+        if (f == null) return undefined;
+        if (typeof f === 'object' && 'value' in f) return f.value;
+        return f;
+      };
+      action = fieldValue(request.body.action);
+      note = fieldValue(request.body.note)?.trim() || null;
+
+      // Handle optional rejection image
+      const imageFile = request.body.reviewImage;
+      if (imageFile && imageFile.mimetype) {
+        const file = Array.isArray(imageFile) ? imageFile[0] : imageFile;
+        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+        if (allowedTypes.includes(file.mimetype)) {
+          const buffer = await file.toBuffer();
+          if (buffer.length <= 5 * 1024 * 1024 && validateImageBuffer(buffer, file.mimetype)) {
+            reviewImageBuffer = buffer;
+            reviewImageMime = file.mimetype;
+          }
+        }
+      }
+    } else {
+      try {
+        const schema = z.object({
+          action: z.enum(['CONFIRM', 'REJECT']),
+          note: z.string().max(500).optional()
+        });
+        const parsed = schema.parse(request.body);
+        action = parsed.action;
+        note = parsed.note?.trim() || null;
+      } catch {
+        return reply.code(400).send({ error: 'Invalid request. action must be CONFIRM or REJECT.' });
+      }
+    }
+
+    if (!action || !['CONFIRM', 'REJECT'].includes(action)) {
       return reply.code(400).send({ error: 'Invalid request. action must be CONFIRM or REJECT.' });
     }
 
@@ -448,9 +489,11 @@ async function publicRoutes(fastify, opts) {
         orgId: true,
         title: true,
         status: true,
+        priority: true,
         reviewStatus: true,
         reviewExpiresAt: true,
         assignedToId: true,
+        rejectionCount: true,
         location: { select: { name: true } }
       }
     });
@@ -475,12 +518,12 @@ async function publicRoutes(fastify, opts) {
 
     const now = new Date();
 
-    if (data.action === 'CONFIRM') {
+    if (action === 'CONFIRM') {
       await prisma.ticket.update({
         where: { reviewToken: token },
         data: {
           reviewStatus: 'CONFIRMED',
-          reviewNote: data.note?.trim() || null,
+          reviewNote: note,
           reviewedAt: now,
           status: 'CLOSED'
         }
@@ -500,15 +543,32 @@ async function publicRoutes(fastify, opts) {
       return { success: true, message: 'Thank you for confirming the resolution!' };
     }
 
-    // REJECT: reopen ticket, clear assignee so it goes back to pool
+    // ── REJECT: reopen ticket with escalation logic ──
+    const newRejectionCount = (ticket.rejectionCount || 0) + 1;
+
+    // Upload rejection image if provided
+    let reviewImageUrl = null;
+    if (reviewImageBuffer) {
+      reviewImageUrl = await uploadToR2(reviewImageBuffer, reviewImageMime, ticket.orgId);
+    }
+
+    // Escalate priority to URGENT after 2+ rejections
+    const escalatedPriority = newRejectionCount >= 2 ? 'URGENT' : ticket.priority;
+
     await prisma.ticket.update({
       where: { reviewToken: token },
       data: {
         reviewStatus: 'REJECTED',
-        reviewNote: data.note?.trim() || null,
+        reviewNote: note,
         reviewedAt: now,
+        reviewImageUrl: reviewImageUrl,
         status: 'OPEN',
-        assignedToId: null
+        assignedToId: null,
+        rejectionCount: newRejectionCount,
+        priority: escalatedPriority,
+        // Clear review token — a new one will be generated on next resolve
+        reviewToken: null,
+        reviewExpiresAt: null
       }
     });
 
@@ -519,14 +579,31 @@ async function publicRoutes(fastify, opts) {
         action: 'ticket_review_rejected',
         entityType: 'Ticket',
         entityId: ticket.id,
-        newValue: { reviewStatus: 'REJECTED', reviewNote: data.note || null }
+        newValue: {
+          reviewStatus: 'REJECTED',
+          reviewNote: note,
+          rejectionCount: newRejectionCount,
+          escalated: newRejectionCount >= 2,
+          hasImage: !!reviewImageUrl
+        }
       }
     });
 
-    // Notify admins about rejection
+    // Notify admins about rejection (with escalation info)
+    const escalationNote = newRejectionCount >= 2
+      ? ` ⚠️ ESCALATED (rejected ${newRejectionCount} times)`
+      : '';
     notifyAdmins(ticket.orgId, {
       type: 'ticket_review_rejected',
-      title: 'Resolution rejected by guest',
+      title: 'Resolution rejected by guest' + escalationNote,
+      body: ticket.title + (ticket.location ? ' — ' + ticket.location.name : ''),
+      entityId: ticket.id
+    }).catch(() => {});
+
+    // Notify supervisors about the rejection
+    notifySupervisors(ticket.orgId, {
+      type: 'ticket_review_rejected',
+      title: 'Guest rejected resolution' + escalationNote,
       body: ticket.title + (ticket.location ? ' — ' + ticket.location.name : ''),
       entityId: ticket.id
     }).catch(() => {});
@@ -537,13 +614,18 @@ async function publicRoutes(fastify, opts) {
         orgId: ticket.orgId,
         userId: ticket.assignedToId,
         type: 'ticket_review_rejected',
-        title: 'Guest rejected your resolution',
+        title: 'Guest rejected your resolution' + (newRejectionCount >= 2 ? ' (ESCALATED)' : ''),
         body: ticket.title + (ticket.location ? ' — ' + ticket.location.name : ''),
         entityId: ticket.id
       }).catch(() => {});
     }
 
-    return { success: true, message: 'Your feedback has been recorded. The issue will be re-opened for further attention.' };
+    return {
+      success: true,
+      message: 'Your feedback has been recorded. The issue has been re-opened and our team will address it again.',
+      rejectionCount: newRejectionCount,
+      escalated: newRejectionCount >= 2
+    };
   });
 }
 

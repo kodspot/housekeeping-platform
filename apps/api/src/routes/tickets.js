@@ -178,7 +178,7 @@ async function ticketRoutes(fastify, opts) {
     const [tickets, total] = await Promise.all([
       prisma.ticket.findMany({
         where,
-        orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ status: 'asc' }, { priority: 'desc' }, { createdAt: 'desc' }],
         take,
         skip,
         include: TICKET_INCLUDE
@@ -483,11 +483,13 @@ async function ticketRoutes(fastify, opts) {
       updateData.resolvedWorkers = { connect: workerIdList.map(id => ({ id })) };
     }
 
-    // Generate review token for PUBLIC tickets
+    // Generate review token for PUBLIC tickets (including re-resolves after rejection)
     if (ticket.source === 'PUBLIC') {
       updateData.reviewToken = crypto.randomBytes(32).toString('hex');
       updateData.reviewExpiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 min
       updateData.reviewStatus = 'PENDING';
+      updateData.reviewNote = null; // Clear previous review note
+      updateData.reviewImageUrl = null; // Clear previous rejection image
     }
 
     const updated = await prisma.ticket.update({

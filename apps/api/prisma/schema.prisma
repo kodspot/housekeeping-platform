@@ -244,7 +244,8 @@ model Ticket {
 
   title       String
   description String?
-  imageUrl    String?
+  imageUrl    String? // Legacy single image (kept for backward compat)
+  imageUrls   String[] @default([]) // Multiple complaint photos (up to 5)
   priority    TicketPriority @default(NORMAL)
   status      TicketStatus   @default(OPEN)
   source      String         @default("INTERNAL") // INTERNAL or PUBLIC
@@ -263,6 +264,8 @@ model Ticket {
   reviewStatus    String? // PENDING, CONFIRMED, REJECTED
   reviewNote      String? // Guest comment when confirming/rejecting
   reviewedAt      DateTime?
+  rejectionCount  Int       @default(0) // Track how many times guest rejected resolution
+  reviewImageUrl  String?   // Guest image uploaded during rejection (shows what's wrong)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
