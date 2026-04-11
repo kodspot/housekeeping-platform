@@ -454,49 +454,6 @@ async function cleaningRoutes(fastify, opts) {
     }));
   });
 
-  // ── Shift Config: Update org shift timings (Admin only) ──
-  fastify.put('/shift-config', {
-    preHandler: [requireRole('ADMIN')]
-  }, async (request, reply) => {
-    const orgId = request.user.orgId;
-    const schema = z.array(z.object({
-      shift: z.enum(['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL']),
-      startHour: z.number().int().min(0).max(23),
-      startMin: z.number().int().min(0).max(59).default(0),
-      endHour: z.number().int().min(0).max(23),
-      endMin: z.number().int().min(0).max(59).default(0)
-    }));
-
-    const configs = schema.parse(request.body);
-
-    // Upsert each shift config
-    const results = [];
-    for (const c of configs) {
-      const result = await prisma.shiftConfig.upsert({
-        where: { orgId_shift: { orgId, shift: c.shift } },
-        update: { startHour: c.startHour, startMin: c.startMin, endHour: c.endHour, endMin: c.endMin },
-        create: { orgId, shift: c.shift, startHour: c.startHour, startMin: c.startMin, endHour: c.endHour, endMin: c.endMin }
-      });
-      results.push(result);
-    }
-
-    // Invalidate cache
-    delete _shiftCache[orgId];
-
-    await prisma.auditLog.create({
-      data: {
-        orgId,
-        actorType: 'admin',
-        actorId: request.user.id,
-        action: 'shift_config_updated',
-        entityType: 'ShiftConfig',
-        newValue: configs
-      }
-    });
-
-    return results;
-  });
-
   // ── Org Cleaning Settings: Get ──
   fastify.get('/cleaning-settings', {
     preHandler: [requireRole('ADMIN')]
