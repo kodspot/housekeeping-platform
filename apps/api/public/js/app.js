@@ -358,7 +358,136 @@ window.App = (function () {
     if (scanNext) scanNext.href = orgPath('supervisor-scan');
 
     _buildUserMenu(user, 'supervisor');
+    _initDrawerNav(user);
     return true;
+  }
+
+  // ─── Mobile Drawer Navigation for Supervisor ───
+  function _initDrawerNav(user) {
+    // Only create drawer elements if not already present
+    if ($('svDrawer')) return;
+
+    var name = user.name || 'User';
+    var roleLabel = 'Supervisor';
+
+    // Determine current page for active state
+    var path = window.location.pathname;
+    var isScan = path.indexOf('supervisor-scan') !== -1;
+    var isTickets = path.indexOf('supervisor-tickets') !== -1;
+    var isAttendance = path.indexOf('supervisor-attendance') !== -1;
+    var isClean = path.indexOf('supervisor-clean') !== -1;
+
+    // Mark body class for scan page (controls FAB visibility)
+    if (isScan) document.body.classList.add('page-scan');
+
+    // Get saved theme preference
+    var savedTheme = localStorage.getItem('ks-theme') || 'dark';
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    var isDark = savedTheme === 'dark';
+
+    // Create hamburger button in topbar
+    var topLeft = document.querySelector('.topbar-left');
+    if (topLeft) {
+      var hamburger = document.createElement('button');
+      hamburger.className = 'sv-hamburger';
+      hamburger.id = 'svHamburger';
+      hamburger.setAttribute('aria-label', 'Menu');
+      hamburger.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>';
+      topLeft.insertBefore(hamburger, topLeft.firstChild);
+    }
+
+    // Create backdrop
+    var backdrop = document.createElement('div');
+    backdrop.className = 'sv-drawer-backdrop';
+    backdrop.id = 'svDrawerBackdrop';
+    document.body.appendChild(backdrop);
+
+    // Create drawer
+    var drawer = document.createElement('div');
+    drawer.className = 'sv-drawer';
+    drawer.id = 'svDrawer';
+    drawer.innerHTML =
+      '<div class="sv-drawer-header">' +
+        '<span class="sv-drawer-brand">🏥 Kodspot</span>' +
+        '<button class="sv-drawer-close" id="svDrawerClose" aria-label="Close menu">' +
+          '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
+        '</button>' +
+      '</div>' +
+      '<div class="sv-drawer-user">' +
+        '<div class="sv-drawer-user-name">' + esc(name) + '</div>' +
+        '<div class="sv-drawer-user-role">' + esc(roleLabel) + '</div>' +
+      '</div>' +
+      '<div class="sv-drawer-nav">' +
+        '<div class="sv-drawer-section">Navigation</div>' +
+        '<a href="' + orgPath('supervisor-scan') + '" class="sv-drawer-link' + (isScan ? ' active' : '') + '">' +
+          '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 012-2h2"/><path d="M17 3h2a2 2 0 012 2v2"/><path d="M21 17v2a2 2 0 01-2 2h-2"/><path d="M7 21H5a2 2 0 01-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>' +
+          'Scan QR</a>' +
+        '<a href="' + orgPath('supervisor-tickets') + '" class="sv-drawer-link' + (isTickets ? ' active' : '') + '">' +
+          '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg>' +
+          'Tickets</a>' +
+        '<a href="' + orgPath('supervisor-attendance') + '" class="sv-drawer-link' + (isAttendance ? ' active' : '') + '">' +
+          '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>' +
+          'Attendance</a>' +
+        (isClean ? '<a href="#" class="sv-drawer-link active"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3z"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>Submit Cleaning</a>' : '') +
+        '<div class="sv-drawer-divider"></div>' +
+        '<div class="sv-drawer-section">Settings</div>' +
+        '<div class="sv-theme-toggle">' +
+          '<span class="sv-theme-label">' +
+            '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>' +
+            'Dark Mode</span>' +
+          '<button class="sv-theme-switch' + (isDark ? ' active' : '') + '" id="svThemeSwitch"></button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="sv-drawer-footer">' +
+        '<button class="sv-drawer-logout" id="svDrawerLogout">' +
+          '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>' +
+          'Logout</button>' +
+      '</div>';
+    document.body.appendChild(drawer);
+
+    // Create Scan FAB (shown on non-scan pages on mobile)
+    if (!isScan) {
+      var fab = document.createElement('a');
+      fab.className = 'sv-scan-fab';
+      fab.href = orgPath('supervisor-scan');
+      fab.setAttribute('aria-label', 'Scan QR');
+      fab.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 012-2h2"/><path d="M17 3h2a2 2 0 012 2v2"/><path d="M21 17v2a2 2 0 01-2 2h-2"/><path d="M7 21H5a2 2 0 01-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>';
+      document.body.appendChild(fab);
+    }
+
+    // Event handlers
+    var openDrawer = function() { drawer.classList.add('open'); backdrop.classList.add('open'); };
+    var closeDrawer = function() { drawer.classList.remove('open'); backdrop.classList.remove('open'); };
+
+    if ($('svHamburger')) $('svHamburger').addEventListener('click', openDrawer);
+    $('svDrawerClose').addEventListener('click', closeDrawer);
+    backdrop.addEventListener('click', closeDrawer);
+
+    // Theme toggle
+    $('svThemeSwitch').addEventListener('click', function() {
+      var current = document.documentElement.getAttribute('data-theme');
+      var next = current === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('ks-theme', next);
+      this.classList.toggle('active', next === 'dark');
+      // Update meta theme color
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.content = next === 'dark' ? '#1e293b' : '#0F766E';
+    });
+
+    // Logout
+    $('svDrawerLogout').addEventListener('click', function() { logoutSup(); });
+
+    // Close drawer on Escape
+    document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeDrawer(); });
+
+    // Close drawer on swipe left
+    var startX = 0;
+    drawer.addEventListener('touchstart', function(e) { startX = e.touches[0].clientX; }, { passive: true });
+    drawer.addEventListener('touchend', function(e) {
+      var dx = e.changedTouches[0].clientX - startX;
+      if (dx < -60) closeDrawer();
+    }, { passive: true });
   }
 
   function _buildUserMenu(user, role) {
@@ -654,6 +783,59 @@ window.App = (function () {
     return '/api' + src + (src.includes('?') ? '&' : '?') + 'token=' + t;
   }
 
+  // ─── Shared Audio Context (unlocked on first gesture for mobile) ───
+  var _audioCtx = null;
+  var _audioUnlocked = false;
+
+  function _ensureAudioCtx() {
+    if (!_audioCtx) {
+      try { _audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) { return null; }
+    }
+    return _audioCtx;
+  }
+
+  function _unlockAudio() {
+    if (_audioUnlocked) return;
+    var ctx = _ensureAudioCtx();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(function(){});
+    }
+    _audioUnlocked = true;
+  }
+
+  // Unlock audio on first user gesture (required for mobile browsers)
+  ['click', 'touchstart', 'keydown'].forEach(function(evt) {
+    document.addEventListener(evt, _unlockAudio, { once: false, passive: true, capture: true });
+  });
+
+  function playNotifChime() {
+    try {
+      var ctx = _ensureAudioCtx();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') ctx.resume();
+      var gain = ctx.createGain();
+      gain.connect(ctx.destination);
+      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
+      var osc1 = ctx.createOscillator();
+      osc1.type = 'sine';
+      osc1.frequency.value = 523;
+      osc1.connect(gain);
+      osc1.start(ctx.currentTime);
+      osc1.stop(ctx.currentTime + 0.2);
+      var gain2 = ctx.createGain();
+      gain2.connect(ctx.destination);
+      gain2.gain.setValueAtTime(0.12, ctx.currentTime + 0.2);
+      gain2.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
+      var osc2 = ctx.createOscillator();
+      osc2.type = 'sine';
+      osc2.frequency.value = 659;
+      osc2.connect(gain2);
+      osc2.start(ctx.currentTime + 0.2);
+      osc2.stop(ctx.currentTime + 0.45);
+    } catch(e) {}
+  }
+
   // ─── Notification Bell System ───
   var _notifInterval = null;
   var _notifFetcher = null; // apiFetch or supFetch
@@ -755,12 +937,29 @@ window.App = (function () {
       var prev = _notifUnread;
       _notifUnread = data.count || 0;
       _updateBadge(_notifUnread);
-      // Animate bell on new notification
+      // New notification detected — play chime + show toast + animate bell
       if (_notifUnread > prev && prev >= 0) {
         var bell = $('notifBell');
         if (bell) { bell.classList.add('notif-bell-ring'); setTimeout(function() { bell.classList.remove('notif-bell-ring'); }, 600); }
+        playNotifChime();
+        // Show toast with latest notification preview
+        _fetchLatestNotifForToast();
       }
     } catch (e) { /* silent */ }
+  }
+
+  async function _fetchLatestNotifForToast() {
+    try {
+      var res = await _notifFetcher('/notifications?limit=1&offset=0');
+      if (!res || !res.ok) return;
+      var data = await res.json();
+      var notifs = data.notifications || [];
+      if (notifs.length === 0) return;
+      var n = notifs[0];
+      if (n.isRead) return; // already seen
+      var icon = n.type === 'public_complaint' ? '🎫' : n.type === 'ticket_assigned' ? '📋' : n.type === 'ticket_resolved' ? '✅' : '🔔';
+      toast(icon + ' ' + (n.title || 'New notification'), 'info', 5000);
+    } catch(e) {}
   }
 
   function _updateBadge(count) {
@@ -851,11 +1050,11 @@ window.App = (function () {
           _notifFetcher('/notifications/' + nId + '/read', { method: 'PATCH' }).then(function() { _pollUnreadCount(); });
           el.classList.add('read');
         }
-        // Navigate to relevant page
+        // Navigate to relevant page with ticket ID
         if (entityId && (type === 'ticket_assigned' || type === 'ticket_resolved' || type === 'public_complaint')) {
           _notifPanelEl.classList.remove('open');
           var base = _notifPage === 'supervisor' ? orgPath('supervisor-tickets') : orgPath('admin-tickets');
-          window.location.href = base;
+          window.location.href = base + '?ticket=' + entityId;
         }
       });
       // Delete button
@@ -962,7 +1161,8 @@ window.App = (function () {
     showError: showError, hideError: hideError,
     openModal: openModal, closeModal: closeModal,
     enqueueRetry: enqueueRetry,
-    imgUrl: imgUrl
+    imgUrl: imgUrl,
+    playNotifChime: playNotifChime
   };
 })();
 

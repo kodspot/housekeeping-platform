@@ -2,7 +2,7 @@
 
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
-const { uploadToR2 } = require('../lib/r2');
+const { uploadToR2, getFromR2 } = require('../lib/r2');
 const { validateImageBuffer } = require('../errors');
 const { notifyAdmins, notifySupervisors, createNotification } = require('./notifications');
 const { emailAdmins, escHtml } = require('../lib/email');
@@ -281,6 +281,59 @@ async function publicRoutes(fastify, opts) {
     }
 
     return result;
+  });
+
+  // ── Public: Serve resolved proof image for review pages (no auth) ──
+  // Uses the review token as auth — only valid PENDING reviews can access the image
+  fastify.get('/public/review-image/:token', {
+    config: {
+      rateLimit: {
+        max: 30,
+        timeWindow: 60000,
+        keyGenerator: (req) => req.ip
+      }
+    }
+  }, async (request, reply) => {
+    const { token } = request.params;
+    if (!token || token.length !== 64) {
+      return reply.code(404).send({ error: 'Not found' });
+    }
+
+    const ticket = await prisma.ticket.findUnique({
+      where: { reviewToken: token },
+      select: { resolvedImageUrl: true, reviewExpiresAt: true }
+    });
+
+    if (!ticket || !ticket.resolvedImageUrl) {
+      return reply.code(404).send({ error: 'Image not found' });
+    }
+
+    // Allow access for active reviews (not yet expired + 1 hour grace)
+    if (ticket.reviewExpiresAt) {
+      const grace = new Date(ticket.reviewExpiresAt.getTime() + 60 * 60 * 1000);
+      if (new Date() > grace) {
+        return reply.code(410).send({ error: 'Review expired' });
+      }
+    }
+
+    // Extract R2 key from stored path: /images/uploads/orgId/file.webp
+    let key = ticket.resolvedImageUrl;
+    if (key.startsWith('/images/')) key = key.slice(8);
+    if (!key || !key.startsWith('uploads/')) {
+      return reply.code(404).send({ error: 'Image not found' });
+    }
+
+    try {
+      const response = await getFromR2(key);
+      reply.header('Content-Type', response.ContentType || 'image/webp');
+      reply.header('Cache-Control', 'private, no-store');
+      return reply.send(response.Body);
+    } catch (err) {
+      if (err.name === 'NoSuchKey' || err.$metadata?.httpStatusCode === 404) {
+        return reply.code(404).send({ error: 'Image not found' });
+      }
+      throw err;
+    }
   });
 
   // ── Public: Get review page data (no auth required) ──

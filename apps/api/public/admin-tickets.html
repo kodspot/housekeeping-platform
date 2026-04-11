@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Tickets — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=9">
+<link rel="stylesheet" href="/css/design-system.css?v=10">
 <style>
 /* ── Summary bar ── */
 .tk-summary{display:flex;gap:1rem;flex-wrap:wrap;padding:.6rem 0 .5rem;border-bottom:1px solid var(--border-light);margin-bottom:.75rem}
@@ -336,7 +336,7 @@
   <img class="lightbox-img" id="lightboxImg" onclick="event.stopPropagation()">
 </div>
 
-<script src="/js/app.js?v=10"></script>
+<script src="/js/app.js?v=11"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('tickets')) throw '';
@@ -649,7 +649,16 @@ document.addEventListener('keydown', function(e) { if (e.key === 'Escape') close
 // ── Init ──
 loadLocations();
 loadSupervisors();
-loadTickets(1);
+
+// Auto-open ticket from notification click (?ticket=ID)
+var _urlTicketId = new URLSearchParams(window.location.search).get('ticket');
+if (_urlTicketId) {
+  history.replaceState(null, '', window.location.pathname);
+  loadTickets(1);
+  viewDetail(_urlTicketId);
+} else {
+  loadTickets(1);
+}
 
 // ── Adaptive Polling & Alert Chime ──
 var _lastKnownId = null;
@@ -658,37 +667,12 @@ var _alertQueue = [];
 var _alertVisible = false;
 var _alertTimer = null;
 var _pollInterval = null;
-var _pollMs = 5000;
+var _pollMs = 10000;
 var _idleTimer = null;
 var _isIdle = false;
 
-// Web Audio chime: two gentle tones (C5 → E5)
-function playAlertChime() {
-  try {
-    var ctx = new (window.AudioContext || window.webkitAudioContext)();
-    var gain = ctx.createGain();
-    gain.connect(ctx.destination);
-    gain.gain.setValueAtTime(0.12, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
-    var osc1 = ctx.createOscillator();
-    osc1.type = 'sine';
-    osc1.frequency.value = 523;
-    osc1.connect(gain);
-    osc1.start(ctx.currentTime);
-    osc1.stop(ctx.currentTime + 0.2);
-    var gain2 = ctx.createGain();
-    gain2.connect(ctx.destination);
-    gain2.gain.setValueAtTime(0.12, ctx.currentTime + 0.2);
-    gain2.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
-    var osc2 = ctx.createOscillator();
-    osc2.type = 'sine';
-    osc2.frequency.value = 659;
-    osc2.connect(gain2);
-    osc2.start(ctx.currentTime + 0.2);
-    osc2.stop(ctx.currentTime + 0.45);
-    setTimeout(function() { ctx.close(); }, 1000);
-  } catch(e) {}
-}
+// Alert chime — uses shared AudioContext from app.js (unlocked on first gesture for mobile)
+function playAlertChime() { App.playNotifChime(); }
 
 // Lightweight poll: ~100 bytes
 var _inFlight = false;
@@ -729,18 +713,18 @@ function setPollSpeed(ms) {
 
 document.addEventListener('visibilitychange', function() {
   if (document.hidden) {
-    setPollSpeed(30000);
+    setPollSpeed(60000);
   } else {
-    setPollSpeed(_isIdle ? 10000 : 5000);
+    setPollSpeed(_isIdle ? 30000 : 10000);
     pollCheck();
   }
 });
 
 function resetIdleTimer() {
   _isIdle = false;
-  if (!document.hidden) setPollSpeed(5000);
+  if (!document.hidden) setPollSpeed(10000);
   clearTimeout(_idleTimer);
-  _idleTimer = setTimeout(function() { _isIdle = true; if (!document.hidden) setPollSpeed(10000); }, 120000);
+  _idleTimer = setTimeout(function() { _isIdle = true; if (!document.hidden) setPollSpeed(30000); }, 120000);
 }
 ['click', 'touchstart', 'scroll', 'keydown'].forEach(function(evt) {
   document.addEventListener(evt, resetIdleTimer, { passive: true });
@@ -759,8 +743,8 @@ resetIdleTimer();
   } catch(e) {}
   startPolling();
 })();
-// Full list refresh every 30s
-setInterval(function() { loadTickets(currentPage); }, 30000);
+// Full list refresh every 60s (poll-check handles real-time detection)
+setInterval(function() { loadTickets(currentPage); }, 60000);
 
 function showNextAlert() {
   if (!_alertQueue.length) { _alertVisible = false; return; }

@@ -3,13 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script>document.documentElement.setAttribute('data-theme',localStorage.getItem('ks-theme')||'dark')</script>
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>My Tickets — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=9">
+<link rel="stylesheet" href="/css/design-system.css?v=10">
 <style>
 .sv-shell{max-width:640px;margin:0 auto;padding:1rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -220,7 +221,7 @@
   <img class="lightbox-img" id="lightboxImg" onclick="event.stopPropagation()">
 </div>
 
-<script src="/js/app.js?v=10"></script>
+<script src="/js/app.js?v=11"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -562,7 +563,15 @@ function closeLightbox() {
 }
 document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeLightbox(); });
 
-loadTickets();
+// Auto-open ticket from notification click (?ticket=ID)
+var _urlTicketId = new URLSearchParams(window.location.search).get('ticket');
+if (_urlTicketId) {
+  // Clean URL without reload
+  history.replaceState(null, '', window.location.pathname);
+  showDetail(_urlTicketId);
+} else {
+  loadTickets();
+}
 
 // ── Adaptive Polling & Alert Chime ──
 var _lastKnownId = null;
@@ -570,38 +579,13 @@ var _alertQueue = [];
 var _alertVisible = false;
 var _alertTimer = null;
 var _pollInterval = null;
-var _pollMs = 5000; // 5s foreground default
+var _pollMs = 10000; // 10s foreground default
 var _idleTimer = null;
 var _isIdle = false;
 
 // Web Audio chime: two gentle tones (C5 → E5), professional notification sound
 function playAlertChime() {
-  try {
-    var ctx = new (window.AudioContext || window.webkitAudioContext)();
-    var gain = ctx.createGain();
-    gain.connect(ctx.destination);
-    gain.gain.setValueAtTime(0.12, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
-    // Tone 1: C5 (523 Hz)
-    var osc1 = ctx.createOscillator();
-    osc1.type = 'sine';
-    osc1.frequency.value = 523;
-    osc1.connect(gain);
-    osc1.start(ctx.currentTime);
-    osc1.stop(ctx.currentTime + 0.2);
-    // Tone 2: E5 (659 Hz)
-    var gain2 = ctx.createGain();
-    gain2.connect(ctx.destination);
-    gain2.gain.setValueAtTime(0.12, ctx.currentTime + 0.2);
-    gain2.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
-    var osc2 = ctx.createOscillator();
-    osc2.type = 'sine';
-    osc2.frequency.value = 659;
-    osc2.connect(gain2);
-    osc2.start(ctx.currentTime + 0.2);
-    osc2.stop(ctx.currentTime + 0.45);
-    setTimeout(function() { ctx.close(); }, 1000);
-  } catch(e) {}
+  App.playNotifChime();
 }
 
 // Lightweight poll: ~100 bytes response
@@ -658,9 +642,9 @@ function setPollSpeed(ms) {
 // Adaptive: faster when active, slower when idle or background
 document.addEventListener('visibilitychange', function() {
   if (document.hidden) {
-    setPollSpeed(30000); // 30s in background
+    setPollSpeed(60000); // 60s in background
   } else {
-    setPollSpeed(_isIdle ? 10000 : 5000);
+    setPollSpeed(_isIdle ? 30000 : 10000);
     // Immediate check on return to foreground
     pollCheck();
   }
@@ -669,17 +653,17 @@ document.addEventListener('visibilitychange', function() {
 // Idle detection: slow down after 2 minutes of no interaction
 function resetIdleTimer() {
   _isIdle = false;
-  if (!document.hidden) setPollSpeed(5000);
+  if (!document.hidden) setPollSpeed(10000);
   clearTimeout(_idleTimer);
-  _idleTimer = setTimeout(function() { _isIdle = true; if (!document.hidden) setPollSpeed(10000); }, 120000);
+  _idleTimer = setTimeout(function() { _isIdle = true; if (!document.hidden) setPollSpeed(30000); }, 120000);
 }
 ['click', 'touchstart', 'scroll', 'keydown'].forEach(function(evt) {
   document.addEventListener(evt, resetIdleTimer, { passive: true });
 });
 resetIdleTimer();
 
-// Also do a full list refresh every 30s when list is visible
-setInterval(function() { if ($('listView').style.display !== 'none') loadTickets(); }, 30000);
+// Full list refresh every 60s when list is visible (poll-check handles real-time detection)
+setInterval(function() { if ($('listView').style.display !== 'none') loadTickets(); }, 60000);
 
 function showNextAlert() {
   if (!_alertQueue.length) { _alertVisible = false; return; }
