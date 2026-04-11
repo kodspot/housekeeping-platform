@@ -8,22 +8,65 @@
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
-<title>Print QR Codes — Kodspot</title>
+<title>Premium QR Cards — Kodspot</title>
 <link rel="stylesheet" href="/css/design-system.css?v=15">
 <style>
-.qr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:1.5rem;padding:1rem 0}
-.qr-item{text-align:center;page-break-inside:avoid;break-inside:avoid;border:1px solid var(--border);border-radius:var(--radius);padding:1rem;background:var(--surface)}
-.qr-item svg,.qr-item img{width:160px;height:160px;margin:0 auto .5rem}
-.qr-label{font-size:.8rem;font-weight:600;color:var(--text)}
-.qr-type{font-size:.7rem;color:var(--text-muted)}
-.print-bar{position:sticky;top:56px;background:var(--bg);padding:.75rem 0;z-index:10;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);margin-bottom:1rem}
-@media print{
-  .topbar,.sa-banner,.print-bar{display:none!important}
-  body{background:#fff}
-  .qr-grid{grid-template-columns:repeat(3,1fr);gap:1rem}
-  .qr-item{border:1px solid #ccc;padding:.5rem}
-  .qr-item svg,.qr-item img{width:120px;height:120px}
+/* ── Config Bar ── */
+.config-bar{position:sticky;top:56px;background:var(--surface);padding:1rem 0;z-index:10;border-bottom:1px solid var(--border);margin-bottom:1.5rem}
+.config-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:1.25rem}
+.config-group{display:flex;flex-direction:column;gap:.35rem}
+.config-group label{font-size:.72rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em}
+.config-group input[type="text"]{padding:.4rem .65rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.82rem;width:200px;color:var(--text);background:var(--bg)}
+.config-group input[type="text"]:focus{border-color:var(--primary);outline:none}
+
+/* ── Theme Picker ── */
+.theme-picker{display:flex;gap:.5rem;align-items:center}
+.theme-swatch{width:32px;height:32px;border-radius:50%;cursor:pointer;border:3px solid transparent;transition:all .15s;position:relative}
+.theme-swatch:hover{transform:scale(1.12)}
+.theme-swatch.active{border-color:var(--text);box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--text)}
+.theme-swatch .swatch-label{position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);font-size:.55rem;white-space:nowrap;color:var(--text-muted);opacity:0;transition:opacity .15s;pointer-events:none}
+.theme-swatch:hover .swatch-label,.theme-swatch.active .swatch-label{opacity:1}
+
+/* ── Action Buttons ── */
+.config-actions{display:flex;gap:.5rem;align-items:center;margin-left:auto}
+
+/* ── Progress ── */
+.progress-wrap{margin-bottom:1rem;display:none}
+.progress-bar{height:6px;background:var(--border);border-radius:3px;overflow:hidden}
+.progress-fill{height:100%;background:var(--primary);border-radius:3px;transition:width .2s;width:0}
+.progress-text{font-size:.72rem;color:var(--text-muted);margin-top:.3rem}
+
+/* ── Card Grid ── */
+.card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1.5rem;padding:0 0 2rem}
+.card-item{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg,12px);overflow:hidden;transition:box-shadow .15s}
+.card-item:hover{box-shadow:0 4px 20px rgba(0,0,0,0.08)}
+.card-preview{width:100%;aspect-ratio:2480/3508;background:#f1f5f9;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.card-preview img{width:100%;height:100%;object-fit:contain}
+.card-preview .placeholder{color:var(--text-light);font-size:.75rem}
+.card-info{padding:.65rem .75rem}
+.card-name{font-size:.82rem;font-weight:600;color:var(--text);line-height:1.3}
+.card-meta{font-size:.68rem;color:var(--text-muted);margin-top:.15rem}
+.card-code{font-family:monospace;font-size:.7rem;color:var(--primary);font-weight:700;letter-spacing:.5px;margin-top:.2rem}
+.card-actions{padding:0 .75rem .65rem;display:flex;gap:.35rem}
+.card-actions .btn{font-size:.7rem;padding:.3rem .6rem;flex:1}
+
+/* ── Section Headers ── */
+.section-header{display:flex;align-items:center;gap:.5rem;margin:1.5rem 0 1rem;padding:.5rem 0;border-top:2px solid var(--border)}
+.section-header h2{font-size:1rem;font-weight:700;color:var(--text);margin:0}
+.section-count{font-size:.8rem;color:var(--text-muted)}
+
+/* ── Empty State ── */
+.empty-state{text-align:center;padding:3rem 1rem;color:var(--text-muted)}
+.empty-state svg{width:48px;height:48px;margin-bottom:.75rem;opacity:.4}
+
+/* ── Responsive ── */
+@media(max-width:640px){
+  .config-row{flex-direction:column;align-items:stretch}
+  .config-actions{margin-left:0;margin-top:.5rem}
+  .config-group input[type="text"]{width:100%}
+  .card-grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem}
 }
+@media print{.topbar,.sa-banner,.config-bar,.progress-wrap,.card-actions,.card-info{display:none!important}body{background:#fff}.card-grid{grid-template-columns:repeat(2,1fr);gap:.5rem}.card-preview{aspect-ratio:auto}}
 </style>
 </head>
 <body>
@@ -41,31 +84,61 @@
 <div class="sa-banner" id="sa-banner"></div>
 
 <main class="container">
-  <div class="print-bar">
-    <span id="countLabel" style="font-size:.9rem;color:var(--text-muted)">Loading QR codes…</span>
-    <button class="btn btn-primary" onclick="window.print()" style="display:inline-flex;align-items:center;gap:.35rem"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print All</button>
-  </div>
-  <div id="qrGrid" class="qr-grid"></div>
-  <div id="nursingSection" style="display:none;margin-top:2rem">
-    <div style="display:flex;align-items:center;gap:.5rem;margin-bottom:1rem;padding:.5rem 0;border-top:2px solid #a78bfa">
-      <span style="font-size:1.1rem">🏥</span>
-      <span style="font-size:1rem;font-weight:700;color:#7c3aed">Nursing Floor QR Codes</span>
-      <span id="nursingCountLabel" style="font-size:.82rem;color:var(--text-muted)"></span>
+  <!-- Config Bar -->
+  <div class="config-bar">
+    <div class="config-row">
+      <div class="config-group">
+        <label>Theme</label>
+        <div class="theme-picker" id="themePicker"></div>
+      </div>
+      <div class="config-group">
+        <label>Service Title</label>
+        <input type="text" id="serviceTitle" value="Housekeeping" maxlength="40" placeholder="e.g. Housekeeping">
+      </div>
+      <div class="config-actions">
+        <span id="countLabel" style="font-size:.82rem;color:var(--text-muted);white-space:nowrap">Loading…</span>
+        <button class="btn btn-primary btn-sm" id="generateBtn" disabled onclick="generateCards()" style="display:inline-flex;align-items:center;gap:.3rem">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          Generate Cards
+        </button>
+        <button class="btn btn-outline btn-sm" id="downloadAllBtn" style="display:none" onclick="downloadAllCards()">Download All</button>
+      </div>
     </div>
-    <div id="nursingQrGrid" class="qr-grid"></div>
+  </div>
+
+  <!-- Progress -->
+  <div class="progress-wrap" id="progressWrap">
+    <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="progress-text" id="progressText">Preparing…</div>
+  </div>
+
+  <!-- Location Cards Grid -->
+  <div class="section-header" id="locHeader" style="display:none;border-top:none;margin-top:0">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+    <h2>Location QR Cards</h2>
+    <span class="section-count" id="locCount"></span>
+  </div>
+  <div id="cardGrid" class="card-grid"></div>
+
+  <!-- Nursing Section -->
+  <div id="nursingSection" style="display:none">
+    <div class="section-header" style="border-color:#a78bfa">
+      <span style="font-size:1.1rem">🏥</span>
+      <h2 style="color:#7c3aed">Nursing Floor QR Cards</h2>
+      <span class="section-count" id="nursingCount"></span>
+    </div>
+    <div id="nursingGrid" class="card-grid"></div>
   </div>
 </main>
 
 <script src="/js/modules.js?v=1"></script>
+<script src="/js/qr-card.js?v=1"></script>
 <script src="/js/app.js?v=16"></script>
 <script>
-// If localStorage is empty, wait for session transfer from opener
 (function() {
   var _booted = false;
   function safeBoot() { if (!_booted) { _booted = true; boot(); } }
-
   if (localStorage.getItem('token')) { safeBoot(); return; }
-  // Listen for session data via postMessage from parent window
   function onMessage(e) {
     if (e.origin !== location.origin) return;
     if (e.data && e.data.type === 'session-transfer' && e.data.data) {
@@ -76,7 +149,6 @@
     }
   }
   window.addEventListener('message', onMessage);
-  // Timeout: if no message received in 5s, redirect to login
   setTimeout(function() {
     if (!localStorage.getItem('token')) {
       window.removeEventListener('message', onMessage);
@@ -85,90 +157,257 @@
   }, 5000);
 })();
 
-function boot() {
+var esc = App.esc, $ = App.$;
+var _locations = [];
+var _floorLocations = [];
+var _orgInfo = null;
+var _logoUrl = '';
+var _cardBlobs = {};
+var _blobUrls = [];
+var _selectedTheme = 'medicalBlue';
+var _generating = false;
+
+async function boot() {
   if (!App.initAdmin('locations')) return;
   App.initNotifications(App.apiFetch);
-  loadQRCodes();
+  buildThemePicker();
+  await loadOrgInfo();
+  await loadLocations();
 }
 
-var esc = App.esc, $ = App.$;
+/* ── Theme Picker ── */
+function buildThemePicker() {
+  var picker = $('themePicker');
+  var themes = HospitalQR.THEMES;
+  for (var key in themes) {
+    if (!themes.hasOwnProperty(key)) continue;
+    var t = themes[key];
+    var sw = document.createElement('div');
+    sw.className = 'theme-swatch' + (key === _selectedTheme ? ' active' : '');
+    sw.style.background = t.swatch;
+    sw.setAttribute('data-theme', key);
+    sw.setAttribute('title', t.label);
+    sw.innerHTML = '<span class="swatch-label">' + esc(t.label) + '</span>';
+    sw.onclick = function() {
+      var th = this.getAttribute('data-theme');
+      _selectedTheme = th;
+      var all = picker.querySelectorAll('.theme-swatch');
+      for (var i = 0; i < all.length; i++) all[i].classList.remove('active');
+      this.classList.add('active');
+    };
+    picker.appendChild(sw);
+  }
+}
 
-async function loadQRCodes() {
+/* ── Load Org Info (for logo + name) ── */
+async function loadOrgInfo() {
+  var slug = App.getOrgSlug();
+  if (!slug) return;
+  try {
+    var res = await App.apiFetch('/org/' + slug);
+    if (res && res.ok) {
+      _orgInfo = await res.json();
+      if (_orgInfo.logoUrl) {
+        _logoUrl = App.imgUrl(_orgInfo.logoUrl);
+      }
+    }
+  } catch(e) { /* ignore — will use fallback badge */ }
+}
+
+/* ── Load Locations ── */
+async function loadLocations() {
   var res = await App.apiFetch('/locations/tree?active=true');
   if (!res) return;
   var tree = await res.json();
-  if (!Array.isArray(tree)) { $('qrGrid').innerHTML = '<div class="empty">No locations found</div>'; return; }
+  if (!Array.isArray(tree)) {
+    $('cardGrid').innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg><div>No locations found</div></div>';
+    return;
+  }
 
-  var locations = [];
-  var floorLocations = []; // For nursing QR cards
   var CONTAINER_TYPES = ['BUILDING', 'FLOOR'];
   function flatten(nodes, prefix) {
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i];
       if (n.type === 'FLOOR') {
-        floorLocations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
+        _floorLocations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
       }
       if (CONTAINER_TYPES.indexOf(n.type) === -1) {
-        locations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
+        _locations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
       }
-      if (n.children && n.children.length) flatten(n.children, prefix + n.name + ' → ');
+      if (n.children && n.children.length) flatten(n.children, prefix + n.name + ' \u2192 ');
     }
   }
   flatten(tree, '');
-  $('countLabel').textContent = locations.length + ' location' + (locations.length !== 1 ? 's' : '');
 
-  // Batch fetch QR codes in groups of 5
-  var BATCH = 5;
-  for (var b = 0; b < locations.length; b += BATCH) {
-    var batch = locations.slice(b, b + BATCH);
+  var total = _locations.length;
+  $('countLabel').textContent = total + ' location' + (total !== 1 ? 's' : '');
+  $('generateBtn').disabled = total === 0;
+
+  // Show location header + placeholder cards
+  if (total > 0) {
+    $('locHeader').style.display = '';
+    $('locCount').textContent = total + ' card' + (total !== 1 ? 's' : '');
+    renderPlaceholders($('cardGrid'), _locations);
+  }
+
+  // Nursing section
+  var hasNursing = await App.hasModule('nursing');
+  if (hasNursing && _floorLocations.length > 0) {
+    $('nursingSection').style.display = '';
+    $('nursingCount').textContent = _floorLocations.length + ' floor' + (_floorLocations.length !== 1 ? 's' : '');
+    renderPlaceholders($('nursingGrid'), _floorLocations);
+  }
+}
+
+/* ── Render Placeholder Cards ── */
+function renderPlaceholders(grid, locs) {
+  grid.innerHTML = '';
+  for (var i = 0; i < locs.length; i++) {
+    var loc = locs[i];
+    var div = document.createElement('div');
+    div.className = 'card-item';
+    div.id = 'card-' + loc.id;
+    div.innerHTML =
+      '<div class="card-preview"><span class="placeholder">Click Generate</span></div>' +
+      '<div class="card-info">' +
+        '<div class="card-name">' + esc(loc.name) + '</div>' +
+        '<div class="card-meta">' + esc(loc.type) + '</div>' +
+        (loc.qrCode ? '<div class="card-code">Code: ' + esc(loc.qrCode) + '</div>' : '') +
+      '</div>' +
+      '<div class="card-actions">' +
+        '<button class="btn btn-outline btn-sm" disabled data-dl="' + esc(loc.id) + '">Download</button>' +
+      '</div>';
+    grid.appendChild(div);
+  }
+}
+
+/* ── Generate Premium Cards ── */
+async function generateCards() {
+  if (_generating) return;
+  _generating = true;
+
+  // Revoke old blob URLs to free memory
+  for (var u = 0; u < _blobUrls.length; u++) URL.revokeObjectURL(_blobUrls[u]);
+  _blobUrls = [];
+  _cardBlobs = {};
+
+  var btn = $('generateBtn');
+  btn.disabled = true;
+  btn.textContent = 'Generating…';
+
+  var allLocs = _locations.slice();
+  var hasNursing = _floorLocations.length > 0 && $('nursingSection').style.display !== 'none';
+  if (hasNursing) allLocs = allLocs.concat(_floorLocations);
+
+  var total = allLocs.length;
+  var done = 0;
+  var pw = $('progressWrap');
+  var pf = $('progressFill');
+  var pt = $('progressText');
+  pw.style.display = '';
+  pf.style.width = '0%';
+
+  var theme = _selectedTheme;
+  var serviceTitle = $('serviceTitle').value.trim() || 'Housekeeping';
+  var orgName = (_orgInfo && _orgInfo.name) || localStorage.getItem('orgName') || 'Hospital';
+  var nursingTitle = 'Floor Hygiene';
+
+  var BATCH = 4;
+  for (var b = 0; b < allLocs.length; b += BATCH) {
+    var batch = allLocs.slice(b, b + BATCH);
     var promises = batch.map(function(loc) {
+      var nursing = false;
+      for (var n = 0; n < _floorLocations.length; n++) {
+        if (_floorLocations[n].id === loc.id) { nursing = true; break; }
+      }
+
       return App.apiFetch('/locations/' + loc.id + '/qr-image').then(function(r) {
-        if (r && r.ok) return r.text().then(function(svg) { return { loc: loc, svg: svg }; });
-        return { loc: loc, svg: null };
-      }).catch(function() { return { loc: loc, svg: null }; });
+        if (r && r.ok) return r.text();
+        return null;
+      }).then(function(svg) {
+        if (!svg) return { loc: loc, blob: null, nursing: nursing };
+        var features = nursing
+          ? ['Report hygiene issues', 'Request floor cleaning', 'Quick assistance call']
+          : ['Raise a cleaning request', 'Report a concern', 'Get quick assistance'];
+        return HospitalQR.generateCard({
+          theme: theme,
+          orgName: orgName,
+          logoUrl: _logoUrl || '',
+          serviceTitle: nursing ? nursingTitle : serviceTitle,
+          locationName: loc.name,
+          qrCode: loc.qrCode,
+          qrSvg: svg,
+          features: features
+        }).then(function(blob) { return { loc: loc, blob: blob, nursing: nursing }; });
+      }).catch(function() { return { loc: loc, blob: null, nursing: false }; });
     });
+
     var results = await Promise.all(promises);
     for (var i = 0; i < results.length; i++) {
       var r = results[i];
-      var div = document.createElement('div');
-      div.className = 'qr-item';
-      div.innerHTML = (r.svg || '<div style="width:160px;height:160px;background:#f1f5f9;border-radius:8px;margin:0 auto .5rem;display:flex;align-items:center;justify-content:center;color:#94a3b8">No QR</div>') +
-        '<div class="qr-label">' + esc(r.loc.name) + '</div>' +
-        '<div class="qr-type">' + r.loc.type + '</div>' +
-        (r.loc.qrCode ? '<div style="font-family:monospace;font-size:.75rem;color:#0ea5a4;font-weight:700;letter-spacing:.5px;margin-top:.2rem">Code: ' + esc(r.loc.qrCode) + '</div>' : '') +
-        '<div style="font-size:.6rem;color:#64748b;margin-top:.4rem;line-height:1.3;border-top:1px dashed #e2e8f0;padding-top:.35rem"><b>Scan this QR:</b><br>Staff \u2192 Clean &nbsp;|&nbsp; Guest \u2192 Report Issue</div>';
-      $('qrGrid').appendChild(div);
-    }
-  }
+      done++;
+      var pct = Math.round(done / total * 100);
+      pf.style.width = pct + '%';
+      pt.textContent = done + ' / ' + total + ' cards generated';
 
-  // Render nursing floor QR cards (only if nursing module enabled AND floors exist)
-  var hasNursingMod = await App.hasModule('nursing');
-  if (hasNursingMod && floorLocations.length > 0) {
-    $('nursingSection').style.display = '';
-    $('nursingCountLabel').textContent = floorLocations.length + ' floor' + (floorLocations.length !== 1 ? 's' : '');
-    for (var fb = 0; fb < floorLocations.length; fb += BATCH) {
-      var fBatch = floorLocations.slice(fb, fb + BATCH);
-      var fPromises = fBatch.map(function(loc) {
-        return App.apiFetch('/locations/' + loc.id + '/qr-image').then(function(r) {
-          if (r && r.ok) return r.text().then(function(svg) { return { loc: loc, svg: svg }; });
-          return { loc: loc, svg: null };
-        }).catch(function() { return { loc: loc, svg: null }; });
-      });
-      var fResults = await Promise.all(fPromises);
-      for (var fi = 0; fi < fResults.length; fi++) {
-        var fr = fResults[fi];
-        var fdiv = document.createElement('div');
-        fdiv.className = 'qr-item';
-        fdiv.style.borderColor = '#a78bfa';
-        fdiv.innerHTML = (fr.svg || '<div style="width:160px;height:160px;background:#f1f5f9;border-radius:8px;margin:0 auto .5rem;display:flex;align-items:center;justify-content:center;color:#94a3b8">No QR</div>') +
-          '<div class="qr-label" style="color:#7c3aed">🏥 ' + esc(fr.loc.name) + '</div>' +
-          '<div class="qr-type" style="color:#a78bfa">NURSING FLOOR</div>' +
-          (fr.loc.qrCode ? '<div style="font-family:monospace;font-size:.75rem;color:#7c3aed;font-weight:700;letter-spacing:.5px;margin-top:.2rem">Code: ' + esc(fr.loc.qrCode) + '</div>' : '') +
-          '<div style="font-size:.6rem;color:#64748b;margin-top:.4rem;line-height:1.3;border-top:1px dashed #c4b5fd;padding-top:.35rem"><b>Nurse QR:</b><br>Scan to report hygiene issues on this floor</div>';
-        $('nursingQrGrid').appendChild(fdiv);
+      if (r.blob) {
+        var blobUrl = URL.createObjectURL(r.blob);
+        _blobUrls.push(blobUrl);
+        _cardBlobs[r.loc.id] = r.blob;
+
+        // Update card preview
+        var card = document.getElementById('card-' + r.loc.id);
+        if (card) {
+          var preview = card.querySelector('.card-preview');
+          preview.innerHTML = '<img src="' + blobUrl + '" alt="QR Card">';
+          var dlBtn = card.querySelector('[data-dl]');
+          if (dlBtn) {
+            dlBtn.disabled = false;
+            dlBtn.onclick = (function(locId, locName) {
+              return function() { downloadCard(locId, locName); };
+            })(r.loc.id, r.loc.name);
+          }
+        }
       }
     }
   }
+
+  pw.style.display = 'none';
+  btn.textContent = 'Regenerate Cards';
+  btn.disabled = false;
+  _generating = false;
+
+  // Show download all button
+  $('downloadAllBtn').style.display = '';
+}
+
+/* ── Download Single Card ── */
+function downloadCard(locId, locName) {
+  var blob = _cardBlobs[locId];
+  if (blob) {
+    HospitalQR.downloadBlob(blob, 'QR-' + HospitalQR.safeName(locName) + '.png');
+  }
+}
+
+/* ── Download All Cards ── */
+async function downloadAllCards() {
+  var ids = Object.keys(_cardBlobs);
+  if (!ids.length) return;
+  var btn = $('downloadAllBtn');
+  btn.disabled = true;
+  btn.textContent = 'Downloading…';
+  for (var i = 0; i < ids.length; i++) {
+    var id = ids[i];
+    var loc = null;
+    for (var j = 0; j < _locations.length; j++) { if (_locations[j].id === id) { loc = _locations[j]; break; } }
+    if (!loc) { for (var k = 0; k < _floorLocations.length; k++) { if (_floorLocations[k].id === id) { loc = _floorLocations[k]; break; } } }
+    if (loc && _cardBlobs[id]) {
+      HospitalQR.downloadBlob(_cardBlobs[id], 'QR-' + HospitalQR.safeName(loc.name) + '.png');
+      if (i < ids.length - 1) await new Promise(function(r) { setTimeout(r, 400); });
+    }
+  }
+  btn.disabled = false;
+  btn.textContent = 'Download All';
 }
 </script>
 </body>
