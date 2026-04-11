@@ -253,6 +253,10 @@ model Ticket {
   guestPhone  String?
   issueType   String? // For public: NOT_CLEAN, BAD_SMELL, BROKEN_EQUIPMENT, WATER_ISSUE, PEST, OTHER
 
+  // Nursing-specific fields (source = 'NURSING')
+  nurseName       String?   // Nurse who reported (required for nursing tickets)
+  nurseEmployeeId String?   // Hospital employee ID (optional but recommended)
+
   resolvedImageUrl String?
   resolvedNote     String?
   resolvedWorkers  Worker[]  @relation("TicketResolvedWorkers")

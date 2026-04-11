@@ -46,6 +46,14 @@
     <button class="btn btn-primary" onclick="window.print()" style="display:inline-flex;align-items:center;gap:.35rem"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print All</button>
   </div>
   <div id="qrGrid" class="qr-grid"></div>
+  <div id="nursingSection" style="display:none;margin-top:2rem">
+    <div style="display:flex;align-items:center;gap:.5rem;margin-bottom:1rem;padding:.5rem 0;border-top:2px solid #a78bfa">
+      <span style="font-size:1.1rem">🏥</span>
+      <span style="font-size:1rem;font-weight:700;color:#7c3aed">Nursing Floor QR Codes</span>
+      <span id="nursingCountLabel" style="font-size:.82rem;color:var(--text-muted)"></span>
+    </div>
+    <div id="nursingQrGrid" class="qr-grid"></div>
+  </div>
 </main>
 
 <script src="/js/app.js?v=10"></script>
@@ -91,10 +99,14 @@ async function loadQRCodes() {
   if (!Array.isArray(tree)) { $('qrGrid').innerHTML = '<div class="empty">No locations found</div>'; return; }
 
   var locations = [];
+  var floorLocations = []; // For nursing QR cards
   var CONTAINER_TYPES = ['BUILDING', 'FLOOR'];
   function flatten(nodes, prefix) {
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i];
+      if (n.type === 'FLOOR') {
+        floorLocations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
+      }
       if (CONTAINER_TYPES.indexOf(n.type) === -1) {
         locations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
       }
@@ -125,6 +137,34 @@ async function loadQRCodes() {
         (r.loc.qrCode ? '<div style="font-family:monospace;font-size:.75rem;color:#0ea5a4;font-weight:700;letter-spacing:.5px;margin-top:.2rem">Code: ' + esc(r.loc.qrCode) + '</div>' : '') +
         '<div style="font-size:.6rem;color:#64748b;margin-top:.4rem;line-height:1.3;border-top:1px dashed #e2e8f0;padding-top:.35rem"><b>Scan this QR:</b><br>Staff \u2192 Clean &nbsp;|&nbsp; Guest \u2192 Report Issue</div>';
       $('qrGrid').appendChild(div);
+    }
+  }
+
+  // Render nursing floor QR cards (if any floors exist)
+  if (floorLocations.length > 0) {
+    $('nursingSection').style.display = '';
+    $('nursingCountLabel').textContent = floorLocations.length + ' floor' + (floorLocations.length !== 1 ? 's' : '');
+    for (var fb = 0; fb < floorLocations.length; fb += BATCH) {
+      var fBatch = floorLocations.slice(fb, fb + BATCH);
+      var fPromises = fBatch.map(function(loc) {
+        return App.apiFetch('/locations/' + loc.id + '/qr-image').then(function(r) {
+          if (r && r.ok) return r.text().then(function(svg) { return { loc: loc, svg: svg }; });
+          return { loc: loc, svg: null };
+        }).catch(function() { return { loc: loc, svg: null }; });
+      });
+      var fResults = await Promise.all(fPromises);
+      for (var fi = 0; fi < fResults.length; fi++) {
+        var fr = fResults[fi];
+        var fdiv = document.createElement('div');
+        fdiv.className = 'qr-item';
+        fdiv.style.borderColor = '#a78bfa';
+        fdiv.innerHTML = (fr.svg || '<div style="width:160px;height:160px;background:#f1f5f9;border-radius:8px;margin:0 auto .5rem;display:flex;align-items:center;justify-content:center;color:#94a3b8">No QR</div>') +
+          '<div class="qr-label" style="color:#7c3aed">🏥 ' + esc(fr.loc.name) + '</div>' +
+          '<div class="qr-type" style="color:#a78bfa">NURSING FLOOR</div>' +
+          (fr.loc.qrCode ? '<div style="font-family:monospace;font-size:.75rem;color:#7c3aed;font-weight:700;letter-spacing:.5px;margin-top:.2rem">Code: ' + esc(fr.loc.qrCode) + '</div>' : '') +
+          '<div style="font-size:.6rem;color:#64748b;margin-top:.4rem;line-height:1.3;border-top:1px dashed #c4b5fd;padding-top:.35rem"><b>Nurse QR:</b><br>Scan to report hygiene issues on this floor</div>';
+        $('nursingQrGrid').appendChild(fdiv);
+      }
     }
   }
 }

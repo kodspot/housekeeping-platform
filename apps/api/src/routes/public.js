@@ -8,6 +8,19 @@ const { notifyAdmins, notifySupervisors, createNotification } = require('./notif
 const { emailAdmins, escHtml } = require('../lib/email');
 
 const ISSUE_TYPES = ['NOT_CLEAN', 'BAD_SMELL', 'BROKEN_EQUIPMENT', 'WATER_ISSUE', 'PEST', 'LINEN', 'WASTE', 'OTHER'];
+const NURSING_ISSUE_TYPES = ['DIRTY_ROOM', 'BIOHAZARD', 'LINEN_SOILED', 'SPILL', 'BATHROOM_DIRTY', 'EQUIPMENT_DIRTY', 'WASTE_OVERFLOW', 'OTHER'];
+
+// Nursing issue type → priority mapping (hospital urgency)
+const NURSING_PRIORITY_MAP = {
+  BIOHAZARD: 'URGENT',
+  SPILL: 'HIGH',
+  WASTE_OVERFLOW: 'HIGH',
+  DIRTY_ROOM: 'NORMAL',
+  LINEN_SOILED: 'NORMAL',
+  BATHROOM_DIRTY: 'NORMAL',
+  EQUIPMENT_DIRTY: 'NORMAL',
+  OTHER: 'NORMAL'
+};
 
 async function publicRoutes(fastify, opts) {
 
@@ -254,7 +267,7 @@ async function publicRoutes(fastify, opts) {
     if (!id || id.length < 10) return reply.code(400).send({ error: 'Invalid ticket ID' });
 
     const ticket = await prisma.ticket.findFirst({
-      where: { id, source: 'PUBLIC' },
+      where: { id, source: { in: ['PUBLIC', 'NURSING'] } },
       select: {
         id: true,
         status: true,
@@ -625,6 +638,264 @@ async function publicRoutes(fastify, opts) {
       message: 'Your feedback has been recorded. The issue has been re-opened and our team will address it again.',
       rejectionCount: newRejectionCount,
       escalated: newRejectionCount >= 2
+    };
+  });
+
+  // ── Public: Get children locations of a floor (for nursing dropdown) ──
+  // Only returns data if org has 'nursing' module enabled — prevents hospital structure scraping
+  fastify.get('/public/location/:code/children', {
+    config: {
+      rateLimit: {
+        max: 20,
+        timeWindow: 60000,
+        keyGenerator: (req) => req.ip
+      }
+    }
+  }, async (request, reply) => {
+    const code = request.params.code.toUpperCase().trim();
+    if (!code || code.length < 4 || code.length > 20) {
+      return reply.code(400).send({ error: 'Invalid code' });
+    }
+
+    const location = await prisma.location.findUnique({
+      where: { qrCode: code },
+      select: {
+        id: true,
+        type: true,
+        isActive: true,
+        org: { select: { status: true, enabledModules: true } }
+      }
+    });
+
+    if (!location || !location.isActive) {
+      return reply.code(404).send({ error: 'Location not found' });
+    }
+    if (location.org.status !== 'ACTIVE') {
+      return reply.code(410).send({ error: 'Facility not available' });
+    }
+
+    // Security: only allow if nursing module is enabled
+    const modules = location.org.enabledModules || [];
+    if (!modules.includes('nursing')) {
+      return reply.code(403).send({ error: 'Not available' });
+    }
+
+    // Only FLOOR type locations have nursing children
+    if (location.type !== 'FLOOR') {
+      return reply.code(400).send({ error: 'This location does not support nursing reports' });
+    }
+
+    const children = await prisma.location.findMany({
+      where: { parentId: location.id, isActive: true },
+      select: { id: true, name: true, type: true },
+      orderBy: { sortOrder: 'asc' }
+    });
+
+    return children;
+  });
+
+  // ── Public: Submit a nursing complaint (no auth, nurse name required) ──
+  fastify.post('/public/nursing-complaint', {
+    config: {
+      rateLimit: {
+        max: 10,
+        timeWindow: 900000,
+        keyGenerator: (req) => req.ip
+      }
+    }
+  }, async (request, reply) => {
+    let data, _pendingImages = [];
+
+    if (request.isMultipart()) {
+      const fieldValue = (f) => {
+        if (f == null) return undefined;
+        if (typeof f === 'object' && 'value' in f) return f.value;
+        return f;
+      };
+
+      data = {
+        locationId: fieldValue(request.body.locationId),
+        issueType: fieldValue(request.body.issueType),
+        description: fieldValue(request.body.description)?.trim() || null,
+        nurseName: fieldValue(request.body.nurseName)?.trim() || null,
+        nurseEmployeeId: fieldValue(request.body.nurseEmployeeId)?.trim() || null
+      };
+
+      // Support multiple images
+      let imageFiles = request.body.images || request.body.image;
+      if (imageFiles) {
+        if (!Array.isArray(imageFiles)) imageFiles = [imageFiles];
+        if (imageFiles.length > 5) {
+          return reply.code(400).send({ error: 'Maximum 5 images allowed.' });
+        }
+        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+        for (const file of imageFiles) {
+          if (!file || !file.mimetype) continue;
+          if (!allowedTypes.includes(file.mimetype)) {
+            return reply.code(400).send({ error: 'Invalid image type. Use JPEG, PNG or WebP.' });
+          }
+          const buffer = await file.toBuffer();
+          if (buffer.length > 5 * 1024 * 1024) {
+            return reply.code(400).send({ error: 'Each image must be under 5MB.' });
+          }
+          if (!validateImageBuffer(buffer, file.mimetype)) {
+            return reply.code(400).send({ error: 'Invalid image file' });
+          }
+          _pendingImages.push({ buffer, mimetype: file.mimetype });
+        }
+      }
+    } else {
+      const schema = z.object({
+        locationId: z.string().uuid(),
+        issueType: z.enum(NURSING_ISSUE_TYPES),
+        description: z.string().max(500).optional(),
+        nurseName: z.string().min(1).max(100),
+        nurseEmployeeId: z.string().max(50).optional()
+      });
+      data = schema.parse(request.body);
+    }
+
+    // Validate required fields
+    if (!data.locationId || !data.issueType) {
+      return reply.code(400).send({ error: 'locationId and issueType are required' });
+    }
+    if (!data.nurseName) {
+      return reply.code(400).send({ error: 'Nurse name is required' });
+    }
+    if (!NURSING_ISSUE_TYPES.includes(data.issueType)) {
+      return reply.code(400).send({ error: 'Invalid issue type' });
+    }
+
+    // Look up location to get orgId
+    const location = await prisma.location.findUnique({
+      where: { id: data.locationId },
+      select: {
+        id: true, orgId: true, name: true, isActive: true,
+        parent: { select: { name: true } },
+        org: { select: { status: true, enabledModules: true } }
+      }
+    });
+
+    if (!location || !location.isActive) {
+      return reply.code(404).send({ error: 'Location not found' });
+    }
+    if (location.org.status !== 'ACTIVE') {
+      return reply.code(410).send({ error: 'This facility is currently not accepting complaints' });
+    }
+
+    // Verify nursing module is enabled
+    const modules = location.org.enabledModules || [];
+    if (!modules.includes('nursing')) {
+      return reply.code(403).send({ error: 'Nursing module is not enabled for this facility' });
+    }
+
+    // Upload images
+    let imageUrls = [];
+    if (_pendingImages.length > 0) {
+      const uploadPromises = _pendingImages.map(img => uploadToR2(img.buffer, img.mimetype, location.orgId));
+      imageUrls = await Promise.all(uploadPromises);
+    }
+    const imageUrl = imageUrls.length > 0 ? imageUrls[0] : null;
+
+    // Map issue type to readable title
+    const NURSING_ISSUE_LABELS = {
+      DIRTY_ROOM: 'Dirty Room',
+      BIOHAZARD: 'Biohazard',
+      LINEN_SOILED: 'Soiled Linen',
+      SPILL: 'Spill / Wet Floor',
+      BATHROOM_DIRTY: 'Dirty Bathroom',
+      EQUIPMENT_DIRTY: 'Dirty Equipment',
+      WASTE_OVERFLOW: 'Waste Overflow',
+      OTHER: 'Other Issue'
+    };
+
+    const floorName = location.parent?.name;
+    const title = '🏥 ' + (NURSING_ISSUE_LABELS[data.issueType] || data.issueType) + ' — ' + location.name + (floorName ? ' (' + floorName + ')' : '');
+
+    // Priority mapped by issue severity
+    const priority = NURSING_PRIORITY_MAP[data.issueType] || 'NORMAL';
+
+    const ticket = await prisma.ticket.create({
+      data: {
+        orgId: location.orgId,
+        locationId: data.locationId,
+        title,
+        description: data.description || null,
+        imageUrl,
+        imageUrls: imageUrls.filter(Boolean),
+        priority,
+        source: 'NURSING',
+        issueType: data.issueType,
+        nurseName: data.nurseName,
+        nurseEmployeeId: data.nurseEmployeeId || null
+      },
+      select: {
+        id: true,
+        title: true,
+        issueType: true,
+        status: true,
+        priority: true,
+        createdAt: true,
+        location: { select: { name: true } }
+      }
+    });
+
+    // Audit log with IP
+    await prisma.auditLog.create({
+      data: {
+        orgId: location.orgId,
+        actorType: 'nurse',
+        actorId: data.nurseName,
+        action: 'ticket_nursing_create',
+        entityType: 'Ticket',
+        entityId: ticket.id,
+        ipAddress: request.ip,
+        newValue: {
+          issueType: data.issueType,
+          locationName: location.name,
+          nurseName: data.nurseName,
+          nurseEmployeeId: data.nurseEmployeeId || null,
+          priority
+        }
+      }
+    });
+
+    // Notify admins + supervisors about nursing complaint (urgent path)
+    const alertEmoji = priority === 'URGENT' ? '🚨' : priority === 'HIGH' ? '⚠️' : '🏥';
+    notifyAdmins(location.orgId, {
+      type: 'nursing_complaint',
+      title: alertEmoji + ' Nursing report (' + priority + ')',
+      body: ticket.title,
+      entityId: ticket.id
+    }).catch(() => {});
+
+    notifySupervisors(location.orgId, {
+      type: 'nursing_complaint',
+      title: alertEmoji + ' Nursing report (' + priority + ')',
+      body: ticket.title,
+      entityId: ticket.id
+    }).catch(() => {});
+
+    // Email admins
+    emailAdmins(prisma, location.orgId, alertEmoji + ' Nursing Report — ' + (NURSING_ISSUE_LABELS[data.issueType] || data.issueType),
+      `<p><span class="label">Issue:</span> <span class="val">${escHtml(ticket.title)}</span></p>
+       <p><span class="label">Location:</span> <span class="val">${escHtml(location.name)}</span></p>
+       <p><span class="label">Priority:</span> <span class="val" style="color:${priority === 'URGENT' ? '#ef4444' : priority === 'HIGH' ? '#f59e0b' : '#64748b'}">${priority}</span></p>
+       <p><span class="label">Nurse:</span> <span class="val">${escHtml(data.nurseName)}${data.nurseEmployeeId ? ' (ID: ' + escHtml(data.nurseEmployeeId) + ')' : ''}</span></p>
+       ${data.description ? `<p><span class="label">Details:</span> <span class="val">${escHtml(data.description)}</span></p>` : ''}
+       <p style="margin-top:16px;color:#888;font-size:12px">Please log in to the dashboard to review and assign this ticket.</p>`
+    ).catch(() => {});
+
+    return {
+      success: true,
+      ticket: {
+        id: ticket.id,
+        title: ticket.title,
+        status: ticket.status,
+        priority: ticket.priority,
+        location: ticket.location.name,
+        createdAt: ticket.createdAt
+      }
     };
   });
 }

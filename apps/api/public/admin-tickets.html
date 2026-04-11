@@ -198,6 +198,7 @@
         <option value="">All Sources</option>
         <option value="INTERNAL">Internal</option>
         <option value="PUBLIC">Public QR</option>
+        <option value="NURSING">🏥 Nursing</option>
       </select>
     </div>
     <div class="tk-filter-row">
@@ -403,7 +404,7 @@ async function loadTickets(page) {
     var num = (currentPage - 1) * PAGE_SIZE + i + 1;
     var priClass = t.priority === 'URGENT' ? 'badge-danger' : t.priority === 'HIGH' ? 'badge-warning' : t.priority === 'NORMAL' ? 'badge-info' : 'badge-muted';
     var statClass = t.status === 'OPEN' ? 'badge-danger' : t.status === 'IN_PROGRESS' ? 'badge-warning' : t.status === 'RESOLVED' ? 'badge-success' : 'badge-muted';
-    var srcBadge = t.source === 'PUBLIC' ? ' <span class="badge badge-info" style="font-size:.58rem;vertical-align:middle;">QR</span>' : '';
+    var srcBadge = t.source === 'NURSING' ? ' <span class="badge" style="font-size:.58rem;vertical-align:middle;background:rgba(139,92,246,.15);color:#a78bfa">🏥 NURSE</span>' : t.source === 'PUBLIC' ? ' <span class="badge badge-info" style="font-size:.58rem;vertical-align:middle;">QR</span>' : '';
     var rowCls = t.priority === 'URGENT' ? ' class="tk-urgent-row"' : '';
     var descSub = t.description ? '<span class="tk-desc-sub">' + esc(t.description) + '</span>' : '';
     return '<tr' + rowCls + '>' +
@@ -580,14 +581,14 @@ async function viewDetail(id) {
 
   var priClass = t.priority === 'URGENT' ? 'badge-danger' : t.priority === 'HIGH' ? 'badge-warning' : t.priority === 'NORMAL' ? 'badge-info' : 'badge-muted';
   var statClass = t.status === 'OPEN' ? 'badge-danger' : t.status === 'IN_PROGRESS' ? 'badge-warning' : t.status === 'RESOLVED' ? 'badge-success' : 'badge-muted';
-  var srcBadge = t.source === 'PUBLIC' ? '<span class="badge badge-info" style="margin-left:.3rem">Public QR</span>' : '<span class="badge badge-muted" style="margin-left:.3rem">Internal</span>';
+  var srcBadge = t.source === 'NURSING' ? '<span class="badge" style="margin-left:.3rem;background:rgba(139,92,246,.15);color:#a78bfa">🏥 Nursing</span>' : t.source === 'PUBLIC' ? '<span class="badge badge-info" style="margin-left:.3rem">Public QR</span>' : '<span class="badge badge-muted" style="margin-left:.3rem">Internal</span>';
 
   var html = '<div class="tk-detail-grid">';
   html += '<div class="tk-detail-item"><div class="tk-detail-label">Title</div><div class="tk-detail-val">' + esc(t.title) + ' ' + srcBadge + '</div></div>';
   html += '<div class="tk-detail-item"><div class="tk-detail-label">Status</div><div class="tk-detail-val"><span class="badge ' + statClass + '">' + t.status.replace('_',' ') + '</span></div></div>';
   html += '<div class="tk-detail-item"><div class="tk-detail-label">Priority</div><div class="tk-detail-val"><span class="badge ' + priClass + '">' + t.priority + '</span></div></div>';
   html += '<div class="tk-detail-item"><div class="tk-detail-label">Location</div><div class="tk-detail-val">' + esc(t.location ? t.location.name : '—') + '</div></div>';
-  html += '<div class="tk-detail-item"><div class="tk-detail-label">Created by</div><div class="tk-detail-val">' + esc(t.createdBy ? t.createdBy.name + ' (' + t.createdBy.role + ')' : (t.source === 'PUBLIC' ? 'Guest (QR Scan)' : '—')) + '</div></div>';
+  html += '<div class="tk-detail-item"><div class="tk-detail-label">Created by</div><div class="tk-detail-val">' + esc(t.createdBy ? t.createdBy.name + ' (' + t.createdBy.role + ')' : (t.source === 'NURSING' ? 'Nurse' : t.source === 'PUBLIC' ? 'Guest (QR Scan)' : '—')) + '</div></div>';
   html += '<div class="tk-detail-item"><div class="tk-detail-label">Assigned to</div><div class="tk-detail-val">' + esc(t.assignedTo ? t.assignedTo.name : 'Unassigned') + '</div></div>';
   html += '<div class="tk-detail-item"><div class="tk-detail-label">Created</div><div class="tk-detail-val">' + App.fmtDate(t.createdAt) + '</div></div>';
   if (t.resolvedAt) html += '<div class="tk-detail-item"><div class="tk-detail-label">Resolved</div><div class="tk-detail-val">' + App.fmtDate(t.resolvedAt) + '</div></div>';
@@ -602,6 +603,15 @@ async function viewDetail(id) {
     html += '<div class="tk-guest-title">Guest Information</div>';
     html += '<p><b>Name:</b> ' + esc(t.guestName || 'Anonymous') + '</p>';
     html += '<p><b>Phone:</b> ' + esc(t.guestPhone || '—') + '</p>';
+    if (t.issueType) html += '<p><b>Issue:</b> ' + esc(t.issueType.replace(/_/g, ' ')) + '</p>';
+    html += '</div>';
+  }
+
+  if (t.source === 'NURSING') {
+    html += '<div class="tk-guest-box" style="border-left:3px solid #a78bfa">';
+    html += '<div class="tk-guest-title" style="color:#a78bfa">🏥 Nursing Report</div>';
+    html += '<p><b>Nurse:</b> ' + esc(t.nurseName || '—') + '</p>';
+    if (t.nurseEmployeeId) html += '<p><b>Employee ID:</b> ' + esc(t.nurseEmployeeId) + '</p>';
     if (t.issueType) html += '<p><b>Issue:</b> ' + esc(t.issueType.replace(/_/g, ' ')) + '</p>';
     html += '</div>';
   }
@@ -761,7 +771,7 @@ function showNextAlert() {
   $('alertTitle').textContent = t.title;
   $('alertPriority').innerHTML = '<span class="tk-alert-pri ' + t.priority.toLowerCase() + '">' + t.priority + '</span>';
   $('alertLocation').textContent = t.location ? '📍 ' + t.location.name : '';
-  $('alertSource').textContent = t.source === 'PUBLIC' ? '🔗 Public QR' : '🏠 Internal';
+  $('alertSource').textContent = t.source === 'NURSING' ? '🏥 Nursing' : t.source === 'PUBLIC' ? '🔗 Public QR' : '🏠 Internal';
   $('alertTime').textContent = '🕐 Just now';
   $('alertViewBtn').onclick = function() { dismissAlert(); viewDetail(t.id); };
   $('ticketAlert').classList.add('show');

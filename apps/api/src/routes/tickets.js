@@ -484,12 +484,16 @@ async function ticketRoutes(fastify, opts) {
     }
 
     // Generate review token for PUBLIC tickets (including re-resolves after rejection)
+    // Nursing tickets skip review — resolve directly to CLOSED
     if (ticket.source === 'PUBLIC') {
       updateData.reviewToken = crypto.randomBytes(32).toString('hex');
       updateData.reviewExpiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 min
       updateData.reviewStatus = 'PENDING';
       updateData.reviewNote = null; // Clear previous review note
       updateData.reviewImageUrl = null; // Clear previous rejection image
+    } else if (ticket.source === 'NURSING') {
+      // Nursing: direct close, no guest review flow
+      updateData.status = 'CLOSED';
     }
 
     const updated = await prisma.ticket.update({

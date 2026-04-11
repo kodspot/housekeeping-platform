@@ -312,7 +312,7 @@ function renderList() {
   $('ticketList').innerHTML = filtered.map(function(t) {
     var priCls = t.priority.toLowerCase();
     var cardCls = (t.priority === 'URGENT') ? ' urgent-card' : (t.priority === 'HIGH') ? ' high-card' : '';
-    var src = t.source === 'PUBLIC' ? '<span class="tk-source">QR</span>' : '';
+    var src = t.source === 'NURSING' ? '<span class="tk-source" style="background:rgba(139,92,246,.15);color:#a78bfa">🏥 NURSE</span>' : t.source === 'PUBLIC' ? '<span class="tk-source">QR</span>' : '';
     var timeAgo = getTimeAgo(t.createdAt);
     var locName = t.location ? t.location.name : '—';
     var firstImg = (t.imageUrls && t.imageUrls.length) ? t.imageUrls[0] : t.imageUrl;
@@ -350,7 +350,7 @@ async function showDetail(id) {
 
   var priCls = t.priority.toLowerCase();
   var statCls = t.status === 'OPEN' ? 'badge-danger' : t.status === 'IN_PROGRESS' ? 'badge-warning' : t.status === 'RESOLVED' ? 'badge-success' : 'badge-muted';
-  var srcBadge = t.source === 'PUBLIC' ? ' <span class="tk-source" style="font-size:.6rem">Public QR</span>' : '';
+  var srcBadge = t.source === 'NURSING' ? ' <span class="tk-source" style="font-size:.6rem;background:rgba(139,92,246,.15);color:#a78bfa">🏥 Nursing</span>' : t.source === 'PUBLIC' ? ' <span class="tk-source" style="font-size:.6rem">Public QR</span>' : '';
 
   var html = '<div class="tk-detail-top">';
   html += '<div class="tk-detail-title">' + esc(t.title) + srcBadge + '</div>';
@@ -379,6 +379,15 @@ async function showDetail(id) {
     html += '<div class="tk-guest-title">Guest Complaint</div>';
     html += '<div class="tk-guest-row"><b>Name:</b> ' + esc(t.guestName || 'Anonymous') + '</div>';
     if (t.guestPhone) html += '<div class="tk-guest-row"><b>Phone:</b> ' + esc(t.guestPhone) + '</div>';
+    if (t.issueType) html += '<div class="tk-guest-row"><b>Issue:</b> ' + esc(t.issueType.replace(/_/g, ' ')) + '</div>';
+    html += '</div>';
+  }
+
+  if (t.source === 'NURSING') {
+    html += '<div class="tk-guest" style="border-left:3px solid #a78bfa">';
+    html += '<div class="tk-guest-title" style="color:#a78bfa">🏥 Nursing Report</div>';
+    html += '<div class="tk-guest-row"><b>Nurse:</b> ' + esc(t.nurseName || '—') + '</div>';
+    if (t.nurseEmployeeId) html += '<div class="tk-guest-row"><b>Employee ID:</b> ' + esc(t.nurseEmployeeId) + '</div>';
     if (t.issueType) html += '<div class="tk-guest-row"><b>Issue:</b> ' + esc(t.issueType.replace(/_/g, ' ')) + '</div>';
     html += '</div>';
   }
@@ -688,7 +697,7 @@ function showNextAlert() {
   $('alertTitle').textContent = t.title;
   $('alertPriority').innerHTML = '<span class="tk-alert-pri ' + t.priority.toLowerCase() + '">' + t.priority + '</span>';
   $('alertLocation').textContent = t.location ? '📍 ' + t.location.name : '';
-  $('alertSource').textContent = t.source === 'PUBLIC' ? '🔗 Public QR' : '🏠 Internal';
+  $('alertSource').textContent = t.source === 'NURSING' ? '🏥 Nursing' : t.source === 'PUBLIC' ? '🔗 Public QR' : '🏠 Internal';
   $('alertTime').textContent = '🕐 Just now';
   $('alertViewBtn').onclick = function() { dismissAlert(); showDetail(t.id); };
   $('ticketAlert').classList.add('show');

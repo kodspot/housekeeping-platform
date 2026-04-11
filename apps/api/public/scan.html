@@ -174,7 +174,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     ele: { label: 'Electrical', icon: '⚡', desc: 'Report electrical problems' },
     civil: { label: 'Civil', icon: '🏗️', desc: 'Report civil or structural issues' },
     asset: { label: 'Assets', icon: '📦', desc: 'Report asset-related issues' },
-    complaints: { label: 'Complaints', icon: '📝', desc: 'General facility complaints' }
+    complaints: { label: 'Complaints', icon: '📝', desc: 'General facility complaints' },
+    nursing: { label: 'Nursing Report', icon: '🏥', desc: 'Report hygiene or facility issues (nurses)' }
   };
 
   loadLocation(qrCode);
@@ -198,8 +199,20 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       }
 
       var modules = loc.enabledModules || ['hk'];
-      if (modules.length > 1) showModulePicker(loc, code, modules);
-      else { try { localStorage.setItem('activeModule', modules[0]); } catch(e){} showComplaintForm(loc, code); }
+
+      // Nursing routing: FLOOR QR + nursing module → nurse form
+      var hasNursing = modules.includes('nursing');
+      var nonNursingModules = modules.filter(function(m) { return m !== 'nursing'; });
+
+      if (loc.type === 'FLOOR' && hasNursing) {
+        showNursingForm(loc, code);
+        return;
+      }
+
+      // Non-floor locations: only show non-nursing modules
+      var availableModules = nonNursingModules.length > 0 ? nonNursingModules : modules;
+      if (availableModules.length > 1) showModulePicker(loc, code, availableModules);
+      else { try { localStorage.setItem('activeModule', availableModules[0]); } catch(e){} showComplaintForm(loc, code); }
     } catch(e) {
       showError('Connection Error', 'Could not connect. Please check your internet.');
     }
@@ -413,6 +426,248 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       }
     });
   }
+
+  function showNursingForm(loc, code) {
+    var NURSING_ISSUES = [
+      { key: 'DIRTY_ROOM', icon: '🧹', label: 'Dirty Room' },
+      { key: 'BIOHAZARD', icon: '☣️', label: 'Biohazard' },
+      { key: 'LINEN_SOILED', icon: '🛏️', label: 'Soiled Linen' },
+      { key: 'SPILL', icon: '💧', label: 'Spill / Wet Floor' },
+      { key: 'BATHROOM_DIRTY', icon: '🚽', label: 'Dirty Bathroom' },
+      { key: 'EQUIPMENT_DIRTY', icon: '🔧', label: 'Dirty Equipment' },
+      { key: 'WASTE_OVERFLOW', icon: '🗑️', label: 'Waste Overflow' },
+      { key: 'OTHER', icon: '📋', label: 'Other' }
+    ];
+
+    root.innerHTML =
+      '<div class="loc-card"><div class="loc-name">🏥 ' + esc(loc.name) + '</div>' +
+      '<div class="loc-meta">FLOOR — Nursing Report</div>' +
+      '<div class="loc-org">' + esc(loc.orgName) + '</div></div>' +
+
+      '<div class="form-section">' +
+        '<h3>🏥 Nursing Report</h3>' +
+        '<p class="form-hint">Report a hygiene or facility issue on this floor.</p>' +
+
+        '<div class="form-group">' +
+          '<label class="form-label">Select room / area <span style="color:var(--danger)">*</span></label>' +
+          '<select class="form-input" id="nursingLocation" style="appearance:auto"><option value="">Loading rooms…</option></select>' +
+        '</div>' +
+
+        '<div class="form-group">' +
+          '<div class="form-label">What\'s the problem? <span style="color:var(--danger)">*</span></div>' +
+          '<div class="issue-grid" id="nursingIssueGrid">' +
+            NURSING_ISSUES.map(function(i) { return '<div class="issue-opt" data-issue="' + i.key + '"><span class="io-icon">' + i.icon + '</span>' + i.label + '</div>'; }).join('') +
+          '</div>' +
+        '</div>' +
+
+        '<div class="form-group">' +
+          '<label class="form-label">Details <span class="opt">(optional)</span></label>' +
+          '<textarea class="form-textarea" id="nursingDesc" placeholder="Any additional details…" maxlength="500" rows="2"></textarea>' +
+        '</div>' +
+
+        '<div class="form-group">' +
+          '<label class="form-label">Photos <span class="opt">(optional, max 5)</span></label>' +
+          '<div class="photo-area" id="nursingPhotoArea">' +
+            '<label class="photo-label" for="nursingPhotoInput">📷 Attach photos</label>' +
+            '<input type="file" id="nursingPhotoInput" accept="image/jpeg,image/png,image/webp" capture="environment" multiple style="display:none">' +
+          '</div>' +
+          '<div id="nursingPhotoGrid" style="display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.4rem"></div>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="form-section">' +
+        '<div class="form-group">' +
+          '<label class="form-label">Your Name <span style="color:var(--danger)">*</span></label>' +
+          '<input type="text" class="form-input" id="nurseNameField" placeholder="Nurse name" maxlength="100">' +
+        '</div>' +
+        '<div class="form-group">' +
+          '<label class="form-label">Employee ID <span class="opt">(recommended)</span></label>' +
+          '<input type="text" class="form-input" id="nurseIdField" placeholder="Employee ID" maxlength="50">' +
+        '</div>' +
+      '</div>' +
+
+      '<button class="btn-submit" id="nursingSubmitBtn" disabled>Select room and issue to submit</button>' +
+      '<div class="form-error" id="nursingFormError"></div>' +
+      '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
+
+    // Load children locations for dropdown
+    var locSelect = document.getElementById('nursingLocation');
+    fetch('/api/public/location/' + encodeURIComponent(code) + '/children')
+      .then(function(res) { return res.ok ? res.json() : []; })
+      .then(function(children) {
+        if (!children.length) {
+          locSelect.innerHTML = '<option value="' + loc.id + '">' + esc(loc.name) + ' (this floor)</option>';
+          return;
+        }
+        var opts = '<option value="">— Select room / area —</option>';
+        // Add search hint for large lists
+        for (var i = 0; i < children.length; i++) {
+          opts += '<option value="' + children[i].id + '">' + esc(children[i].name) + ' (' + children[i].type.replace(/_/g, ' ') + ')</option>';
+        }
+        locSelect.innerHTML = opts;
+        updateNursingSubmit();
+      })
+      .catch(function() {
+        locSelect.innerHTML = '<option value="' + loc.id + '">' + esc(loc.name) + ' (this floor)</option>';
+      });
+
+    // Issue selection
+    var selectedNursingIssue = null;
+    var nursingGrid = document.getElementById('nursingIssueGrid');
+    nursingGrid.addEventListener('click', function(e) {
+      var opt = e.target.closest('.issue-opt');
+      if (!opt) return;
+      var prev = nursingGrid.querySelector('.selected');
+      if (prev) prev.classList.remove('selected');
+      opt.classList.add('selected');
+      selectedNursingIssue = opt.dataset.issue;
+      updateNursingSubmit();
+    });
+
+    locSelect.addEventListener('change', updateNursingSubmit);
+
+    var nursingSubmitBtn = document.getElementById('nursingSubmitBtn');
+    function updateNursingSubmit() {
+      var locOk = locSelect.value !== '';
+      var issueOk = !!selectedNursingIssue;
+      nursingSubmitBtn.disabled = !(locOk && issueOk);
+      if (locOk && issueOk) nursingSubmitBtn.textContent = 'Submit Nursing Report';
+      else nursingSubmitBtn.textContent = 'Select room and issue to submit';
+    }
+
+    // Photo handling (same pattern as complaint form)
+    var nursingPhotoInput = document.getElementById('nursingPhotoInput');
+    var nursingPhotoGrid = document.getElementById('nursingPhotoGrid');
+    var nursingPhotoArea = document.getElementById('nursingPhotoArea');
+    var nursingFiles = [];
+
+    nursingPhotoInput.addEventListener('change', function() {
+      if (!nursingPhotoInput.files || !nursingPhotoInput.files.length) return;
+      var newFiles = Array.from(nursingPhotoInput.files);
+      var skipped = 0;
+      for (var i = 0; i < newFiles.length; i++) {
+        if (nursingFiles.length >= 5) { skipped += (newFiles.length - i); break; }
+        if (newFiles[i].size > 5 * 1024 * 1024) { skipped++; continue; }
+        nursingFiles.push(newFiles[i]);
+      }
+      renderNursingPhotoGrid();
+      nursingPhotoInput.value = '';
+      if (skipped > 0) {
+        var errEl = document.getElementById('nursingFormError');
+        errEl.textContent = skipped + ' file(s) skipped (too large or max 5 reached).';
+        errEl.style.display = 'block';
+        setTimeout(function() { errEl.style.display = 'none'; }, 3000);
+      }
+    });
+
+    function renderNursingPhotoGrid() {
+      nursingPhotoArea.style.display = nursingFiles.length > 0 ? 'none' : '';
+      if (!nursingFiles.length) { nursingPhotoGrid.innerHTML = ''; return; }
+      nursingPhotoGrid.innerHTML = nursingFiles.map(function(file, idx) {
+        var url = URL.createObjectURL(file);
+        return '<div style="position:relative;width:52px;height:52px">' +
+          '<img src="' + url + '" style="width:52px;height:52px;border-radius:6px;object-fit:cover;border:1px solid var(--border)">' +
+          '<div data-nrm-idx="' + idx + '" style="position:absolute;top:-4px;right:-4px;width:18px;height:18px;background:var(--danger);color:#fff;border-radius:50%;font-size:12px;line-height:18px;text-align:center;cursor:pointer">×</div>' +
+        '</div>';
+      }).join('') +
+      (nursingFiles.length < 5 ? '<label for="nursingPhotoInput" style="width:52px;height:52px;border:1.5px dashed var(--border);border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:1.2rem;color:var(--text-light)">+</label>' : '') +
+      '<div style="width:100%;font-size:.68rem;color:var(--text-muted);margin-top:.15rem">' + nursingFiles.length + '/5 photos</div>';
+    }
+
+    nursingPhotoGrid.addEventListener('click', function(e) {
+      var rmBtn = e.target.closest('[data-nrm-idx]');
+      if (!rmBtn) return;
+      nursingFiles.splice(parseInt(rmBtn.dataset.nrmIdx), 1);
+      renderNursingPhotoGrid();
+    });
+
+    // Submit with offline retry queue
+    nursingSubmitBtn.addEventListener('click', async function() {
+      if (!selectedNursingIssue || !locSelect.value) return;
+      var nurseName = document.getElementById('nurseNameField').value.trim();
+      if (!nurseName) {
+        var errEl = document.getElementById('nursingFormError');
+        errEl.textContent = 'Nurse name is required.';
+        errEl.style.display = 'block';
+        return;
+      }
+      var errEl = document.getElementById('nursingFormError');
+      errEl.style.display = 'none';
+      nursingSubmitBtn.disabled = true;
+      nursingSubmitBtn.textContent = 'Submitting…';
+      try {
+        var form = new FormData();
+        form.append('locationId', locSelect.value);
+        form.append('issueType', selectedNursingIssue);
+        form.append('nurseName', nurseName);
+        var nurseId = document.getElementById('nurseIdField').value.trim();
+        if (nurseId) form.append('nurseEmployeeId', nurseId);
+        var desc = document.getElementById('nursingDesc').value.trim();
+        if (desc) form.append('description', desc);
+        for (var fi = 0; fi < nursingFiles.length; fi++) {
+          form.append('images', nursingFiles[fi]);
+        }
+
+        var res = await fetch('/api/public/nursing-complaint', { method: 'POST', body: form });
+        var result = await res.json();
+        if (!res.ok) throw new Error(result.error || 'Failed to submit');
+
+        saveTicket({ id: result.ticket.id, qrCode: code, title: result.ticket.title, location: result.ticket.location, createdAt: result.ticket.createdAt, savedAt: Date.now() });
+        showStatusTracker({ id: result.ticket.id, title: result.ticket.title, location: result.ticket.location, createdAt: result.ticket.createdAt }, loc, true);
+      } catch(e) {
+        // Offline retry: save to queue if network error
+        if (!navigator.onLine || (e.message && e.message.indexOf('fetch') !== -1)) {
+          saveOfflineNursingReport({
+            locationId: locSelect.value,
+            issueType: selectedNursingIssue,
+            nurseName: nurseName,
+            nurseEmployeeId: document.getElementById('nurseIdField').value.trim(),
+            description: document.getElementById('nursingDesc').value.trim()
+          });
+          errEl.style.color = 'var(--success)';
+          errEl.textContent = 'Saved offline. Will retry when connection is restored.';
+          errEl.style.display = 'block';
+          nursingSubmitBtn.textContent = 'Saved Offline ✓';
+          return;
+        }
+        errEl.textContent = e.message || 'Something went wrong.';
+        errEl.style.display = 'block';
+        nursingSubmitBtn.disabled = false;
+        nursingSubmitBtn.textContent = 'Submit Nursing Report';
+      }
+    });
+  }
+
+  // Offline retry queue for nursing reports
+  function saveOfflineNursingReport(data) {
+    try {
+      var queue = JSON.parse(localStorage.getItem('kodspot_nursing_queue') || '[]');
+      queue.push({ data: data, savedAt: Date.now() });
+      localStorage.setItem('kodspot_nursing_queue', JSON.stringify(queue));
+    } catch(e) {}
+  }
+
+  function retryOfflineNursingReports() {
+    try {
+      var queue = JSON.parse(localStorage.getItem('kodspot_nursing_queue') || '[]');
+      if (!queue.length) return;
+      var remaining = [];
+      queue.forEach(function(item) {
+        // Skip items older than 24h
+        if (Date.now() - item.savedAt > 86400000) return;
+        fetch('/api/public/nursing-complaint', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(item.data)
+        }).catch(function() { remaining.push(item); });
+      });
+      localStorage.setItem('kodspot_nursing_queue', JSON.stringify(remaining));
+    } catch(e) {}
+  }
+
+  // Retry offline queue when back online
+  if (navigator.onLine) retryOfflineNursingReports();
+  window.addEventListener('online', retryOfflineNursingReports);
 
   function showStatusTracker(ticket, loc, justSubmitted) {
     var steps = [

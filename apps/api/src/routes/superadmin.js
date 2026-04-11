@@ -34,7 +34,7 @@ async function superadminRoutes(fastify, opts) {
   });
 
   fastify.post('/superadmin/organizations', async (request, reply) => {
-    const VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints'];
+    const VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints', 'nursing'];
     const schema = z.object({
       name: z.string().min(1).max(200).trim(),
       slug: z.string().min(1).max(50).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase letters, numbers, and hyphens only').optional(),
@@ -75,7 +75,7 @@ async function superadminRoutes(fastify, opts) {
 
   fastify.patch('/superadmin/organizations/:id', async (request, reply) => {
     const { id } = request.params;
-    const VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints'];
+    const VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints', 'nursing'];
     const schema = z.object({
       name: z.string().min(1).max(200).trim().optional(),
       slug: z.string().min(1).max(50).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase letters, numbers, and hyphens (no leading/trailing hyphens)').optional(),
