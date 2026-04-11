@@ -168,11 +168,21 @@ var _selectedTheme = 'medicalBlue';
 var _generating = false;
 
 async function boot() {
-  if (!App.initAdmin('locations')) return;
-  App.initNotifications(App.apiFetch);
-  buildThemePicker();
-  await loadOrgInfo();
-  await loadLocations();
+  try {
+    if (!App.initAdmin('locations')) return;
+    App.initNotifications(App.apiFetch);
+    if (typeof HospitalQR !== 'undefined') {
+      buildThemePicker();
+    } else {
+      console.warn('qr-card.js not loaded — premium cards unavailable');
+    }
+    await loadOrgInfo();
+    await loadLocations();
+  } catch(e) {
+    console.error('QR print boot error:', e);
+    var cl = $('countLabel');
+    if (cl) cl.textContent = 'Error — please refresh';
+  }
 }
 
 /* ── Theme Picker ── */
@@ -216,46 +226,58 @@ async function loadOrgInfo() {
 
 /* ── Load Locations ── */
 async function loadLocations() {
-  var res = await App.apiFetch('/locations/tree?active=true');
-  if (!res) return;
-  var tree = await res.json();
-  if (!Array.isArray(tree)) {
-    $('cardGrid').innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg><div>No locations found</div></div>';
-    return;
-  }
-
-  var CONTAINER_TYPES = ['BUILDING', 'FLOOR'];
-  function flatten(nodes, prefix) {
-    for (var i = 0; i < nodes.length; i++) {
-      var n = nodes[i];
-      if (n.type === 'FLOOR') {
-        _floorLocations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
-      }
-      if (CONTAINER_TYPES.indexOf(n.type) === -1) {
-        _locations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
-      }
-      if (n.children && n.children.length) flatten(n.children, prefix + n.name + ' \u2192 ');
+  try {
+    var res = await App.apiFetch('/locations/tree?active=true');
+    if (!res) { $('countLabel').textContent = 'Failed to load'; return; }
+    var tree = await res.json();
+    if (!Array.isArray(tree)) {
+      $('countLabel').textContent = '0 locations';
+      $('cardGrid').innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg><div>No locations found</div></div>';
+      return;
     }
-  }
-  flatten(tree, '');
 
-  var total = _locations.length;
-  $('countLabel').textContent = total + ' location' + (total !== 1 ? 's' : '');
-  $('generateBtn').disabled = total === 0;
+    var CONTAINER_TYPES = ['BUILDING', 'FLOOR'];
+    function flatten(nodes, prefix) {
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (n.type === 'FLOOR') {
+          _floorLocations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
+        }
+        if (CONTAINER_TYPES.indexOf(n.type) === -1) {
+          _locations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
+        }
+        if (n.children && n.children.length) flatten(n.children, prefix + n.name + ' \u2192 ');
+      }
+    }
+    flatten(tree, '');
 
-  // Show location header + placeholder cards
-  if (total > 0) {
-    $('locHeader').style.display = '';
-    $('locCount').textContent = total + ' card' + (total !== 1 ? 's' : '');
-    renderPlaceholders($('cardGrid'), _locations);
-  }
+    var total = _locations.length;
+    $('countLabel').textContent = total + ' location' + (total !== 1 ? 's' : '');
+    $('generateBtn').disabled = total === 0;
 
-  // Nursing section
-  var hasNursing = await App.hasModule('nursing');
-  if (hasNursing && _floorLocations.length > 0) {
-    $('nursingSection').style.display = '';
-    $('nursingCount').textContent = _floorLocations.length + ' floor' + (_floorLocations.length !== 1 ? 's' : '');
-    renderPlaceholders($('nursingGrid'), _floorLocations);
+    // Show location header + placeholder cards
+    if (total > 0) {
+      $('locHeader').style.display = '';
+      $('locCount').textContent = total + ' card' + (total !== 1 ? 's' : '');
+      renderPlaceholders($('cardGrid'), _locations);
+    }
+
+    // Nursing section
+    var hasNursing = await App.hasModule('nursing');
+    if (hasNursing && _floorLocations.length > 0) {
+      $('nursingSection').style.display = '';
+      $('nursingCount').textContent = _floorLocations.length + ' floor' + (_floorLocations.length !== 1 ? 's' : '');
+      renderPlaceholders($('nursingGrid'), _floorLocations);
+    }
+
+    // Auto-generate cards on load
+    if (total > 0 && typeof HospitalQR !== 'undefined') {
+      generateCards();
+    }
+  } catch(e) {
+    console.error('loadLocations error:', e);
+    $('countLabel').textContent = 'Failed to load';
+    $('cardGrid').innerHTML = '<div class="empty-state"><div>Failed to load locations. Please refresh the page.</div></div>';
   }
 }
 
@@ -284,6 +306,10 @@ function renderPlaceholders(grid, locs) {
 /* ── Generate Premium Cards ── */
 async function generateCards() {
   if (_generating) return;
+  if (typeof HospitalQR === 'undefined') {
+    App.toast('Card generator not loaded. Please refresh the page.', 'error');
+    return;
+  }
   _generating = true;
 
   // Revoke old blob URLs to free memory
