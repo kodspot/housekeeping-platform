@@ -20,6 +20,9 @@ model Organization {
   logoUrl        String?
   enabledModules String[] @default(["hk"])
 
+  // Attendance mode: "off" | "basic" | "advanced"
+  attendanceMode String @default("basic")
+
   // Cleaning settings
   allowDuplicateCleaning Boolean @default(false)
 
@@ -51,6 +54,7 @@ model Organization {
   workerAssignments WorkerAssignment[]
   attendance        Attendance[]
   dutyRosters       DutyRoster[]
+  holidays          Holiday[]
 
   deletedAt  DateTime?
   purgeAfter DateTime?
@@ -339,6 +343,11 @@ model ShiftConfig {
   endMin    Int     @default(0) // 0-59
   isActive  Boolean @default(true)
 
+  // Lunch break config (null = no lunch for this shift)
+  lunchStartHour    Int?
+  lunchStartMin     Int?    @default(0)
+  lunchDurationMins Int?    @default(30)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -450,6 +459,12 @@ model Attendance {
 
   note String?
 
+  // Advanced attendance fields (all nullable for backward compat)
+  photoUrl   String?  // R2 path to selfie/photo
+  photoHash  String?  // MD5 of compressed image for duplicate detection
+  source     String?  // "self" | "supervisor" | "admin" | "bulk"
+  locationId String?  // QR location where attendance was marked
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -490,6 +505,22 @@ model DutyRosterWorker {
 
   @@unique([rosterId, workerId])
   @@index([workerId])
+}
+
+model Holiday {
+  id    String       @id @default(uuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  date        DateTime @db.Date
+  name        String   // "Republic Day", "Diwali", etc.
+  type        String   @default("full") // "full" | "half" | "optional"
+  isRecurring Boolean  @default(false)  // Same date every year
+
+  createdAt DateTime @default(now())
+
+  @@unique([orgId, date])
+  @@index([orgId])
 }
 
 model AiUsageLog {

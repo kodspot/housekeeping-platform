@@ -382,6 +382,15 @@
         <div id="orgModules"></div>
         <small style="color:#666">Select which service modules are available for this organization</small>
       </div>
+      <div class="form-group">
+        <label class="form-label">Attendance Mode</label>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+          <label class="mod-toggle"><input type="radio" name="attMode" value="off"><span class="mod-chip" style="--mc:#6b7280">⏸ Off</span></label>
+          <label class="mod-toggle"><input type="radio" name="attMode" value="basic" checked><span class="mod-chip" style="--mc:#1a7f64">📋 Basic</span></label>
+          <label class="mod-toggle"><input type="radio" name="attMode" value="advanced"><span class="mod-chip" style="--mc:#7c3aed">📸 Advanced <small style="font-size:.6rem;opacity:.8">Premium</small></span></label>
+        </div>
+        <small style="color:#666">Basic = manual marking. Advanced = QR + camera photo verification.</small>
+      </div>
       <div class="form-group" id="orgStatusGroup" style="display:none"><label class="form-label">Status</label>
         <select class="form-select" id="orgStatus"><option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option></select>
       </div>
@@ -730,6 +739,9 @@ async function loadOrgs() {
   $('orgBody').innerHTML = orgs.map(function(o) {
     var sCls = o.status === 'ACTIVE' ? 'status-active' : o.status === 'SUSPENDED' ? 'status-suspended' : 'status-deleted';
     var mods = (o.enabledModules || ['hk']).map(function(m) { var meta = MOD.get(m); return '<span title="' + meta.label + '" style="font-size:.75rem;padding:.1rem .4rem;border-radius:10px;background:color-mix(in srgb,' + meta.color + ' 12%,white);color:' + meta.color + ';font-weight:600;white-space:nowrap">' + meta.icon + ' ' + meta.label + '</span>'; }).join(' ');
+    var attM = o.attendanceMode || 'basic';
+    var attLabel = attM === 'advanced' ? '<span style="font-size:.7rem;padding:.1rem .4rem;border-radius:10px;background:#f3e8ff;color:#7c3aed;font-weight:600;white-space:nowrap" title="Advanced attendance (QR+Photo)">📸 Adv</span>' : attM === 'basic' ? '<span style="font-size:.7rem;padding:.1rem .4rem;border-radius:10px;background:#ecfdf5;color:#059669;font-weight:600;white-space:nowrap">📋 Basic</span>' : '';
+    if (attLabel) mods += ' ' + attLabel;
     var aiLabel = '';
     if (o.aiEnabled && o.aiProvider) {
       var pName = o.aiProvider === 'azure-openai' ? 'Azure' : o.aiProvider === 'gemini' ? 'Gemini' : o.aiProvider === 'vertex-ai' ? 'Vertex AI' : o.aiProvider;
@@ -820,6 +832,8 @@ async function editOrg(id) {
   $('orgStatusGroup').style.display = '';
   MOD.buildCheckboxes('orgModules');
   setModuleCheckboxes(org.enabledModules || ['hk']);
+  var attMode = org.attendanceMode || 'basic';
+  document.querySelectorAll('input[name=attMode]').forEach(function(r) { r.checked = r.value === attMode; });
   App.hideError('orgError');
   App.openModal('orgModal');
 }
@@ -827,7 +841,8 @@ async function editOrg(id) {
 $('orgForm').addEventListener('submit', async function(e) {
   e.preventDefault();
   var id = $('orgId').value;
-  var body = { name: $('orgName').value.trim(), slug: $('orgSlug').value.trim().toLowerCase(), type: $('orgType').value, enabledModules: getModuleCheckboxes() };
+  var attMode = document.querySelector('input[name=attMode]:checked');
+  var body = { name: $('orgName').value.trim(), slug: $('orgSlug').value.trim().toLowerCase(), type: $('orgType').value, enabledModules: getModuleCheckboxes(), attendanceMode: attMode ? attMode.value : 'basic' };
   if (!body.enabledModules.length) { App.showError('orgError', 'Select at least one module'); return; }
   var v = $('orgPhone').value.trim(); if (v) body.phone = v; else body.phone = '';
   v = $('orgEmail').value.trim(); if (v) body.email = v; else body.email = '';

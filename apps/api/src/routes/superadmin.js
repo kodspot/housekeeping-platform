@@ -26,7 +26,7 @@ async function superadminRoutes(fastify, opts) {
       orderBy: { createdAt: 'desc' },
       select: {
         id: true, name: true, slug: true, type: true, address: true, phone: true, email: true,
-        logoUrl: true, status: true, enabledModules: true, aiEnabled: true, aiProvider: true, aiModel: true,
+        logoUrl: true, status: true, enabledModules: true, attendanceMode: true, aiEnabled: true, aiProvider: true, aiModel: true,
         createdAt: true, updatedAt: true,
         _count: { select: { users: true, workers: true, locations: true } }
       }
@@ -84,7 +84,8 @@ async function superadminRoutes(fastify, opts) {
       phone: z.string().max(20).optional(),
       email: z.string().email().max(200).optional().or(z.literal('')),
       status: z.enum(['ACTIVE', 'SUSPENDED']).optional(),
-      enabledModules: z.array(z.enum(VALID_MODULES)).min(1).optional()
+      enabledModules: z.array(z.enum(VALID_MODULES)).min(1).optional(),
+      attendanceMode: z.enum(['off', 'basic', 'advanced']).optional()
     });
 
     const data = schema.parse(request.body);

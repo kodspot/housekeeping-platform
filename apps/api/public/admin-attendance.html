@@ -87,6 +87,39 @@
   .att-kpi-val{font-size:1.2rem}
   .att-tbl,.report-tbl{font-size:.78rem}
 }
+
+/* ── Photo thumbnail + source badge ── */
+.att-photo-thumb{width:36px;height:36px;border-radius:var(--radius-sm);object-fit:cover;cursor:pointer;border:1px solid var(--border);transition:transform .15s}
+.att-photo-thumb:hover{transform:scale(1.1)}
+.att-photo-overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:999;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.att-photo-overlay img{max-width:92vw;max-height:88vh;border-radius:var(--radius-lg);box-shadow:0 8px 40px rgba(0,0,0,.5)}
+.att-source{font-size:.62rem;font-weight:700;padding:.12rem .35rem;border-radius:var(--radius-sm);display:inline-block;text-transform:uppercase;letter-spacing:.03em}
+.att-source.src-self{background:rgba(139,92,246,.12);color:#8b5cf6}
+.att-source.src-supervisor{background:rgba(14,165,164,.12);color:#0ea5a4}
+.att-source.src-admin{background:rgba(59,130,246,.12);color:#3b82f6}
+
+/* ── Settings tab ── */
+.shift-grid{display:grid;gap:.85rem}
+.shift-card{background:var(--bg);border:1px solid var(--border-light);border-radius:var(--radius);padding:.85rem}
+.shift-card-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem}
+.shift-card-head h4{font-size:.85rem;font-weight:600;margin:0;display:flex;align-items:center;gap:.35rem}
+.shift-fields{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.shift-fields label{font-size:.72rem;color:var(--text-muted);display:block;margin-bottom:.15rem}
+.shift-fields input[type=time]{width:100%;font-size:.82rem;height:34px;padding:0 .5rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text)}
+.shift-lunch{grid-column:1/-1;padding-top:.5rem;border-top:1px solid var(--border-light);margin-top:.25rem}
+.shift-lunch-row{display:flex;gap:.5rem;align-items:end;flex-wrap:wrap}
+.shift-lunch-row>div{flex:1;min-width:80px}
+.hol-row{display:flex;align-items:center;gap:.75rem;padding:.55rem 0;border-bottom:1px solid var(--border-light);font-size:.82rem}
+.hol-row:last-child{border-bottom:none}
+.hol-date{font-weight:600;min-width:90px;color:var(--text)}
+.hol-name{flex:1;color:var(--text)}
+.hol-type{font-size:.68rem;padding:.1rem .35rem;border-radius:var(--radius-sm);background:var(--bg);color:var(--text-muted);text-transform:capitalize}
+.hol-del{background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:1rem;padding:.15rem .3rem;border-radius:var(--radius-sm);line-height:1}
+.hol-del:hover{background:rgba(239,68,68,.1);color:#ef4444}
+.hol-add-form{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.65rem;padding-top:.65rem;border-top:1px solid var(--border)}
+.hol-add-form input,.hol-add-form select{font-size:.82rem;height:34px;padding:0 .5rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text)}
+.hol-add-form input[type=text]{flex:1;min-width:100px}
+.hol-add-form input[type=date]{min-width:120px}
 </style>
 </head>
 <body>
@@ -118,10 +151,11 @@
     <div class="att-kpi kpi-unmarked"><div class="att-kpi-val" id="kpiUnmarked">–</div><div class="att-kpi-lbl">Unmarked</div></div>
   </div>
 
-  <!-- Tabs: Daily View / Report -->
+  <!-- Tabs: Daily View / Report / Settings -->
   <div class="att-tabs">
     <button class="att-tab active" onclick="switchTab('daily')">Daily View</button>
     <button class="att-tab" onclick="switchTab('report')">Report</button>
+    <button class="att-tab" onclick="switchTab('settings')">⚙ Settings</button>
   </div>
 
   <!-- Daily View -->
@@ -142,6 +176,7 @@
         <table class="att-tbl">
           <thead><tr><th>Worker</th><th>ID</th><th>Status</th><th>Marked By</th><th>Time</th></tr></thead>
           <tbody id="dailyBody"></tbody>
+          <!-- columns updated dynamically in loadDaily() for advanced mode -->
         </table>
       </div>
       <div class="att-empty" id="dailyEmpty" style="display:none">No attendance records found</div>
@@ -194,6 +229,48 @@
       <div class="att-empty" id="reportEmpty" style="display:none">Select a date range and click Generate</div>
     </div>
   </div>
+
+  <!-- Settings Tab -->
+  <div id="settingsTab" style="display:none">
+    <!-- Shift Config -->
+    <div class="att-section">
+      <div class="att-section-title">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        Shift Configuration
+      </div>
+      <div class="shift-grid" id="shiftGrid"></div>
+      <div style="margin-top:.85rem;display:flex;justify-content:flex-end">
+        <button class="btn btn-sm btn-primary" id="saveShiftsBtn" onclick="saveShiftConfig()">Save Shifts</button>
+      </div>
+    </div>
+
+    <!-- Holidays -->
+    <div class="att-section">
+      <div class="att-section-title" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:.5rem">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          Holidays (<span id="holYear"></span>)
+        </span>
+        <div style="display:flex;gap:.35rem">
+          <button class="btn btn-sm btn-outline" onclick="loadHolidays(holCurrentYear - 1)">◀</button>
+          <button class="btn btn-sm btn-outline" onclick="loadHolidays(holCurrentYear + 1)">▶</button>
+          <button class="btn btn-sm btn-outline" onclick="addIndiaPreset()" title="Add India public holidays">🇮🇳 India Preset</button>
+        </div>
+      </div>
+      <div id="holList" style="max-height:340px;overflow-y:auto"></div>
+      <div class="att-empty" id="holEmpty" style="display:none">No holidays configured for this year</div>
+      <div class="hol-add-form">
+        <input type="date" id="holDate">
+        <input type="text" id="holName" placeholder="Holiday name" maxlength="80">
+        <select id="holType">
+          <option value="full">Full Day</option>
+          <option value="half">Half Day</option>
+          <option value="optional">Optional</option>
+        </select>
+        <button class="btn btn-sm btn-primary" onclick="addHoliday()">+ Add</button>
+      </div>
+    </div>
+  </div>
 </main>
 
 <script src="/js/app.js?v=10"></script>
@@ -201,6 +278,7 @@
 if (!App.initAdmin('admin-attendance')) throw '';
 var esc = App.esc, $ = App.$;
 var activeTab = 'daily';
+var advancedAtt = App.getAttendanceMode() === 'advanced';
 
 // ── Init ──
 (async function init() {
@@ -303,9 +381,13 @@ function switchTab(tab) {
   var tabs = document.querySelectorAll('.att-tab');
   tabs[0].classList.toggle('active', tab === 'daily');
   tabs[1].classList.toggle('active', tab === 'report');
+  tabs[2].classList.toggle('active', tab === 'settings');
   $('dailyTab').style.display = tab === 'daily' ? 'block' : 'none';
   $('reportTab').style.display = tab === 'report' ? 'block' : 'none';
+  $('settingsTab').style.display = tab === 'settings' ? 'block' : 'none';
+  if (tab === 'settings' && !_settingsLoaded) { _settingsLoaded = true; loadShiftSettings(); loadHolidays(); }
 }
+var _settingsLoaded = false;
 
 // ── Daily View ──
 async function loadDaily() {
@@ -315,7 +397,15 @@ async function loadDaily() {
 
   if (!date || !shift) return;
 
-  $('dailyBody').innerHTML = '<tr><td colspan="5" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
+  var colSpan = advancedAtt ? 7 : 5;
+  // Update table header dynamically for advanced mode
+  var thead = document.querySelector('#dailyScroll .att-tbl thead tr');
+  if (advancedAtt) {
+    thead.innerHTML = '<th>Worker</th><th>ID</th><th>Photo</th><th>Status</th><th>Source</th><th>Marked By</th><th>Time</th>';
+  } else {
+    thead.innerHTML = '<th>Worker</th><th>ID</th><th>Status</th><th>Marked By</th><th>Time</th>';
+  }
+  $('dailyBody').innerHTML = '<tr><td colspan="' + colSpan + '" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
   $('dailyEmpty').style.display = 'none';
 
   var url = '/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift);
@@ -346,7 +436,19 @@ async function loadDaily() {
     html += '<tr>';
     html += '<td style="font-weight:600">' + esc(r.worker.name) + '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + esc(r.worker.employeeId || '—') + '</td>';
+    if (advancedAtt) {
+      if (r.photoUrl) {
+        html += '<td><img class="att-photo-thumb" src="' + esc(r.photoUrl) + '" alt="Photo" onclick="showPhotoOverlay(this.src)"></td>';
+      } else {
+        html += '<td style="font-size:.75rem;color:var(--text-muted)">—</td>';
+      }
+    }
     html += '<td><span class="att-status ' + statusCls + '">' + statusTxt + '</span></td>';
+    if (advancedAtt) {
+      var srcCls = r.source ? 'src-' + r.source : '';
+      var srcTxt = r.source ? r.source.charAt(0).toUpperCase() + r.source.slice(1) : '—';
+      html += '<td><span class="att-source ' + srcCls + '">' + srcTxt + '</span></td>';
+    }
     html += '<td style="font-size:.75rem">' + markedBy + '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + time + '</td>';
     html += '</tr>';
@@ -510,6 +612,188 @@ async function downloadCSV() {
 
   btn.disabled = false;
   btn.innerHTML = origHTML;
+}
+
+// ── Shift Settings ──
+var SHIFT_NAMES = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
+var SHIFT_LABELS = { MORNING: '🌅 Morning', AFTERNOON: '☀️ Afternoon', NIGHT: '🌙 Night', GENERAL: '📋 General' };
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+function toTimeStr(h, m) { return pad2(h) + ':' + pad2(m); }
+
+async function loadShiftSettings() {
+  var res = await App.apiFetch('/shift-config');
+  if (!res) return;
+  var configs = await res.json();
+  var map = {};
+  for (var i = 0; i < configs.length; i++) map[configs[i].shift] = configs[i];
+
+  var html = '';
+  for (var s = 0; s < SHIFT_NAMES.length; s++) {
+    var sh = SHIFT_NAMES[s];
+    var c = map[sh] || null;
+    var active = c ? true : (sh === 'MORNING' || sh === 'AFTERNOON' || sh === 'NIGHT');
+    var startH = c ? c.startHour : (sh === 'MORNING' ? 6 : sh === 'AFTERNOON' ? 14 : sh === 'NIGHT' ? 22 : 9);
+    var startM = c ? c.startMin : 0;
+    var endH = c ? c.endHour : (sh === 'MORNING' ? 14 : sh === 'AFTERNOON' ? 22 : sh === 'NIGHT' ? 6 : 18);
+    var endM = c ? c.endMin : 0;
+    var lunchH = c && c.lunchStartHour != null ? c.lunchStartHour : '';
+    var lunchM = c && c.lunchStartMin != null ? c.lunchStartMin : '';
+    var lunchDur = c && c.lunchDurationMins != null ? c.lunchDurationMins : '';
+    var hasLunch = lunchH !== '' && lunchM !== '';
+
+    html += '<div class="shift-card" id="shiftCard_' + sh + '">';
+    html += '<div class="shift-card-head"><h4>' + SHIFT_LABELS[sh] + '</h4>';
+    html += '<label style="font-size:.75rem;display:flex;align-items:center;gap:.3rem;cursor:pointer"><input type="checkbox" id="shiftActive_' + sh + '"' + (active ? ' checked' : '') + '> Active</label>';
+    html += '</div>';
+    html += '<div class="shift-fields">';
+    html += '<div><label>Start Time</label><input type="time" id="shiftStart_' + sh + '" value="' + toTimeStr(startH, startM) + '"></div>';
+    html += '<div><label>End Time</label><input type="time" id="shiftEnd_' + sh + '" value="' + toTimeStr(endH, endM) + '"></div>';
+    html += '<div class="shift-lunch">';
+    html += '<label style="font-size:.72rem;color:var(--text-muted);margin-bottom:.35rem;display:flex;align-items:center;gap:.3rem"><input type="checkbox" id="shiftLunchOn_' + sh + '"' + (hasLunch ? ' checked' : '') + '> Lunch Break</label>';
+    html += '<div class="shift-lunch-row" id="shiftLunchRow_' + sh + '"' + (hasLunch ? '' : ' style="display:none"') + '>';
+    html += '<div><label>Lunch Start</label><input type="time" id="shiftLunch_' + sh + '" value="' + (hasLunch ? toTimeStr(lunchH, lunchM) : '') + '"></div>';
+    html += '<div><label>Duration (min)</label><input type="number" id="shiftLunchDur_' + sh + '" value="' + lunchDur + '" min="15" max="120" step="5" style="width:100%;font-size:.82rem;height:34px;padding:0 .5rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text)"></div>';
+    html += '</div></div></div></div>';
+  }
+  $('shiftGrid').innerHTML = html;
+
+  // Toggle lunch visibility
+  for (var s = 0; s < SHIFT_NAMES.length; s++) {
+    (function(sh) {
+      $('shiftLunchOn_' + sh).addEventListener('change', function() {
+        $('shiftLunchRow_' + sh).style.display = this.checked ? 'flex' : 'none';
+      });
+    })(SHIFT_NAMES[s]);
+  }
+}
+
+async function saveShiftConfig() {
+  var shifts = [];
+  for (var s = 0; s < SHIFT_NAMES.length; s++) {
+    var sh = SHIFT_NAMES[s];
+    if (!$('shiftActive_' + sh).checked) continue;
+    var startParts = ($('shiftStart_' + sh).value || '06:00').split(':');
+    var endParts = ($('shiftEnd_' + sh).value || '14:00').split(':');
+    var obj = {
+      shift: sh,
+      startHour: parseInt(startParts[0], 10),
+      startMin: parseInt(startParts[1], 10),
+      endHour: parseInt(endParts[0], 10),
+      endMin: parseInt(endParts[1], 10)
+    };
+    if ($('shiftLunchOn_' + sh).checked) {
+      var lParts = ($('shiftLunch_' + sh).value || '').split(':');
+      if (lParts.length === 2 && lParts[0] !== '') {
+        obj.lunchStartHour = parseInt(lParts[0], 10);
+        obj.lunchStartMin = parseInt(lParts[1], 10);
+        obj.lunchDurationMins = parseInt($('shiftLunchDur_' + sh).value, 10) || 30;
+      }
+    }
+    shifts.push(obj);
+  }
+  if (!shifts.length) { App.toast('At least one shift must be active', 'error'); return; }
+
+  var btn = $('saveShiftsBtn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    var res = await App.apiFetch('/shift-config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shifts: shifts }) });
+    if (res && res.ok) {
+      App.toast('Shift configuration saved');
+      await loadShifts(); // refresh shift dropdown too
+    } else {
+      var err = await res.json().catch(function() { return {}; });
+      App.toast(err.error || 'Failed to save shifts', 'error');
+    }
+  } catch (e) { App.toast('Failed to save shifts', 'error'); }
+  btn.disabled = false; btn.textContent = 'Save Shifts';
+}
+
+// ── Holidays ──
+var holCurrentYear = new Date().getFullYear();
+
+async function loadHolidays(year) {
+  if (year) holCurrentYear = year;
+  $('holYear').textContent = holCurrentYear;
+  var res = await App.apiFetch('/holidays?year=' + holCurrentYear);
+  if (!res) return;
+  var list = await res.json();
+  if (!list.length) {
+    $('holList').innerHTML = '';
+    $('holEmpty').style.display = 'block';
+    return;
+  }
+  $('holEmpty').style.display = 'none';
+  var html = '';
+  for (var i = 0; i < list.length; i++) {
+    var h = list[i];
+    var d = new Date(h.date);
+    var dateStr = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', weekday: 'short' });
+    html += '<div class="hol-row">';
+    html += '<span class="hol-date">' + esc(dateStr) + '</span>';
+    html += '<span class="hol-name">' + esc(h.name) + '</span>';
+    html += '<span class="hol-type">' + esc(h.type) + '</span>';
+    if (h.isRecurring) html += '<span style="font-size:.65rem;color:var(--primary)" title="Recurring">🔄</span>';
+    html += '<button class="hol-del" onclick="deleteHoliday(\'' + h.id + '\')" title="Remove">✕</button>';
+    html += '</div>';
+  }
+  $('holList').innerHTML = html;
+}
+
+async function addHoliday() {
+  var date = $('holDate').value;
+  var name = $('holName').value.trim();
+  var type = $('holType').value;
+  if (!date || !name) { App.toast('Date and name required', 'error'); return; }
+  var res = await App.apiFetch('/holidays', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: date, name: name, type: type }) });
+  if (res && res.ok) {
+    $('holDate').value = ''; $('holName').value = '';
+    App.toast('Holiday added');
+    loadHolidays();
+  } else {
+    var err = await res.json().catch(function() { return {}; });
+    App.toast(err.error || 'Failed to add holiday', 'error');
+  }
+}
+
+async function deleteHoliday(id) {
+  if (!confirm('Remove this holiday?')) return;
+  var res = await App.apiFetch('/holidays/' + id, { method: 'DELETE' });
+  if (res && res.ok) { App.toast('Holiday removed'); loadHolidays(); }
+  else App.toast('Failed to remove holiday', 'error');
+}
+
+async function addIndiaPreset() {
+  var y = holCurrentYear;
+  var holidays = [
+    { date: y + '-01-26', name: 'Republic Day', type: 'full' },
+    { date: y + '-03-14', name: 'Holi', type: 'full' },
+    { date: y + '-04-14', name: 'Dr. Ambedkar Jayanti', type: 'full' },
+    { date: y + '-05-01', name: 'May Day', type: 'full' },
+    { date: y + '-08-15', name: 'Independence Day', type: 'full' },
+    { date: y + '-10-02', name: 'Gandhi Jayanti', type: 'full' },
+    { date: y + '-10-12', name: 'Dussehra', type: 'full' },
+    { date: y + '-11-01', name: 'Diwali', type: 'full' },
+    { date: y + '-12-25', name: 'Christmas', type: 'full' }
+  ];
+  if (!confirm('Add ' + holidays.length + ' India public holidays for ' + y + '?\n(Existing duplicates will be skipped)')) return;
+  var res = await App.apiFetch('/holidays/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ holidays: holidays }) });
+  if (res && res.ok) {
+    var data = await res.json();
+    App.toast(data.added + ' holidays added' + (data.skipped ? ', ' + data.skipped + ' skipped' : ''));
+    loadHolidays();
+  } else {
+    App.toast('Failed to add preset holidays', 'error');
+  }
+}
+
+// ── Photo overlay ──
+function showPhotoOverlay(src) {
+  var overlay = document.createElement('div');
+  overlay.className = 'att-photo-overlay';
+  overlay.innerHTML = '<img src="' + esc(src) + '" alt="Attendance photo">';
+  overlay.onclick = function() { document.body.removeChild(overlay); };
+  document.body.appendChild(overlay);
 }
 </script>
 </body>

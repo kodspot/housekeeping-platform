@@ -1158,6 +1158,19 @@ window.App = (function () {
     return getOrgModules().then(function(mods) { return mods.indexOf(mod) !== -1; });
   }
 
+  // ─── Attendance Mode Cache ───
+  var _attModeCache = null;
+  var _attModePromise = null;
+  function getAttendanceMode() {
+    if (_attModeCache) return Promise.resolve(_attModeCache);
+    if (_attModePromise) return _attModePromise;
+    _attModePromise = apiFetchJson('/auth/me').then(function(me) {
+      _attModeCache = (me && me.org && me.org.attendanceMode) || 'basic';
+      return _attModeCache;
+    }).catch(function() { return 'basic'; });
+    return _attModePromise;
+  }
+
   // ─── Public API ───
   return {
     $: $, esc: esc, fmtDate: fmtDate, fmtDateShort: fmtDateShort,
@@ -1179,7 +1192,8 @@ window.App = (function () {
     enqueueRetry: enqueueRetry,
     imgUrl: imgUrl,
     playNotifChime: playNotifChime,
-    getOrgModules: getOrgModules, hasModule: hasModule
+    getOrgModules: getOrgModules, hasModule: hasModule,
+    getAttendanceMode: getAttendanceMode
   };
 })();
 

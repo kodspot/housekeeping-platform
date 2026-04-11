@@ -6,6 +6,7 @@ const { uploadToR2, getFromR2 } = require('../lib/r2');
 const { validateImageBuffer } = require('../errors');
 const { notifyAdmins, notifySupervisors, createNotification } = require('./notifications');
 const { emailAdmins, escHtml } = require('../lib/email');
+const crypto = require('crypto');
 
 const ISSUE_TYPES = ['NOT_CLEAN', 'BAD_SMELL', 'BROKEN_EQUIPMENT', 'WATER_ISSUE', 'PEST', 'LINEN', 'WASTE', 'OTHER'];
 const NURSING_ISSUE_TYPES = ['DIRTY_ROOM', 'BIOHAZARD', 'LINEN_SOILED', 'SPILL', 'BATHROOM_DIRTY', 'EQUIPMENT_DIRTY', 'WASTE_OVERFLOW', 'OTHER'];
@@ -41,7 +42,7 @@ async function publicRoutes(fastify, opts) {
         orgId: true,
         isActive: true,
         parent: { select: { name: true } },
-        org: { select: { name: true, status: true, slug: true, enabledModules: true } }
+        org: { select: { name: true, status: true, slug: true, enabledModules: true, attendanceMode: true } }
       }
     });
 
@@ -60,7 +61,8 @@ async function publicRoutes(fastify, opts) {
       parentName: location.parent?.name || null,
       orgName: location.org.name,
       orgSlug: location.org.slug,
-      enabledModules: location.org.enabledModules || ['hk']
+      enabledModules: location.org.enabledModules || ['hk'],
+      attendanceMode: location.org.attendanceMode || 'basic'
     };
   });
 
@@ -897,6 +899,251 @@ async function publicRoutes(fastify, opts) {
         createdAt: ticket.createdAt
       }
     };
+  });
+
+  // ═══════════════════════════════════════════════════════════════
+  // PUBLIC ATTENDANCE — Self-service via QR scan (advanced mode)
+  // ═══════════════════════════════════════════════════════════════
+
+  const DEFAULT_SHIFTS = {
+    MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
+    AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
+    NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
+    GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
+  };
+
+  function detectCurrentShift(configs) {
+    const now = new Date();
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    for (const shift of ['MORNING', 'AFTERNOON', 'NIGHT']) {
+      const c = configs[shift];
+      if (!c) continue;
+      const start = c.startHour * 60 + c.startMin;
+      const end = c.endHour * 60 + c.endMin;
+      if (end > start) { if (nowMins >= start && nowMins < end) return shift; }
+      else { if (nowMins >= start || nowMins < end) return shift; }
+    }
+    return 'GENERAL';
+  }
+
+  // ── Public: Get workers rostered at a QR location for attendance marking ──
+  fastify.get('/public/attendance/workers', {
+    config: { rateLimit: { max: 30, timeWindow: 60000, keyGenerator: (req) => req.ip } }
+  }, async (request, reply) => {
+    const code = (request.query.locationCode || '').toUpperCase().trim();
+    if (!code || code.length < 4 || code.length > 20) {
+      return reply.code(400).send({ error: 'Invalid location code' });
+    }
+
+    const location = await prisma.location.findUnique({
+      where: { qrCode: code },
+      select: { id: true, name: true, orgId: true, isActive: true,
+        parent: { select: { name: true } },
+        org: { select: { name: true, status: true, attendanceMode: true } }
+      }
+    });
+
+    if (!location || !location.isActive || location.org.status !== 'ACTIVE') {
+      return reply.code(404).send({ error: 'Location not found' });
+    }
+    if (location.org.attendanceMode !== 'advanced') {
+      return reply.code(403).send({ error: 'Self-service attendance is not enabled for this facility' });
+    }
+
+    const orgId = location.orgId;
+
+    // Determine current shift from org shift config
+    const shiftRows = await prisma.shiftConfig.findMany({ where: { orgId } });
+    const configs = { ...DEFAULT_SHIFTS };
+    for (const r of shiftRows) {
+      configs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
+    }
+    const shift = detectCurrentShift(configs);
+
+    // Get today's date
+    const today = new Date();
+    const dateStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+    const dateObj = new Date(dateStr + 'T00:00:00Z');
+
+    // Find duty rosters for this location/date/shift
+    const rosters = await prisma.dutyRoster.findMany({
+      where: { orgId, date: dateObj, shift, locationId: location.id },
+      select: { id: true }
+    });
+
+    let workers = [];
+    if (rosters.length > 0) {
+      const rosterWorkerRows = await prisma.dutyRosterWorker.findMany({
+        where: { rosterId: { in: rosters.map(r => r.id) } },
+        select: { workerId: true, worker: { select: { id: true, name: true, employeeId: true, isActive: true } } }
+      });
+      workers = rosterWorkerRows.filter(rw => rw.worker.isActive).map(rw => rw.worker);
+    }
+
+    // Get already-marked attendance for today/shift so UI can show status
+    const existing = await prisma.attendance.findMany({
+      where: { orgId, date: dateObj, shift, workerId: { in: workers.map(w => w.id) } },
+      select: { workerId: true, status: true, source: true }
+    });
+    const markedMap = {};
+    for (const a of existing) markedMap[a.workerId] = { status: a.status, source: a.source };
+
+    return {
+      location: { id: location.id, name: location.name, parentName: location.parent?.name || null },
+      orgName: location.org.name,
+      shift,
+      date: dateStr,
+      workers: workers.map(w => ({
+        id: w.id,
+        name: w.name,
+        employeeId: w.employeeId || null,
+        marked: markedMap[w.id] || null
+      }))
+    };
+  });
+
+  // ── Public: Mark attendance with photo (self-service) ──
+  fastify.post('/public/attendance/mark', {
+    config: { rateLimit: { max: 20, timeWindow: 60000, keyGenerator: (req) => req.ip } }
+  }, async (request, reply) => {
+    if (!request.isMultipart()) {
+      return reply.code(400).send({ error: 'Multipart form data required' });
+    }
+
+    const fieldValue = (f) => {
+      if (f == null) return undefined;
+      if (typeof f === 'object' && 'value' in f) return f.value;
+      return f;
+    };
+
+    const locationCode = (fieldValue(request.body.locationCode) || '').toUpperCase().trim();
+    const workerId = fieldValue(request.body.workerId);
+    const status = fieldValue(request.body.status) || 'PRESENT';
+    const clientRequestId = fieldValue(request.body.clientRequestId);
+
+    if (!locationCode || !workerId) {
+      return reply.code(400).send({ error: 'locationCode and workerId are required' });
+    }
+
+    const VALID_STATUSES = ['PRESENT', 'HALF_DAY'];
+    if (!VALID_STATUSES.includes(status)) {
+      return reply.code(400).send({ error: 'Status must be PRESENT or HALF_DAY' });
+    }
+
+    // Idempotency check by clientRequestId
+    if (clientRequestId && clientRequestId.length >= 10) {
+      const existing = await prisma.attendance.findFirst({
+        where: { note: { contains: clientRequestId } },
+        select: { id: true }
+      });
+      if (existing) return { success: true, attendanceId: existing.id, duplicate: true };
+    }
+
+    // Lookup location
+    const location = await prisma.location.findUnique({
+      where: { qrCode: locationCode },
+      select: { id: true, orgId: true, isActive: true,
+        org: { select: { status: true, attendanceMode: true } }
+      }
+    });
+
+    if (!location || !location.isActive || location.org.status !== 'ACTIVE') {
+      return reply.code(404).send({ error: 'Location not found' });
+    }
+    if (location.org.attendanceMode !== 'advanced') {
+      return reply.code(403).send({ error: 'Self-service attendance is not enabled' });
+    }
+
+    const orgId = location.orgId;
+
+    // Verify worker belongs to this org
+    const worker = await prisma.worker.findFirst({
+      where: { id: workerId, orgId, isActive: true },
+      select: { id: true, name: true }
+    });
+    if (!worker) {
+      return reply.code(404).send({ error: 'Worker not found' });
+    }
+
+    // Determine current shift
+    const shiftRows = await prisma.shiftConfig.findMany({ where: { orgId } });
+    const configs = { ...DEFAULT_SHIFTS };
+    for (const r of shiftRows) {
+      configs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
+    }
+    const shift = detectCurrentShift(configs);
+
+    const today = new Date();
+    const dateStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+    const dateObj = new Date(dateStr + 'T00:00:00Z');
+
+    // Handle photo
+    let photoUrl = null, photoHash = null;
+    const photoFile = request.body.photo;
+    if (photoFile && photoFile.mimetype) {
+      const file = Array.isArray(photoFile) ? photoFile[0] : photoFile;
+      const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+      if (!allowedTypes.includes(file.mimetype)) {
+        return reply.code(400).send({ error: 'Invalid image type. Use JPEG, PNG or WebP.' });
+      }
+      const buffer = await file.toBuffer();
+      if (buffer.length > 5 * 1024 * 1024) {
+        return reply.code(400).send({ error: 'Photo must be under 5MB' });
+      }
+      if (!validateImageBuffer(buffer, file.mimetype)) {
+        return reply.code(400).send({ error: 'Invalid image file' });
+      }
+      photoHash = crypto.createHash('md5').update(buffer).digest('hex');
+      photoUrl = await uploadToR2(buffer, file.mimetype, orgId);
+    }
+
+    // We need a "system" user to act as markedBy for self-service
+    // Use the first admin of the org as a fallback marker
+    const adminUser = await prisma.user.findFirst({
+      where: { orgId, role: 'ADMIN', isActive: true },
+      select: { id: true }
+    });
+    if (!adminUser) {
+      return reply.code(500).send({ error: 'Organization configuration error' });
+    }
+
+    const note = clientRequestId ? 'self|' + clientRequestId : 'self';
+
+    // Upsert attendance
+    try {
+      const attendance = await prisma.attendance.upsert({
+        where: { workerId_date_shift: { workerId: worker.id, date: dateObj, shift } },
+        update: {
+          status,
+          photoUrl: photoUrl || undefined,
+          photoHash: photoHash || undefined,
+          source: 'self',
+          locationId: location.id,
+          note
+        },
+        create: {
+          orgId,
+          workerId: worker.id,
+          markedById: adminUser.id,
+          date: dateObj,
+          shift,
+          status,
+          photoUrl,
+          photoHash,
+          source: 'self',
+          locationId: location.id,
+          note
+        }
+      });
+
+      return { success: true, attendanceId: attendance.id };
+    } catch (err) {
+      // P2002 = unique constraint (already marked)
+      if (err.code === 'P2002') {
+        return { success: true, duplicate: true, message: 'Attendance already marked' };
+      }
+      throw err;
+    }
   });
 }
 

@@ -40,6 +40,7 @@ const notificationRoutes = require('./src/routes/notifications');
 const auditLogRoutes = require('./src/routes/audit-logs');
 const attendanceRoutes = require('./src/routes/attendance');
 const dutyRosterRoutes = require('./src/routes/duty-roster');
+const holidayRoutes = require('./src/routes/holidays');
 const aiRoutes = require('./src/routes/ai');
 const pageRoutes = require('./src/routes/pages');
 
@@ -83,6 +84,7 @@ async function start() {
       api.register(auditLogRoutes);
       api.register(attendanceRoutes);
       api.register(dutyRosterRoutes);
+      api.register(holidayRoutes);
       api.register(aiRoutes);
     }, { prefix: '/api' });
 

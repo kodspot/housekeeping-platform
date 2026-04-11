@@ -1,8 +1,11 @@
 'use strict';
 
+const crypto = require('crypto');
 const { z } = require('zod');
 const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
+const { uploadToR2, getFromR2 } = require('../lib/r2');
+const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 
 const VALID_STATUSES = ['PRESENT', 'ABSENT', 'LEAVE', 'HALF_DAY'];
@@ -119,6 +122,8 @@ async function attendanceRoutes(fastify, opts) {
           shift: r.shift,
           note: r.note,
           markedBy: r.markedBy,
+          photoUrl: r.photoUrl || null,
+          source: r.source || null,
           createdAt: r.createdAt
         });
       } else {
@@ -129,6 +134,8 @@ async function attendanceRoutes(fastify, opts) {
           shift: shift || null,
           note: null,
           markedBy: null,
+          photoUrl: null,
+          source: null,
           createdAt: null
         });
       }
@@ -144,6 +151,8 @@ async function attendanceRoutes(fastify, opts) {
           shift: r.shift,
           note: r.note,
           markedBy: r.markedBy,
+          photoUrl: r.photoUrl || null,
+          source: r.source || null,
           createdAt: r.createdAt
         });
       }
@@ -209,6 +218,7 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     // Upsert all records in a transaction for atomicity
+    const source = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
     const results = await prisma.$transaction(
       data.records.map(rec => prisma.attendance.upsert({
         where: {
@@ -225,12 +235,14 @@ async function attendanceRoutes(fastify, opts) {
           date: dateObj,
           shift: data.shift,
           status: rec.status,
-          note: rec.note?.trim() || null
+          note: rec.note?.trim() || null,
+          source
         },
         update: {
           status: rec.status,
           note: rec.note?.trim() || null,
-          markedById: request.user.id
+          markedById: request.user.id,
+          source
         }
       }))
     );
@@ -284,6 +296,48 @@ async function attendanceRoutes(fastify, opts) {
     });
 
     return updated;
+  });
+
+  // ── Upload photo for an attendance record (supervisor/admin) ──
+  fastify.post('/attendance/:id/photo', async (request, reply) => {
+    const { id } = request.params;
+    const orgId = request.user.orgId;
+
+    if (!request.isMultipart()) {
+      return reply.code(400).send({ error: 'Multipart form data required' });
+    }
+
+    const record = await prisma.attendance.findFirst({ where: { id, orgId } });
+    if (!record) return reply.code(404).send({ error: 'Attendance record not found' });
+
+    const photoFile = request.body.photo;
+    if (!photoFile || !photoFile.mimetype) {
+      return reply.code(400).send({ error: 'Photo is required' });
+    }
+
+    const file = Array.isArray(photoFile) ? photoFile[0] : photoFile;
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.mimetype)) {
+      return reply.code(400).send({ error: 'Invalid image type' });
+    }
+
+    const buffer = await file.toBuffer();
+    if (buffer.length > 5 * 1024 * 1024) {
+      return reply.code(400).send({ error: 'Photo must be under 5MB' });
+    }
+    if (!validateImageBuffer(buffer, file.mimetype)) {
+      return reply.code(400).send({ error: 'Invalid image file' });
+    }
+
+    const photoHash = crypto.createHash('md5').update(buffer).digest('hex');
+    const photoUrl = await uploadToR2(buffer, file.mimetype, orgId);
+
+    await prisma.attendance.update({
+      where: { id },
+      data: { photoUrl, photoHash }
+    });
+
+    return { success: true, photoUrl };
   });
 
   // ── Attendance report (aggregated stats) ──
@@ -961,6 +1015,38 @@ async function attendanceRoutes(fastify, opts) {
         workerCount: r._count.workers
       }))
     };
+  });
+
+  // ── PUT /shift-config — Admin updates shift times + lunch config ──
+  fastify.put('/shift-config', { preHandler: [requireRole('ADMIN')] }, async (request, reply) => {
+    const orgId = request.user.orgId;
+    const schema = z.object({
+      shifts: z.array(z.object({
+        shift: z.enum(['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL']),
+        startHour: z.number().int().min(0).max(23),
+        startMin: z.number().int().min(0).max(59).default(0),
+        endHour: z.number().int().min(0).max(23),
+        endMin: z.number().int().min(0).max(59).default(0),
+        isActive: z.boolean().default(true),
+        lunchStartHour: z.number().int().min(0).max(23).nullable().optional(),
+        lunchStartMin: z.number().int().min(0).max(59).nullable().optional(),
+        lunchDurationMins: z.number().int().min(15).max(120).nullable().optional()
+      })).min(1).max(4)
+    });
+
+    const { shifts } = schema.parse(request.body);
+
+    const results = [];
+    for (const s of shifts) {
+      const result = await prisma.shiftConfig.upsert({
+        where: { orgId_shift: { orgId, shift: s.shift } },
+        create: { orgId, ...s },
+        update: s
+      });
+      results.push(result);
+    }
+
+    return results;
   });
 }
 

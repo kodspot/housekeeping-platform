@@ -116,6 +116,16 @@
   .att-worker{padding:.6rem .65rem}
   .att-opt label{font-size:.62rem;padding:.35rem .1rem}
 }
+
+/* ── Advanced photo capture ── */
+.att-photo-btn{display:none;border:none;background:rgba(14,165,164,.12);color:var(--primary);font-size:.72rem;font-weight:600;padding:.3rem .55rem;border-radius:var(--radius-sm);cursor:pointer;margin-top:.4rem;transition:all .15s}
+.att-photo-btn:active{background:rgba(14,165,164,.2)}
+.att-photo-btn.has-photo{background:rgba(16,185,129,.12);color:var(--success)}
+.att-photo-preview{display:none;margin-top:.35rem}
+.att-photo-preview img{width:80px;height:60px;object-fit:cover;border-radius:4px;border:1px solid var(--border)}
+.sup-camera-modal .modal{max-width:400px;padding:0}
+.sup-camera-video{width:100%;display:block;border-radius:var(--radius) var(--radius) 0 0}
+.sup-camera-actions{display:flex;gap:.5rem;padding:.75rem;justify-content:center}
 </style>
 </head>
 <body>
@@ -211,6 +221,17 @@
   </div>
 </div>
 
+<!-- Camera Modal (supervisor photo capture) -->
+<div class="modal-overlay sup-camera-modal" id="cameraModal">
+  <div class="modal" style="max-width:400px;padding:0">
+    <video id="supCamVideo" class="sup-camera-video" autoplay playsinline muted></video>
+    <div class="sup-camera-actions">
+      <button class="btn btn-primary" id="supCamSnap" onclick="supCamCapture()">📸 Capture</button>
+      <button class="btn btn-outline" onclick="supCamClose()">Cancel</button>
+    </div>
+  </div>
+</div>
+
 <!-- Worker Selection Modal -->
 <div class="modal-overlay" id="workerModal">
   <div class="modal" style="max-width:480px;padding:0">
@@ -241,9 +262,14 @@ var changes = {};
 var shiftConfigs = [];
 var selectedLocId = '';
 var allWorkersCache = [];
+var advancedMode = false;
+var workerPhotos = {}; // workerId → Blob
+var supCamStream = null;
+var supCamTarget = null; // workerId currently capturing for
 
 // ── Init ──
 (async function init() {
+  try { advancedMode = (await App.getAttendanceMode()) === 'advanced'; } catch(e) {}
   await loadShifts();
   setDefaultDate();
   await checkRoster();
@@ -461,7 +487,15 @@ function renderWorkers() {
     html += radioOpt(wId, 'ABSENT', 'Absent', 'absent', w.status);
     html += radioOpt(wId, 'LEAVE', 'Leave', 'leave', w.status);
     html += radioOpt(wId, 'HALF_DAY', 'Half Day', 'half', w.status);
-    html += '</div></div>';
+    html += '</div>';
+    if (advancedMode) {
+      var hasPhoto = workerPhotos[wId] || (w.photoUrl);
+      html += '<button class="att-photo-btn' + (hasPhoto ? ' has-photo' : '') + '" id="photoBtn_' + wId + '" data-wid="' + wId + '" onclick="openSupCam(\'' + wId + '\')" style="display:inline-flex">' + (hasPhoto ? '✓ Photo taken' : '📷 Take Photo') + '</button>';
+      if (hasPhoto && workerPhotos[wId]) {
+        html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img src="' + URL.createObjectURL(workerPhotos[wId]) + '"></div>';
+      }
+    }
+    html += '</div>';
   }
   el.innerHTML = html;
   updateSubmitBar();
@@ -538,13 +572,97 @@ async function submitAttendance() {
     var data = await res.json();
     if (data.error) { App.toast(data.error, 'error'); btn.disabled = false; btn.textContent = 'Save Attendance'; return; }
 
+    // Upload photos in advanced mode (after bulk save)
+    if (advancedMode && Object.keys(workerPhotos).length > 0) {
+      btn.textContent = 'Uploading photos…';
+      // Need attendance IDs — re-fetch to get them
+      var attRes = await App.supFetch('/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + (currentRoster ? '&rosterId=' + encodeURIComponent(currentRoster.id) : ''));
+      if (attRes) {
+        var attData = await attRes.json();
+        var attRecords = attData.records || [];
+        var photoUploads = [];
+        for (var pi = 0; pi < attRecords.length; pi++) {
+          var ar = attRecords[pi];
+          if (ar.attendanceId && workerPhotos[ar.worker.id]) {
+            photoUploads.push(uploadAttPhoto(ar.attendanceId, workerPhotos[ar.worker.id]));
+          }
+        }
+        if (photoUploads.length) {
+          var results = await Promise.allSettled(photoUploads);
+          var uploaded = results.filter(function(r) { return r.status === 'fulfilled'; }).length;
+          if (uploaded > 0) App.toast(uploaded + ' photo(s) uploaded');
+        }
+      }
+      workerPhotos = {};
+    }
+
     showView('success');
     $('successMsg').textContent = 'Marked attendance for ' + records.length + ' worker' + (records.length !== 1 ? 's' : '');
   } catch (e) { App.toast('Failed to save', 'error'); }
   btn.disabled = false; btn.textContent = 'Save Attendance';
 }
 
-function resetAfterSave() { changes = {}; checkRoster(); }
+async function uploadAttPhoto(attendanceId, blob) {
+  var form = new FormData();
+  form.append('photo', blob, 'attendance.jpg');
+  return App.supFetch('/attendance/' + attendanceId + '/photo', { method: 'POST', body: form });
+}
+
+// ── Supervisor Camera ──
+function openSupCam(workerId) {
+  supCamTarget = workerId;
+  App.openModal('cameraModal');
+  var video = $('supCamVideo');
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+    .then(function(stream) {
+      supCamStream = stream;
+      video.srcObject = stream;
+    })
+    .catch(function() {
+      App.toast('Camera access denied', 'error');
+      supCamClose();
+    });
+}
+
+function supCamCapture() {
+  if (!supCamStream || !supCamTarget) return;
+  var video = $('supCamVideo');
+  var c = document.createElement('canvas');
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext('2d').drawImage(video, 0, 0);
+  c.toBlob(function(blob) {
+    workerPhotos[supCamTarget] = blob;
+    supCamClose();
+    // Update UI
+    var btn = $('photoBtn_' + supCamTarget);
+    if (btn) { btn.classList.add('has-photo'); btn.textContent = '✓ Photo taken'; }
+    var prev = $('photoPreview_' + supCamTarget);
+    if (prev) { prev.style.display = 'block'; prev.querySelector('img').src = URL.createObjectURL(blob); }
+    else {
+      var card = $('aw-' + supCamTarget);
+      if (card && btn) {
+        var div = document.createElement('div');
+        div.className = 'att-photo-preview';
+        div.id = 'photoPreview_' + supCamTarget;
+        div.style.display = 'block';
+        div.innerHTML = '<img src="' + URL.createObjectURL(blob) + '">';
+        btn.after(div);
+      }
+    }
+    updateSubmitBar();
+  }, 'image/jpeg', 0.85);
+}
+
+function supCamClose() {
+  if (supCamStream) {
+    supCamStream.getTracks().forEach(function(t) { t.stop(); });
+    supCamStream = null;
+  }
+  supCamTarget = null;
+  App.closeModal('cameraModal');
+}
+
+function resetAfterSave() { changes = {}; workerPhotos = {}; checkRoster(); }
 function refreshAll() { currentRoster ? loadAttendance() : checkRoster(); }
 function changeFloor() { showSetup(); }
 
