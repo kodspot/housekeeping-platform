@@ -442,7 +442,12 @@ async function cleaningRoutes(fastify, opts) {
     const savedShifts = new Set(rows.map(r => r.shift));
     const configs = { ...DEFAULT_SHIFTS };
     for (const r of rows) {
-      configs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
+      configs[r.shift] = {
+        startHour: r.startHour, startMin: r.startMin,
+        endHour: r.endHour, endMin: r.endMin,
+        lunchStartHour: r.lunchStartHour, lunchStartMin: r.lunchStartMin,
+        lunchDurationMins: r.lunchDurationMins
+      };
     }
     return ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'].map(shift => ({
       shift,
@@ -450,6 +455,9 @@ async function cleaningRoutes(fastify, opts) {
       startMin: configs[shift].startMin,
       endHour: configs[shift].endHour,
       endMin: configs[shift].endMin,
+      lunchStartHour: configs[shift].lunchStartHour ?? null,
+      lunchStartMin: configs[shift].lunchStartMin ?? null,
+      lunchDurationMins: configs[shift].lunchDurationMins ?? null,
       isDefault: !savedShifts.has(shift)
     }));
   });

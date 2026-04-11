@@ -108,8 +108,12 @@ async function attendanceRoutes(fastify, opts) {
     // Merge: workers with records + workers without records (unmarked)
     const result = [];
     const recordMap = {};
+    const STATUS_PRIO = { PRESENT: 4, HALF_DAY: 3, LEAVE: 2, ABSENT: 1 };
     for (const r of records) {
-      recordMap[r.workerId] = r;
+      const existing = recordMap[r.workerId];
+      if (!existing || (STATUS_PRIO[r.status] || 0) > (STATUS_PRIO[existing.status] || 0)) {
+        recordMap[r.workerId] = r;
+      }
     }
 
     for (const w of allWorkers) {
@@ -414,7 +418,9 @@ async function attendanceRoutes(fastify, opts) {
       };
     }
 
-    // Fill in attendance records
+    // Fill in attendance records — deduplicate per worker per day (keep best status)
+    const PRIO = { PRESENT: 4, HALF_DAY: 3, LEAVE: 2, ABSENT: 1 };
+    const workerDayBest = {}; // workerId -> { dateKey -> bestStatus }
     for (const r of records) {
       if (!workerStats[r.workerId]) {
         workerStats[r.workerId] = {
@@ -422,22 +428,36 @@ async function attendanceRoutes(fastify, opts) {
           workingDays: workingDaysMap[r.workerId]?.size || 0
         };
       }
-      const s = workerStats[r.workerId];
-      s.total++;
-      if (r.status === 'PRESENT') s.present++;
-      else if (r.status === 'ABSENT') s.absent++;
-      else if (r.status === 'LEAVE') s.leave++;
-      else if (r.status === 'HALF_DAY') s.halfDay++;
+      const dk = r.date.toISOString().split('T')[0];
+      const key = r.workerId;
+      if (!workerDayBest[key]) workerDayBest[key] = {};
+      const cur = workerDayBest[key][dk];
+      if (!cur || (PRIO[r.status] || 0) > (PRIO[cur] || 0)) {
+        workerDayBest[key][dk] = r.status;
+      }
+    }
+
+    // Now count from deduplicated day-level statuses
+    for (const [workerId, days] of Object.entries(workerDayBest)) {
+      const s = workerStats[workerId];
+      for (const status of Object.values(days)) {
+        s.total++;
+        if (status === 'PRESENT') s.present++;
+        else if (status === 'ABSENT') s.absent++;
+        else if (status === 'LEAVE') s.leave++;
+        else if (status === 'HALF_DAY') s.halfDay++;
+      }
     }
 
     // Calculate percentages using working days as denominator
     const workerSummaries = Object.values(workerStats).map(s => {
       const wd = s.workingDays || s.total;
+      const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
       return {
         ...s,
         workingDays: wd,
         unmarked: Math.max(0, wd - s.total),
-        attendancePercent: wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0
+        attendancePercent: Math.min(pct, 100)
       };
     });
     workerSummaries.sort((a, b) => a.worker.name.localeCompare(b.worker.name));
@@ -457,7 +477,7 @@ async function attendanceRoutes(fastify, opts) {
         leave: totL,
         halfDay: totH,
         unmarked: totU,
-        attendancePercent: totWD > 0 ? Math.round(((totP + totH * 0.5) / totWD) * 100) : 0
+        attendancePercent: totWD > 0 ? Math.min(Math.round(((totP + totH * 0.5) / totWD) * 100), 100) : 0
       },
       dateRange: { from, to }
     };
@@ -602,11 +622,15 @@ async function attendanceRoutes(fastify, opts) {
       orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }]
     });
 
-    // Fill date-wise status from attendance
+    // Fill date-wise status from attendance — deduplicate per worker per day (keep best status)
+    const PDF_PRIO = { PRESENT: 4, HALF_DAY: 3, LEAVE: 2, ABSENT: 1 };
     for (const r of records) {
       const dk = r.date.toISOString().split('T')[0];
       if (!dateStatusMap[r.workerId]) dateStatusMap[r.workerId] = {};
-      dateStatusMap[r.workerId][dk] = r.status;
+      const cur = dateStatusMap[r.workerId][dk];
+      if (!cur || (PDF_PRIO[r.status] || 0) > (PDF_PRIO[cur] || 0)) {
+        dateStatusMap[r.workerId][dk] = r.status;
+      }
     }
 
     // Get rostered worker details
@@ -617,7 +641,7 @@ async function attendanceRoutes(fastify, opts) {
         })
       : [];
 
-    // Aggregate per worker
+    // Aggregate per worker from deduplicated day-level statuses
     const workerStats = {};
     for (const w of rosteredWorkers) {
       workerStats[w.id] = {
@@ -625,6 +649,7 @@ async function attendanceRoutes(fastify, opts) {
         workingDays: workingDaysMap[w.id]?.size || 0
       };
     }
+    // Also register non-rostered workers that have attendance records
     for (const r of records) {
       if (!workerStats[r.workerId]) {
         workerStats[r.workerId] = {
@@ -632,27 +657,35 @@ async function attendanceRoutes(fastify, opts) {
           workingDays: workingDaysMap[r.workerId]?.size || 0
         };
       }
-      const s = workerStats[r.workerId];
-      s.total++;
-      if (r.status === 'PRESENT') s.present++;
-      else if (r.status === 'ABSENT') s.absent++;
-      else if (r.status === 'LEAVE') s.leave++;
-      else if (r.status === 'HALF_DAY') s.halfDay++;
+    }
+    // Count from deduplicated dateStatusMap
+    for (const [wid, days] of Object.entries(dateStatusMap)) {
+      if (!workerStats[wid]) continue;
+      const s = workerStats[wid];
+      for (const status of Object.values(days)) {
+        if (!status) continue; // rostered but unmarked
+        s.total++;
+        if (status === 'PRESENT') s.present++;
+        else if (status === 'ABSENT') s.absent++;
+        else if (status === 'LEAVE') s.leave++;
+        else if (status === 'HALF_DAY') s.halfDay++;
+      }
     }
 
     const rows = Object.values(workerStats).map(s => {
       const wd = s.workingDays || s.total;
+      const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
       return {
         ...s, workingDays: wd,
         unmarked: Math.max(0, wd - s.total),
-        attendancePercent: wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0
+        attendancePercent: Math.min(pct, 100)
       };
     });
     rows.sort((a, b) => a.worker.name.localeCompare(b.worker.name));
 
     let totP = 0, totA = 0, totL = 0, totH = 0, totWD = 0, totU = 0;
     for (const s of rows) { totP += s.present; totA += s.absent; totL += s.leave; totH += s.halfDay; totWD += s.workingDays; totU += s.unmarked; }
-    const avgPct = totWD > 0 ? Math.round(((totP + totH * 0.5) / totWD) * 100) : 0;
+    const avgPct = totWD > 0 ? Math.min(Math.round(((totP + totH * 0.5) / totWD) * 100), 100) : 0;
 
     // Resolve location + org name
     let locationLabel = null;

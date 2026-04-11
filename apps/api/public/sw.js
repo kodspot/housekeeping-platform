@@ -1,7 +1,7 @@
 // Kodspot Housekeeping — Service Worker
 // Enables PWA install on desktop & mobile, provides offline fallback
 
-const CACHE_NAME = 'kodspot-v23';
+const CACHE_NAME = 'kodspot-v24';
 const OFFLINE_URL = '/offline.html';
 
 // Pre-cache essential assets on install
@@ -10,9 +10,9 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then((cache) =>
       cache.addAll([
         OFFLINE_URL,
-        '/css/design-system.css?v=9',
+        '/css/design-system.css?v=10',
         '/js/modules.js?v=1',
-        '/js/app.js?v=10',
+        '/js/app.js?v=11',
         '/site.webmanifest',
         '/favicon-32x32.png',
         '/android-chrome-192x192.png'
@@ -50,19 +50,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // For static assets (CSS/JS/images), try cache first, then network
+  // For static assets (CSS/JS/images), network-first with cache fallback
   if (url.pathname.match(/\.(css|js|png|ico|woff2?)$/)) {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
-        const networkFetch = fetch(event.request).then((response) => {
-          if (response.ok) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        });
-        return cached || networkFetch;
-      })
+      fetch(event.request).then((response) => {
+        if (response.ok) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      }).catch(() => caches.match(event.request))
     );
     return;
   }

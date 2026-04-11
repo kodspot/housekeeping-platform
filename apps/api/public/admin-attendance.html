@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Attendance — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=9">
+<link rel="stylesheet" href="/css/design-system.css?v=10">
 <style>
 /* ── Today's Overview ── */
 .att-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.65rem;margin-bottom:1.25rem}
@@ -273,7 +273,7 @@
   </div>
 </main>
 
-<script src="/js/app.js?v=10"></script>
+<script src="/js/app.js?v=11"></script>
 <script>
 if (!App.initAdmin('admin-attendance')) throw '';
 var esc = App.esc, $ = App.$;
@@ -282,8 +282,8 @@ var advancedAtt = App.getAttendanceMode() === 'advanced';
 
 // ── Init ──
 (async function init() {
-  await Promise.all([loadTodayStats(), loadShifts()]);
   setDefaults();
+  try { await Promise.all([loadTodayStats(), loadShifts()]); } catch(e) { console.error('Init load error:', e); }
   await loadFloors();
   await loadDaily();
 })();
@@ -302,25 +302,28 @@ function setDefaults() {
 
 // ── Today's Overview ──
 async function loadTodayStats() {
-  var res = await App.apiFetch('/attendance/today');
-  if (!res) return;
-  var s = await res.json();
-  $('kpiTotal').textContent = s.totalWorkers || 0;
-  $('kpiPresent').textContent = s.present || 0;
-  $('kpiAbsent').textContent = s.absent || 0;
-  $('kpiLeave').textContent = s.leave || 0;
-  $('kpiHalf').textContent = s.halfDay || 0;
-  $('kpiUnmarked').textContent = s.unmarked || 0;
+  try {
+    var res = await App.apiFetch('/attendance/today');
+    if (!res || !res.ok) return;
+    var s = await res.json();
+    $('kpiTotal').textContent = s.totalWorkers || 0;
+    $('kpiPresent').textContent = s.present || 0;
+    $('kpiAbsent').textContent = s.absent || 0;
+    $('kpiLeave').textContent = s.leave || 0;
+    $('kpiHalf').textContent = s.halfDay || 0;
+    $('kpiUnmarked').textContent = s.unmarked || 0;
+  } catch(e) { console.error('KPI load error:', e); }
 }
 
 // ── Floors dropdown (grouped by building for admin) ──
 async function loadFloors() {
+  try {
   var date = $('dailyDate').value, shift = $('dailyShift').value;
   var url = '/attendance/floors';
   if (date && shift) url += '?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift);
 
   var res = await App.apiFetch(url);
-  if (!res) return;
+  if (!res || !res.ok) return;
   var data = await res.json();
 
   var curDaily = $('dailyFloor').value;
@@ -340,6 +343,7 @@ async function loadFloors() {
   $('dailyFloor').innerHTML = opts;
   if (curDaily) $('dailyFloor').value = curDaily;
   $('reportFloor').innerHTML = opts;
+  } catch(e) { console.error('loadFloors error:', e); }
 }
 
 async function onDailyFilterChange() {
@@ -349,30 +353,36 @@ async function onDailyFilterChange() {
 
 // ── Shifts dropdown ──
 async function loadShifts() {
-  var res = await App.apiFetch('/shift-config');
-  if (!res) return;
-  var configs = await res.json();
-  var html = '';
-  var now = new Date();
-  var curMin = now.getHours() * 60 + now.getMinutes();
-  var detected = '';
+  try {
+    var res = await App.apiFetch('/shift-config');
+    if (!res || !res.ok) throw new Error('shift-config fetch failed');
+    var configs = await res.json();
+    if (!configs || !configs.length) throw new Error('no shifts returned');
+    var html = '<option value="">All Shifts</option>';
+    var now = new Date();
+    var curMin = now.getHours() * 60 + now.getMinutes();
+    var detected = '';
 
-  for (var i = 0; i < configs.length; i++) {
-    var s = configs[i];
-    var startMin = s.startHour * 60 + s.startMin;
-    var endMin = s.endHour * 60 + s.endMin;
-    var label = s.shift.charAt(0) + s.shift.slice(1).toLowerCase();
-    var startH = s.startHour % 12 || 12;
-    var endH = s.endHour % 12 || 12;
-    label += ' (' + startH + ':' + String(s.startMin).padStart(2, '0') + (s.startHour < 12 ? ' AM' : ' PM') + ' – ' + endH + ':' + String(s.endMin).padStart(2, '0') + (s.endHour < 12 ? ' AM' : ' PM') + ')';
-    html += '<option value="' + s.shift + '">' + label + '</option>';
+    for (var i = 0; i < configs.length; i++) {
+      var s = configs[i];
+      var startMin = s.startHour * 60 + s.startMin;
+      var endMin = s.endHour * 60 + s.endMin;
+      var label = s.shift.charAt(0) + s.shift.slice(1).toLowerCase();
+      var startH = s.startHour % 12 || 12;
+      var endH = s.endHour % 12 || 12;
+      label += ' (' + startH + ':' + String(s.startMin).padStart(2, '0') + (s.startHour < 12 ? ' AM' : ' PM') + ' – ' + endH + ':' + String(s.endMin).padStart(2, '0') + (s.endHour < 12 ? ' AM' : ' PM') + ')';
+      html += '<option value="' + s.shift + '">' + label + '</option>';
 
-    if (endMin > startMin) { if (curMin >= startMin && curMin < endMin) detected = s.shift; }
-    else { if (curMin >= startMin || curMin < endMin) detected = s.shift; }
+      if (endMin > startMin) { if (curMin >= startMin && curMin < endMin) detected = s.shift; }
+      else { if (curMin >= startMin || curMin < endMin) detected = s.shift; }
+    }
+
+    $('dailyShift').innerHTML = html;
+    if (detected) $('dailyShift').value = detected;
+  } catch(e) {
+    console.error('loadShifts error:', e);
+    $('dailyShift').innerHTML = '<option value="">All Shifts</option><option value="MORNING">Morning</option><option value="AFTERNOON">Afternoon</option><option value="NIGHT">Night</option><option value="GENERAL">General</option>';
   }
-
-  $('dailyShift').innerHTML = html;
-  if (detected) $('dailyShift').value = detected;
 }
 
 // ── Tab switching ──
@@ -395,26 +405,37 @@ async function loadDaily() {
   var shift = $('dailyShift').value;
   var locationId = $('dailyFloor').value;
 
-  if (!date || !shift) return;
+  if (!date) return;
 
-  var colSpan = advancedAtt ? 7 : 5;
-  // Update table header dynamically for advanced mode
+  var allShifts = !shift;
+  var baseCols = allShifts ? 6 : 5;
+  var colSpan = advancedAtt ? baseCols + 2 : baseCols;
+  // Update table header dynamically
   var thead = document.querySelector('#dailyScroll .att-tbl thead tr');
-  if (advancedAtt) {
-    thead.innerHTML = '<th>Worker</th><th>ID</th><th>Photo</th><th>Status</th><th>Source</th><th>Marked By</th><th>Time</th>';
-  } else {
-    thead.innerHTML = '<th>Worker</th><th>ID</th><th>Status</th><th>Marked By</th><th>Time</th>';
-  }
+  var hdr = '<th>Worker</th><th>ID</th>';
+  if (advancedAtt) hdr += '<th>Photo</th>';
+  hdr += '<th>Status</th>';
+  if (allShifts) hdr += '<th>Shift</th>';
+  if (advancedAtt) hdr += '<th>Source</th>';
+  hdr += '<th>Marked By</th><th>Time</th>';
+  thead.innerHTML = hdr;
   $('dailyBody').innerHTML = '<tr><td colspan="' + colSpan + '" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
   $('dailyEmpty').style.display = 'none';
 
-  var url = '/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift);
+  var url = '/attendance?date=' + encodeURIComponent(date);
+  if (shift) url += '&shift=' + encodeURIComponent(shift);
   if (locationId) {
     url += '&locationId=' + encodeURIComponent(locationId);
   }
 
+  try {
   var res = await App.apiFetch(url);
-  if (!res) return;
+  if (!res || !res.ok) {
+    $('dailyBody').innerHTML = '';
+    $('dailyEmpty').style.display = 'block';
+    $('dailyEmpty').textContent = 'Failed to load attendance data';
+    return;
+  }
   var data = await res.json();
   var records = data.records || [];
 
@@ -444,6 +465,10 @@ async function loadDaily() {
       }
     }
     html += '<td><span class="att-status ' + statusCls + '">' + statusTxt + '</span></td>';
+    if (allShifts) {
+      var shiftTxt = r.shift ? r.shift.charAt(0) + r.shift.slice(1).toLowerCase() : '—';
+      html += '<td style="font-size:.72rem;color:var(--text-muted)">' + shiftTxt + '</td>';
+    }
     if (advancedAtt) {
       var srcCls = r.source ? 'src-' + r.source : '';
       var srcTxt = r.source ? r.source.charAt(0).toUpperCase() + r.source.slice(1) : '—';
@@ -454,6 +479,12 @@ async function loadDaily() {
     html += '</tr>';
   }
   $('dailyBody').innerHTML = html;
+  } catch(e) {
+    console.error('loadDaily error:', e);
+    $('dailyBody').innerHTML = '';
+    $('dailyEmpty').style.display = 'block';
+    $('dailyEmpty').textContent = 'Failed to load attendance data';
+  }
 }
 
 // ── Report ──
