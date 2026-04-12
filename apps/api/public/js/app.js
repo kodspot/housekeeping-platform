@@ -445,8 +445,8 @@ window.App = (function () {
       '</div>';
     document.body.appendChild(drawer);
 
-    // Create Scan FAB (shown on non-scan pages on mobile)
-    if (!isScan) {
+    // Create Scan FAB (shown on tickets page on mobile — not on scan/attendance/clean)
+    if (isTickets) {
       var fab = document.createElement('a');
       fab.className = 'sv-scan-fab';
       fab.href = orgPath('supervisor-scan');
@@ -1148,7 +1148,8 @@ window.App = (function () {
   function getOrgModules() {
     if (_orgModulesCache) return Promise.resolve(_orgModulesCache);
     if (_orgModulesPromise) return _orgModulesPromise;
-    _orgModulesPromise = apiFetchJson('/auth/me').then(function(me) {
+    var fetcher = getSupToken() ? supFetchJson : apiFetchJson;
+    _orgModulesPromise = fetcher('/auth/me').then(function(me) {
       _orgModulesCache = (me && me.org && me.org.enabledModules) || ['hk'];
       return _orgModulesCache;
     }).catch(function() { return ['hk']; });
@@ -1164,7 +1165,8 @@ window.App = (function () {
   function getAttendanceMode() {
     if (_attModeCache) return Promise.resolve(_attModeCache);
     if (_attModePromise) return _attModePromise;
-    _attModePromise = apiFetchJson('/auth/me').then(function(me) {
+    var fetcher = getSupToken() ? supFetchJson : apiFetchJson;
+    _attModePromise = fetcher('/auth/me').then(function(me) {
       _attModeCache = (me && me.org && me.org.attendanceMode) || 'basic';
       return _attModeCache;
     }).catch(function() { return 'basic'; });

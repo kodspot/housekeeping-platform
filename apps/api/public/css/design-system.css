@@ -248,6 +248,8 @@ button { font-family: var(--font); }
 .profile-row-label { font-size: .68rem; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; color: var(--text-muted); margin-bottom: .1rem; }
 .profile-row-value { font-size: .88rem; font-weight: 500; color: var(--text); word-break: break-word; }
 .profile-footer { padding-top: .75rem; border-top: 1px solid var(--border); margin-top: .25rem; }
+[data-theme="dark"] .profile-header { background: linear-gradient(135deg, rgba(14,165,164,.15), rgba(14,165,164,.08)); }
+[data-theme="dark"] .profile-row-icon { background: rgba(255,255,255,.06); }
 
 /* Hamburger toggle for mobile nav */
 .nav-toggle {

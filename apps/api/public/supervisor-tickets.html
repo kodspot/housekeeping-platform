@@ -10,7 +10,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>My Tickets — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=15">
+<link rel="stylesheet" href="/css/design-system.css?v=16">
 <style>
 .sv-shell{max-width:640px;margin:0 auto;padding:1rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -221,7 +221,7 @@
   <img class="lightbox-img" id="lightboxImg" onclick="event.stopPropagation()">
 </div>
 
-<script src="/js/app.js?v=16"></script>
+<script src="/js/app.js?v=17"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -287,7 +287,11 @@ function renderList() {
     return t.status === activeTab;
   });
   // Sort: status (OPEN first) → priority (urgent first) → newest first
+  // For "done" tab, sort purely by newest first (most recent resolved/closed on top)
   filtered.sort(function(a, b) {
+    if (activeTab === 'done') {
+      return new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt);
+    }
     var st = { OPEN: 0, IN_PROGRESS: 1, RESOLVED: 2, CLOSED: 3 };
     var sa = st[a.status] != null ? st[a.status] : 9, sb = st[b.status] != null ? st[b.status] : 9;
     if (sa !== sb) return sa - sb;
