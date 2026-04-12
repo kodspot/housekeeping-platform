@@ -194,8 +194,8 @@ var HospitalQR = (function () {
    *  Total         148   1748
    */
   var MARGIN = mm(5);     // 59 px outer margin / safe zone
-  var QR_CONTAINER = mm(67);  // ~792 px — QR is dominant focal point
-  var QR_INNER     = mm(64);  // ~756 px (tight ~1.5mm padding)
+  var QR_CONTAINER = mm(70);  // ~827 px — QR is dominant focal point
+  var QR_INNER     = mm(68);  // ~803 px (tight ~1mm padding)
   var QR_PAD       = Math.round((QR_CONTAINER - QR_INNER) / 2);
 
   /* ── Spacing tokens (consistent across entire card) ── */
@@ -342,7 +342,7 @@ var HospitalQR = (function () {
    *  Height: 14 mm = 165 px, fill #EAF3F6, radius 6 px
    * ═══════════════════════════════════════════════════════ */
   function drawTitleBar(ctx, title, y) {
-    var barH = mm(10);
+    var barH = mm(9);
     var barX = MARGIN, barW = W - MARGIN * 2;
 
     // Very light wash — hospital label, not a block
@@ -450,7 +450,7 @@ var HospitalQR = (function () {
     var dotR = mm(2);                 // 4 mm diameter bullet — visible on print
     var indent = MARGIN + mm(9);      // left indent for dot centre
     var textX = indent + mm(3.5);     // text after dot
-    var rowH = mm(7);                 // consistent token-based spacing
+    var rowH = mm(6.5);              // tighter rows — reclaims space for bottom
     var fontSize = Math.round(9.5 * 300 / 72);
 
     for (var i = 0; i < features.length; i++) {
@@ -546,15 +546,15 @@ var HospitalQR = (function () {
    *   71   Header start        MARGIN+XS
    *  248   Header end           (HY+logoD)
    *  260   Title bar            +XS
-   *  378   Title end            (y+barH)
-   *  390   QR start             +XS
-   * 1182   QR end               (y+QR_CONTAINER)
-   * 1212   Label 1              +mm(2.5)
-   * 1253   Label 2              +mm(3.5) optical fix
-   * 1300   Features start       +mm(4) optical gap
-   * 1549   Features end         (3×mm(7))
-   * 1573   CTA start            +SM
-   * 1650   CTA end              (y+mm(6.5))
+   *  366   Title end            (y+mm(9))
+   *  378   QR start             +XS
+   * 1205   QR end               (y+mm(70))
+   * 1229   Label 1              +SM
+   * 1270   Label 2              +mm(3.5)
+   * 1311   Features start       +mm(3.5)
+   * 1542   Features end         (3×mm(6.5))
+   * 1566   CTA start            +SM
+   * 1643   CTA end              (y+mm(6.5))
    * 1713   Footer               H-MD
    * ──────────────────────────────────────────────
    * ═══════════════════════════════════════════════════════ */
@@ -587,11 +587,11 @@ var HospitalQR = (function () {
     y = await drawQR(ctx, cfg.qrSvg, y);
 
     // 6. Breathing room under QR → labels
-    y += mm(2.5);
+    y += SM;
     y = drawQRLabels(ctx, y);
 
-    // 7. Optical gap → features (mm(4): smaller label text before larger feature text)
-    y += mm(4);
+    // 7. Optical gap → features
+    y += mm(3.5);
     var features = cfg.features || [
       'Request cleaning',
       'Report an issue',
