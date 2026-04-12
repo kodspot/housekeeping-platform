@@ -194,8 +194,8 @@ var HospitalQR = (function () {
    *  Total         148   1748
    */
   var MARGIN = mm(5);     // 59 px outer margin / safe zone
-  var QR_CONTAINER = mm(53);  // ~626 px (tighter box around QR)
-  var QR_INNER     = mm(49);  // ~579 px
+  var QR_CONTAINER = mm(58);  // ~685 px (larger QR)
+  var QR_INNER     = mm(55);  // ~650 px (tight ~1.5mm padding)
   var QR_PAD       = Math.round((QR_CONTAINER - QR_INNER) / 2);
 
   /* ═══════════════════════════════════════════════════════
@@ -204,9 +204,17 @@ var HospitalQR = (function () {
   function drawOuterBorder(ctx) {
     ctx.fillStyle = T.cardBg;
     ctx.fillRect(0, 0, W, H);
+
+    // Inner accent line
+    ctx.strokeStyle = T.secondary;
+    ctx.lineWidth = 1.5;
+    rr(ctx, 14, 14, W - 28, H - 28, 8);
+    ctx.stroke();
+
+    // Main border
     ctx.strokeStyle = T.borderStroke;
-    ctx.lineWidth = 4;
-    rr(ctx, 6, 6, W - 12, H - 12, 10);
+    ctx.lineWidth = 5;
+    rr(ctx, 6, 6, W - 12, H - 12, 12);
     ctx.stroke();
   }
 
@@ -449,7 +457,7 @@ var HospitalQR = (function () {
       ctx.fillText(trunc(ctx, features[i], W - textX - MARGIN), textX, fy + 1);
     }
 
-    return y + features.length * rowH + mm(2);
+    return y + features.length * rowH;
   }
 
   /* ═══════════════════════════════════════════════════════
@@ -457,44 +465,44 @@ var HospitalQR = (function () {
    *  Content: URL constructed from qrCode
    * ═══════════════════════════════════════════════════════ */
   function drawCTA(ctx, cfg, y) {
-    var barH = mm(8);
-    var barX = MARGIN + mm(3), barW = W - (MARGIN + mm(3)) * 2;
+    var barH = mm(9);
+    var barX = MARGIN + mm(6), barW = W - (MARGIN + mm(6)) * 2;
+    var radius = mm(3);  // smaller rounding, not fully round
 
     // Gradient fill
     var grad = ctx.createLinearGradient(barX, y, barX + barW, y);
     grad.addColorStop(0, T.ctaLeft);
     grad.addColorStop(1, T.ctaRight);
     ctx.fillStyle = grad;
-    rr(ctx, barX, y, barW, barH, barH / 2);
+    rr(ctx, barX, y, barW, barH, radius);
     ctx.fill();
 
-    // URL text
+    // URL text — bigger font
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = T.ctaText;
-    var fontSize = Math.round(8 * 300 / 72);
-    ctx.font = '500 ' + fontSize + 'px ' + POPPINS;
+    var fontSize = Math.round(9.5 * 300 / 72);
+    ctx.font = '600 ' + fontSize + 'px ' + POPPINS;
 
-    // Build URL: orgSlug/housekeeping/qrCode or just show qrCode
+    // Build URL with https:// prefix
     var ctaText = '';
     if (cfg.ctaUrl) {
       ctaText = cfg.ctaUrl;
     } else {
-      // Construct a clean display URL
       var slug = (cfg.orgSlug || cfg.orgName || '').toLowerCase()
         .replace(/[^a-z0-9]+/g, '').substring(0, 20);
       var code = cfg.qrCode || '';
       if (slug && code) {
-        ctaText = slug + '.kodspot.com/' + code;
+        ctaText = 'https://' + slug + '.kodspot.com/' + code;
       } else if (code) {
-        ctaText = 'kodspot.com/' + code;
+        ctaText = 'https://kodspot.com/' + code;
       } else {
         ctaText = 'Scan QR Code';
       }
     }
 
-    ctx.fillText(trunc(ctx, ctaText, barW - mm(6)), CX, y + barH / 2 + 1);
+    ctx.fillText(trunc(ctx, ctaText, barW - mm(4)), CX, y + barH / 2 + 1);
 
-    return y + barH + mm(3);
+    return y + barH + mm(2);
   }
 
   /* ═══════════════════════════════════════════════════════
