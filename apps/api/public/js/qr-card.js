@@ -194,8 +194,8 @@ var HospitalQR = (function () {
    *  Total         148   1748
    */
   var MARGIN = mm(5);     // 59 px outer margin / safe zone
-  var QR_CONTAINER = mm(65);  // ~768 px — QR is primary focal point
-  var QR_INNER     = mm(62);  // ~732 px (tight ~1.5mm padding)
+  var QR_CONTAINER = mm(67);  // ~792 px — QR is dominant focal point
+  var QR_INNER     = mm(64);  // ~756 px (tight ~1.5mm padding)
   var QR_PAD       = Math.round((QR_CONTAINER - QR_INNER) / 2);
 
   /* ═══════════════════════════════════════════════════════
@@ -205,24 +205,17 @@ var HospitalQR = (function () {
     ctx.fillStyle = T.cardBg;
     ctx.fillRect(0, 0, W, H);
 
-    // Soft outer border — subtle depth, not harsh line
+    // Paper-edge border — very subtle, not a frame
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.06)';
-    ctx.shadowBlur = 6;
-    ctx.shadowOffsetY = 2;
+    ctx.shadowColor = 'rgba(0,0,0,0.04)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 1;
     ctx.strokeStyle = T.borderStroke;
-    ctx.lineWidth = 3;
-    rr(ctx, 8, 8, W - 16, H - 16, 14);
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = 2;
+    rr(ctx, 10, 10, W - 20, H - 20, 14);
     ctx.stroke();
     ctx.restore();
-
-    // Inner hairline accent
-    ctx.strokeStyle = T.secondary;
-    ctx.lineWidth = 0.75;
-    ctx.globalAlpha = 0.5;
-    rr(ctx, 16, 16, W - 32, H - 32, 10);
-    ctx.stroke();
-    ctx.globalAlpha = 1.0;
   }
 
   /* ═══════════════════════════════════════════════════════
@@ -309,8 +302,8 @@ var HospitalQR = (function () {
     }
 
     /* ── Hospital name — vertically centred to logo ── */
-    var textX = logoX + logoD + mm(3);
-    var nameY = logoCY - mm(2.5);     // balanced visual centre relative to logo
+    var textX = logoX + logoD + mm(2.5);  // tighter gap to logo
+    var nameY = logoCY - mm(2);           // visually balanced
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillStyle = T.textDark;
     ctx.font = '600 ' + Math.round(13 * 300 / 72) + 'px ' + POPPINS;
@@ -321,7 +314,7 @@ var HospitalQR = (function () {
     ctx.fillStyle = T.subtext;
     ctx.font = '400 ' + Math.round(8 * 300 / 72) + 'px ' + POPPINS;
     var subText = (cfg.serviceTitle || 'HOUSEKEEPING') + ' SERVICES';
-    ctx.fillText(trunc(ctx, subText.toUpperCase(), maxNameW), textX, nameY + mm(4.5));
+    ctx.fillText(trunc(ctx, subText.toUpperCase(), maxNameW), textX, nameY + mm(4));
 
     return HY + logoD;
   }
@@ -344,27 +337,16 @@ var HospitalQR = (function () {
    *  Height: 14 mm = 165 px, fill #EAF3F6, radius 6 px
    * ═══════════════════════════════════════════════════════ */
   function drawTitleBar(ctx, title, y) {
-    var barH = mm(13);
+    var barH = mm(11);
     var barX = MARGIN, barW = W - MARGIN * 2;
 
-    // Premium gradient plate — subtle top-to-bottom depth
+    // Very light gradient — hospital label feel, not a button
     var grad = ctx.createLinearGradient(barX, y, barX, y + barH);
     grad.addColorStop(0, T.titleBarBg);
-    grad.addColorStop(0.45, T.titleBarBg);
-    grad.addColorStop(1, T.cardBg);     // fades into card bg at bottom
+    grad.addColorStop(1, T.cardBg);     // fades fully into card bg
     ctx.fillStyle = grad;
-    rr(ctx, barX, y, barW, barH, 8);
+    rr(ctx, barX, y, barW, barH, 6);
     ctx.fill();
-
-    // Subtle inset shadow at top of bar
-    ctx.save();
-    ctx.clip();
-    ctx.shadowColor = 'rgba(0,0,0,0.04)';
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetY = 2;
-    ctx.fillStyle = 'rgba(0,0,0,0)';
-    ctx.fillRect(barX, y - 4, barW, 4);
-    ctx.restore();
 
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = T.textDark;
@@ -422,11 +404,13 @@ var HospitalQR = (function () {
     ctx.fill();
     ctx.restore();
 
-    // Soft border (not harsh — lower opacity)
+    // Soft border — shadow defines the box, not the stroke
+    ctx.globalAlpha = 0.35;
     ctx.strokeStyle = T.secondary;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1;
     rr(ctx, bx, by, boxW, boxH, 10);
     ctx.stroke();
+    ctx.globalAlpha = 1.0;
 
     // QR image (centred inside with padding)
     var qrImg = await loadQrSvg(qrSvg);
@@ -465,30 +449,22 @@ var HospitalQR = (function () {
    *  Text: Poppins Medium 10 pt
    * ═══════════════════════════════════════════════════════ */
   function drawFeatures(ctx, features, y) {
-    var circD = mm(5.5);
-    var circR = circD / 2;
-    var indent = MARGIN + mm(9);      // left indent for circle centre
-    var textX = indent + circR + mm(3);
-    var rowH = mm(7);                 // 7 mm per row — compact rhythm
+    var dotR = mm(1.2);               // small bullet dot
+    var indent = MARGIN + mm(9);      // left indent for dot centre
+    var textX = indent + mm(2.5);     // text after dot
+    var rowH = mm(7.5);              // slightly more breathing room
     var fontSize = Math.round(9.5 * 300 / 72);
 
     for (var i = 0; i < features.length; i++) {
       var fy = y + i * rowH;
 
-      // Soft badge circle — tinted bg with colored number (not solid fill)
-      ctx.fillStyle = T.titleBarBg;   // soft tinted background
-      ctx.beginPath(); ctx.arc(indent, fy, circR, 0, Math.PI * 2); ctx.fill();
-      // Subtle ring
-      ctx.strokeStyle = T.secondary;
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(indent, fy, circR, 0, Math.PI * 2); ctx.stroke();
-      // Number in accent color (not white-on-solid)
+      // Simple bullet dot — service option, not a step
       ctx.fillStyle = T.accent;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = '600 ' + Math.round(circR * 1.1) + 'px ' + POPPINS;
-      ctx.fillText(String(i + 1), indent, fy + 1);
+      ctx.globalAlpha = 0.7;
+      ctx.beginPath(); ctx.arc(indent, fy, dotR, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1.0;
 
-      // Feature text — slightly lighter weight
+      // Feature text
       ctx.textAlign = 'left';
       ctx.fillStyle = T.textDark;
       ctx.font = '400 ' + fontSize + 'px ' + POPPINS;
@@ -522,14 +498,14 @@ var HospitalQR = (function () {
     ctx.fill();
     ctx.restore();
 
-    // Gloss highlight — subtle top-half overlay
+    // Gloss highlight — very subtle
     ctx.save();
     rr(ctx, barX, y, barW, barH, radius);
     ctx.clip();
     var gloss = ctx.createLinearGradient(barX, y, barX, y + barH);
-    gloss.addColorStop(0, 'rgba(255,255,255,0.15)');
-    gloss.addColorStop(0.5, 'rgba(255,255,255,0.02)');
-    gloss.addColorStop(1, 'rgba(0,0,0,0.05)');
+    gloss.addColorStop(0, 'rgba(255,255,255,0.10)');
+    gloss.addColorStop(0.5, 'rgba(255,255,255,0.0)');
+    gloss.addColorStop(1, 'rgba(0,0,0,0.03)');
     ctx.fillStyle = gloss;
     ctx.fillRect(barX, y, barW, barH);
     ctx.restore();
