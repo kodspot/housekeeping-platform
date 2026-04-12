@@ -355,7 +355,7 @@ var HospitalQR = (function () {
 
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = T.textDark;
-    ctx.globalAlpha = 0.80;           // recedes behind QR as focal point
+    ctx.globalAlpha = 0.83;           // recedes behind QR but holds on print
     var fontSize = Math.round(17 * 300 / 72);
     ctx.font = '700 ' + fontSize + 'px ' + PLAYFAIR;
     var label = (title || 'HOUSEKEEPING').toUpperCase();
@@ -447,24 +447,24 @@ var HospitalQR = (function () {
    *  Text: Poppins Medium 10 pt
    * ═══════════════════════════════════════════════════════ */
   function drawFeatures(ctx, features, y) {
-    var dotR = mm(1.8);               // ~3.6 mm diameter bullet
+    var dotR = mm(2);                 // 4 mm diameter bullet — visible on print
     var indent = MARGIN + mm(9);      // left indent for dot centre
-    var textX = indent + mm(3);       // text after dot
+    var textX = indent + mm(3.5);     // text after dot
     var rowH = mm(7);                 // consistent token-based spacing
     var fontSize = Math.round(9.5 * 300 / 72);
 
     for (var i = 0; i < features.length; i++) {
       var fy = y + i * rowH;
 
-      // Bullet dot — soft accent, vertically centred with text
+      // Bullet dot — accent, vertically centred with text
       ctx.fillStyle = T.accent;
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = 0.65;
       ctx.beginPath(); ctx.arc(indent, fy, dotR, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 1.0;
 
-      // Feature text — medium hierarchy (80% opacity)
+      // Feature text — clear hierarchy (85% for print readability)
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.globalAlpha = 0.80;
+      ctx.globalAlpha = 0.85;
       ctx.fillStyle = T.textDark;
       ctx.font = '400 ' + fontSize + 'px ' + POPPINS;
       ctx.fillText(trunc(ctx, features[i], W - textX - MARGIN), textX, fy);
@@ -549,12 +549,12 @@ var HospitalQR = (function () {
    *  378   Title end            (y+barH)
    *  390   QR start             +XS
    * 1182   QR end               (y+QR_CONTAINER)
-   * 1206   Label 1              +SM
-   * 1247   Label 2              +mm(3.5) optical fix
-   * 1294   Features start       +mm(4) optical gap
-   * 1543   Features end         (3×mm(7))
-   * 1567   CTA start            +SM
-   * 1644   CTA end              (y+mm(6.5))
+   * 1212   Label 1              +mm(2.5)
+   * 1253   Label 2              +mm(3.5) optical fix
+   * 1300   Features start       +mm(4) optical gap
+   * 1549   Features end         (3×mm(7))
+   * 1573   CTA start            +SM
+   * 1650   CTA end              (y+mm(6.5))
    * 1713   Footer               H-MD
    * ──────────────────────────────────────────────
    * ═══════════════════════════════════════════════════════ */
@@ -586,8 +586,8 @@ var HospitalQR = (function () {
     y += XS;
     y = await drawQR(ctx, cfg.qrSvg, y);
 
-    // 6. SM gap → labels
-    y += SM;
+    // 6. Breathing room under QR → labels
+    y += mm(2.5);
     y = drawQRLabels(ctx, y);
 
     // 7. Optical gap → features (mm(4): smaller label text before larger feature text)
