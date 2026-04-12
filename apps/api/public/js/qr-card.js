@@ -198,6 +198,12 @@ var HospitalQR = (function () {
   var QR_INNER     = mm(64);  // ~756 px (tight ~1.5mm padding)
   var QR_PAD       = Math.round((QR_CONTAINER - QR_INNER) / 2);
 
+  /* ── Spacing tokens (consistent across entire card) ── */
+  var XS = mm(1);   // 12 px — tight transitions
+  var SM = mm(2);   // 24 px — related elements
+  var MD = mm(3);   // 35 px — section breaks
+  var LG = mm(5);   // 59 px — major sections
+
   /* ═══════════════════════════════════════════════════════
    *  OUTER BORDER — 1.5 px, #BFD8E2, radius 10 px
    * ═══════════════════════════════════════════════════════ */
@@ -260,23 +266,22 @@ var HospitalQR = (function () {
    *  Height: 20 mm = 236 px
    * ═══════════════════════════════════════════════════════ */
   async function drawHeader(ctx, cfg) {
-    var HY = MARGIN + mm(1);          // tighter top — more room for QR
-    var logoD = mm(16);               // 16 mm circle — slightly smaller for hierarchy
+    var HY = MARGIN + XS;             // safe margin + tight offset
+    var logoD = mm(15);               // 15 mm — recedes behind QR
     var logoR = logoD / 2;
-    var logoX = MARGIN + mm(3);       // left edge of circle
+    var logoX = MARGIN + MD;          // left edge of circle
     var logoCX = logoX + logoR;
     var logoCY = HY + logoR;
 
     /* ── Logo circle with soft shadow ── */
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.08)';
-    ctx.shadowBlur = 6;
-    ctx.shadowOffsetY = 2;
+    ctx.shadowColor = 'rgba(0,0,0,0.06)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 1;
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath(); ctx.arc(logoCX, logoCY, logoR + 2, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
 
-    // Soft border
     ctx.strokeStyle = T.borderStroke;
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.arc(logoCX, logoCY, logoR, 0, Math.PI * 2); ctx.stroke();
@@ -302,11 +307,11 @@ var HospitalQR = (function () {
     }
 
     /* ── Hospital name — vertically centred to logo ── */
-    var textX = logoX + logoD + mm(2.5);  // tighter gap to logo
-    var nameY = logoCY - mm(2);           // visually balanced
+    var textX = logoX + logoD + SM;       // SM gap between logo and text
+    var nameY = logoCY - mm(2);           // visually balanced to logo centre
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillStyle = T.textDark;
-    ctx.font = '600 ' + Math.round(13 * 300 / 72) + 'px ' + POPPINS;
+    ctx.font = '600 ' + Math.round(12 * 300 / 72) + 'px ' + POPPINS;
     var maxNameW = W - textX - MARGIN;
     ctx.fillText(trunc(ctx, (cfg.orgName || 'ORGANISATION').toUpperCase(), maxNameW), textX, nameY);
 
@@ -314,9 +319,9 @@ var HospitalQR = (function () {
     ctx.fillStyle = T.subtext;
     ctx.font = '400 ' + Math.round(8 * 300 / 72) + 'px ' + POPPINS;
     var subText = (cfg.serviceTitle || 'HOUSEKEEPING') + ' SERVICES';
-    ctx.fillText(trunc(ctx, subText.toUpperCase(), maxNameW), textX, nameY + mm(4));
+    ctx.fillText(trunc(ctx, subText.toUpperCase(), maxNameW), textX, nameY + mm(3.5));
 
-    return HY + logoD;
+    return HY + logoD;  // clean return — no trailing gap
   }
 
   /* ═══════════════════════════════════════════════════════
@@ -337,23 +342,23 @@ var HospitalQR = (function () {
    *  Height: 14 mm = 165 px, fill #EAF3F6, radius 6 px
    * ═══════════════════════════════════════════════════════ */
   function drawTitleBar(ctx, title, y) {
-    var barH = mm(11);
+    var barH = mm(10);
     var barX = MARGIN, barW = W - MARGIN * 2;
 
-    // Very light gradient — hospital label feel, not a button
+    // Very light wash — hospital label, not a block
     var grad = ctx.createLinearGradient(barX, y, barX, y + barH);
     grad.addColorStop(0, T.titleBarBg);
-    grad.addColorStop(1, T.cardBg);     // fades fully into card bg
+    grad.addColorStop(1, T.cardBg);
     ctx.fillStyle = grad;
     rr(ctx, barX, y, barW, barH, 6);
     ctx.fill();
 
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = T.textDark;
-    var fontSize = Math.round(18 * 300 / 72);
+    ctx.globalAlpha = 0.88;           // slightly reduced weight vs QR
+    var fontSize = Math.round(17 * 300 / 72);
     ctx.font = '700 ' + fontSize + 'px ' + PLAYFAIR;
     var label = (title || 'HOUSEKEEPING').toUpperCase();
-    // letter-spacing +4 for premium elegance
     var spacing = 4;
     var totalW = 0;
     for (var c = 0; c < label.length; c++) totalW += ctx.measureText(label[c]).width + spacing;
@@ -368,8 +373,9 @@ var HospitalQR = (function () {
         cx += ctx.measureText(label[j]).width + spacing;
       }
     }
+    ctx.globalAlpha = 1.0;
 
-    return y + barH + mm(1);
+    return y + barH;  // clean return — no trailing gap
   }
 
   /* ═══════════════════════════════════════════════════════
@@ -383,29 +389,19 @@ var HospitalQR = (function () {
     var boxW = QR_CONTAINER, boxH = QR_CONTAINER;
     var bx = (W - boxW) / 2, by = y;
 
-    // Premium layered shadow (depth, not harsh)
+    // Soft shadow — defines the container, not the border
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.07)';
-    ctx.shadowBlur = 16;
+    ctx.shadowColor = 'rgba(0,0,0,0.05)';
+    ctx.shadowBlur = 12;
     ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 4;
-    ctx.fillStyle = T.qrBg;
+    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = '#FCFDFE';   // very close to page — natural, not boxed
     rr(ctx, bx, by, boxW, boxH, 10);
     ctx.fill();
     ctx.restore();
 
-    // Second inner shadow pass for depth
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.03)';
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetY = 1;
-    ctx.fillStyle = T.qrBg;
-    rr(ctx, bx, by, boxW, boxH, 10);
-    ctx.fill();
-    ctx.restore();
-
-    // Soft border — shadow defines the box, not the stroke
-    ctx.globalAlpha = 0.35;
+    // Border at 25% opacity — barely visible
+    ctx.globalAlpha = 0.25;
     ctx.strokeStyle = T.secondary;
     ctx.lineWidth = 1;
     rr(ctx, bx, by, boxW, boxH, 10);
@@ -429,18 +425,20 @@ var HospitalQR = (function () {
   function drawQRLabels(ctx, y) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
-    // Line 1
+    // Primary label — strong, dark
     ctx.fillStyle = T.textDark;
     ctx.font = '500 ' + Math.round(9 * 300 / 72) + 'px ' + POPPINS;
     ctx.fillText('Scan to Request Cleaning Service', CX, y);
-    y += mm(3);
+    y += SM;
 
-    // Line 2
-    ctx.fillStyle = T.subtext;
+    // Secondary label — lighter (65% opacity)
+    ctx.globalAlpha = 0.65;
+    ctx.fillStyle = T.textDark;
     ctx.font = '400 ' + Math.round(7 * 300 / 72) + 'px ' + POPPINS;
     ctx.fillText('Available 24\u00D77 for your comfort', CX, y);
+    ctx.globalAlpha = 1.0;
 
-    return y + mm(3);
+    return y;  // clean return — no trailing gap
   }
 
   /* ═══════════════════════════════════════════════════════
@@ -449,29 +447,31 @@ var HospitalQR = (function () {
    *  Text: Poppins Medium 10 pt
    * ═══════════════════════════════════════════════════════ */
   function drawFeatures(ctx, features, y) {
-    var dotR = mm(1.2);               // small bullet dot
+    var dotR = mm(1.8);               // ~3.6 mm diameter bullet
     var indent = MARGIN + mm(9);      // left indent for dot centre
-    var textX = indent + mm(2.5);     // text after dot
-    var rowH = mm(7.5);              // slightly more breathing room
+    var textX = indent + mm(3);       // text after dot
+    var rowH = mm(7);                 // consistent token-based spacing
     var fontSize = Math.round(9.5 * 300 / 72);
 
     for (var i = 0; i < features.length; i++) {
       var fy = y + i * rowH;
 
-      // Simple bullet dot — service option, not a step
+      // Bullet dot — soft accent, vertically centred with text
       ctx.fillStyle = T.accent;
-      ctx.globalAlpha = 0.7;
+      ctx.globalAlpha = 0.55;
       ctx.beginPath(); ctx.arc(indent, fy, dotR, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 1.0;
 
-      // Feature text
-      ctx.textAlign = 'left';
+      // Feature text — medium hierarchy (80% opacity)
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.globalAlpha = 0.80;
       ctx.fillStyle = T.textDark;
       ctx.font = '400 ' + fontSize + 'px ' + POPPINS;
-      ctx.fillText(trunc(ctx, features[i], W - textX - MARGIN), textX, fy + 1);
+      ctx.fillText(trunc(ctx, features[i], W - textX - MARGIN), textX, fy);
+      ctx.globalAlpha = 1.0;
     }
 
-    return y + features.length * rowH;
+    return y + features.length * rowH;  // clean return
   }
 
   /* ═══════════════════════════════════════════════════════
@@ -479,17 +479,17 @@ var HospitalQR = (function () {
    *  Content: URL constructed from qrCode
    * ═══════════════════════════════════════════════════════ */
   function drawCTA(ctx, cfg, y) {
-    var barH = mm(8);
+    var barH = mm(7);
     var barX = MARGIN + mm(8), barW = W - (MARGIN + mm(8)) * 2;
-    var radius = mm(2.5);
+    var radius = mm(2);
 
-    // Shadow for depth
+    // Subtle shadow — printed strip feel
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.12)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 3;
+    ctx.shadowColor = 'rgba(0,0,0,0.06)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 1;
 
-    // Main gradient fill
+    // Near-flat gradient (very subtle tonal shift)
     var grad = ctx.createLinearGradient(barX, y, barX + barW, y);
     grad.addColorStop(0, T.ctaLeft);
     grad.addColorStop(1, T.ctaRight);
@@ -498,23 +498,11 @@ var HospitalQR = (function () {
     ctx.fill();
     ctx.restore();
 
-    // Gloss highlight — very subtle
-    ctx.save();
-    rr(ctx, barX, y, barW, barH, radius);
-    ctx.clip();
-    var gloss = ctx.createLinearGradient(barX, y, barX, y + barH);
-    gloss.addColorStop(0, 'rgba(255,255,255,0.10)');
-    gloss.addColorStop(0.5, 'rgba(255,255,255,0.0)');
-    gloss.addColorStop(1, 'rgba(0,0,0,0.03)');
-    ctx.fillStyle = gloss;
-    ctx.fillRect(barX, y, barW, barH);
-    ctx.restore();
-
     // URL text
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = T.ctaText;
-    var fontSize = Math.round(9 * 300 / 72);
-    ctx.font = '600 ' + fontSize + 'px ' + POPPINS;
+    var fontSize = Math.round(8.5 * 300 / 72);
+    ctx.font = '500 ' + fontSize + 'px ' + POPPINS;
 
     // Build URL with https:// prefix
     var ctaText = '';
@@ -535,7 +523,7 @@ var HospitalQR = (function () {
 
     ctx.fillText(trunc(ctx, ctaText, barW - mm(4)), CX, y + barH / 2 + 1);
 
-    return y + barH + mm(2);
+    return y + barH;  // clean return — no trailing gap
   }
 
   /* ═══════════════════════════════════════════════════════
@@ -545,7 +533,7 @@ var HospitalQR = (function () {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = T.footerColor;
     ctx.font = '400 ' + Math.round(6 * 300 / 72) + 'px ' + POPPINS;
-    ctx.fillText('Powered by Kodspot', CX, H - mm(3.5));
+    ctx.fillText('Powered by Kodspot', CX, H - MD);
   }
 
   /* ═══════════════════════════════════════════════════════
@@ -553,17 +541,22 @@ var HospitalQR = (function () {
    *
    *  Layout grid (Y positions calculated sequentially):
    *
-   *  Y     Section
-   *  ──────────────────────────────────────
-   *   59   Header start (margin 5 mm)
-   *  ~295  Diamond divider
-   *  ~318  Title bar
-   *  ~500  QR container
-   * ~1268  QR labels
-   * ~1334  Features (3 rows)
-   * ~1520  CTA pill
-   * ~1660  Footer
-   * ──────────────────────────────────────
+   *  Y     Section            Token
+   *  ──────────────────────────────────────────
+   *   71   Header start        MARGIN+XS
+   *  248   Header end           (HY+logoD)
+   *  260   Title bar            +XS
+   *  378   Title end            (y+barH)
+   *  390   QR start             +XS
+   * 1182   QR end               (y+QR_CONTAINER)
+   * 1206   Labels start         +SM
+   * 1230   Labels end           (y+SM for 2nd line)
+   * 1265   Features start       +MD  ← CRITICAL FIX
+   * 1514   Features end         (3×mm(7))
+   * 1538   CTA start            +SM
+   * 1621   CTA end              (y+barH)
+   * 1713   Footer               H-MD
+   * ──────────────────────────────────────────
    * ═══════════════════════════════════════════════════════ */
   async function generateCard(cfg) {
     if (!cfg.qrSvg) return null;
@@ -585,20 +578,20 @@ var HospitalQR = (function () {
     // 3. Header (logo + name + subtitle)
     var y = await drawHeader(ctx, cfg);
 
-    // 4. Tight transition to title
-    y += mm(1);
-
-    // 5. Title bar
+    // 4. XS gap → title bar
+    y += XS;
     y = drawTitleBar(ctx, cfg.serviceTitle, y);
 
-    // 6. QR code block
+    // 5. XS gap → QR block
+    y += XS;
     y = await drawQR(ctx, cfg.qrSvg, y);
-    y += mm(2);
 
-    // 7. QR labels
+    // 6. SM gap → labels
+    y += SM;
     y = drawQRLabels(ctx, y);
 
-    // 8. Features / instructions
+    // 7. MD gap → features (critical section break)
+    y += MD;
     var features = cfg.features || [
       'Request cleaning',
       'Report an issue',
@@ -606,7 +599,8 @@ var HospitalQR = (function () {
     ];
     y = drawFeatures(ctx, features, y);
 
-    // 9. CTA gradient pill
+    // 8. SM gap → CTA
+    y += SM;
     y = drawCTA(ctx, cfg, y);
 
     // 10. Footer
