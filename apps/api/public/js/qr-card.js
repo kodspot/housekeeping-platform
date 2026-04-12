@@ -450,7 +450,7 @@ var HospitalQR = (function () {
     var dotR = mm(2);                 // 4 mm diameter bullet — visible on print
     var indent = MARGIN + mm(9);      // left indent for dot centre
     var textX = indent + mm(3.5);     // text after dot
-    var rowH = mm(6.5);              // tighter rows — reclaims space for bottom
+    var rowH = mm(7);                 // breathing room between feature rows
     var fontSize = Math.round(9.5 * 300 / 72);
 
     for (var i = 0; i < features.length; i++) {
@@ -591,8 +591,8 @@ var HospitalQR = (function () {
     y += SM;
     y = drawQRLabels(ctx, y);
 
-    // 7. Optical gap → features
-    y += mm(3.5);
+    // 7. Section break → features (must be larger than label-to-label gap)
+    y += mm(5);
     var features = cfg.features || [
       'Request cleaning',
       'Report an issue',
