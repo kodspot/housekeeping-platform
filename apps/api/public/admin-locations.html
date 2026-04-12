@@ -274,7 +274,7 @@
 </div>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/qr-card.js?v=16"></script>
+<script src="/js/qr-card.js?v=17"></script>
 <script src="/js/app.js?v=16"></script>
 <script src="/js/custom-select.js"></script>
 <script>
@@ -295,7 +295,7 @@ var ROOM_ICONS = {
 };
 var SHIFT_COLORS = {MORNING:'morning',AFTERNOON:'afternoon',NIGHT:'night',GENERAL:'general'};
 
-// Open QR print page in new tab with session transfer via URL hash
+// Open QR print page — navigate in same window (stays inside PWA)
 function openQRPrint() {
   var sessionData = {};
   ['token','user','orgSlug','orgName','activeModule','selectedOrgId','selectedOrgName'].forEach(function(key) {
@@ -303,15 +303,7 @@ function openQRPrint() {
     if (v) sessionData[key] = v;
   });
   var hash = '#s=' + btoa(JSON.stringify(sessionData));
-  var w = window.open(App.orgPath('admin-qr-print') + hash, '_blank');
-  if (!w) { App.toast('Pop-up blocked — please allow pop-ups for this site', 'error'); return; }
-  // Also attempt postMessage as fallback
-  var attempts = 0;
-  var interval = setInterval(function() {
-    try { w.postMessage({ type: 'session-transfer', data: sessionData }, location.origin); } catch(e) { clearInterval(interval); }
-    attempts++;
-    if (attempts > 30) clearInterval(interval);
-  }, 100);
+  location.href = App.orgPath('admin-qr-print') + hash;
 }
 
 App.showSkeletonRows('treeContainer');

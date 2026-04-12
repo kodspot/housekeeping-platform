@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
-<title>Premium QR Cards — Kodspot</title>
+<title>Print QR Cards — Kodspot</title>
 <link rel="stylesheet" href="/css/design-system.css?v=15">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Playfair+Display:wght@700&display=swap">
 <style>
@@ -97,6 +97,10 @@
         <input type="text" id="serviceTitle" value="Housekeeping" maxlength="40" placeholder="e.g. Housekeeping">
       </div>
       <div class="config-actions">
+        <button class="btn btn-ghost btn-sm" onclick="location.href=App.orgPath('admin-locations')" style="display:inline-flex;align-items:center;gap:.3rem">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+          Back
+        </button>
         <span id="countLabel" style="font-size:.82rem;color:var(--text-muted);white-space:nowrap">Loading…</span>
         <button class="btn btn-primary btn-sm" id="generateBtn" disabled onclick="generateCards()" style="display:inline-flex;align-items:center;gap:.3rem">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
@@ -104,7 +108,7 @@
         </button>
         <button class="btn btn-outline btn-sm" id="downloadAllBtn" style="display:none" onclick="downloadAllCards()">Download All PNGs</button>
         <button class="btn btn-outline btn-sm" id="downloadA4Btn" style="display:none" onclick="downloadSheets('a4')">📄 A4 Print (4/page)</button>
-        <button class="btn btn-outline btn-sm" id="downloadA3Btn" style="display:none" onclick="downloadSheets('a3')">📄 A3 Print (8/page)</button>
+        <button class="btn btn-outline btn-sm" id="downloadA3Btn" style="display:none" onclick="downloadSheets('a3')">📄 A3 Print (6/page)</button>
       </div>
     </div>
   </div>
@@ -135,48 +139,28 @@
 </main>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/qr-card.js?v=16"></script>
+<script src="/js/qr-card.js?v=17"></script>
 <script src="/js/app.js?v=16"></script>
 <script>
 (function() {
-  var _booted = false;
-  function safeBoot() { if (!_booted) { _booted = true; boot(); } }
-
-  // Try reading session from URL hash (PWA → browser transfer)
-  function readHashSession() {
-    try {
-      var hash = location.hash;
-      if (hash && hash.indexOf('#s=') === 0) {
-        var data = JSON.parse(atob(hash.substring(3)));
-        if (data && data.token) {
-          for (var k in data) { if (data.hasOwnProperty(k)) localStorage.setItem(k, data[k]); }
-          history.replaceState(null, '', location.pathname + location.search);
-          return true;
-        }
+  // Read session from URL hash (same-window navigation from locations page)
+  try {
+    var hash = location.hash;
+    if (hash && hash.indexOf('#s=') === 0) {
+      var data = JSON.parse(atob(hash.substring(3)));
+      if (data && data.token) {
+        for (var k in data) { if (data.hasOwnProperty(k)) localStorage.setItem(k, data[k]); }
+        history.replaceState(null, '', location.pathname + location.search);
       }
-    } catch(e) { /* ignore parse errors */ }
-    return false;
-  }
-
-  readHashSession();
-  if (localStorage.getItem('token')) { safeBoot(); return; }
-
-  function onMessage(e) {
-    if (e.origin !== location.origin) return;
-    if (e.data && e.data.type === 'session-transfer' && e.data.data) {
-      var d = e.data.data;
-      for (var k in d) { if (d.hasOwnProperty(k)) localStorage.setItem(k, d[k]); }
-      window.removeEventListener('message', onMessage);
-      safeBoot();
     }
+  } catch(e) { /* ignore */ }
+
+  // Boot immediately if session exists
+  if (localStorage.getItem('token')) {
+    boot();
+  } else {
+    location.href = App.orgPath('admin-login');
   }
-  window.addEventListener('message', onMessage);
-  setTimeout(function() {
-    if (!localStorage.getItem('token')) {
-      window.removeEventListener('message', onMessage);
-      location.href = App.orgPath('admin-login');
-    }
-  }, 5000);
 })();
 
 var esc = App.esc, $ = App.$;
@@ -493,7 +477,7 @@ async function downloadSheets(format) {
   }
 
   btn.disabled = false;
-  btn.textContent = format === 'a3' ? '📄 A3 Print (8/page)' : '📄 A4 Print (4/page)';
+  btn.textContent = format === 'a3' ? '📄 A3 Print (6/page)' : '📄 A4 Print (4/page)';
 }
 </script>
 </body>

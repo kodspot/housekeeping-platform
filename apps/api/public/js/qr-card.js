@@ -621,7 +621,8 @@ var HospitalQR = (function () {
 
   /* ── Sheet generation (A4 / A3) ─────────────────────── */
   function generateSheet(blobs, format) {
-    var cols = 2, rows = format === 'a3' ? 4 : 2;
+    // A4: 2 cols × 2 rows = 4 cards  |  A3: 2 cols × 3 rows = 6 cards
+    var cols = 2, rows = format === 'a3' ? 3 : 2;
     var perPage = cols * rows;
     // Sheets at 300 DPI
     var sheetW = format === 'a3' ? mm(297) : mm(210);
