@@ -355,7 +355,7 @@ var HospitalQR = (function () {
 
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = T.textDark;
-    ctx.globalAlpha = 0.88;           // slightly reduced weight vs QR
+    ctx.globalAlpha = 0.80;           // recedes behind QR as focal point
     var fontSize = Math.round(17 * 300 / 72);
     ctx.font = '700 ' + fontSize + 'px ' + PLAYFAIR;
     var label = (title || 'HOUSEKEEPING').toUpperCase();
@@ -395,13 +395,13 @@ var HospitalQR = (function () {
     ctx.shadowBlur = 12;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 3;
-    ctx.fillStyle = '#FCFDFE';   // very close to page — natural, not boxed
+    ctx.fillStyle = '#F9FBFC';   // near-page — natural, not boxed
     rr(ctx, bx, by, boxW, boxH, 10);
     ctx.fill();
     ctx.restore();
 
-    // Border at 25% opacity — barely visible
-    ctx.globalAlpha = 0.25;
+    // Border at 20% opacity — barely visible
+    ctx.globalAlpha = 0.20;
     ctx.strokeStyle = T.secondary;
     ctx.lineWidth = 1;
     rr(ctx, bx, by, boxW, boxH, 10);
@@ -429,7 +429,7 @@ var HospitalQR = (function () {
     ctx.fillStyle = T.textDark;
     ctx.font = '500 ' + Math.round(9 * 300 / 72) + 'px ' + POPPINS;
     ctx.fillText('Scan to Request Cleaning Service', CX, y);
-    y += SM;
+    y += mm(3.5);  // optical: 38px + 29px fonts need >SM to avoid overlap
 
     // Secondary label — lighter (65% opacity)
     ctx.globalAlpha = 0.65;
@@ -479,9 +479,9 @@ var HospitalQR = (function () {
    *  Content: URL constructed from qrCode
    * ═══════════════════════════════════════════════════════ */
   function drawCTA(ctx, cfg, y) {
-    var barH = mm(7);
+    var barH = mm(6.5);
     var barX = MARGIN + mm(8), barW = W - (MARGIN + mm(8)) * 2;
-    var radius = mm(2);
+    var radius = mm(1.6);
 
     // Subtle shadow — printed strip feel
     ctx.save();
@@ -541,22 +541,22 @@ var HospitalQR = (function () {
    *
    *  Layout grid (Y positions calculated sequentially):
    *
-   *  Y     Section            Token
-   *  ──────────────────────────────────────────
+   *  Y     Section            Token / Note
+   *  ──────────────────────────────────────────────
    *   71   Header start        MARGIN+XS
    *  248   Header end           (HY+logoD)
    *  260   Title bar            +XS
    *  378   Title end            (y+barH)
    *  390   QR start             +XS
    * 1182   QR end               (y+QR_CONTAINER)
-   * 1206   Labels start         +SM
-   * 1230   Labels end           (y+SM for 2nd line)
-   * 1265   Features start       +MD  ← CRITICAL FIX
-   * 1514   Features end         (3×mm(7))
-   * 1538   CTA start            +SM
-   * 1621   CTA end              (y+barH)
+   * 1206   Label 1              +SM
+   * 1247   Label 2              +mm(3.5) optical fix
+   * 1294   Features start       +mm(4) optical gap
+   * 1543   Features end         (3×mm(7))
+   * 1567   CTA start            +SM
+   * 1644   CTA end              (y+mm(6.5))
    * 1713   Footer               H-MD
-   * ──────────────────────────────────────────
+   * ──────────────────────────────────────────────
    * ═══════════════════════════════════════════════════════ */
   async function generateCard(cfg) {
     if (!cfg.qrSvg) return null;
@@ -590,8 +590,8 @@ var HospitalQR = (function () {
     y += SM;
     y = drawQRLabels(ctx, y);
 
-    // 7. MD gap → features (critical section break)
-    y += MD;
+    // 7. Optical gap → features (mm(4): smaller label text before larger feature text)
+    y += mm(4);
     var features = cfg.features || [
       'Request cleaning',
       'Report an issue',
