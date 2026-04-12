@@ -600,11 +600,9 @@ var HospitalQR = (function () {
     ];
     y = drawFeatures(ctx, features, y);
 
-    // 8. Center CTA between features-end and footer (equal gaps)
-    var footerY = H - MD;
-    var ctaBarH = mm(6.5);
-    var ctaY = y + Math.round((footerY - y - ctaBarH) / 2);
-    y = drawCTA(ctx, cfg, ctaY);
+    // 8. Tight gap → CTA (attached to features)
+    y += mm(1.2);
+    y = drawCTA(ctx, cfg, y);
 
     // 10. Footer
     drawFooter(ctx);
