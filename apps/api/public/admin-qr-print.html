@@ -10,6 +10,7 @@
 <meta name="theme-color" content="#1a7f64">
 <title>Premium QR Cards — Kodspot</title>
 <link rel="stylesheet" href="/css/design-system.css?v=15">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Playfair+Display:wght@700&display=swap">
 <style>
 /* ── Config Bar ── */
 .config-bar{position:sticky;top:56px;background:var(--surface);padding:1rem 0;z-index:10;border-bottom:1px solid var(--border);margin-bottom:1.5rem}
@@ -40,7 +41,7 @@
 .card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1.5rem;padding:0 0 2rem}
 .card-item{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg,12px);overflow:hidden;transition:box-shadow .15s}
 .card-item:hover{box-shadow:0 4px 20px rgba(0,0,0,0.08)}
-.card-preview{width:100%;aspect-ratio:2480/3508;background:#f1f5f9;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.card-preview{width:100%;aspect-ratio:1240/1748;background:#f1f5f9;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .card-preview img{width:100%;height:100%;object-fit:contain}
 .card-preview .placeholder{color:var(--text-light);font-size:.75rem}
 .card-info{padding:.65rem .75rem}
@@ -134,7 +135,7 @@
 </main>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/qr-card.js?v=6"></script>
+<script src="/js/qr-card.js?v=7"></script>
 <script src="/js/app.js?v=16"></script>
 <script>
 (function() {
@@ -385,7 +386,8 @@ async function generateCards() {
           locationName: loc.name,
           qrCode: loc.qrCode,
           qrSvg: svg,
-          features: features
+          features: features,
+          orgSlug: App.getOrgSlug()
         }).then(function(blob) { return { loc: loc, blob: blob, nursing: nursing }; });
       }).catch(function() { return { loc: loc, blob: null, nursing: false }; });
     });

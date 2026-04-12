@@ -1,194 +1,138 @@
 /**
- * KODSPOT — Premium QR Service Card v6
- * A6 (105 × 148 mm) @ 600 DPI  =  2480 × 3508 px
+ * KODSPOT — Premium QR Service Card v7
+ * A6 (105 × 148 mm) @ 300 DPI  =  1240 × 1748 px
  *
- * Design : Light, clean, hospital-appropriate.
- * Layout : Every Y-position is computed so the card fills evenly.
+ * Design spec:
+ *   – Light hospital-grade palette (#2F6F7E primary)
+ *   – Poppins (sans) + Playfair Display (serif) fonts
+ *   – mm-based layout grid converted to pixels
+ *   – QR: 65 mm container → 768 px, inner 55 mm → 650 px
+ *   – 4-module quiet zone, premium shadow
+ *   – Gradient CTA pill, numbered feature bullets
+ *   – Outer 1.5 px #BFD8E2 border, 10 px radius
  *
- * ── Vertical budget (px, measured from top) ──────────
- *  100  Header top  (INNER+24)
- *  380  Header bottom (HH 280)  +48 gap  →  428
- *  428  Icon top  (SZ 220)  +16 gap      →  664
- *  664  Title band (H 155)  +28 gap       →  847
- *  855  Divider 1  (+44)                  →  899
- *  899  QR box top (QSZ 1120 + pad 72×2 = 1264)  +38 gap → 2201
- * 2201  Scan label  (+62)                 → 2263
- * 2273  Divider 2  (+44)                  → 2317
- * 2317  Features 3×135  (+16)             → 2738
- * 2746  Divider 3  (+44)                  → 2790
- * 2790  Room badge (140+28+62)            → 3020
- *        ── breathing space 358 px ──
- * 3378  Footer line
- * 3422  Footer text
- * ─────────────────────────────────────────────────────
+ * Conversion: 1 mm = 300 / 25.4 ≈ 11.811 px
  */
 var HospitalQR = (function () {
   'use strict';
 
-  var W = 2480, H = 3508, CX = W / 2;
-  var SERIF = 'Georgia, "Playfair Display", "Times New Roman", serif';
-  var SANS  = '"Segoe UI", "SF Pro Display", Roboto, Arial, sans-serif';
-  var MONO  = '"SF Mono", "Cascadia Code", Consolas, monospace';
+  /* ── Canvas constants ───────────────────────────────── */
+  var W = 1240, H = 1748, CX = W / 2;
+
+  /* mm → px at 300 DPI */
+  function mm(v) { return Math.round(v * 300 / 25.4); }
+
+  /* ── Font stacks (Poppins / Playfair loaded at runtime) */
+  var POPPINS  = 'Poppins, "Segoe UI", Roboto, Arial, sans-serif';
+  var PLAYFAIR = '"Playfair Display", "Libre Baskerville", Georgia, serif';
+  var MONO     = '"SF Mono", "Cascadia Code", Consolas, monospace';
+
+  /* ── Ensure Google Fonts are loaded before drawing ──── */
+  var _fontsReady = false;
+  function ensureFonts() {
+    if (_fontsReady) return Promise.resolve();
+    return new Promise(function (ok) {
+      // Check if already in <head>
+      if (document.querySelector('link[href*="fonts.googleapis.com/css2"][href*="Poppins"]')) {
+        _fontsReady = true; return ok();
+      }
+      var link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Playfair+Display:wght@700&display=swap';
+      link.onload = function () {
+        // Give browser a moment to parse font faces
+        document.fonts.ready.then(function () { _fontsReady = true; ok(); });
+      };
+      link.onerror = function () { _fontsReady = true; ok(); }; // degrade to fallback
+      document.head.appendChild(link);
+    });
+  }
 
   /* ═══════════════════════════════════════════════════════
-   *  THEMES — light, clean, hospital-friendly palettes
+   *  COLOR SYSTEM (exact spec values)
    * ═══════════════════════════════════════════════════════ */
   var THEMES = {
     cleanBlue: {
       id: 'cleanBlue', label: 'Hospital Blue',
-      cardBg: '#F8F6F1',
-      cardBorder: '#1B5E7A',
-      cardBorderLight: '#C8D8E2',
-      headerBg: '#1B5E7A',
-      headerText: '#FFFFFF',
-      headerSub: 'rgba(255,255,255,0.85)',
-      accent: '#1B5E7A',
-      accentGold: '#B59650',
-      accentLight: 'rgba(27,94,122,0.08)',
-      titleColor: '#10374A',
-      subtitleColor: '#5A7A8A',
-      featureText: '#1C3D50',
-      featureNum: '#1B5E7A',
-      qrBg: '#FFFFFF',
-      qrBorder: '#1B5E7A',
-      qrBorderLight: 'rgba(27,94,122,0.20)',
-      qrShadow: 'rgba(27,94,122,0.12)',
-      badgeBg: '#1B5E7A',
-      badgeText: '#FFFFFF',
-      badgeBorder: '#14506A',
-      footerColor: 'rgba(27,94,122,0.30)',
-      scanColor: '#1B5E7A',
-      swatch: '#1B5E7A'
+      /* backgrounds */
+      cardBg:     '#F7F9FA',
+      borderStroke: '#BFD8E2',
+      /* header */
+      primary:    '#2F6F7E',
+      secondary:  '#A9C7D3',
+      /* text */
+      textDark:   '#2B2B2B',
+      subtext:    '#7A8A92',
+      /* QR */
+      qrFg:       '#1F2933',
+      qrBg:       '#FFFFFF',
+      /* title bar */
+      titleBarBg: '#EAF3F6',
+      /* CTA gradient */
+      ctaLeft:    '#2F6F7E',
+      ctaRight:   '#4A90A4',
+      ctaText:    '#FFFFFF',
+      /* accent */
+      accent:     '#2F6F7E',
+      /* footer */
+      footerColor:'#A0AEB5',
+      /* swatch for theme picker */
+      swatch:     '#2F6F7E'
     },
     teal: {
       id: 'teal', label: 'Medical Teal',
-      cardBg: '#F4F9F6',
-      cardBorder: '#0D7356',
-      cardBorderLight: '#B8D8CA',
-      headerBg: '#0D7356',
-      headerText: '#FFFFFF',
-      headerSub: 'rgba(255,255,255,0.85)',
-      accent: '#0D7356',
-      accentGold: '#A08540',
-      accentLight: 'rgba(13,115,86,0.07)',
-      titleColor: '#084030',
-      subtitleColor: '#4A8A72',
-      featureText: '#0D4A36',
-      featureNum: '#0D7356',
-      qrBg: '#FFFFFF',
-      qrBorder: '#0D7356',
-      qrBorderLight: 'rgba(13,115,86,0.18)',
-      qrShadow: 'rgba(13,115,86,0.10)',
-      badgeBg: '#0D7356',
-      badgeText: '#FFFFFF',
-      badgeBorder: '#096246',
-      footerColor: 'rgba(13,115,86,0.28)',
-      scanColor: '#0D7356',
-      swatch: '#0D7356'
+      cardBg: '#F4FAF8', borderStroke: '#B8D8CA',
+      primary: '#0D7356', secondary: '#A8D4C0',
+      textDark: '#1A2E26', subtext: '#5A7A6A',
+      qrFg: '#1A2E26', qrBg: '#FFFFFF',
+      titleBarBg: '#E6F4ED',
+      ctaLeft: '#0D7356', ctaRight: '#2A9A74',
+      ctaText: '#FFFFFF', accent: '#0D7356',
+      footerColor: '#8FB0A0', swatch: '#0D7356'
     },
     slate: {
       id: 'slate', label: 'Professional',
-      cardBg: '#F5F6F8',
-      cardBorder: '#3A4560',
-      cardBorderLight: '#C4CAD5',
-      headerBg: '#3A4560',
-      headerText: '#FFFFFF',
-      headerSub: 'rgba(255,255,255,0.82)',
-      accent: '#3A4560',
-      accentGold: '#9A8A5A',
-      accentLight: 'rgba(58,69,96,0.06)',
-      titleColor: '#222D42',
-      subtitleColor: '#6A7590',
-      featureText: '#2A3548',
-      featureNum: '#3A4560',
-      qrBg: '#FFFFFF',
-      qrBorder: '#3A4560',
-      qrBorderLight: 'rgba(58,69,96,0.18)',
-      qrShadow: 'rgba(58,69,96,0.10)',
-      badgeBg: '#3A4560',
-      badgeText: '#FFFFFF',
-      badgeBorder: '#2C3650',
-      footerColor: 'rgba(58,69,96,0.25)',
-      scanColor: '#3A4560',
-      swatch: '#3A4560'
+      cardBg: '#F5F6F8', borderStroke: '#C4CAD5',
+      primary: '#3A4560', secondary: '#B0BACA',
+      textDark: '#1E2636', subtext: '#6A7590',
+      qrFg: '#1E2636', qrBg: '#FFFFFF',
+      titleBarBg: '#EBEEF3',
+      ctaLeft: '#3A4560', ctaRight: '#566A85',
+      ctaText: '#FFFFFF', accent: '#3A4560',
+      footerColor: '#9AA4B2', swatch: '#3A4560'
     },
     purple: {
       id: 'purple', label: 'Royal Purple',
-      cardBg: '#F8F5FB',
-      cardBorder: '#5B3A90',
-      cardBorderLight: '#D0C0E5',
-      headerBg: '#5B3A90',
-      headerText: '#FFFFFF',
-      headerSub: 'rgba(255,255,255,0.85)',
-      accent: '#5B3A90',
-      accentGold: '#A08A50',
-      accentLight: 'rgba(91,58,144,0.06)',
-      titleColor: '#351E58',
-      subtitleColor: '#7A5EA5',
-      featureText: '#2E1A48',
-      featureNum: '#5B3A90',
-      qrBg: '#FFFFFF',
-      qrBorder: '#5B3A90',
-      qrBorderLight: 'rgba(91,58,144,0.18)',
-      qrShadow: 'rgba(91,58,144,0.10)',
-      badgeBg: '#5B3A90',
-      badgeText: '#FFFFFF',
-      badgeBorder: '#4A2E78',
-      footerColor: 'rgba(91,58,144,0.25)',
-      scanColor: '#5B3A90',
-      swatch: '#5B3A90'
+      cardBg: '#F8F5FB', borderStroke: '#D0C0E5',
+      primary: '#5B3A90', secondary: '#C5ADD8',
+      textDark: '#2A1748', subtext: '#7A5EA5',
+      qrFg: '#2A1748', qrBg: '#FFFFFF',
+      titleBarBg: '#F0EAF6',
+      ctaLeft: '#5B3A90', ctaRight: '#7A58B0',
+      ctaText: '#FFFFFF', accent: '#5B3A90',
+      footerColor: '#A898BC', swatch: '#5B3A90'
     },
     warm: {
       id: 'warm', label: 'Warm Bronze',
-      cardBg: '#FAF7F3',
-      cardBorder: '#7A5230',
-      cardBorderLight: '#D8C4AE',
-      headerBg: '#7A5230',
-      headerText: '#FFFFFF',
-      headerSub: 'rgba(255,255,255,0.85)',
-      accent: '#7A5230',
-      accentGold: '#B89850',
-      accentLight: 'rgba(122,82,48,0.06)',
-      titleColor: '#4A2E18',
-      subtitleColor: '#8A6A4A',
-      featureText: '#3E2810',
-      featureNum: '#7A5230',
-      qrBg: '#FFFFFF',
-      qrBorder: '#7A5230',
-      qrBorderLight: 'rgba(122,82,48,0.18)',
-      qrShadow: 'rgba(122,82,48,0.10)',
-      badgeBg: '#7A5230',
-      badgeText: '#FFFFFF',
-      badgeBorder: '#644226',
-      footerColor: 'rgba(122,82,48,0.25)',
-      scanColor: '#7A5230',
-      swatch: '#7A5230'
+      cardBg: '#FAF7F3', borderStroke: '#D8C4AE',
+      primary: '#7A5230', secondary: '#C8AA88',
+      textDark: '#3A2410', subtext: '#8A6A4A',
+      qrFg: '#3A2410', qrBg: '#FFFFFF',
+      titleBarBg: '#F4ECE2',
+      ctaLeft: '#7A5230', ctaRight: '#9A7050',
+      ctaText: '#FFFFFF', accent: '#7A5230',
+      footerColor: '#B0A090', swatch: '#7A5230'
     },
     emerald: {
       id: 'emerald', label: 'Emerald',
-      cardBg: '#F3F9F5',
-      cardBorder: '#1E6B42',
-      cardBorderLight: '#B0D4BE',
-      headerBg: '#1E6B42',
-      headerText: '#FFFFFF',
-      headerSub: 'rgba(255,255,255,0.85)',
-      accent: '#1E6B42',
-      accentGold: '#908040',
-      accentLight: 'rgba(30,107,66,0.06)',
-      titleColor: '#123826',
-      subtitleColor: '#4A8A5E',
-      featureText: '#143A22',
-      featureNum: '#1E6B42',
-      qrBg: '#FFFFFF',
-      qrBorder: '#1E6B42',
-      qrBorderLight: 'rgba(30,107,66,0.18)',
-      qrShadow: 'rgba(30,107,66,0.10)',
-      badgeBg: '#1E6B42',
-      badgeText: '#FFFFFF',
-      badgeBorder: '#155232',
-      footerColor: 'rgba(30,107,66,0.25)',
-      scanColor: '#1E6B42',
-      swatch: '#1E6B42'
+      cardBg: '#F3F9F5', borderStroke: '#B0D4BE',
+      primary: '#1E6B42', secondary: '#A0CCA8',
+      textDark: '#0E3020', subtext: '#4A8A5E',
+      qrFg: '#0E3020', qrBg: '#FFFFFF',
+      titleBarBg: '#E4F2E8',
+      ctaLeft: '#1E6B42', ctaRight: '#3A8A5A',
+      ctaText: '#FFFFFF', accent: '#1E6B42',
+      footerColor: '#8AAA96', swatch: '#1E6B42'
     }
   };
 
@@ -196,6 +140,7 @@ var HospitalQR = (function () {
 
   /* ── Drawing primitives ─────────────────────────────── */
   function rr(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
     ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y);
     ctx.quadraticCurveTo(x + w, y, x + w, y + r);
@@ -210,6 +155,7 @@ var HospitalQR = (function () {
 
   function loadImg(src) {
     return new Promise(function (ok) {
+      if (!src) return ok(null);
       var i = new Image(); i.crossOrigin = 'anonymous';
       i.onload  = function () { ok(i); };
       i.onerror = function () { ok(null); };
@@ -233,409 +179,397 @@ var HospitalQR = (function () {
   }
 
   /* ═══════════════════════════════════════════════════════
-   *  BORDER SYSTEM — outer frame + corner ornaments
-   * ═══════════════════════════════════════════════════════ */
-  var OUTER = 48, INNER = 76;
+   *  LAYOUT CONSTANTS (all from spec, mm → px)
+   * ═══════════════════════════════════════════════════════
+   *  Section        mm    px (approx)
+   *  ─────────────────────────────────
+   *  Top margin      5     59
+   *  Header         20    236
+   *  Title block    18    213
+   *  QR area        60    709
+   *  Instructions   30    354
+   *  CTA bar        12    142
+   *  Footer          8     94
+   *  ─────────────────────────────────
+   *  Total         148   1748
+   */
+  var MARGIN = mm(5);     // 59 px outer margin / safe zone
+  var QR_CONTAINER = mm(65);  // 768 px
+  var QR_INNER     = mm(55);  // 650 px
+  var QR_PAD       = Math.round((QR_CONTAINER - QR_INNER) / 2);
 
-  function drawCardFrame(ctx) {
+  /* ═══════════════════════════════════════════════════════
+   *  OUTER BORDER — 1.5 px, #BFD8E2, radius 10 px
+   * ═══════════════════════════════════════════════════════ */
+  function drawOuterBorder(ctx) {
     ctx.fillStyle = T.cardBg;
     ctx.fillRect(0, 0, W, H);
-
-    // Outer border
-    ctx.strokeStyle = T.cardBorder; ctx.lineWidth = 5;
-    rr(ctx, OUTER, OUTER, W - OUTER * 2, H - OUTER * 2, 18); ctx.stroke();
-
-    // Inner border
-    ctx.strokeStyle = T.cardBorderLight; ctx.lineWidth = 2;
-    rr(ctx, INNER, INNER, W - INNER * 2, H - INNER * 2, 12); ctx.stroke();
-
-    // Corner ornaments
-    drawCorner(ctx, OUTER + 8, OUTER + 8, 1, 1);
-    drawCorner(ctx, W - OUTER - 8, OUTER + 8, -1, 1);
-    drawCorner(ctx, OUTER + 8, H - OUTER - 8, 1, -1);
-    drawCorner(ctx, W - OUTER - 8, H - OUTER - 8, -1, -1);
+    ctx.strokeStyle = T.borderStroke;
+    ctx.lineWidth = 1.5;
+    rr(ctx, 4, 4, W - 8, H - 8, 10);
+    ctx.stroke();
   }
 
-  function drawCorner(ctx, ox, oy, sx, sy) {
+  /* ═══════════════════════════════════════════════════════
+   *  DECORATIVE SWOOSH — subtle curved accent lines
+   * ═══════════════════════════════════════════════════════ */
+  function drawSwoosh(ctx) {
     ctx.save();
-    ctx.translate(ox, oy); ctx.scale(sx, sy);
-    ctx.strokeStyle = T.cardBorder; ctx.fillStyle = T.cardBorder;
-    ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.12;
+    ctx.strokeStyle = T.secondary;
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
 
+    // Line 1 — sweeps from top-left to right
     ctx.beginPath();
-    ctx.moveTo(0, 50);
-    ctx.quadraticCurveTo(10, 25, 35, 14);
-    ctx.quadraticCurveTo(55, 6, 68, 16);
-    ctx.quadraticCurveTo(80, 26, 66, 42);
-    ctx.quadraticCurveTo(55, 52, 44, 44);
-    ctx.quadraticCurveTo(36, 38, 40, 30);
+    ctx.moveTo(0, mm(8));
+    ctx.quadraticCurveTo(W * 0.35, mm(3), W * 0.72, mm(12));
+    ctx.quadraticCurveTo(W * 0.88, mm(16), W, mm(6));
     ctx.stroke();
 
+    // Line 2 — parallel, slightly below
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(50, 0);
-    ctx.quadraticCurveTo(25, 10, 14, 35);
-    ctx.quadraticCurveTo(6, 55, 16, 68);
-    ctx.quadraticCurveTo(26, 80, 42, 66);
-    ctx.quadraticCurveTo(52, 55, 44, 44);
-    ctx.quadraticCurveTo(38, 36, 30, 40);
+    ctx.moveTo(0, mm(11));
+    ctx.quadraticCurveTo(W * 0.30, mm(6), W * 0.65, mm(15));
+    ctx.quadraticCurveTo(W * 0.85, mm(19), W, mm(10));
     ctx.stroke();
 
-    ctx.beginPath(); ctx.arc(76, 8, 4, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(8, 76, 4, 0, Math.PI * 2); ctx.fill();
+    // Line 3 — faintest
+    ctx.globalAlpha = 0.06;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, mm(14));
+    ctx.quadraticCurveTo(W * 0.25, mm(9), W * 0.58, mm(18));
+    ctx.quadraticCurveTo(W * 0.82, mm(22), W, mm(14));
+    ctx.stroke();
 
     ctx.restore();
   }
 
   /* ═══════════════════════════════════════════════════════
-   *  HEADER STRIPE — coloured band, logo + org name
-   *  Height: 280 px
+   *  HEADER — logo circle + hospital name + subtitle
+   *  Height: 20 mm = 236 px
    * ═══════════════════════════════════════════════════════ */
   async function drawHeader(ctx, cfg) {
-    var HX = INNER + 24, HY = INNER + 24;
-    var HW = W - (INNER + 24) * 2, HH = 280;
+    var HY = MARGIN + mm(2);          // a bit below safe margin
+    var logoD = mm(18);               // 18 mm circle diameter = 213 px
+    var logoR = logoD / 2;
+    var logoX = MARGIN + mm(3);       // left edge of circle
+    var logoCX = logoX + logoR;
+    var logoCY = HY + logoR;
 
-    ctx.fillStyle = T.headerBg;
-    rr(ctx, HX, HY, HW, HH, 16); ctx.fill();
+    /* ── Logo circle ── */
+    // White bg circle
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath(); ctx.arc(logoCX, logoCY, logoR + 2, 0, Math.PI * 2); ctx.fill();
+    // Border
+    ctx.strokeStyle = T.borderStroke;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(logoCX, logoCY, logoR, 0, Math.PI * 2); ctx.stroke();
 
-    var logoSz = 160, gap = 34;
-    var hasLogo = false, logoImg = null;
-    if (cfg.logoUrl) {
-      logoImg = await loadImg(cfg.logoUrl);
-      if (logoImg) hasLogo = true;
-    }
-
-    // Org name
-    ctx.font = 'bold 80px ' + SANS;
-    var orgText = trunc(ctx, (cfg.orgName || 'Organisation').toUpperCase(), HW - logoSz - gap - 200);
-    var orgW = ctx.measureText(orgText).width;
-
-    // Type label
-    var typeLabels = { HOTEL: 'Hotel', HOSPITAL: 'Hospital', HOSTEL: 'Hostel', OFFICE: 'Office', OTHER: '' };
-    var typeTxt = typeLabels[cfg.orgType] || '';
-    ctx.font = '500 46px ' + SANS;
-    var typeW = typeTxt ? ctx.measureText(typeTxt).width : 0;
-
-    var groupW = (hasLogo ? logoSz + gap : 0) + Math.max(orgW, typeW);
-    var startX = HX + (HW - groupW) / 2;
-    var midY = HY + HH / 2;
-
-    // Logo in white circle
-    if (hasLogo) {
-      var lx = startX, ly = midY - logoSz / 2;
-      ctx.fillStyle = 'rgba(255,255,255,0.95)';
-      ctx.beginPath(); ctx.arc(lx + logoSz / 2, midY, logoSz / 2 + 6, 0, Math.PI * 2); ctx.fill();
-
+    // Draw logo image (80% fill) or fallback icon
+    var logoImg = null;
+    if (cfg.logoUrl) logoImg = await loadImg(cfg.logoUrl);
+    if (logoImg) {
       var lw = logoImg.naturalWidth || logoImg.width;
       var lh = logoImg.naturalHeight || logoImg.height;
-      var sc = Math.min(logoSz / lw, logoSz / lh) * 0.82;
+      var sc = Math.min(logoD / lw, logoD / lh) * 0.80;
       var dw = lw * sc, dh = lh * sc;
       ctx.save();
-      ctx.beginPath(); ctx.arc(lx + logoSz / 2, midY, logoSz / 2, 0, Math.PI * 2); ctx.clip();
-      ctx.drawImage(logoImg, lx + (logoSz - dw) / 2, ly + (logoSz - dh) / 2, dw, dh);
+      ctx.beginPath(); ctx.arc(logoCX, logoCY, logoR - 1, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(logoImg, logoCX - dw / 2, logoCY - dh / 2, dw, dh);
       ctx.restore();
-      startX += logoSz + gap;
-    }
-
-    // Org name text
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = T.headerText;
-    ctx.font = 'bold 80px ' + SANS;
-    var nameY = typeTxt ? midY - 26 : midY;
-    ctx.fillText(orgText, startX, nameY);
-
-    // Type subtitle
-    if (typeTxt) {
-      ctx.fillStyle = T.headerSub;
-      ctx.font = '500 46px ' + SANS;
-      ctx.fillText(typeTxt, startX, midY + 34);
-    }
-
-    return HY + HH + 48;
-  }
-
-  /* ═══════════════════════════════════════════════════════
-   *  SERVICE ICON — line-art, centred, 220 px tall
-   * ═══════════════════════════════════════════════════════ */
-  function drawServiceIcon(ctx, title, y) {
-    var SZ = 220;
-    ctx.save();
-    ctx.translate(CX, y + SZ / 2);
-    ctx.strokeStyle = T.accent; ctx.fillStyle = T.accent;
-    ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-
-    var t = (title || '').toLowerCase();
-    if (t.indexOf('hygiene') >= 0 || t.indexOf('nursing') >= 0 || t.indexOf('floor') >= 0) {
-      iconShield(ctx);
     } else {
-      iconMop(ctx);
+      // Fallback: text placeholder
+      ctx.fillStyle = T.subtext;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '500 ' + Math.round(mm(3.5)) + 'px ' + POPPINS;
+      ctx.fillText('LOGO', logoCX, logoCY);
     }
-    ctx.restore();
-    return y + SZ + 16;
-  }
 
-  function iconMop(ctx) {
-    var s = 1.5;
-    ctx.lineWidth = 8;
-    // Bucket
-    ctx.beginPath();
-    ctx.moveTo(-42 * s, -5 * s); ctx.lineTo(-35 * s, 48 * s);
-    ctx.quadraticCurveTo(0, 60 * s, 35 * s, 48 * s);
-    ctx.lineTo(42 * s, -5 * s); ctx.closePath(); ctx.stroke();
-    // Handle arc
-    ctx.beginPath(); ctx.arc(0, -5 * s, 28 * s, Math.PI, 0); ctx.stroke();
-    // Water
-    ctx.globalAlpha = 0.10;
-    ctx.beginPath();
-    ctx.moveTo(-38 * s, 16 * s);
-    ctx.quadraticCurveTo(0, 30 * s, 38 * s, 16 * s);
-    ctx.lineTo(35 * s, 48 * s);
-    ctx.quadraticCurveTo(0, 60 * s, -35 * s, 48 * s);
-    ctx.closePath(); ctx.fill();
-    ctx.globalAlpha = 1;
-    // Mop handle
-    ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.moveTo(16 * s, -10 * s); ctx.lineTo(58 * s, -64 * s); ctx.stroke();
-    // Mop strands
-    ctx.lineWidth = 5;
-    for (var i = -2; i <= 2; i++) {
-      ctx.beginPath();
-      ctx.moveTo((16 + i * 7) * s, -10 * s);
-      ctx.quadraticCurveTo((12 + i * 8) * s, 8 * s, (9 + i * 9) * s, 16 * s);
-      ctx.stroke();
-    }
-    // Sparkles
-    star4(ctx, -55 * s, -38 * s, 12 * s);
-    star4(ctx, 50 * s, -18 * s, 10 * s);
-  }
+    /* ── Hospital name ── */
+    var textX = logoX + logoD + mm(3);
+    var nameY = HY + mm(6.5);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = T.textDark;
+    // 14pt at 300 DPI ≈ 14 * 300/72 = 58 px
+    ctx.font = '600 ' + Math.round(14 * 300 / 72) + 'px ' + POPPINS;
+    var maxNameW = W - textX - MARGIN;
+    ctx.fillText(trunc(ctx, (cfg.orgName || 'ORGANISATION').toUpperCase(), maxNameW), textX, nameY);
 
-  function iconShield(ctx) {
-    var s = 1.5;
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.moveTo(0, -64 * s);
-    ctx.quadraticCurveTo(55 * s, -58 * s, 55 * s, -8 * s);
-    ctx.quadraticCurveTo(55 * s, 40 * s, 0, 64 * s);
-    ctx.quadraticCurveTo(-55 * s, 40 * s, -55 * s, -8 * s);
-    ctx.quadraticCurveTo(-55 * s, -58 * s, 0, -64 * s);
-    ctx.stroke();
-    ctx.lineWidth = 14;
-    ctx.beginPath(); ctx.moveTo(0, -28 * s); ctx.lineTo(0, 28 * s); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-28 * s, 0); ctx.lineTo(28 * s, 0); ctx.stroke();
-    star4(ctx, -46 * s, -50 * s, 10 * s);
-    star4(ctx, 48 * s, -42 * s, 9 * s);
-  }
+    /* ── Subtitle ── */
+    // 9pt ≈ 38 px
+    ctx.fillStyle = T.subtext;
+    ctx.font = '400 ' + Math.round(9 * 300 / 72) + 'px ' + POPPINS;
+    var subText = (cfg.serviceTitle || 'HOUSEKEEPING') + ' SERVICES';
+    ctx.fillText(trunc(ctx, subText.toUpperCase(), maxNameW), textX, nameY + mm(5));
 
-  function star4(ctx, cx, cy, r) {
-    ctx.save(); ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.stroke();
-    var d = r * 0.5;
-    ctx.beginPath(); ctx.moveTo(cx - d, cy - d); ctx.lineTo(cx + d, cy + d); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx + d, cy - d); ctx.lineTo(cx - d, cy + d); ctx.stroke();
-    ctx.restore();
+    return HY + logoD;
   }
 
   /* ═══════════════════════════════════════════════════════
-   *  SERVICE TITLE — bold text in tinted band, 155 px
+   *  DIAMOND DIVIDER — 4 mm centred
    * ═══════════════════════════════════════════════════════ */
-  function drawTitle(ctx, title, y) {
-    var bandH = 155, bandX = INNER + 50, bandW = W - (INNER + 50) * 2;
-    ctx.fillStyle = T.accentLight;
-    rr(ctx, bandX, y, bandW, bandH, 14); ctx.fill();
-    ctx.strokeStyle = T.qrBorderLight; ctx.lineWidth = 2;
-    rr(ctx, bandX, y, bandW, bandH, 14); ctx.stroke();
-
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = T.titleColor;
-    ctx.font = 'bold 112px ' + SERIF;
-    ctx.fillText(trunc(ctx, (title || 'HOUSEKEEPING').toUpperCase(), bandW - 80), CX, y + bandH / 2);
-
-    return y + bandH + 28;
-  }
-
-  /* ═══════════════════════════════════════════════════════
-   *  DIVIDER — line + diamond + line  (width 1600)
-   * ═══════════════════════════════════════════════════════ */
-  function drawDivider(ctx, y, w) {
-    w = w || 1600;
-    var lx = CX - w / 2, rx = CX + w / 2;
-    ctx.strokeStyle = T.cardBorderLight; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(lx, y); ctx.lineTo(CX - 16, y); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(CX + 16, y); ctx.lineTo(rx, y); ctx.stroke();
-
+  function drawDiamond(ctx, y) {
+    var sz = mm(2); // half of 4 mm
     ctx.fillStyle = T.accent;
     ctx.beginPath();
-    ctx.moveTo(CX, y - 11); ctx.lineTo(CX + 11, y); ctx.lineTo(CX, y + 11); ctx.lineTo(CX - 11, y);
+    ctx.moveTo(CX, y - sz); ctx.lineTo(CX + sz, y);
+    ctx.lineTo(CX, y + sz); ctx.lineTo(CX - sz, y);
     ctx.closePath(); ctx.fill();
-    return y + 44;
+    return y + mm(4);
   }
 
   /* ═══════════════════════════════════════════════════════
-   *  QR CODE — 1120 px QR in white card with shadow
+   *  TITLE BAR — "HOUSEKEEPING" in tinted band
+   *  Height: 14 mm = 165 px, fill #EAF3F6, radius 6 px
+   * ═══════════════════════════════════════════════════════ */
+  function drawTitleBar(ctx, title, y) {
+    var barH = mm(14);
+    var barX = MARGIN, barW = W - MARGIN * 2;
+
+    ctx.fillStyle = T.titleBarBg;
+    rr(ctx, barX, y, barW, barH, 6);
+    ctx.fill();
+
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = T.textDark;
+    // 18pt ≈ 75 px, letter-spacing +2 simulated
+    var fontSize = Math.round(18 * 300 / 72);
+    ctx.font = '700 ' + fontSize + 'px ' + PLAYFAIR;
+    var label = (title || 'HOUSEKEEPING').toUpperCase();
+    // Simulate letter-spacing by drawing char-by-char
+    var spacing = 2;
+    var totalW = 0;
+    for (var c = 0; c < label.length; c++) totalW += ctx.measureText(label[c]).width + spacing;
+    totalW -= spacing;
+    if (totalW > barW - mm(6)) {
+      // Fall back if text is too wide — just draw normally truncated
+      ctx.fillText(trunc(ctx, label, barW - mm(6)), CX, y + barH / 2);
+    } else {
+      var cx = CX - totalW / 2;
+      ctx.textAlign = 'left';
+      for (var j = 0; j < label.length; j++) {
+        ctx.fillText(label[j], cx, y + barH / 2);
+        cx += ctx.measureText(label[j]).width + spacing;
+      }
+    }
+
+    return y + barH + mm(3);
+  }
+
+  /* ═══════════════════════════════════════════════════════
+   *  QR CODE BLOCK
+   *  Container: 65 mm = 768 px  (centred)
+   *  Inner QR:  55 mm = 650 px
+   *  Border: 2 px #2F6F7E, radius 8 px
+   *  Shadow: blur 8 px, 10% opacity, Y+3
    * ═══════════════════════════════════════════════════════ */
   async function drawQR(ctx, qrSvg, y) {
-    var QSZ = 1120;
-    var pad = 72;
-    var boxW = QSZ + pad * 2, boxH = boxW;
+    var boxW = QR_CONTAINER, boxH = QR_CONTAINER;
     var bx = (W - boxW) / 2, by = y;
 
-    // Outer shadow
+    // Shadow
     ctx.save();
-    ctx.shadowColor = T.qrShadow; ctx.shadowBlur = 48; ctx.shadowOffsetY = 12;
+    ctx.shadowColor = 'rgba(0,0,0,0.10)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 3;
     ctx.fillStyle = T.qrBg;
-    rr(ctx, bx, by, boxW, boxH, 22); ctx.fill();
+    rr(ctx, bx, by, boxW, boxH, 8);
+    ctx.fill();
     ctx.restore();
 
-    // Outer coloured border
-    ctx.strokeStyle = T.qrBorder; ctx.lineWidth = 5;
-    rr(ctx, bx, by, boxW, boxH, 22); ctx.stroke();
+    // Border
+    ctx.strokeStyle = T.primary;
+    ctx.lineWidth = 2;
+    rr(ctx, bx, by, boxW, boxH, 8);
+    ctx.stroke();
 
-    // Inner thin border
-    ctx.strokeStyle = T.qrBorderLight; ctx.lineWidth = 2;
-    rr(ctx, bx + 14, by + 14, boxW - 28, boxH - 28, 16); ctx.stroke();
-
-    // QR image
+    // QR image (centred inside with padding)
     var qrImg = await loadQrSvg(qrSvg);
-    if (qrImg) ctx.drawImage(qrImg, bx + pad, by + pad, QSZ, QSZ);
+    if (qrImg) {
+      ctx.drawImage(qrImg, bx + QR_PAD, by + QR_PAD, QR_INNER, QR_INNER);
+    }
 
-    return by + boxH + 38;
+    return by + boxH;
   }
 
   /* ═══════════════════════════════════════════════════════
-   *  SCAN LABEL — 64 px bold, centred below QR
+   *  QR LABEL TEXT (below QR inside the area)
+   *  Line 1: "Scan to Request Cleaning Service" — 9pt Medium
+   *  Line 2: "Available 24×7 for your comfort" — 7pt Regular
    * ═══════════════════════════════════════════════════════ */
-  function drawScanLabel(ctx, y) {
+  function drawQRLabels(ctx, y) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = T.scanColor;
-    ctx.font = 'bold 64px ' + SANS;
-    ctx.fillText('Scan  \u2192  Tap  \u2192  Request Service', CX, y);
-    return y + 62;
+
+    // Line 1
+    ctx.fillStyle = T.textDark;
+    ctx.font = '500 ' + Math.round(9 * 300 / 72) + 'px ' + POPPINS;
+    ctx.fillText('Scan to Request Cleaning Service', CX, y);
+    y += mm(5);
+
+    // Line 2
+    ctx.fillStyle = T.subtext;
+    ctx.font = '400 ' + Math.round(7 * 300 / 72) + 'px ' + POPPINS;
+    ctx.fillText('Available 24\u00D77 for your comfort', CX, y);
+
+    return y + mm(5);
   }
 
   /* ═══════════════════════════════════════════════════════
-   *  FEATURES — numbered list, 76 px text, 135 px rows
+   *  INSTRUCTION LIST — numbered circles + left-aligned text
+   *  Icon circle: 6 mm diameter, fill #2F6F7E, white number
+   *  Text: Poppins Medium 10 pt
    * ═══════════════════════════════════════════════════════ */
   function drawFeatures(ctx, features, y) {
-    var rowH = 135, iconR = 34;
-    var iconX = INNER + 170;
+    var circD = mm(6);
+    var circR = circD / 2;
+    var indent = MARGIN + mm(8);      // left indent for circle centre
+    var textX = indent + circR + mm(3);
+    var rowH = mm(9);                 // 9 mm per row
+    var fontSize = Math.round(10 * 300 / 72); // 10pt ≈ 42 px
 
     for (var i = 0; i < features.length; i++) {
       var fy = y + i * rowH;
 
       // Number circle
-      ctx.fillStyle = T.featureNum;
-      ctx.beginPath(); ctx.arc(iconX, fy, iconR, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = T.accent;
+      ctx.beginPath(); ctx.arc(indent, fy, circR, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#FFFFFF';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = 'bold 40px ' + SANS;
-      ctx.fillText(String(i + 1), iconX, fy + 1);
+      ctx.font = '600 ' + Math.round(circR * 1.1) + 'px ' + POPPINS;
+      ctx.fillText(String(i + 1), indent, fy + 1);
 
       // Feature text
       ctx.textAlign = 'left';
-      ctx.fillStyle = T.featureText;
-      ctx.font = '600 76px ' + SANS;
-      ctx.fillText(trunc(ctx, features[i], W - iconX - iconR - 260), iconX + iconR + 34, fy + 2);
+      ctx.fillStyle = T.textDark;
+      ctx.font = '500 ' + fontSize + 'px ' + POPPINS;
+      ctx.fillText(trunc(ctx, features[i], W - textX - MARGIN), textX, fy + 1);
     }
 
-    return y + features.length * rowH + 16;
+    return y + features.length * rowH + mm(2);
   }
 
   /* ═══════════════════════════════════════════════════════
-   *  ROOM BADGE — 96 px serif in coloured pill, centred
+   *  CTA LINK BAR — gradient pill, 10 mm tall
+   *  Content: URL constructed from qrCode
    * ═══════════════════════════════════════════════════════ */
-  function drawRoomBadge(ctx, name, code, y) {
-    ctx.font = 'bold 96px ' + SERIF;
-    var nameText = trunc(ctx, name, W - 500);
-    var tw = ctx.measureText(nameText).width;
-    var pw = tw + 170, ph = 140;
-    var px = (W - pw) / 2;
+  function drawCTA(ctx, cfg, y) {
+    var barH = mm(10);
+    var barX = MARGIN + mm(3), barW = W - (MARGIN + mm(3)) * 2;
 
-    ctx.fillStyle = T.badgeBg;
-    rr(ctx, px, y, pw, ph, ph / 2); ctx.fill();
+    // Gradient fill
+    var grad = ctx.createLinearGradient(barX, y, barX + barW, y);
+    grad.addColorStop(0, T.ctaLeft);
+    grad.addColorStop(1, T.ctaRight);
+    ctx.fillStyle = grad;
+    rr(ctx, barX, y, barW, barH, barH / 2);
+    ctx.fill();
 
+    // URL text
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = T.badgeText;
-    ctx.fillText(nameText, CX, y + ph / 2 + 2);
-    y += ph + 28;
+    ctx.fillStyle = T.ctaText;
+    var fontSize = Math.round(8 * 300 / 72);
+    ctx.font = '500 ' + fontSize + 'px ' + POPPINS;
 
-    if (code) {
-      ctx.fillStyle = T.subtitleColor; ctx.globalAlpha = 0.7;
-      ctx.font = '600 50px ' + MONO;
-      ctx.fillText(code, CX, y);
-      ctx.globalAlpha = 1;
-      y += 62;
+    // Build URL: orgSlug/housekeeping/qrCode or just show qrCode
+    var ctaText = '';
+    if (cfg.ctaUrl) {
+      ctaText = cfg.ctaUrl;
+    } else {
+      // Construct a clean display URL
+      var slug = (cfg.orgSlug || cfg.orgName || '').toLowerCase()
+        .replace(/[^a-z0-9]+/g, '').substring(0, 20);
+      var code = cfg.qrCode || '';
+      if (slug && code) {
+        ctaText = slug + '.kodspot.com/' + code;
+      } else if (code) {
+        ctaText = 'kodspot.com/' + code;
+      } else {
+        ctaText = 'Scan QR Code';
+      }
     }
 
-    return y;
+    ctx.fillText(trunc(ctx, ctaText, barW - mm(6)), CX, y + barH / 2 + 1);
+
+    return y + barH + mm(3);
   }
 
   /* ═══════════════════════════════════════════════════════
-   *  FOOTER — 32 px branding, centred at bottom
+   *  FOOTER — "Powered by Kodspot", 6pt
    * ═══════════════════════════════════════════════════════ */
   function drawFooter(ctx) {
-    ctx.strokeStyle = T.cardBorderLight; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(CX - 200, H - 130); ctx.lineTo(CX + 200, H - 130); ctx.stroke();
-
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = T.footerColor;
-    ctx.font = '400 32px ' + SANS;
-    ctx.fillText('Powered by Kodspot', CX, H - 86);
+    ctx.font = '400 ' + Math.round(6 * 300 / 72) + 'px ' + POPPINS;
+    ctx.fillText('Powered by Kodspot', CX, H - mm(3.5));
   }
 
   /* ═══════════════════════════════════════════════════════
    *  MAIN — generateCard
    *
-   *  Sequential Y layout: each draw function returns the
-   *  next Y position so elements stack perfectly with
-   *  controlled gaps between them.
+   *  Layout grid (Y positions calculated sequentially):
+   *
+   *  Y     Section
+   *  ──────────────────────────────────────
+   *   59   Header start (margin 5 mm)
+   *  ~295  Diamond divider
+   *  ~318  Title bar
+   *  ~500  QR container
+   * ~1268  QR labels
+   * ~1334  Features (3 rows)
+   * ~1520  CTA pill
+   * ~1660  Footer
+   * ──────────────────────────────────────
    * ═══════════════════════════════════════════════════════ */
   async function generateCard(cfg) {
     if (!cfg.qrSvg) return null;
     T = THEMES[cfg.theme] || THEMES.cleanBlue;
 
+    // Load fonts first
+    await ensureFonts();
+
     var canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
     var ctx = canvas.getContext('2d');
 
-    // 1. Card background + borders + corners
-    drawCardFrame(ctx);
+    // 1. Background + outer border
+    drawOuterBorder(ctx);
 
-    // 2. Header stripe (logo + org name)
+    // 2. Decorative swoosh lines
+    drawSwoosh(ctx);
+
+    // 3. Header (logo + name + subtitle)
     var y = await drawHeader(ctx, cfg);
 
-    // 3. Service icon
-    y = drawServiceIcon(ctx, cfg.serviceTitle, y);
+    // 4. Gap + diamond divider
+    y += mm(3);
+    y = drawDiamond(ctx, y);
 
-    // 4. Service title band
-    y = drawTitle(ctx, cfg.serviceTitle, y);
-
-    // 5. Divider
-    y = drawDivider(ctx, y + 8);
+    // 5. Title bar
+    y = drawTitleBar(ctx, cfg.serviceTitle, y);
 
     // 6. QR code block
     y = await drawQR(ctx, cfg.qrSvg, y);
+    y += mm(3);
 
-    // 7. Scan label
-    y = drawScanLabel(ctx, y);
+    // 7. QR labels
+    y = drawQRLabels(ctx, y);
 
-    // 8. Divider
-    y = drawDivider(ctx, y + 10);
-
-    // 9. Feature list
+    // 8. Features / instructions
     var features = cfg.features || [
-      'Raise a cleaning request',
-      'Report a concern',
-      'Get quick assistance'
+      'Request cleaning',
+      'Report an issue',
+      'Request assistance'
     ];
     y = drawFeatures(ctx, features, y);
 
-    // 10. Divider
-    y = drawDivider(ctx, y + 8);
+    // 9. CTA gradient pill
+    drawCTA(ctx, cfg, y);
 
-    // 11. Room badge
-    drawRoomBadge(ctx, cfg.locationName || 'Room', cfg.qrCode, y);
-
-    // 12. Footer
+    // 10. Footer
     drawFooter(ctx);
 
     return new Promise(function (ok) { canvas.toBlob(ok, 'image/png', 1.0); });
@@ -654,9 +588,10 @@ var HospitalQR = (function () {
   function generateSheet(blobs, format) {
     var cols = 2, rows = format === 'a3' ? 4 : 2;
     var perPage = cols * rows;
-    var sheetW = format === 'a3' ? 3508 : 2480;
-    var sheetH = format === 'a3' ? 4961 : 3508;
-    var margin = 40, gap = 30;
+    // Sheets at 300 DPI
+    var sheetW = format === 'a3' ? mm(297) : mm(210);
+    var sheetH = format === 'a3' ? mm(420) : mm(297);
+    var margin = mm(5), gap = mm(3);
     var cellW = Math.floor((sheetW - margin * 2 - gap * (cols - 1)) / cols);
     var cellH = Math.floor((sheetH - margin * 2 - gap * (rows - 1)) / rows);
     var cardAR = W / H;
@@ -680,16 +615,16 @@ var HospitalQR = (function () {
       for (var p = 0; p < pages; p++) {
         var c = document.createElement('canvas');
         c.width = sheetW; c.height = sheetH;
-        var cx = c.getContext('2d');
-        cx.fillStyle = '#FFFFFF'; cx.fillRect(0, 0, sheetW, sheetH);
+        var sx = c.getContext('2d');
+        sx.fillStyle = '#FFFFFF'; sx.fillRect(0, 0, sheetW, sheetH);
 
         for (var i = 0; i < perPage; i++) {
           var idx = p * perPage + i;
           if (idx >= ld.length || !ld[idx].img) continue;
           var col = i % cols, row = Math.floor(i / cols);
           var x = margin + col * (cellW + gap) + Math.floor((cellW - fitW) / 2);
-          var y = margin + row * (cellH + gap) + Math.floor((cellH - fitH) / 2);
-          cx.drawImage(ld[idx].img, x, y, fitW, fitH);
+          var iy = margin + row * (cellH + gap) + Math.floor((cellH - fitH) / 2);
+          sx.drawImage(ld[idx].img, x, iy, fitW, fitH);
         }
         out.push(new Promise(function (ok) { c.toBlob(function (b) { ok(b); }, 'image/png', 1.0); }));
       }

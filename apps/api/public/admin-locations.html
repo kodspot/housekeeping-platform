@@ -10,6 +10,7 @@
 <meta name="theme-color" content="#1a7f64">
 <title>Locations — Kodspot</title>
 <link rel="stylesheet" href="/css/design-system.css?v=15">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Playfair+Display:wght@700&display=swap">
 <style>
 /* ── Location Tree ── */
 .loc-tree{margin-top:.25rem}
@@ -229,7 +230,7 @@
   <div class="modal" style="max-width:480px">
     <h2 class="modal-title" id="qrModalTitle">QR Code</h2>
     <div class="qr-modal-inner">
-      <div id="qrCardPreview" style="width:100%;aspect-ratio:2480/3508;background:#f1f5f9;border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center">
+      <div id="qrCardPreview" style="width:100%;aspect-ratio:1240/1748;background:#f1f5f9;border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center">
         <span style="color:var(--text-muted);font-size:.8rem">Generating card…</span>
       </div>
       <div class="qr-code-display" id="qrCodeText" style="margin-top:.5rem"></div>
@@ -273,7 +274,7 @@
 </div>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/qr-card.js?v=6"></script>
+<script src="/js/qr-card.js?v=7"></script>
 <script src="/js/app.js?v=16"></script>
 <script src="/js/custom-select.js"></script>
 <script>
@@ -705,7 +706,8 @@ async function showQR(id, name, qrCode) {
         locationName: name,
         qrCode: qrCode,
         qrSvg: svg,
-        features: features
+        features: features,
+        orgSlug: App.getOrgSlug()
       });
       if (blob) {
         _currentQRBlob = blob;
