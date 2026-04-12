@@ -194,8 +194,8 @@ var HospitalQR = (function () {
    *  Total         148   1748
    */
   var MARGIN = mm(5);     // 59 px outer margin / safe zone
-  var QR_CONTAINER = mm(65);  // 768 px
-  var QR_INNER     = mm(55);  // 650 px
+  var QR_CONTAINER = mm(53);  // ~626 px (tighter box around QR)
+  var QR_INNER     = mm(49);  // ~579 px
   var QR_PAD       = Math.round((QR_CONTAINER - QR_INNER) / 2);
 
   /* ═══════════════════════════════════════════════════════
@@ -205,8 +205,8 @@ var HospitalQR = (function () {
     ctx.fillStyle = T.cardBg;
     ctx.fillRect(0, 0, W, H);
     ctx.strokeStyle = T.borderStroke;
-    ctx.lineWidth = 1.5;
-    rr(ctx, 4, 4, W - 8, H - 8, 10);
+    ctx.lineWidth = 4;
+    rr(ctx, 6, 6, W - 12, H - 12, 10);
     ctx.stroke();
   }
 
@@ -356,13 +356,13 @@ var HospitalQR = (function () {
       }
     }
 
-    return y + barH + mm(3);
+    return y + barH + mm(2);
   }
 
   /* ═══════════════════════════════════════════════════════
    *  QR CODE BLOCK
-   *  Container: 65 mm = 768 px  (centred)
-   *  Inner QR:  55 mm = 650 px
+   *  Container: 53 mm ≈ 626 px  (tighter around QR)
+   *  Inner QR:  49 mm ≈ 579 px
    *  Border: 2 px #2F6F7E, radius 8 px
    *  Shadow: blur 8 px, 10% opacity, Y+3
    * ═══════════════════════════════════════════════════════ */
@@ -408,14 +408,14 @@ var HospitalQR = (function () {
     ctx.fillStyle = T.textDark;
     ctx.font = '500 ' + Math.round(9 * 300 / 72) + 'px ' + POPPINS;
     ctx.fillText('Scan to Request Cleaning Service', CX, y);
-    y += mm(5);
+    y += mm(4);
 
     // Line 2
     ctx.fillStyle = T.subtext;
     ctx.font = '400 ' + Math.round(7 * 300 / 72) + 'px ' + POPPINS;
     ctx.fillText('Available 24\u00D77 for your comfort', CX, y);
 
-    return y + mm(5);
+    return y + mm(4);
   }
 
   /* ═══════════════════════════════════════════════════════
@@ -428,7 +428,7 @@ var HospitalQR = (function () {
     var circR = circD / 2;
     var indent = MARGIN + mm(8);      // left indent for circle centre
     var textX = indent + circR + mm(3);
-    var rowH = mm(9);                 // 9 mm per row
+    var rowH = mm(8);                 // 8 mm per row
     var fontSize = Math.round(10 * 300 / 72); // 10pt ≈ 42 px
 
     for (var i = 0; i < features.length; i++) {
@@ -457,7 +457,7 @@ var HospitalQR = (function () {
    *  Content: URL constructed from qrCode
    * ═══════════════════════════════════════════════════════ */
   function drawCTA(ctx, cfg, y) {
-    var barH = mm(10);
+    var barH = mm(8);
     var barX = MARGIN + mm(3), barW = W - (MARGIN + mm(3)) * 2;
 
     // Gradient fill
@@ -544,16 +544,15 @@ var HospitalQR = (function () {
     // 3. Header (logo + name + subtitle)
     var y = await drawHeader(ctx, cfg);
 
-    // 4. Gap + diamond divider
-    y += mm(3);
-    y = drawDiamond(ctx, y);
+    // 4. Small gap (diamond removed)
+    y += mm(2);
 
     // 5. Title bar
     y = drawTitleBar(ctx, cfg.serviceTitle, y);
 
     // 6. QR code block
     y = await drawQR(ctx, cfg.qrSvg, y);
-    y += mm(3);
+    y += mm(2);
 
     // 7. QR labels
     y = drawQRLabels(ctx, y);
@@ -567,7 +566,7 @@ var HospitalQR = (function () {
     y = drawFeatures(ctx, features, y);
 
     // 9. CTA gradient pill
-    drawCTA(ctx, cfg, y);
+    y = drawCTA(ctx, cfg, y);
 
     // 10. Footer
     drawFooter(ctx);
