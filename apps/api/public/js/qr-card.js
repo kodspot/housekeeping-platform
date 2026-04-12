@@ -195,7 +195,7 @@ var HospitalQR = (function () {
    */
   var MARGIN = mm(5);     // 59 px outer margin / safe zone
   var QR_CONTAINER = mm(70);  // ~827 px — QR is dominant focal point
-  var QR_INNER     = mm(68);  // ~803 px (tight ~1mm padding)
+  var QR_INNER     = mm(69);  // ~815 px (0.5mm padding — SVG has own quiet zone)
   var QR_PAD       = Math.round((QR_CONTAINER - QR_INNER) / 2);
 
   /* ── Spacing tokens (consistent across entire card) ── */
@@ -553,9 +553,10 @@ var HospitalQR = (function () {
    * 1270   Label 2              +mm(3.5)
    * 1311   Features start       +mm(3.5)
    * 1542   Features end         (3×mm(6.5))
-   * 1566   CTA start            +SM
-   * 1643   CTA end              (y+mm(6.5))
+   * 1589   CTA start            centred in remaining space
+   * 1666   CTA end              (y+mm(6.5))
    * 1713   Footer               H-MD
+   *        Gap above CTA: ~47px = Gap below CTA: ~47px
    * ──────────────────────────────────────────────
    * ═══════════════════════════════════════════════════════ */
   async function generateCard(cfg) {
@@ -599,9 +600,11 @@ var HospitalQR = (function () {
     ];
     y = drawFeatures(ctx, features, y);
 
-    // 8. SM gap → CTA
-    y += SM;
-    y = drawCTA(ctx, cfg, y);
+    // 8. Center CTA between features-end and footer (equal gaps)
+    var footerY = H - MD;
+    var ctaBarH = mm(6.5);
+    var ctaY = y + Math.round((footerY - y - ctaBarH) / 2);
+    y = drawCTA(ctx, cfg, ctaY);
 
     // 10. Footer
     drawFooter(ctx);
