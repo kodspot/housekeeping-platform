@@ -422,20 +422,22 @@ var HospitalQR = (function () {
    *  Line 1: "Scan to Request Cleaning Service" — 9pt Medium
    *  Line 2: "Available 24×7 for your comfort" — 7pt Regular
    * ═══════════════════════════════════════════════════════ */
-  function drawQRLabels(ctx, y) {
+  function drawQRLabels(ctx, y, cfg) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
     // Primary label — strong, dark
     ctx.fillStyle = T.textDark;
     ctx.font = '500 ' + Math.round(9 * 300 / 72) + 'px ' + POPPINS;
-    ctx.fillText('Scan to Request Cleaning Service', CX, y);
+    var label1 = (cfg && cfg.qrLabel) || 'Scan to Request Cleaning Service';
+    ctx.fillText(trunc(ctx, label1, W - MARGIN * 4), CX, y);
     y += mm(3.5);  // optical: 38px + 29px fonts need >SM to avoid overlap
 
     // Secondary label — lighter (65% opacity)
     ctx.globalAlpha = 0.65;
     ctx.fillStyle = T.textDark;
     ctx.font = '400 ' + Math.round(7 * 300 / 72) + 'px ' + POPPINS;
-    ctx.fillText('Available 24\u00D77 for your comfort', CX, y);
+    var label2 = (cfg && cfg.qrSublabel) || 'Available 24\u00D77 for your comfort';
+    ctx.fillText(trunc(ctx, label2, W - MARGIN * 4), CX, y);
     ctx.globalAlpha = 1.0;
 
     return y;  // clean return — no trailing gap
@@ -589,7 +591,7 @@ var HospitalQR = (function () {
 
     // 6. Breathing room under QR → labels
     y += SM;
-    y = drawQRLabels(ctx, y);
+    y = drawQRLabels(ctx, y, cfg);
 
     // 7. Section break → features (must be larger than label-to-label gap)
     y += mm(5);

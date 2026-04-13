@@ -38,7 +38,7 @@
 .progress-text{font-size:.72rem;color:var(--text-muted);margin-top:.3rem}
 
 /* ── Card Grid ── */
-.card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1.5rem;padding:0 0 2rem}
+.card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1.5rem;padding:0 0 1rem}
 .card-item{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg,12px);overflow:hidden;transition:box-shadow .15s}
 .card-item:hover{box-shadow:0 4px 20px rgba(0,0,0,0.08)}
 .card-preview{width:100%;aspect-ratio:1240/1748;background:#f1f5f9;display:flex;align-items:center;justify-content:center;overflow:hidden}
@@ -51,14 +51,17 @@
 .card-actions{padding:0 .75rem .65rem;display:flex;gap:.35rem}
 .card-actions .btn{font-size:.7rem;padding:.3rem .6rem;flex:1}
 
-/* ── Section Headers ── */
-.section-header{display:flex;align-items:center;gap:.5rem;margin:1.5rem 0 1rem;padding:.5rem 0;border-top:2px solid var(--border)}
-.section-header h2{font-size:1rem;font-weight:700;color:var(--text);margin:0}
-.section-count{font-size:.8rem;color:var(--text-muted)}
+/* ── Section ── */
+.qr-section{margin-bottom:1.5rem;border:1px solid var(--border);border-radius:var(--radius-lg,12px);background:var(--surface);overflow:hidden}
+.qr-section-head{display:flex;align-items:center;justify-content:space-between;padding:.85rem 1.15rem;border-bottom:1px solid var(--border);background:var(--bg);flex-wrap:wrap;gap:.5rem}
+.qr-section-head .sec-title{display:flex;align-items:center;gap:.5rem;font-size:.95rem;font-weight:700;color:var(--text)}
+.qr-section-head .sec-count{font-size:.78rem;color:var(--text-muted);font-weight:400}
+.qr-section-head .sec-actions{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
+.qr-section-body{padding:1rem 1.15rem}
 
-/* ── Empty State ── */
-.empty-state{text-align:center;padding:3rem 1rem;color:var(--text-muted)}
-.empty-state svg{width:48px;height:48px;margin-bottom:.75rem;opacity:.4}
+/* ── Paper Size Select ── */
+.paper-select{padding:.3rem .5rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.72rem;color:var(--text);background:var(--surface);cursor:pointer}
+.paper-select:focus{border-color:var(--primary);outline:none}
 
 /* ── Responsive ── */
 @media(max-width:640px){
@@ -66,8 +69,9 @@
   .config-actions{margin-left:0;margin-top:.5rem}
   .config-group input[type="text"]{width:100%}
   .card-grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem}
+  .qr-section-head{flex-direction:column;align-items:flex-start}
 }
-@media print{.topbar,.sa-banner,.config-bar,.progress-wrap,.card-actions,.card-info{display:none!important}body{background:#fff}.card-grid{grid-template-columns:repeat(2,1fr);gap:.5rem}.card-preview{aspect-ratio:auto}}
+@media print{.topbar,.sa-banner,.config-bar,.progress-wrap,.card-actions,.card-info,.qr-section-head .sec-actions{display:none!important}body{background:#fff}.card-grid{grid-template-columns:repeat(2,1fr);gap:.5rem}.card-preview{aspect-ratio:auto}}
 </style>
 </head>
 <body>
@@ -102,13 +106,10 @@
           Back
         </button>
         <span id="countLabel" style="font-size:.82rem;color:var(--text-muted);white-space:nowrap">Loading…</span>
-        <button class="btn btn-primary btn-sm" id="generateBtn" disabled onclick="generateCards()" style="display:inline-flex;align-items:center;gap:.3rem">
+        <button class="btn btn-primary btn-sm" id="generateBtn" disabled onclick="generateAllSections()" style="display:inline-flex;align-items:center;gap:.3rem">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
-          Generate Cards
+          Generate All Cards
         </button>
-        <button class="btn btn-outline btn-sm" id="downloadAllBtn" style="display:none" onclick="downloadAllCards()">Download All PNGs</button>
-        <button class="btn btn-outline btn-sm" id="downloadA4Btn" style="display:none" onclick="downloadSheets('a4')">📄 A4 Print (4/page)</button>
-        <button class="btn btn-outline btn-sm" id="downloadA3Btn" style="display:none" onclick="downloadSheets('a3')">📄 A3 Print (6/page)</button>
       </div>
     </div>
   </div>
@@ -119,41 +120,64 @@
     <div class="progress-text" id="progressText">Preparing…</div>
   </div>
 
-  <!-- Location Cards Grid -->
-  <div class="section-header" id="locHeader" style="display:none;border-top:none;margin-top:0">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
-    <h2>Location QR Cards</h2>
-    <span class="section-count" id="locCount"></span>
-  </div>
-  <div id="cardGrid" class="card-grid"></div>
-
-  <!-- Nursing Section -->
-  <div id="nursingSection" style="display:none">
-    <div class="section-header" style="border-color:#a78bfa">
-      <span style="font-size:1.1rem">🏥</span>
-      <h2 style="color:#7c3aed">Nursing Floor QR Cards</h2>
-      <span class="section-count" id="nursingCount"></span>
+  <!-- ═══ SECTION 1: Room QR Cards ═══ -->
+  <div class="qr-section" id="roomSection" style="display:none">
+    <div class="qr-section-head">
+      <div class="sec-title">🏠 Room / Location QR Cards <span class="sec-count" id="roomCount"></span></div>
+      <div class="sec-actions">
+        <select class="paper-select" id="roomPaper"><option value="a4">A4 (4/page)</option><option value="a3">A3 (6/page)</option></select>
+        <button class="btn btn-outline btn-sm" onclick="downloadSectionPNGs('room')" style="display:none" id="roomDlPng">📥 PNGs</button>
+        <button class="btn btn-primary btn-sm" onclick="downloadSectionSheet('room')" style="display:none" id="roomDlSheet">🖨️ Print Sheet</button>
+      </div>
     </div>
-    <div id="nursingGrid" class="card-grid"></div>
+    <div class="qr-section-body"><div class="card-grid" id="roomGrid"></div></div>
   </div>
 
-  <!-- Attendance Section -->
-  <div id="attendanceSection" style="display:none">
-    <div class="section-header" style="border-color:#0ea5a4">
-      <span style="font-size:1.1rem">📸</span>
-      <h2 style="color:#0d8e8e">Attendance QR Cards</h2>
-      <span class="section-count" id="attendanceCount"></span>
+  <!-- ═══ SECTION 2: Nursing / Floor QR Cards ═══ -->
+  <div class="qr-section" id="nursingSection" style="display:none">
+    <div class="qr-section-head" style="border-bottom-color:#d8b4fe">
+      <div class="sec-title" style="color:#7c3aed">🏥 Nursing Floor QR Cards <span class="sec-count" id="nursingCount"></span></div>
+      <div class="sec-actions">
+        <select class="paper-select" id="nursingPaper"><option value="a4">A4 (4/page)</option><option value="a3">A3 (6/page)</option></select>
+        <button class="btn btn-outline btn-sm" onclick="downloadSectionPNGs('nursing')" style="display:none" id="nursingDlPng">📥 PNGs</button>
+        <button class="btn btn-primary btn-sm" onclick="downloadSectionSheet('nursing')" style="display:none" id="nursingDlSheet">🖨️ Print Sheet</button>
+      </div>
     </div>
-    <div id="attendanceGrid" class="card-grid"></div>
+    <div class="qr-section-body"><div class="card-grid" id="nursingGrid"></div></div>
+  </div>
+
+  <!-- ═══ SECTION 3: Attendance QR Cards ═══ -->
+  <div class="qr-section" id="attendanceSection" style="display:none">
+    <div class="qr-section-head" style="border-bottom-color:#5eead4">
+      <div class="sec-title" style="color:#0d8e8e">📸 Attendance QR Cards <span class="sec-count" id="attendanceCount"></span></div>
+      <div class="sec-actions">
+        <select class="paper-select" id="attendancePaper"><option value="a4">A4 (4/page)</option><option value="a3">A3 (6/page)</option></select>
+        <button class="btn btn-outline btn-sm" onclick="downloadSectionPNGs('attendance')" style="display:none" id="attendanceDlPng">📥 PNGs</button>
+        <button class="btn btn-primary btn-sm" onclick="downloadSectionSheet('attendance')" style="display:none" id="attendanceDlSheet">🖨️ Print Sheet</button>
+      </div>
+    </div>
+    <div class="qr-section-body"><div class="card-grid" id="attendanceGrid"></div></div>
+  </div>
+
+  <!-- ═══ SECTION 4: Login QR Cards ═══ -->
+  <div class="qr-section" id="loginSection" style="display:none">
+    <div class="qr-section-head" style="border-bottom-color:#93c5fd">
+      <div class="sec-title" style="color:#2563eb">🔐 Login QR Cards <span class="sec-count" id="loginCount"></span></div>
+      <div class="sec-actions">
+        <select class="paper-select" id="loginPaper"><option value="a4">A4 (4/page)</option><option value="a3">A3 (6/page)</option></select>
+        <button class="btn btn-outline btn-sm" onclick="downloadSectionPNGs('login')" style="display:none" id="loginDlPng">📥 PNGs</button>
+        <button class="btn btn-primary btn-sm" onclick="downloadSectionSheet('login')" style="display:none" id="loginDlSheet">🖨️ Print Sheet</button>
+      </div>
+    </div>
+    <div class="qr-section-body"><div class="card-grid" id="loginGrid"></div></div>
   </div>
 </main>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/qr-card.js?v=17"></script>
+<script src="/js/qr-card.js?v=18"></script>
 <script src="/js/app.js?v=17"></script>
 <script>
 (function() {
-  // Read session from URL hash (same-window navigation from locations page)
   try {
     var hash = location.hash;
     if (hash && hash.indexOf('#s=') === 0) {
@@ -163,42 +187,35 @@
         history.replaceState(null, '', location.pathname + location.search);
       }
     }
-  } catch(e) { /* ignore */ }
-
-  // Boot immediately if session exists
-  if (localStorage.getItem('token')) {
-    boot();
-  } else {
-    location.href = App.orgPath('admin-login');
-  }
+  } catch(e) {}
+  if (localStorage.getItem('token')) { boot(); }
+  else { location.href = App.orgPath('admin-login'); }
 })();
 
 var esc = App.esc, $ = App.$;
-var _locations = [];
-var _floorLocations = [];
-var _attendanceLocations = [];
-var _orgInfo = null;
-var _logoUrl = '';
-var _cardBlobs = {};
-var _blobUrls = [];
+var _orgInfo = null, _logoUrl = '';
 var _selectedTheme = 'cleanBlue';
 var _generating = false;
+var _blobUrls = [];
+
+/* Per-section data store */
+var SEC = {
+  room:       { locs: [], blobs: {}, generated: false },
+  nursing:    { locs: [], blobs: {}, generated: false },
+  attendance: { locs: [], blobs: {}, generated: false },
+  login:      { locs: [], blobs: {}, generated: false }
+};
 
 async function boot() {
   try {
     if (!App.initAdmin('locations')) return;
     App.initNotifications(App.apiFetch);
-    if (typeof HospitalQR !== 'undefined') {
-      buildThemePicker();
-    } else {
-      console.warn('qr-card.js not loaded — premium cards unavailable');
-    }
+    if (typeof HospitalQR !== 'undefined') buildThemePicker();
     await loadOrgInfo();
     await loadLocations();
   } catch(e) {
     console.error('QR print boot error:', e);
-    var cl = $('countLabel');
-    if (cl) cl.textContent = 'Error — please refresh';
+    $('countLabel').textContent = 'Error — please refresh';
   }
 }
 
@@ -216,8 +233,7 @@ function buildThemePicker() {
     sw.setAttribute('title', t.label);
     sw.innerHTML = '<span class="swatch-label">' + esc(t.label) + '</span>';
     sw.onclick = function() {
-      var th = this.getAttribute('data-theme');
-      _selectedTheme = th;
+      _selectedTheme = this.getAttribute('data-theme');
       var all = picker.querySelectorAll('.theme-swatch');
       for (var i = 0; i < all.length; i++) all[i].classList.remove('active');
       this.classList.add('active');
@@ -226,7 +242,7 @@ function buildThemePicker() {
   }
 }
 
-/* ── Load Org Info (for logo + name) ── */
+/* ── Load Org Info ── */
 async function loadOrgInfo() {
   var slug = App.getOrgSlug();
   if (!slug) return;
@@ -234,295 +250,327 @@ async function loadOrgInfo() {
     var res = await App.apiFetch('/org/' + slug);
     if (res && res.ok) {
       _orgInfo = await res.json();
-      if (_orgInfo.logoUrl) {
-        _logoUrl = App.imgUrl(_orgInfo.logoUrl);
-      }
+      if (_orgInfo.logoUrl) _logoUrl = App.imgUrl(_orgInfo.logoUrl);
     }
-  } catch(e) { /* ignore — will use fallback badge */ }
+  } catch(e) {}
 }
 
-/* ── Load Locations ── */
+/* ── Load Locations & Build All Sections ── */
 async function loadLocations() {
   try {
     var res = await App.apiFetch('/locations/tree?active=true');
     if (!res) { $('countLabel').textContent = 'Failed to load'; return; }
     var tree = await res.json();
-    if (!Array.isArray(tree)) {
-      $('countLabel').textContent = '0 locations';
-      $('cardGrid').innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg><div>No locations found</div></div>';
-      return;
-    }
+    if (!Array.isArray(tree)) { $('countLabel').textContent = '0 locations'; return; }
 
+    var allRooms = [], allFloors = [];
     var CONTAINER_TYPES = ['BUILDING', 'FLOOR'];
     function flatten(nodes, prefix) {
       for (var i = 0; i < nodes.length; i++) {
         var n = nodes[i];
-        if (n.type === 'FLOOR') {
-          _floorLocations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
-        }
-        if (CONTAINER_TYPES.indexOf(n.type) === -1) {
-          _locations.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
-        }
+        if (n.type === 'FLOOR') allFloors.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
+        if (CONTAINER_TYPES.indexOf(n.type) === -1) allRooms.push({ id: n.id, name: n.name, fullName: prefix + n.name, type: n.type, qrCode: n.qrCode });
         if (n.children && n.children.length) flatten(n.children, prefix + n.name + ' \u2192 ');
       }
     }
     flatten(tree, '');
 
-    var total = _locations.length;
-    $('countLabel').textContent = total + ' location' + (total !== 1 ? 's' : '');
-    $('generateBtn').disabled = total === 0;
+    var totalCards = 0;
 
-    // Show location header + placeholder cards
-    if (total > 0) {
-      $('locHeader').style.display = '';
-      $('locCount').textContent = total + ' card' + (total !== 1 ? 's' : '');
-      renderPlaceholders($('cardGrid'), _locations);
+    /* ── Section 1: Room QRs ── */
+    SEC.room.locs = allRooms;
+    if (allRooms.length > 0) {
+      $('roomSection').style.display = '';
+      $('roomCount').textContent = '(' + allRooms.length + ')';
+      renderPlaceholders('roomGrid', allRooms, 'room');
+      totalCards += allRooms.length;
     }
 
-    // Nursing section
+    /* ── Section 2: Nursing Floor QRs ── */
     var hasNursing = await App.hasModule('nursing');
-    if (hasNursing && _floorLocations.length > 0) {
+    if (hasNursing && allFloors.length > 0) {
+      SEC.nursing.locs = allFloors;
       $('nursingSection').style.display = '';
-      $('nursingCount').textContent = _floorLocations.length + ' floor' + (_floorLocations.length !== 1 ? 's' : '');
-      renderPlaceholders($('nursingGrid'), _floorLocations);
+      $('nursingCount').textContent = '(' + allFloors.length + ')';
+      renderPlaceholders('nursingGrid', allFloors, 'nursing');
+      totalCards += allFloors.length;
     }
 
-    // Attendance section — show if org has advanced attendance
+    /* ── Section 3: Attendance QRs ── */
     var attMode = App.getAttendanceMode ? await App.getAttendanceMode() : '';
     if (attMode === 'advanced') {
-      _attendanceLocations = _locations.concat(_floorLocations);
-      if (_attendanceLocations.length > 0) {
+      var attLocs = allRooms.concat(allFloors);
+      SEC.attendance.locs = attLocs;
+      if (attLocs.length > 0) {
         $('attendanceSection').style.display = '';
-        $('attendanceCount').textContent = _attendanceLocations.length + ' location' + (_attendanceLocations.length !== 1 ? 's' : '');
-        renderPlaceholders($('attendanceGrid'), _attendanceLocations.map(function(l) {
-          return { id: 'att-' + l.id, name: l.name, fullName: l.fullName, type: l.type, qrCode: l.qrCode };
-        }));
+        $('attendanceCount').textContent = '(' + attLocs.length + ')';
+        renderPlaceholders('attendanceGrid', attLocs, 'att');
+        totalCards += attLocs.length;
       }
     }
 
-    // Auto-generate cards on load
-    if (total > 0 && typeof HospitalQR !== 'undefined') {
-      generateCards();
+    /* ── Section 4: Login QRs ── */
+    var slug = App.getOrgSlug();
+    var me = null;
+    try { me = await App.apiFetchJson('/auth/me'); } catch(e) {}
+    var defaultMod = (me && me.org && me.org.enabledModules && me.org.enabledModules[0]) || 'hk';
+    if (slug) {
+      var loginLocs = [
+        { id: 'admin-login', name: 'Admin Login', type: 'LOGIN', _loginRole: 'admin', _mod: defaultMod, _slug: slug },
+        { id: 'supervisor-login', name: 'Supervisor Login', type: 'LOGIN', _loginRole: 'supervisor', _mod: defaultMod, _slug: slug }
+      ];
+      SEC.login.locs = loginLocs;
+      $('loginSection').style.display = '';
+      $('loginCount').textContent = '(2)';
+      renderPlaceholders('loginGrid', loginLocs, 'login');
+      totalCards += 2;
     }
+
+    $('countLabel').textContent = totalCards + ' cards ready';
+    $('generateBtn').disabled = totalCards === 0;
+
   } catch(e) {
     console.error('loadLocations error:', e);
     $('countLabel').textContent = 'Failed to load';
-    $('cardGrid').innerHTML = '<div class="empty-state"><div>Failed to load locations. Please refresh the page.</div></div>';
   }
 }
 
-/* ── Render Placeholder Cards ── */
-function renderPlaceholders(grid, locs) {
-  grid.innerHTML = '';
+/* ── Render placeholder cards ── */
+function renderPlaceholders(gridId, locs, prefix) {
+  var grid = $(gridId); grid.innerHTML = '';
   for (var i = 0; i < locs.length; i++) {
     var loc = locs[i];
+    var cardId = prefix + '-' + loc.id;
     var div = document.createElement('div');
-    div.className = 'card-item';
-    div.id = 'card-' + loc.id;
+    div.className = 'card-item'; div.id = 'card-' + cardId;
     div.innerHTML =
       '<div class="card-preview"><span class="placeholder">Click Generate</span></div>' +
-      '<div class="card-info">' +
-        '<div class="card-name">' + esc(loc.name) + '</div>' +
-        '<div class="card-meta">' + esc(loc.type) + '</div>' +
-        (loc.qrCode ? '<div class="card-code">Code: ' + esc(loc.qrCode) + '</div>' : '') +
-      '</div>' +
-      '<div class="card-actions">' +
-        '<button class="btn btn-outline btn-sm" disabled data-dl="' + esc(loc.id) + '">Download</button>' +
-      '</div>';
+      '<div class="card-info"><div class="card-name">' + esc(loc.name) + '</div>' +
+      '<div class="card-meta">' + esc(loc.type) + '</div>' +
+      (loc.qrCode ? '<div class="card-code">' + esc(loc.qrCode) + '</div>' : '') + '</div>' +
+      '<div class="card-actions"><button class="btn btn-outline btn-sm" disabled data-dl="' + esc(cardId) + '">Download</button></div>';
     grid.appendChild(div);
   }
 }
 
-/* ── Generate Premium Cards ── */
-async function generateCards() {
+/* ══════════════════════════════════════
+   GENERATE ALL SECTIONS
+   ══════════════════════════════════════ */
+async function generateAllSections() {
   if (_generating) return;
-  if (typeof HospitalQR === 'undefined') {
-    App.toast('Card generator not loaded. Please refresh the page.', 'error');
-    return;
-  }
+  if (typeof HospitalQR === 'undefined') { App.toast('Card generator not loaded', 'error'); return; }
   _generating = true;
 
-  // Revoke old blob URLs to free memory
+  // Free old blobs
   for (var u = 0; u < _blobUrls.length; u++) URL.revokeObjectURL(_blobUrls[u]);
   _blobUrls = [];
-  _cardBlobs = {};
+  for (var sk in SEC) { SEC[sk].blobs = {}; SEC[sk].generated = false; }
 
   var btn = $('generateBtn');
-  btn.disabled = true;
-  btn.textContent = 'Generating…';
+  btn.disabled = true; btn.textContent = 'Generating…';
 
-  var allLocs = _locations.slice();
-  var hasNursing = _floorLocations.length > 0 && $('nursingSection').style.display !== 'none';
-  if (hasNursing) allLocs = allLocs.concat(_floorLocations);
-  var hasAttendance = _attendanceLocations.length > 0 && $('attendanceSection').style.display !== 'none';
-  if (hasAttendance) allLocs = allLocs.concat(_attendanceLocations.map(function(l) { return { id: l.id, name: l.name, fullName: l.fullName, type: l.type, qrCode: l.qrCode, _attendance: true }; }));
+  // Hide old download buttons
+  ['room','nursing','attendance','login'].forEach(function(s) {
+    var dp = $(s + 'DlPng'), ds = $(s + 'DlSheet');
+    if (dp) dp.style.display = 'none';
+    if (ds) ds.style.display = 'none';
+  });
 
-  var total = allLocs.length;
+  // Count visible cards
+  var total = 0;
+  for (var s in SEC) {
+    if ($(s + 'Section').style.display !== 'none') total += SEC[s].locs.length;
+  }
   var done = 0;
-  var pw = $('progressWrap');
-  var pf = $('progressFill');
-  var pt = $('progressText');
-  pw.style.display = '';
-  pf.style.width = '0%';
+  $('progressWrap').style.display = '';
+  $('progressFill').style.width = '0%';
+  $('progressText').textContent = '0 / ' + total;
 
   var theme = _selectedTheme;
   var serviceTitle = $('serviceTitle').value.trim() || 'Housekeeping';
   var orgName = (_orgInfo && _orgInfo.name) || localStorage.getItem('orgName') || 'Hospital';
-  var nursingTitle = 'Floor Hygiene';
 
-  var BATCH = 4;
-  for (var b = 0; b < allLocs.length; b += BATCH) {
-    var batch = allLocs.slice(b, b + BATCH);
+  /* ── Room Cards ── */
+  if ($('roomSection').style.display !== 'none') {
+    done = await genLocationCards('room', SEC.room.locs, {
+      theme: theme, orgName: orgName, serviceTitle: serviceTitle,
+      features: ['Raise a cleaning request', 'Report a concern', 'Get quick assistance'],
+      qrLabel: 'Scan to Request Cleaning Service',
+      qrSublabel: 'Available 24\u00D77 for your comfort',
+      qrEndpoint: function(loc) { return '/locations/' + loc.id + '/qr-image'; }
+    }, done, total);
+  }
+
+  /* ── Nursing Cards ── */
+  if ($('nursingSection').style.display !== 'none') {
+    done = await genLocationCards('nursing', SEC.nursing.locs, {
+      theme: theme, orgName: orgName, serviceTitle: 'Floor Hygiene',
+      features: ['Report hygiene issues', 'Request floor cleaning', 'Quick nurse assistance'],
+      qrLabel: 'Scan to Report Hygiene Issue',
+      qrSublabel: 'Nursing staff \u2014 report any concern',
+      qrEndpoint: function(loc) { return '/locations/' + loc.id + '/qr-image'; }
+    }, done, total);
+  }
+
+  /* ── Attendance Cards ── */
+  if ($('attendanceSection').style.display !== 'none') {
+    done = await genLocationCards('att', SEC.attendance.locs, {
+      theme: theme, orgName: orgName, serviceTitle: '\uD83D\uDCF8 Attendance',
+      features: ['Mark daily attendance', 'Photo verification', 'Shift tracking'],
+      qrLabel: 'Scan for Daily Attendance',
+      qrSublabel: 'Workers & supervisors \u2014 mark your presence',
+      qrEndpoint: function(loc) { return '/locations/' + loc.id + '/qr-image-attendance'; }
+    }, done, total);
+  }
+
+  /* ── Login Cards ── */
+  if ($('loginSection').style.display !== 'none') {
+    done = await genLoginCards(theme, orgName, done, total);
+  }
+
+  $('progressWrap').style.display = 'none';
+  btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg> Regenerate All';
+  btn.disabled = false;
+  _generating = false;
+}
+
+/* ── Generate location-based cards for a section ── */
+async function genLocationCards(prefix, locs, cfg, done, total) {
+  var secKey = prefix === 'att' ? 'attendance' : prefix;
+  var BATCH = 3;
+  for (var b = 0; b < locs.length; b += BATCH) {
+    var batch = locs.slice(b, b + BATCH);
     var promises = batch.map(function(loc) {
-      var nursing = false;
-      var attendance = !!loc._attendance;
-      for (var n = 0; n < _floorLocations.length; n++) {
-        if (_floorLocations[n].id === loc.id && !attendance) { nursing = true; break; }
-      }
-
-      var qrEndpoint = attendance
-        ? '/locations/' + loc.id + '/qr-image-attendance'
-        : '/locations/' + loc.id + '/qr-image';
-
-      return App.apiFetch(qrEndpoint).then(function(r) {
-        if (r && r.ok) return r.text();
-        return null;
+      return App.apiFetch(cfg.qrEndpoint(loc)).then(function(r) {
+        return (r && r.ok) ? r.text() : null;
       }).then(function(svg) {
-        if (!svg) return { loc: loc, blob: null, nursing: nursing, attendance: attendance };
-        var features = attendance
-          ? ['Mark daily attendance', 'Photo verification', 'Shift tracking']
-          : nursing
-          ? ['Report hygiene issues', 'Request floor cleaning', 'Quick assistance call']
-          : ['Raise a cleaning request', 'Report a concern', 'Get quick assistance'];
-        var cardTitle = attendance ? '📸 Attendance' : nursing ? nursingTitle : serviceTitle;
+        if (!svg) return { loc: loc, blob: null };
         return HospitalQR.generateCard({
-          theme: theme,
-          orgName: orgName,
+          theme: cfg.theme, orgName: cfg.orgName,
           orgType: (_orgInfo && _orgInfo.type) || '',
-          logoUrl: _logoUrl || '',
-          serviceTitle: cardTitle,
-          locationName: loc.name,
-          qrCode: loc.qrCode,
-          qrSvg: svg,
-          features: features,
-          orgSlug: App.getOrgSlug()
-        }).then(function(blob) { return { loc: loc, blob: blob, nursing: nursing, attendance: attendance }; });
-      }).catch(function() { return { loc: loc, blob: null, nursing: false, attendance: false }; });
+          logoUrl: _logoUrl || '', serviceTitle: cfg.serviceTitle,
+          locationName: loc.name, qrCode: loc.qrCode, qrSvg: svg,
+          features: cfg.features, orgSlug: App.getOrgSlug(),
+          qrLabel: cfg.qrLabel, qrSublabel: cfg.qrSublabel
+        }).then(function(blob) { return { loc: loc, blob: blob }; });
+      }).catch(function() { return { loc: loc, blob: null }; });
     });
 
     var results = await Promise.all(promises);
     for (var i = 0; i < results.length; i++) {
-      var r = results[i];
       done++;
-      var pct = Math.round(done / total * 100);
-      pf.style.width = pct + '%';
-      pt.textContent = done + ' / ' + total + ' cards generated';
-
+      $('progressFill').style.width = Math.round(done / total * 100) + '%';
+      $('progressText').textContent = done + ' / ' + total + ' cards';
+      var r = results[i];
       if (r.blob) {
-        var cardId = r.attendance ? 'att-' + r.loc.id : r.loc.id;
-        var blobUrl = URL.createObjectURL(r.blob);
-        _blobUrls.push(blobUrl);
-        _cardBlobs[cardId] = r.blob;
-
-        // Update card preview
-        var card = document.getElementById('card-' + cardId);
-        if (card) {
-          var preview = card.querySelector('.card-preview');
-          preview.innerHTML = '<img src="' + blobUrl + '" alt="QR Card">';
-          var dlBtn = card.querySelector('[data-dl]');
-          if (dlBtn) {
-            dlBtn.disabled = false;
-            dlBtn.onclick = (function(cId, locName) {
-              return function() { downloadCard(cId, locName); };
-            })(cardId, r.loc.name);
-          }
-        }
+        var cardId = prefix + '-' + r.loc.id;
+        var url = URL.createObjectURL(r.blob);
+        _blobUrls.push(url);
+        SEC[secKey].blobs[cardId] = r.blob;
+        updateCardUI(cardId, url, r.loc.name);
       }
     }
   }
-
-  pw.style.display = 'none';
-  btn.textContent = 'Regenerate Cards';
-  btn.disabled = false;
-  _generating = false;
-
-  // Show download buttons
-  $('downloadAllBtn').style.display = '';
-  $('downloadA4Btn').style.display = '';
-  $('downloadA3Btn').style.display = '';
+  SEC[secKey].generated = true;
+  $(secKey + 'DlPng').style.display = '';
+  $(secKey + 'DlSheet').style.display = '';
+  return done;
 }
 
-/* ── Download Single Card ── */
-function downloadCard(locId, locName) {
-  var blob = _cardBlobs[locId];
-  if (blob) {
-    HospitalQR.downloadBlob(blob, 'QR-' + HospitalQR.safeName(locName) + '.png');
+/* ── Generate login QR cards ── */
+async function genLoginCards(theme, orgName, done, total) {
+  var locs = SEC.login.locs;
+  for (var i = 0; i < locs.length; i++) {
+    var loc = locs[i];
+    try {
+      var res = await App.apiFetch('/auth/login-qr?mod=' + encodeURIComponent(loc._mod) + '&role=' + encodeURIComponent(loc._loginRole));
+      var svg = (res && res.ok) ? await res.text() : null;
+      if (svg) {
+        var isAdmin = loc._loginRole === 'admin';
+        var loginUrl = location.origin + '/' + loc._slug + '/' + loc._mod + '/' + (isAdmin ? 'admin-login' : 'supervisor-login');
+        var blob = await HospitalQR.generateCard({
+          theme: theme, orgName: orgName,
+          orgType: (_orgInfo && _orgInfo.type) || '',
+          logoUrl: _logoUrl || '',
+          serviceTitle: isAdmin ? '\uD83D\uDD10 Admin Portal' : '\uD83D\uDCCB Supervisor Portal',
+          locationName: loc.name, qrCode: '', qrSvg: svg,
+          features: isAdmin
+            ? ['Access admin dashboard', 'Manage team & analytics', 'Configure settings']
+            : ['View assigned tasks', 'Mark cleaning updates', 'Manage attendance'],
+          orgSlug: App.getOrgSlug(),
+          ctaUrl: loginUrl,
+          qrLabel: isAdmin ? 'Scan to Access Admin Portal' : 'Scan to Access Supervisor Portal',
+          qrSublabel: 'Login to your management dashboard'
+        });
+        if (blob) {
+          var cardId = 'login-' + loc.id;
+          var url = URL.createObjectURL(blob);
+          _blobUrls.push(url);
+          SEC.login.blobs[cardId] = blob;
+          updateCardUI(cardId, url, loc.name);
+        }
+      }
+    } catch(e) { console.error('Login card error:', e); }
+    done++;
+    $('progressFill').style.width = Math.round(done / total * 100) + '%';
+    $('progressText').textContent = done + ' / ' + total + ' cards';
+  }
+  SEC.login.generated = true;
+  $('loginDlPng').style.display = '';
+  $('loginDlSheet').style.display = '';
+  return done;
+}
+
+/* ── Update a card preview with generated image ── */
+function updateCardUI(cardId, blobUrl, name) {
+  var card = document.getElementById('card-' + cardId);
+  if (!card) return;
+  card.querySelector('.card-preview').innerHTML = '<img src="' + blobUrl + '" alt="QR Card">';
+  var dlBtn = card.querySelector('[data-dl]');
+  if (dlBtn) {
+    dlBtn.disabled = false;
+    dlBtn.onclick = function() { downloadSingleCard(cardId, name); };
   }
 }
 
-/* ── Download All Cards ── */
-async function downloadAllCards() {
-  var ids = Object.keys(_cardBlobs);
-  if (!ids.length) return;
-  var btn = $('downloadAllBtn');
-  btn.disabled = true;
-  btn.textContent = 'Downloading…';
+/* ── Download single card ── */
+function downloadSingleCard(cardId, name) {
+  for (var s in SEC) { if (SEC[s].blobs[cardId]) { HospitalQR.downloadBlob(SEC[s].blobs[cardId], 'QR-' + HospitalQR.safeName(name) + '.png'); return; } }
+}
+
+/* ── Download all PNGs for a section ── */
+async function downloadSectionPNGs(secKey) {
+  var sec = SEC[secKey]; var ids = Object.keys(sec.blobs);
+  if (!ids.length) { App.toast('Generate cards first', 'error'); return; }
+  var btn = $(secKey + 'DlPng'); btn.disabled = true; btn.textContent = 'Downloading…';
   for (var i = 0; i < ids.length; i++) {
-    var id = ids[i];
-    var loc = null;
-    for (var j = 0; j < _locations.length; j++) { if (_locations[j].id === id) { loc = _locations[j]; break; } }
-    if (!loc) { for (var k = 0; k < _floorLocations.length; k++) { if (_floorLocations[k].id === id) { loc = _floorLocations[k]; break; } } }
-    if (!loc && id.indexOf('att-') === 0) {
-      var realId = id.substring(4);
-      for (var a = 0; a < _attendanceLocations.length; a++) { if (_attendanceLocations[a].id === realId) { loc = { id: id, name: 'Attendance-' + _attendanceLocations[a].name }; break; } }
-    }
-    if (loc && _cardBlobs[id]) {
-      HospitalQR.downloadBlob(_cardBlobs[id], 'QR-' + HospitalQR.safeName(loc.name) + '.png');
-      if (i < ids.length - 1) await new Promise(function(r) { setTimeout(r, 400); });
-    }
+    var loc = sec.locs[i]; var name = loc ? loc.name : ids[i];
+    HospitalQR.downloadBlob(sec.blobs[ids[i]], 'QR-' + HospitalQR.safeName(name) + '.png');
+    if (i < ids.length - 1) await new Promise(function(r) { setTimeout(r, 400); });
   }
-  btn.disabled = false;
-  btn.textContent = 'Download All PNGs';
+  btn.disabled = false; btn.textContent = '\uD83D\uDCE5 PNGs';
 }
 
-/* ── Download Print Sheets (A4 / A3) ── */
-async function downloadSheets(format) {
-  var blobs = [];
-  var allLocs = _locations.slice();
-  if (_floorLocations.length > 0 && $('nursingSection').style.display !== 'none') {
-    allLocs = allLocs.concat(_floorLocations);
-  }
-  for (var i = 0; i < allLocs.length; i++) {
-    var b = _cardBlobs[allLocs[i].id];
-    if (b) blobs.push(b);
-  }
-  if (_attendanceLocations.length > 0 && $('attendanceSection').style.display !== 'none') {
-    for (var ai = 0; ai < _attendanceLocations.length; ai++) {
-      var ab = _cardBlobs['att-' + _attendanceLocations[ai].id];
-      if (ab) blobs.push(ab);
-    }
-  }
+/* ── Download print sheet for a section ── */
+async function downloadSectionSheet(secKey) {
+  var sec = SEC[secKey]; var blobs = [];
+  var ids = Object.keys(sec.blobs);
+  for (var i = 0; i < ids.length; i++) blobs.push(sec.blobs[ids[i]]);
   if (!blobs.length) { App.toast('Generate cards first', 'error'); return; }
-
-  var btnId = format === 'a3' ? 'downloadA3Btn' : 'downloadA4Btn';
-  var btn = $(btnId);
-  btn.disabled = true;
-  btn.textContent = 'Generating…';
-
+  var format = $(secKey + 'Paper').value || 'a4';
+  var btn = $(secKey + 'DlSheet'); btn.disabled = true; btn.textContent = 'Generating…';
   try {
     var sheets = await HospitalQR.generateSheet(blobs, format);
+    var label = secKey.charAt(0).toUpperCase() + secKey.slice(1);
     for (var j = 0; j < sheets.length; j++) {
-      var name = 'QR-Cards-' + format.toUpperCase() + '-Page' + (j + 1) + '.png';
-      HospitalQR.downloadBlob(sheets[j], name);
+      HospitalQR.downloadBlob(sheets[j], 'QR-' + label + '-' + format.toUpperCase() + '-Page' + (j + 1) + '.png');
       if (j < sheets.length - 1) await new Promise(function(r) { setTimeout(r, 400); });
     }
   } catch(e) {
-    console.error('Sheet generation error:', e);
-    App.toast('Failed to generate print sheets', 'error');
+    console.error('Sheet error:', e);
+    App.toast('Failed to generate print sheet', 'error');
   }
-
-  btn.disabled = false;
-  btn.textContent = format === 'a3' ? '📄 A3 Print (6/page)' : '📄 A4 Print (4/page)';
+  btn.disabled = false; btn.textContent = '\uD83D\uDDA8\uFE0F Print Sheet';
 }
 </script>
 </body>

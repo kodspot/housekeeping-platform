@@ -1350,27 +1350,19 @@ async function showLoginQR(orgId) {
   if (!org) return;
   if (!org.slug) { App.toast('This organization has no URL slug configured', 'warning'); return; }
   var mods = org.enabledModules || ['hk'];
+  var defaultMod = mods[0] || 'hk';
   $('qrModalTitle').textContent = 'Login QR — ' + esc(org.name);
   $('qrModalBody').innerHTML = '<div class="empty-state">Loading QR codes…</div>';
   App.openModal('loginQrModal');
 
-  var html = '';
-  for (var i = 0; i < mods.length; i++) {
-    var mod = mods[i];
-    html += '<div class="qr-mod-section">';
-    html += '<div class="qr-mod-label">' + MOD.nameOf(mod) + '</div>';
-    html += '<div class="qr-grid">';
-    html += qrCardPlaceholder(orgId, mod, 'admin', org.slug);
-    html += qrCardPlaceholder(orgId, mod, 'supervisor', org.slug);
-    html += '</div></div>';
-  }
+  var html = '<div class="qr-grid">';
+  html += qrCardPlaceholder(orgId, defaultMod, 'admin', org.slug);
+  html += qrCardPlaceholder(orgId, defaultMod, 'supervisor', org.slug);
+  html += '</div>';
   $('qrModalBody').innerHTML = html;
 
-  // Fetch QR SVGs
-  for (var j = 0; j < mods.length; j++) {
-    fetchLoginQR(orgId, mods[j], 'admin');
-    fetchLoginQR(orgId, mods[j], 'supervisor');
-  }
+  fetchLoginQR(orgId, defaultMod, 'admin');
+  fetchLoginQR(orgId, defaultMod, 'supervisor');
 }
 
 function qrCardPlaceholder(orgId, mod, role, slug) {
@@ -1379,7 +1371,7 @@ function qrCardPlaceholder(orgId, mod, role, slug) {
   var url = '/' + slug + '/' + mod + '/' + page;
   return '<div class="qr-card">' +
     '<div class="qr-card-title">' + label + '</div>' +
-    '<div class="qr-card-sub">' + mod.toUpperCase() + ' module</div>' +
+    '<div class="qr-card-sub">Login Portal</div>' +
     '<div id="qr-' + mod + '-' + role + '" style="width:100%;max-width:160px;aspect-ratio:1;margin:0 auto .5rem;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:.75rem">Loading…</div>' +
     '<div class="qr-card-url">' + esc(url) + '</div>' +
   '</div>';
