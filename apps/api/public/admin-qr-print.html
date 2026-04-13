@@ -177,20 +177,21 @@
 <script src="/js/qr-card.js?v=18"></script>
 <script src="/js/app.js?v=17"></script>
 <script>
-(function() {
-  try {
-    var hash = location.hash;
-    if (hash && hash.indexOf('#s=') === 0) {
-      var data = JSON.parse(atob(hash.substring(3)));
-      if (data && data.token) {
-        for (var k in data) { if (data.hasOwnProperty(k)) localStorage.setItem(k, data[k]); }
-        history.replaceState(null, '', location.pathname + location.search);
-      }
+/* ── Hash-based session restore (from admin-locations PWA) ── */
+try {
+  var _h = location.hash;
+  if (_h && _h.indexOf('#s=') === 0) {
+    var _sd = JSON.parse(atob(_h.substring(3)));
+    if (_sd && _sd.token) {
+      for (var _k in _sd) { if (_sd.hasOwnProperty(_k)) localStorage.setItem(_k, _sd[_k]); }
+      history.replaceState(null, '', location.pathname + location.search);
     }
-  } catch(e) {}
-  if (localStorage.getItem('token')) { boot(); }
-  else { location.href = App.orgPath('admin-login'); }
-})();
+  }
+} catch(e) {}
+
+/* ── Auth (same pattern as all other admin pages) ── */
+if (!App.initAdmin('locations')) throw '';
+App.initNotifications(App.apiFetch);
 
 var esc = App.esc, $ = App.$;
 var _orgInfo = null, _logoUrl = '';
@@ -207,18 +208,17 @@ var SEC = {
   login:      { locs: [], blobs: {}, generated: false }
 };
 
-async function boot() {
+/* ── Build theme picker ($ is now assigned) & kick off async load ── */
+if (typeof HospitalQR !== 'undefined') buildThemePicker();
+(async function() {
   try {
-    if (!App.initAdmin('locations')) return;
-    App.initNotifications(App.apiFetch);
-    if (typeof HospitalQR !== 'undefined') buildThemePicker();
     await loadOrgInfo();
     await loadLocations();
   } catch(e) {
     console.error('QR print boot error:', e);
-    $('countLabel').textContent = 'Error — please refresh';
+    $('countLabel').textContent = 'Error \u2014 please refresh';
   }
-}
+})();
 
 /* ── Theme Picker ── */
 function buildThemePicker() {
