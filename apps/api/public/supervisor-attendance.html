@@ -161,7 +161,31 @@
     <div class="setup-card">
       <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--primary);margin-bottom:.5rem"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
       <h3>Select Your Floor</h3>
-      <p>Choose the floor or area you're supervising today</p>
+      <p>Choose the floor or area you're supervising today, or scan an attendance QR</p>
+
+      <!-- QR Scanner Section -->
+      <div id="qrScanSection" style="margin-bottom:1rem">
+        <button class="btn btn-outline" id="qrScanBtn" onclick="startQrScan()" style="width:100%;display:flex;align-items:center;justify-content:center;gap:.4rem;padding:.65rem;font-size:.82rem;font-weight:600">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 012-2h2"/><path d="M17 3h2a2 2 0 012 2v2"/><path d="M21 17v2a2 2 0 01-2 2h-2"/><path d="M7 21H5a2 2 0 01-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+          📷 Scan Attendance QR
+        </button>
+        <div id="qrVideoWrap" style="display:none;position:relative;width:100%;border-radius:var(--radius);overflow:hidden;background:#000;margin-top:.5rem">
+          <video id="qrVideo" autoplay playsinline muted style="width:100%;display:block"></video>
+          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none">
+            <div style="width:160px;height:160px;border:2.5px solid var(--primary);border-radius:12px;box-shadow:0 0 0 2000px rgba(0,0,0,.4)"></div>
+          </div>
+          <div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:.4rem">
+            <button class="btn btn-sm btn-ghost" onclick="stopQrScan()" style="background:rgba(0,0,0,.6);color:#fff;font-size:.72rem">✕ Close</button>
+          </div>
+        </div>
+        <div id="qrStatus" style="display:none;text-align:center;margin-top:.4rem;font-size:.78rem;color:var(--text-muted)"></div>
+      </div>
+
+      <div style="position:relative;text-align:center;margin-bottom:.85rem;font-size:.7rem;color:var(--text-muted)">
+        <span style="background:var(--surface);padding:0 .5rem;position:relative;z-index:1">or select manually</span>
+        <div style="position:absolute;top:50%;left:0;right:0;height:1px;background:var(--border)"></div>
+      </div>
+
       <div class="setup-loc-list" id="locationList">Loading locations…</div>
       <button class="btn btn-primary" id="startRosterBtn" onclick="createRoster()" disabled style="width:100%">Start Roster</button>
     </div>
@@ -250,6 +274,8 @@
   </div>
 </div>
 
+<canvas id="qrCanvas" style="display:none"></canvas>
+<script src="/js/jsQR.min.js"></script>
 <script src="/js/app.js?v=17"></script>
 <script>
 if (!App.initSupervisor()) throw '';
@@ -266,13 +292,22 @@ var advancedMode = false;
 var workerPhotos = {}; // workerId → Blob
 var supCamStream = null;
 var supCamTarget = null; // workerId currently capturing for
+var qrStream = null; // QR scanner camera stream
+var qrScanning = false;
 
 // ── Init ──
 (async function init() {
   try { advancedMode = (await App.getAttendanceMode()) === 'advanced'; } catch(e) {}
   await loadShifts();
   setDefaultDate();
-  await checkRoster();
+
+  // Check for ?qr=CODE param (from attendance.html supervisor redirect)
+  var qrParam = new URLSearchParams(location.search).get('qr');
+  if (qrParam) {
+    await resolveQrAndStart(qrParam.toUpperCase().trim());
+  } else {
+    await checkRoster();
+  }
 })();
 
 function setDefaultDate() {
@@ -749,11 +784,165 @@ async function saveWorkers() {
   await loadAttendance();
 }
 
+// ── QR Scanner for attendance QR codes ──
+async function startQrScan() {
+  var videoEl = $('qrVideo');
+  var wrap = $('qrVideoWrap');
+  var statusEl = $('qrStatus');
+  var btn = $('qrScanBtn');
+  statusEl.style.display = 'none';
+  btn.style.display = 'none';
+  wrap.style.display = 'block';
+
+  try {
+    qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } } });
+    videoEl.srcObject = qrStream;
+    await videoEl.play().catch(function(){});
+    qrScanning = true;
+
+    if ('BarcodeDetector' in window) {
+      var detector = new BarcodeDetector({ formats: ['qr_code'] });
+      qrScanLoop(detector, videoEl);
+    } else if (typeof jsQR === 'function') {
+      qrScanLoopJsQR(videoEl);
+    } else {
+      stopQrScan();
+      App.toast('QR scanning not supported on this browser', 'error');
+    }
+  } catch(e) {
+    stopQrScan();
+    App.toast('Camera access denied', 'error');
+  }
+}
+
+async function qrScanLoop(detector, videoEl) {
+  while (qrScanning) {
+    try {
+      var barcodes = await detector.detect(videoEl);
+      if (barcodes.length > 0) {
+        var raw = barcodes[0].rawValue;
+        if (raw) { qrScanning = false; stopQrScan(); handleQrResult(raw); return; }
+      }
+    } catch(e) {}
+    await new Promise(function(r) { setTimeout(r, 300); });
+  }
+}
+
+async function qrScanLoopJsQR(videoEl) {
+  var canvas = $('qrCanvas');
+  var ctx = canvas.getContext('2d', { willReadFrequently: true });
+  while (qrScanning) {
+    if (videoEl.readyState === videoEl.HAVE_ENOUGH_DATA) {
+      canvas.width = videoEl.videoWidth;
+      canvas.height = videoEl.videoHeight;
+      ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+      var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      var qr = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: 'dontInvert' });
+      if (qr && qr.data) { qrScanning = false; stopQrScan(); handleQrResult(qr.data); return; }
+    }
+    await new Promise(function(r) { setTimeout(r, 250); });
+  }
+}
+
+function stopQrScan() {
+  qrScanning = false;
+  if (qrStream) {
+    qrStream.getTracks().forEach(function(t) { t.stop(); });
+    qrStream = null;
+  }
+  $('qrVideoWrap').style.display = 'none';
+  $('qrScanBtn').style.display = '';
+}
+
+function handleQrResult(raw) {
+  // Extract code from URL patterns: /a/CODE, /s/CODE, or just the code
+  var code = raw;
+  var urlMatch = raw.match(/\/a\/([A-Za-z0-9_-]+)/i) || raw.match(/\/s(?:can)?\/([A-Za-z0-9_-]+)/i);
+  if (urlMatch) code = urlMatch[1];
+  code = code.toUpperCase().trim();
+  if (!code || code.length < 4) { App.toast('Invalid QR code', 'error'); return; }
+  var statusEl = $('qrStatus');
+  statusEl.textContent = 'Found QR: ' + code + ' — loading…';
+  statusEl.style.display = 'block';
+  resolveQrAndStart(code);
+}
+
+async function resolveQrAndStart(code) {
+  // Resolve QR code to location via supervisor API
+  try {
+    var res = await App.supFetch('/locations/qr/' + encodeURIComponent(code));
+    if (!res || !res.ok) {
+      App.toast('Location not found for QR: ' + code, 'error');
+      $('qrStatus').style.display = 'none';
+      await checkRoster();
+      return;
+    }
+    var loc = await res.json();
+    App.toast('📍 ' + loc.name + ' — loading attendance', 'success');
+
+    // Try to find or create roster for this location
+    var date = $('dateSelect').value, shift = $('shiftSelect').value;
+    if (!date || !shift) { await checkRoster(); return; }
+
+    // Check existing roster for this supervisor at this date/shift
+    var rosterRes = await App.supFetch('/duty-roster/mine?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+    var rosterData = rosterRes ? await rosterRes.json() : null;
+
+    if (rosterData && rosterData.id && rosterData.locationId === loc.id) {
+      // Roster already exists for this location
+      currentRoster = rosterData;
+    } else if (rosterData && rosterData.id && rosterData.locationId !== loc.id) {
+      // Roster exists but for different location — update the location
+      var updateRes = await App.supFetch('/duty-roster/' + encodeURIComponent(rosterData.id), {
+        method: 'PATCH', body: JSON.stringify({ locationId: loc.id })
+      });
+      if (updateRes) {
+        var updateData = await updateRes.json();
+        if (!updateData.error) currentRoster = updateData;
+        else { currentRoster = rosterData; }
+      }
+    } else {
+      // No roster — create one
+      var createRes = await App.supFetch('/duty-roster', {
+        method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: loc.id })
+      });
+      if (createRes) {
+        var createData = await createRes.json();
+        if (!createData.error) currentRoster = createData;
+      }
+    }
+
+    // Clear qr param from URL to avoid re-trigger on refresh
+    if (location.search.indexOf('qr=') !== -1) {
+      history.replaceState(null, '', location.pathname);
+    }
+
+    $('qrStatus').style.display = 'none';
+
+    if (currentRoster && currentRoster.workers && currentRoster.workers.length) {
+      await loadAttendance();
+    } else if (currentRoster) {
+      showAttendView();
+      openWorkerModal();
+    } else {
+      showSetup();
+    }
+  } catch(e) {
+    App.toast('Error loading location', 'error');
+    $('qrStatus').style.display = 'none';
+    await checkRoster();
+  }
+}
+
 // Clean up camera on page unload
 window.addEventListener('pagehide', function() {
   if (supCamStream) {
     supCamStream.getTracks().forEach(function(t) { t.stop(); });
     supCamStream = null;
+  }
+  if (qrStream) {
+    qrStream.getTracks().forEach(function(t) { t.stop(); });
+    qrStream = null;
   }
 });
 </script>

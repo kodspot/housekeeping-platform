@@ -39,6 +39,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .form-error{color:var(--danger);font-size:.78rem;text-align:center;margin-top:.5rem;display:none}
 .footer{margin-top:auto;text-align:center;padding:1rem 0 .25rem;font-size:.62rem;color:var(--text-light);letter-spacing:.02em}
 .footer a{color:var(--text-light);text-decoration:none}
+.sv-banner{background:linear-gradient(135deg,#0d8e8e 0%,#0ea5a4 100%);border-radius:var(--radius-lg);padding:.85rem 1rem;margin-bottom:.85rem;color:#fff;display:flex;align-items:center;gap:.65rem;box-shadow:0 2px 12px rgba(14,165,164,.25)}
+.sv-banner-icon{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:1.1rem}
+.sv-banner-info{flex:1;min-width:0}
+.sv-banner-title{font-size:.82rem;font-weight:700;line-height:1.2}
+.sv-banner-sub{font-size:.68rem;opacity:.85;margin-top:.1rem}
+.sv-banner-btn{display:inline-flex;align-items:center;gap:.25rem;padding:.4rem .75rem;background:rgba(255,255,255,.95);color:#0d8e8e;font-size:.75rem;font-weight:700;border:none;border-radius:var(--radius);cursor:pointer;white-space:nowrap;text-decoration:none;transition:background .15s}
+.sv-banner-btn:active{background:#fff}
 .att-card{background:var(--surface);border:1.5px solid rgba(14,165,164,.25);border-radius:var(--radius-lg);padding:1rem 1.15rem;margin-bottom:.85rem;box-shadow:var(--shadow)}
 .att-card h3{font-size:.92rem;font-weight:700;color:var(--text);margin-bottom:.15rem;display:flex;align-items:center;gap:.4rem}
 .att-card .att-hint{font-size:.75rem;color:var(--text-muted);margin-bottom:.75rem}
@@ -123,10 +130,34 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   function showAttendanceFlow(loc, code) {
     var parentInfo = loc.parentName ? esc(loc.parentName) + ' → ' + esc(loc.name) : esc(loc.name);
 
+    // ── Supervisor detection: check if logged-in supervisor ──
+    var svBannerHtml = '';
+    try {
+      var svToken = localStorage.getItem('sup_token');
+      if (svToken) {
+        var orgSlug = localStorage.getItem('orgSlug') || '';
+        var mod = localStorage.getItem('activeModule') || 'hk';
+        var svUrl = orgSlug ? '/' + orgSlug + '/' + mod + '/supervisor-attendance?qr=' + encodeURIComponent(code) : '/supervisor-attendance?qr=' + encodeURIComponent(code);
+        var svUser = {};
+        try { svUser = JSON.parse(localStorage.getItem('sup_user') || '{}'); } catch(e2) {}
+        var svName = svUser.name || 'Supervisor';
+        svBannerHtml =
+          '<div class="sv-banner">' +
+            '<div class="sv-banner-icon">👤</div>' +
+            '<div class="sv-banner-info">' +
+              '<div class="sv-banner-title">Hi ' + esc(svName) + '</div>' +
+              '<div class="sv-banner-sub">Open supervisor panel to mark for all workers</div>' +
+            '</div>' +
+            '<a href="' + svUrl + '" class="sv-banner-btn">Supervisor Panel →</a>' +
+          '</div>';
+      }
+    } catch(e) {}
+
     root.innerHTML =
       '<div class="loc-card"><div class="loc-name">' + parentInfo + '</div>' +
       '<div class="loc-meta">' + loc.type.replace(/_/g, ' ') + '</div>' +
       '<div class="loc-org">' + esc(loc.orgName) + '</div></div>' +
+      svBannerHtml +
       '<div class="att-card" id="attMain">' +
         '<h3>📸 Mark Attendance</h3>' +
         '<div id="attShiftInfo" class="att-hint">Loading shift & workers…</div>' +
