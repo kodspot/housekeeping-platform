@@ -7,7 +7,7 @@ const { prisma } = require('../lib/prisma');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII, encryptField, decryptField } = require('../lib/crypto');
-const { uploadToR2, deleteFromR2 } = require('../lib/r2');
+const { uploadToR2, deleteFromR2, bulkDeleteByPrefix } = require('../lib/r2');
 const { APP_URL } = require('../config/env');
 
 async function superadminRoutes(fastify, opts) {
@@ -1066,6 +1066,170 @@ async function superadminRoutes(fastify, opts) {
     }
 
     return results;
+  });
+
+  // ═══════════════════════════════════════════════════════════
+  //  TENANT DATA RESET — Preview + Execute
+  // ═══════════════════════════════════════════════════════════
+
+  // Preview: show counts of what will be deleted
+  fastify.get('/superadmin/organizations/:id/reset-preview', async (request, reply) => {
+    const { id } = request.params;
+    const org = await prisma.organization.findUnique({
+      where: { id },
+      select: { id: true, name: true, slug: true, status: true, dataResetInProgress: true, dataResetStartedAt: true }
+    });
+    if (!org || org.status === 'DELETED') {
+      return reply.code(404).send({ error: 'Organization not found' });
+    }
+
+    const [cleaningRecords, cleaningImages, tickets, attendance, dutyRosters, notifications, auditLogs, aiUsageLogs] = await Promise.all([
+      prisma.cleaningRecord.count({ where: { orgId: id } }),
+      prisma.cleaningImage.count({ where: { cleaningRecord: { orgId: id } } }),
+      prisma.ticket.count({ where: { orgId: id } }),
+      prisma.attendance.count({ where: { orgId: id } }),
+      prisma.dutyRoster.count({ where: { orgId: id } }),
+      prisma.notification.count({ where: { orgId: id } }),
+      prisma.auditLog.count({ where: { orgId: id } }),
+      prisma.aiUsageLog.count({ where: { orgId: id } }),
+    ]);
+
+    return {
+      org: { id: org.id, name: org.name, slug: org.slug, status: org.status },
+      counts: { cleaningRecords, cleaningImages, tickets, attendance, dutyRosters, notifications, auditLogs, aiUsageLogs },
+      estimatedR2Files: cleaningImages,
+      dataResetInProgress: org.dataResetInProgress,
+      dataResetStartedAt: org.dataResetStartedAt,
+    };
+  });
+
+  // Execute: delete all operational data, keep config
+  const RESET_STALE_MINUTES = 10;
+  fastify.post('/superadmin/organizations/:id/reset-data', {
+    config: {
+      rateLimit: { max: 1, timeWindow: 300000, keyGenerator: (req) => req.ip }
+    }
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const { confirmSlug, reason } = request.body || {};
+
+    // ── Validation ──
+    if (!confirmSlug || typeof confirmSlug !== 'string') {
+      return reply.code(400).send({ error: 'confirmSlug is required' });
+    }
+    if (!reason || typeof reason !== 'string' || reason.trim().length < 3) {
+      return reply.code(400).send({ error: 'reason is required (min 3 characters)' });
+    }
+
+    const org = await prisma.organization.findUnique({
+      where: { id },
+      select: { id: true, name: true, slug: true, status: true, dataResetInProgress: true, dataResetStartedAt: true }
+    });
+    if (!org) {
+      return reply.code(404).send({ error: 'Organization not found' });
+    }
+    if (org.status !== 'ACTIVE') {
+      return reply.code(400).send({ error: 'Only ACTIVE organizations can be reset' });
+    }
+    if (confirmSlug.trim().toLowerCase() !== org.slug.toLowerCase()) {
+      return reply.code(400).send({ error: 'Slug does not match. Please type the exact organization slug to confirm.' });
+    }
+
+    // Stale lock detection: allow re-run if previous reset stalled > 10 min
+    if (org.dataResetInProgress) {
+      const elapsed = org.dataResetStartedAt ? (Date.now() - new Date(org.dataResetStartedAt).getTime()) / 60000 : Infinity;
+      if (elapsed < RESET_STALE_MINUTES) {
+        return reply.code(409).send({ error: 'Data reset already in progress. Please wait and try again.', startedAt: org.dataResetStartedAt });
+      }
+      fastify.log.warn(`[data-reset] Stale lock detected for org ${org.slug} (started ${org.dataResetStartedAt}). Re-running reset.`);
+    }
+
+    // ── Step 1: Lock ──
+    await prisma.organization.update({
+      where: { id },
+      data: { dataResetInProgress: true, dataResetStartedAt: new Date() }
+    });
+
+    // ── Step 2: Invalidate all tokens (force logout) ──
+    const tokenCutoff = new Date();
+    await prisma.user.updateMany({
+      where: { orgId: id },
+      data: { tokenInvalidBefore: tokenCutoff }
+    });
+
+    // ── Steps 3-10: Delete operational data ──
+    const deleted = {};
+    try {
+      // 3. AI usage logs
+      const r3 = await prisma.aiUsageLog.deleteMany({ where: { orgId: id } });
+      deleted.aiUsageLogs = r3.count;
+
+      // 4. Notifications
+      const r4 = await prisma.notification.deleteMany({ where: { orgId: id } });
+      deleted.notifications = r4.count;
+
+      // 5-6. Duty rosters (DutyRosterWorker cascades from DutyRoster)
+      const r6 = await prisma.dutyRoster.deleteMany({ where: { orgId: id } });
+      deleted.dutyRosters = r6.count;
+
+      // 7. Attendance
+      const r7 = await prisma.attendance.deleteMany({ where: { orgId: id } });
+      deleted.attendance = r7.count;
+
+      // 8. Cleaning records (CleaningImage + _CleaningRecordToWorker cascade)
+      const r8 = await prisma.cleaningRecord.deleteMany({ where: { orgId: id } });
+      deleted.cleaningRecords = r8.count;
+
+      // 9. Tickets (_TicketResolvedWorkers cascades)
+      const r9 = await prisma.ticket.deleteMany({ where: { orgId: id } });
+      deleted.tickets = r9.count;
+
+      // 10. Audit logs (delete existing, we'll create the reset entry after)
+      const r10 = await prisma.auditLog.deleteMany({ where: { orgId: id } });
+      deleted.auditLogs = r10.count;
+
+      // ── Step 11: Reset counters ──
+      await prisma.organization.update({
+        where: { id },
+        data: { aiTokensUsedThisMonth: 0, aiTokensResetAt: new Date() }
+      });
+
+      // ── Step 12: Audit log the reset itself ──
+      await prisma.auditLog.create({
+        data: {
+          orgId: id,
+          actorType: 'super_admin',
+          actorId: request.user.id,
+          action: 'org_data_reset',
+          entityType: 'Organization',
+          entityId: id,
+          newValue: { reason: reason.trim(), deleted },
+          ipAddress: request.ip,
+          userAgent: request.headers['user-agent'] || null,
+          deviceType: /mobile|android|iphone/i.test(request.headers['user-agent'] || '') ? 'mobile' : 'desktop',
+        }
+      });
+
+    } catch (err) {
+      // If deletion fails mid-way, lock stays true (idempotent re-run is safe)
+      fastify.log.error(`[data-reset] Failed for org ${org.slug}: ${err.message}`);
+      return reply.code(500).send({ error: 'Data reset failed. The lock is preserved — you can safely retry.', details: err.message });
+    }
+
+    // ── Step 13: Unlock ──
+    await prisma.organization.update({
+      where: { id },
+      data: { dataResetInProgress: false, dataResetStartedAt: null }
+    });
+
+    // ── Step 14: Async R2 cleanup (fire-and-forget) ──
+    bulkDeleteByPrefix(id).catch(err => {
+      fastify.log.error(`[data-reset] R2 cleanup failed for org ${id}: ${err.message}`);
+    });
+
+    fastify.log.info(`[data-reset] Completed for org ${org.slug} by user ${request.user.id}. Deleted: ${JSON.stringify(deleted)}`);
+
+    return { reset: true, orgId: id, orgSlug: org.slug, deleted, r2Cleanup: 'queued' };
   });
 }
 

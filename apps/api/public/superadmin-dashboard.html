@@ -679,6 +679,29 @@
   </div>
 </div>
 
+<!-- Data Reset Modal -->
+<div class="modal-overlay" id="resetDataModal">
+  <div class="modal" style="max-width:520px">
+    <h2 class="modal-title" style="color:#c62828">⚠️ Reset Organization Data</h2>
+    <p style="margin:.5rem 0;font-size:.85rem;color:var(--text-muted)">This will <b>permanently delete</b> all operational data (cleaning records, tickets, attendance, duty rosters, notifications, audit logs) for <b id="resetOrgName"></b>. Configuration (workers, rooms, users, schedules) will be preserved.</p>
+    <div id="resetPreviewArea" style="margin:.75rem 0"><div class="empty-state" style="padding:1rem">Loading preview…</div></div>
+    <div id="resetError" class="error-msg"></div>
+    <input type="hidden" id="resetOrgId">
+    <div style="margin:.75rem 0">
+      <label style="font-size:.8rem;font-weight:600;display:block;margin-bottom:.25rem">Type the organization slug <code id="resetSlugHint"></code> to confirm:</label>
+      <input type="text" id="resetConfirmSlug" class="form-control" placeholder="Type slug here" autocomplete="off">
+    </div>
+    <div style="margin:.75rem 0">
+      <label style="font-size:.8rem;font-weight:600;display:block;margin-bottom:.25rem">Reason for reset:</label>
+      <textarea id="resetReason" class="form-control" rows="2" placeholder="e.g. Clearing test data before go-live" style="resize:vertical"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" onclick="App.closeModal('resetDataModal')">Cancel</button>
+      <button type="button" class="btn btn-danger" id="resetConfirmBtn" onclick="executeResetData()">Reset All Data</button>
+    </div>
+  </div>
+</div>
+
 <script src="/js/app.js?v=17"></script>
 <script src="/js/custom-select.js"></script>
 <script>
@@ -777,6 +800,7 @@ async function loadOrgs() {
         '<button class="btn btn-sm btn-outline" onclick="editOrg(\'' + o.id + '\')">Edit</button>' +
         '<button class="btn btn-sm btn-outline" onclick="openAiConfig(\'' + o.id + '\',\'' + esc(o.name).replace(/'/g, "\\'") + '\')" title="AI Assistant Config">🤖</button>' +
         '<button class="btn btn-sm btn-outline" onclick="showLoginQR(\'' + o.id + '\')" title="Login QR Codes">QR</button>' +
+        (o.status === 'ACTIVE' ? '<button class="btn btn-sm btn-outline" style="color:#c62828;border-color:#c62828" onclick="openResetDataModal(\'' + o.id + '\',\'' + esc(o.name).replace(/'/g, "\\'") + '\',\'' + esc(o.slug || '').replace(/'/g, "\\'") + '\')" title="Reset all operational data">Reset</button>' : '') +
         (o.status !== 'DELETED' ? '<button class="btn btn-sm btn-danger" onclick="deleteOrg(\'' + o.id + '\')">Delete</button>' : '') +
       '</td></tr>';
   }).join('');
@@ -918,6 +942,64 @@ async function deleteOrg(id) {
   if (!res) return;
   if (!res.ok) { App.toast('Failed to delete', 'error'); return; }
   App.toast('Organization deleted', 'success'); loadOrgs(); loadStats();
+}
+
+// ─── Data Reset ───
+async function openResetDataModal(orgId, orgName, orgSlug) {
+  $('resetOrgId').value = orgId;
+  $('resetOrgName').textContent = orgName;
+  $('resetSlugHint').textContent = orgSlug;
+  $('resetConfirmSlug').value = '';
+  $('resetReason').value = '';
+  App.hideError('resetError');
+  $('resetConfirmBtn').disabled = false;
+  $('resetPreviewArea').innerHTML = '<div class="empty-state" style="padding:1rem">Loading preview…</div>';
+  App.openModal('resetDataModal');
+  // Load preview counts
+  var data = await App.apiFetchJson('/superadmin/organizations/' + orgId + '/reset-preview');
+  if (!data) { $('resetPreviewArea').innerHTML = '<div class="error-msg">Failed to load preview</div>'; return; }
+  var c = data.counts;
+  var rows = [
+    ['Cleaning Records', c.cleaningRecords], ['Cleaning Images', c.cleaningImages],
+    ['Tickets', c.tickets], ['Attendance', c.attendance],
+    ['Duty Rosters', c.dutyRosters], ['Notifications', c.notifications],
+    ['Audit Logs', c.auditLogs], ['AI Usage Logs', c.aiUsageLogs]
+  ];
+  var total = rows.reduce(function(s, r) { return s + r[1]; }, 0);
+  var html = '<table style="width:100%;font-size:.8rem;border-collapse:collapse">';
+  rows.forEach(function(r) {
+    html += '<tr style="border-bottom:1px solid var(--border)"><td style="padding:4px 8px">' + r[0] + '</td><td style="padding:4px 8px;text-align:right;font-weight:600">' + r[1].toLocaleString() + '</td></tr>';
+  });
+  html += '<tr style="font-weight:700;color:#c62828"><td style="padding:6px 8px">Total records to delete</td><td style="padding:6px 8px;text-align:right">' + total.toLocaleString() + '</td></tr>';
+  html += '</table>';
+  if (data.dataResetInProgress) html += '<div class="error-msg" style="margin-top:.5rem">⚠️ A reset is currently in progress (started ' + fmtDate(data.dataResetStartedAt) + ')</div>';
+  $('resetPreviewArea').innerHTML = html;
+}
+
+async function executeResetData() {
+  var orgId = $('resetOrgId').value;
+  var slug = $('resetConfirmSlug').value.trim();
+  var reason = $('resetReason').value.trim();
+  App.hideError('resetError');
+  if (!slug) { App.showError('resetError', 'Please type the organization slug to confirm'); return; }
+  if (!reason || reason.length < 3) { App.showError('resetError', 'Please provide a reason (min 3 characters)'); return; }
+  $('resetConfirmBtn').disabled = true;
+  $('resetConfirmBtn').textContent = 'Resetting…';
+  var res = await App.apiFetch('/superadmin/organizations/' + orgId + '/reset-data', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirmSlug: slug, reason: reason })
+  });
+  $('resetConfirmBtn').disabled = false;
+  $('resetConfirmBtn').textContent = 'Reset All Data';
+  if (!res) return;
+  if (!res.ok) {
+    var err = await res.json().catch(function() { return { error: 'Reset failed' }; });
+    App.showError('resetError', err.error || 'Reset failed'); return;
+  }
+  var result = await res.json();
+  App.closeModal('resetDataModal');
+  App.toast('Data reset complete — ' + Object.values(result.deleted || {}).reduce(function(s, v) { return s + v; }, 0) + ' records deleted', 'success');
+  loadOrgs(); loadStats();
 }
 
 // ─── Users (Admins / Supervisors) ───
@@ -1254,7 +1336,8 @@ function formatAction(action) {
     'ticket_public_create': 'Public Ticket Submitted',
     'ticket_accepted': 'Ticket Accepted',
     'ticket_resolved': 'Ticket Resolved',
-    'cleaning_completed': 'Cleaning Completed'
+    'cleaning_completed': 'Cleaning Completed',
+    'org_data_reset': 'Organization Data Reset'
   };
   return labels[action] || action.replace(/_/g, ' ').replace(/\b\w/g, function(c) { return c.toUpperCase(); });
 }

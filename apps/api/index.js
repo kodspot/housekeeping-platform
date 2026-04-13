@@ -102,6 +102,20 @@ async function start() {
     // Start image cleanup scheduler (7-day retention)
     startCleanupScheduler(fastify.log);
 
+    // Detect stale data-reset locks (crash recovery)
+    try {
+      const staleOrgs = await prisma.organization.findMany({
+        where: { dataResetInProgress: true },
+        select: { id: true, slug: true, name: true, dataResetStartedAt: true }
+      });
+      for (const org of staleOrgs) {
+        fastify.log.warn(`[data-reset] STALE LOCK: org "${org.slug}" (${org.id}) — reset started at ${org.dataResetStartedAt}. A super admin can re-trigger the reset.`);
+        logError(new Error(`Stale data-reset lock detected for org "${org.slug}" (started ${org.dataResetStartedAt}). Server restarted mid-reset.`));
+      }
+    } catch (err) {
+      fastify.log.error(`[data-reset] Failed to check stale locks: ${err.message}`);
+    }
+
     fastify.log.info(`Server listening at ${APP_URL}`);
   } catch (err) {
     fastify.log.error(err);

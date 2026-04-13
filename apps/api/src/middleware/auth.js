@@ -29,10 +29,14 @@ async function authenticateJWT(request, reply) {
     if (user.orgId) {
       const org = await prisma.organization.findUnique({
         where: { id: user.orgId },
-        select: { status: true }
+        select: { status: true, dataResetInProgress: true }
       });
       if (!org || org.status !== 'ACTIVE') {
         return reply.code(403).send({ error: 'Organization is not active' });
+      }
+      // Block non-superadmin requests during data reset
+      if (org.dataResetInProgress && user.role !== 'SUPER_ADMIN') {
+        return reply.code(503).send({ error: 'Organization data is being reset. Please wait and try again shortly.' });
       }
     }
 

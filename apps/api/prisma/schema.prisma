@@ -56,6 +56,10 @@ model Organization {
   dutyRosters       DutyRoster[]
   holidays          Holiday[]
 
+  // Tenant data reset (superadmin-only)
+  dataResetInProgress Boolean   @default(false)
+  dataResetStartedAt  DateTime?
+
   deletedAt  DateTime?
   purgeAfter DateTime?
 

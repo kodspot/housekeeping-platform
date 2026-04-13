@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
+const { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, DeleteObjectsCommand } = require('@aws-sdk/client-s3');
 const sharp = require('sharp');
 
 const BUCKET_NAME = process.env.R2_BUCKET_NAME;
@@ -72,4 +72,45 @@ async function deleteFromR2(imageUrl) {
   await r2Client.send(command);
 }
 
-module.exports = { r2Client, uploadToR2, getFromR2, deleteFromR2, setLogger };
+/**
+ * Bulk-delete all R2 objects under uploads/{orgId}/.
+ * Used during tenant data reset. Non-critical — failures are logged, not thrown.
+ * Returns count of deleted objects.
+ */
+async function bulkDeleteByPrefix(orgId) {
+  const prefix = `uploads/${orgId}/`;
+  let deleted = 0;
+  let continuationToken;
+
+  try {
+    do {
+      const listCmd = new ListObjectsV2Command({
+        Bucket: BUCKET_NAME,
+        Prefix: prefix,
+        MaxKeys: 1000,
+        ContinuationToken: continuationToken,
+      });
+      const listRes = await r2Client.send(listCmd);
+      const objects = listRes.Contents || [];
+
+      if (objects.length > 0) {
+        const delCmd = new DeleteObjectsCommand({
+          Bucket: BUCKET_NAME,
+          Delete: { Objects: objects.map(o => ({ Key: o.Key })), Quiet: true },
+        });
+        await r2Client.send(delCmd);
+        deleted += objects.length;
+      }
+
+      continuationToken = listRes.IsTruncated ? listRes.NextContinuationToken : undefined;
+    } while (continuationToken);
+
+    logger.info(`[r2-cleanup] Deleted ${deleted} objects for org prefix ${prefix}`);
+  } catch (err) {
+    logger.error(`[r2-cleanup] Failed to bulk-delete prefix ${prefix}: ${err.message} (deleted ${deleted} so far)`);
+  }
+
+  return deleted;
+}
+
+module.exports = { r2Client, uploadToR2, getFromR2, deleteFromR2, bulkDeleteByPrefix, setLogger };
