@@ -197,6 +197,7 @@ var _orgInfo = null, _logoUrl = '';
 var _selectedTheme = 'cleanBlue';
 var _generating = false;
 var _blobUrls = [];
+var _failCount = 0;
 
 /* Per-section data store */
 var SEC = {
@@ -382,6 +383,7 @@ async function generateAllSections() {
     if ($(s + 'Section').style.display !== 'none') total += SEC[s].locs.length;
   }
   var done = 0;
+  _failCount = 0;
   $('progressWrap').style.display = '';
   $('progressFill').style.width = '0%';
   $('progressText').textContent = '0 / ' + total;
@@ -429,6 +431,7 @@ async function generateAllSections() {
   }
 
   $('progressWrap').style.display = 'none';
+  if (_failCount > 0) App.toast(_failCount + ' card(s) failed to generate', 'warning');
   btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg> Regenerate All';
   btn.disabled = false;
   _generating = false;
@@ -459,8 +462,6 @@ async function genLocationCards(prefix, locs, cfg, done, total) {
     var results = await Promise.all(promises);
     for (var i = 0; i < results.length; i++) {
       done++;
-      $('progressFill').style.width = Math.round(done / total * 100) + '%';
-      $('progressText').textContent = done + ' / ' + total + ' cards';
       var r = results[i];
       if (r.blob) {
         var cardId = prefix + '-' + r.loc.id;
@@ -468,7 +469,14 @@ async function genLocationCards(prefix, locs, cfg, done, total) {
         _blobUrls.push(url);
         SEC[secKey].blobs[cardId] = r.blob;
         updateCardUI(cardId, url, r.loc.name);
+      } else {
+        _failCount++;
+        console.warn('QR card failed for:', r.loc.name);
+        var failCard = document.getElementById('card-' + prefix + '-' + r.loc.id);
+        if (failCard) failCard.querySelector('.card-preview').innerHTML = '<span class="placeholder" style="color:#ef4444">Failed</span>';
       }
+      $('progressFill').style.width = Math.round(done / total * 100) + '%';
+      $('progressText').textContent = done + ' / ' + total + ' cards' + (_failCount ? ' (' + _failCount + ' failed)' : '');
     }
   }
   SEC[secKey].generated = true;
@@ -508,12 +516,26 @@ async function genLoginCards(theme, orgName, done, total) {
           _blobUrls.push(url);
           SEC.login.blobs[cardId] = blob;
           updateCardUI(cardId, url, loc.name);
+        } else {
+          _failCount++;
+          var failCard = document.getElementById('card-login-' + loc.id);
+          if (failCard) failCard.querySelector('.card-preview').innerHTML = '<span class="placeholder" style="color:#ef4444">Failed</span>';
         }
+      } else {
+        _failCount++;
+        console.warn('Login QR fetch failed for:', loc.name);
+        var failCard2 = document.getElementById('card-login-' + loc.id);
+        if (failCard2) failCard2.querySelector('.card-preview').innerHTML = '<span class="placeholder" style="color:#ef4444">Failed</span>';
       }
-    } catch(e) { console.error('Login card error:', e); }
+    } catch(e) {
+      console.error('Login card error:', e);
+      _failCount++;
+      var failCard3 = document.getElementById('card-login-' + loc.id);
+      if (failCard3) failCard3.querySelector('.card-preview').innerHTML = '<span class="placeholder" style="color:#ef4444">Failed</span>';
+    }
     done++;
     $('progressFill').style.width = Math.round(done / total * 100) + '%';
-    $('progressText').textContent = done + ' / ' + total + ' cards';
+    $('progressText').textContent = done + ' / ' + total + ' cards' + (_failCount ? ' (' + _failCount + ' failed)' : '');
   }
   SEC.login.generated = true;
   $('loginDlPng').style.display = '';
@@ -540,7 +562,9 @@ function downloadSingleCard(cardId, name) {
 
 /* ── Download all PNGs for a section ── */
 async function downloadSectionPNGs(secKey) {
-  var sec = SEC[secKey]; var ids = Object.keys(sec.blobs);
+  var sec = SEC[secKey];
+  if (!sec) return;
+  var ids = Object.keys(sec.blobs);
   if (!ids.length) { App.toast('Generate cards first', 'error'); return; }
   var btn = $(secKey + 'DlPng'); btn.disabled = true; btn.textContent = 'Downloading…';
   for (var i = 0; i < ids.length; i++) {
@@ -553,7 +577,9 @@ async function downloadSectionPNGs(secKey) {
 
 /* ── Download print sheet for a section ── */
 async function downloadSectionSheet(secKey) {
-  var sec = SEC[secKey]; var blobs = [];
+  var sec = SEC[secKey];
+  if (!sec) return;
+  var blobs = [];
   var ids = Object.keys(sec.blobs);
   for (var i = 0; i < ids.length; i++) blobs.push(sec.blobs[ids[i]]);
   if (!blobs.length) { App.toast('Generate cards first', 'error'); return; }
