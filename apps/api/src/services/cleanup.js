@@ -84,6 +84,50 @@ async function anonymizeGuestData(logger) {
   return result.count;
 }
 
+/**
+ * Deletes attendance selfie photos older than RETENTION_DAYS from R2 storage
+ * and nulls out the photoUrl. Attendance records (metadata) are kept.
+ */
+async function cleanupAttendancePhotos(logger) {
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - RETENTION_DAYS);
+
+  const expired = await prisma.attendance.findMany({
+    where: {
+      createdAt: { lt: cutoff },
+      photoUrl: { not: null, startsWith: '/images/' }
+    },
+    select: { id: true, photoUrl: true }
+  });
+
+  if (expired.length === 0) {
+    logger.info(`[cleanup] No expired attendance photos (retention: ${RETENTION_DAYS} days)`);
+    return 0;
+  }
+
+  logger.info(`[cleanup] Found ${expired.length} expired attendance photos to clean up`);
+
+  let deleted = 0;
+  let failed = 0;
+
+  for (const att of expired) {
+    try {
+      await deleteFromR2(att.photoUrl);
+      await prisma.attendance.update({
+        where: { id: att.id },
+        data: { photoUrl: null }
+      });
+      deleted++;
+    } catch (err) {
+      failed++;
+      logger.error(`[cleanup] Failed to delete attendance photo ${att.id}: ${err.message}`);
+    }
+  }
+
+  logger.info(`[cleanup] Attendance photos: ${deleted} deleted, ${failed} failed`);
+  return deleted;
+}
+
 const INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 function startCleanupScheduler(logger) {
@@ -91,6 +135,9 @@ function startCleanupScheduler(logger) {
   setTimeout(() => {
     cleanupExpiredImages(logger).catch(err => {
       logger.error('[cleanup] Startup cleanup failed:', err.message);
+    });
+    cleanupAttendancePhotos(logger).catch(err => {
+      logger.error('[cleanup] Startup attendance photo cleanup failed:', err.message);
     });
     anonymizeGuestData(logger).catch(err => {
       logger.error('[cleanup] Startup guest anonymization failed:', err.message);
@@ -101,6 +148,9 @@ function startCleanupScheduler(logger) {
   const interval = setInterval(() => {
     cleanupExpiredImages(logger).catch(err => {
       logger.error('[cleanup] Scheduled cleanup failed:', err.message);
+    });
+    cleanupAttendancePhotos(logger).catch(err => {
+      logger.error('[cleanup] Scheduled attendance photo cleanup failed:', err.message);
     });
     anonymizeGuestData(logger).catch(err => {
       logger.error('[cleanup] Scheduled guest anonymization failed:', err.message);

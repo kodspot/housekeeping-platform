@@ -146,6 +146,31 @@ async function locationRoutes(fastify, opts) {
     return svg;
   });
 
+  // Generate Attendance QR image (SVG) — points to /a/{code}
+  fastify.get('/locations/:id/qr-image-attendance', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const location = await prisma.location.findFirst({
+      where: { id, orgId: request.user.orgId },
+      select: { qrCode: true, name: true, type: true }
+    });
+    if (!location) return reply.code(404).send({ error: 'Location not found' });
+
+    const qrData = `${APP_URL}/a/${location.qrCode}`;
+    const svg = await QRCode.toString(qrData, {
+      type: 'svg',
+      errorCorrectionLevel: 'M',
+      margin: 2,
+      width: 512,
+      color: { dark: '#1e293b', light: '#ffffff' }
+    });
+
+    reply.header('Content-Type', 'image/svg+xml');
+    reply.header('Cache-Control', 'public, max-age=86400');
+    return svg;
+  });
+
   // Create location (Admin only)
   fastify.post('/locations', {
     preHandler: [requireRole('ADMIN')]

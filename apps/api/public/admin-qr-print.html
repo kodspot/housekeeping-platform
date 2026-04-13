@@ -136,6 +136,16 @@
     </div>
     <div id="nursingGrid" class="card-grid"></div>
   </div>
+
+  <!-- Attendance Section -->
+  <div id="attendanceSection" style="display:none">
+    <div class="section-header" style="border-color:#0ea5a4">
+      <span style="font-size:1.1rem">📸</span>
+      <h2 style="color:#0d8e8e">Attendance QR Cards</h2>
+      <span class="section-count" id="attendanceCount"></span>
+    </div>
+    <div id="attendanceGrid" class="card-grid"></div>
+  </div>
 </main>
 
 <script src="/js/modules.js?v=1"></script>
@@ -166,6 +176,7 @@
 var esc = App.esc, $ = App.$;
 var _locations = [];
 var _floorLocations = [];
+var _attendanceLocations = [];
 var _orgInfo = null;
 var _logoUrl = '';
 var _cardBlobs = {};
@@ -276,6 +287,19 @@ async function loadLocations() {
       renderPlaceholders($('nursingGrid'), _floorLocations);
     }
 
+    // Attendance section — show if org has advanced attendance
+    var attMode = App.getAttendanceMode ? await App.getAttendanceMode() : '';
+    if (attMode === 'advanced') {
+      _attendanceLocations = _locations.concat(_floorLocations);
+      if (_attendanceLocations.length > 0) {
+        $('attendanceSection').style.display = '';
+        $('attendanceCount').textContent = _attendanceLocations.length + ' location' + (_attendanceLocations.length !== 1 ? 's' : '');
+        renderPlaceholders($('attendanceGrid'), _attendanceLocations.map(function(l) {
+          return { id: 'att-' + l.id, name: l.name, fullName: l.fullName, type: l.type, qrCode: l.qrCode };
+        }));
+      }
+    }
+
     // Auto-generate cards on load
     if (total > 0 && typeof HospitalQR !== 'undefined') {
       generateCards();
@@ -330,6 +354,8 @@ async function generateCards() {
   var allLocs = _locations.slice();
   var hasNursing = _floorLocations.length > 0 && $('nursingSection').style.display !== 'none';
   if (hasNursing) allLocs = allLocs.concat(_floorLocations);
+  var hasAttendance = _attendanceLocations.length > 0 && $('attendanceSection').style.display !== 'none';
+  if (hasAttendance) allLocs = allLocs.concat(_attendanceLocations.map(function(l) { return { id: l.id, name: l.name, fullName: l.fullName, type: l.type, qrCode: l.qrCode, _attendance: true }; }));
 
   var total = allLocs.length;
   var done = 0;
@@ -349,31 +375,39 @@ async function generateCards() {
     var batch = allLocs.slice(b, b + BATCH);
     var promises = batch.map(function(loc) {
       var nursing = false;
+      var attendance = !!loc._attendance;
       for (var n = 0; n < _floorLocations.length; n++) {
-        if (_floorLocations[n].id === loc.id) { nursing = true; break; }
+        if (_floorLocations[n].id === loc.id && !attendance) { nursing = true; break; }
       }
 
-      return App.apiFetch('/locations/' + loc.id + '/qr-image').then(function(r) {
+      var qrEndpoint = attendance
+        ? '/locations/' + loc.id + '/qr-image-attendance'
+        : '/locations/' + loc.id + '/qr-image';
+
+      return App.apiFetch(qrEndpoint).then(function(r) {
         if (r && r.ok) return r.text();
         return null;
       }).then(function(svg) {
-        if (!svg) return { loc: loc, blob: null, nursing: nursing };
-        var features = nursing
+        if (!svg) return { loc: loc, blob: null, nursing: nursing, attendance: attendance };
+        var features = attendance
+          ? ['Mark daily attendance', 'Photo verification', 'Shift tracking']
+          : nursing
           ? ['Report hygiene issues', 'Request floor cleaning', 'Quick assistance call']
           : ['Raise a cleaning request', 'Report a concern', 'Get quick assistance'];
+        var cardTitle = attendance ? '📸 Attendance' : nursing ? nursingTitle : serviceTitle;
         return HospitalQR.generateCard({
           theme: theme,
           orgName: orgName,
           orgType: (_orgInfo && _orgInfo.type) || '',
           logoUrl: _logoUrl || '',
-          serviceTitle: nursing ? nursingTitle : serviceTitle,
+          serviceTitle: cardTitle,
           locationName: loc.name,
           qrCode: loc.qrCode,
           qrSvg: svg,
           features: features,
           orgSlug: App.getOrgSlug()
-        }).then(function(blob) { return { loc: loc, blob: blob, nursing: nursing }; });
-      }).catch(function() { return { loc: loc, blob: null, nursing: false }; });
+        }).then(function(blob) { return { loc: loc, blob: blob, nursing: nursing, attendance: attendance }; });
+      }).catch(function() { return { loc: loc, blob: null, nursing: false, attendance: false }; });
     });
 
     var results = await Promise.all(promises);
@@ -385,21 +419,22 @@ async function generateCards() {
       pt.textContent = done + ' / ' + total + ' cards generated';
 
       if (r.blob) {
+        var cardId = r.attendance ? 'att-' + r.loc.id : r.loc.id;
         var blobUrl = URL.createObjectURL(r.blob);
         _blobUrls.push(blobUrl);
-        _cardBlobs[r.loc.id] = r.blob;
+        _cardBlobs[cardId] = r.blob;
 
         // Update card preview
-        var card = document.getElementById('card-' + r.loc.id);
+        var card = document.getElementById('card-' + cardId);
         if (card) {
           var preview = card.querySelector('.card-preview');
           preview.innerHTML = '<img src="' + blobUrl + '" alt="QR Card">';
           var dlBtn = card.querySelector('[data-dl]');
           if (dlBtn) {
             dlBtn.disabled = false;
-            dlBtn.onclick = (function(locId, locName) {
-              return function() { downloadCard(locId, locName); };
-            })(r.loc.id, r.loc.name);
+            dlBtn.onclick = (function(cId, locName) {
+              return function() { downloadCard(cId, locName); };
+            })(cardId, r.loc.name);
           }
         }
       }
@@ -437,6 +472,10 @@ async function downloadAllCards() {
     var loc = null;
     for (var j = 0; j < _locations.length; j++) { if (_locations[j].id === id) { loc = _locations[j]; break; } }
     if (!loc) { for (var k = 0; k < _floorLocations.length; k++) { if (_floorLocations[k].id === id) { loc = _floorLocations[k]; break; } } }
+    if (!loc && id.indexOf('att-') === 0) {
+      var realId = id.substring(4);
+      for (var a = 0; a < _attendanceLocations.length; a++) { if (_attendanceLocations[a].id === realId) { loc = { id: id, name: 'Attendance-' + _attendanceLocations[a].name }; break; } }
+    }
     if (loc && _cardBlobs[id]) {
       HospitalQR.downloadBlob(_cardBlobs[id], 'QR-' + HospitalQR.safeName(loc.name) + '.png');
       if (i < ids.length - 1) await new Promise(function(r) { setTimeout(r, 400); });
@@ -456,6 +495,12 @@ async function downloadSheets(format) {
   for (var i = 0; i < allLocs.length; i++) {
     var b = _cardBlobs[allLocs[i].id];
     if (b) blobs.push(b);
+  }
+  if (_attendanceLocations.length > 0 && $('attendanceSection').style.display !== 'none') {
+    for (var ai = 0; ai < _attendanceLocations.length; ai++) {
+      var ab = _cardBlobs['att-' + _attendanceLocations[ai].id];
+      if (ab) blobs.push(ab);
+    }
   }
   if (!blobs.length) { App.toast('Generate cards first', 'error'); return; }
 

@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+<meta name="theme-color" content="#1a7f64">
+<link rel="manifest" href="/site.webmanifest">
+<title>Mark Attendance</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--pri:#0ea5a4;--pri-dark:#0d8e8e;--bg:#f8fafb;--surface:#fff;--border:#e5e7eb;--border-light:#f1f3f5;--text:#1e293b;--text-muted:#64748b;--text-light:#94a3b8;--danger:#ef4444;--success:#16a34a;--radius:8px;--radius-lg:12px;--shadow:0 1px 3px rgba(0,0,0,.08);--shadow-lg:0 8px 30px rgba(0,0,0,.1)}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100dvh;-webkit-text-size-adjust:100%;line-height:1.5}
+.wrap{max-width:480px;margin:0 auto;padding:1rem .85rem 2rem;min-height:100dvh;display:flex;flex-direction:column}
+.loc-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1rem 1.15rem;margin-bottom:1.25rem;box-shadow:var(--shadow)}
+.loc-name{font-size:1.05rem;font-weight:700;color:var(--text);line-height:1.3}
+.loc-meta{font-size:.75rem;color:var(--text-muted);margin-top:.1rem}
+.loc-org{display:inline-flex;align-items:center;gap:.3rem;font-size:.68rem;color:var(--text-light);margin-top:.4rem;padding:.15rem .5rem;border-radius:20px;background:rgba(14,165,164,.06);border:1px solid rgba(14,165,164,.1)}
+.state-loading{text-align:center;padding:3rem 1rem;color:var(--text-muted)}
+.skeleton{height:14px;border-radius:6px;background:linear-gradient(90deg,#e5e7eb 25%,#f1f3f5 50%,#e5e7eb 75%);background-size:400% 100%;animation:shimmer 1.5s infinite}
+@keyframes shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+.state-error{text-align:center;padding:3rem 1rem}
+.state-error .icon{font-size:2.2rem;margin-bottom:.5rem}
+.state-error .title{font-size:.95rem;font-weight:700;color:var(--danger)}
+.state-error .sub{font-size:.82rem;color:var(--text-muted);margin-top:.25rem}
+.success-check{width:56px;height:56px;border-radius:50%;background:#f0fdf4;display:inline-flex;align-items:center;justify-content:center;margin-bottom:.75rem}
+.success-check svg{width:28px;height:28px;stroke:var(--success);stroke-width:2.5;fill:none}
+.status-wrap{text-align:center}
+.status-title{font-size:1.05rem;font-weight:700;color:var(--text)}
+.status-sub{font-size:.82rem;color:var(--text-muted);margin-top:.25rem}
+.sec-actions{display:flex;gap:.5rem;margin-top:1.25rem;justify-content:center}
+.btn-outline{display:inline-flex;align-items:center;gap:.3rem;padding:.5rem 1rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.8rem;font-weight:600;color:var(--text);background:var(--surface);cursor:pointer;transition:border-color .15s;text-decoration:none}
+.btn-outline:active{border-color:var(--pri);color:var(--pri)}
+.btn-submit{display:block;width:100%;padding:.7rem;border:none;border-radius:var(--radius);font-size:.88rem;font-weight:700;color:#fff;background:var(--pri);cursor:pointer;transition:background .15s,opacity .15s;-webkit-tap-highlight-color:transparent}
+.btn-submit:active:not(:disabled){background:var(--pri-dark)}
+.btn-submit:disabled{opacity:.5;cursor:default}
+.form-error{color:var(--danger);font-size:.78rem;text-align:center;margin-top:.5rem;display:none}
+.footer{margin-top:auto;text-align:center;padding:1rem 0 .25rem;font-size:.62rem;color:var(--text-light);letter-spacing:.02em}
+.footer a{color:var(--text-light);text-decoration:none}
+.att-card{background:var(--surface);border:1.5px solid rgba(14,165,164,.25);border-radius:var(--radius-lg);padding:1rem 1.15rem;margin-bottom:.85rem;box-shadow:var(--shadow)}
+.att-card h3{font-size:.92rem;font-weight:700;color:var(--text);margin-bottom:.15rem;display:flex;align-items:center;gap:.4rem}
+.att-card .att-hint{font-size:.75rem;color:var(--text-muted);margin-bottom:.75rem}
+.att-shift-badge{display:inline-flex;align-items:center;gap:.25rem;font-size:.72rem;font-weight:600;padding:.2rem .6rem;border-radius:20px;background:rgba(14,165,164,.08);color:var(--pri-dark);margin-bottom:.65rem}
+.att-worker-list{max-height:260px;overflow-y:auto;margin-bottom:.65rem}
+.att-worker{display:flex;align-items:center;gap:.6rem;padding:.5rem .6rem;border:1.5px solid var(--border);border-radius:var(--radius);margin-bottom:.35rem;cursor:pointer;transition:all .15s;-webkit-tap-highlight-color:transparent}
+.att-worker:active{transform:scale(.98)}
+.att-worker.selected{border-color:var(--pri);background:rgba(14,165,164,.06)}
+.att-worker.marked{border-color:#10b981;background:rgba(16,185,129,.06);opacity:.7;pointer-events:none}
+.att-worker-name{font-size:.84rem;font-weight:600;color:var(--text);flex:1}
+.att-worker-id{font-size:.68rem;color:var(--text-muted)}
+.att-worker-status{font-size:.65rem;font-weight:700;padding:.1rem .35rem;border-radius:4px}
+.att-worker-status.done{background:rgba(16,185,129,.12);color:#10b981}
+.att-camera-wrap{position:relative;width:100%;border-radius:var(--radius);overflow:hidden;background:#000;margin-bottom:.65rem;display:none}
+.att-camera-wrap video{width:100%;display:block;transform:scaleX(-1)}
+.att-camera-wrap canvas{display:none}
+.att-camera-overlay{position:absolute;bottom:.5rem;left:50%;transform:translateX(-50%);display:flex;gap:.5rem}
+.att-snap-btn{width:56px;height:56px;border-radius:50%;border:3px solid #fff;background:rgba(255,255,255,.2);cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:transform .1s}
+.att-snap-btn:active{transform:scale(.9)}
+.att-preview{width:100%;border-radius:var(--radius);border:1px solid var(--border);margin-bottom:.65rem;display:none}
+.att-preview img{width:100%;border-radius:var(--radius);display:block}
+.att-offline-badge{font-size:.68rem;padding:.15rem .5rem;border-radius:20px;background:#fef3c7;color:#92400e;display:none}
+@media(max-width:380px){.wrap{padding:.75rem .6rem 1.5rem}}
+</style>
+</head>
+<body>
+<div class="wrap" id="root">
+  <div class="state-loading">
+    <div class="skeleton" style="width:75%;height:16px;margin:0 auto .5rem"></div>
+    <div class="skeleton" style="width:55%;height:12px;margin:0 auto"></div>
+    <div style="margin-top:.4rem;font-size:.78rem;color:var(--text-light)">Loading…</div>
+  </div>
+</div>
+
+<script>
+(function() {
+  var root = document.getElementById('root');
+  var ATT_OFFLINE_KEY = 'kodspot_att_queue';
+
+  // Extract QR code from URL: /a/{code}
+  var pathParts = location.pathname.split('/');
+  var qrCode = '';
+  var aIdx = pathParts.indexOf('a');
+  if (aIdx >= 0 && pathParts[aIdx + 1]) qrCode = pathParts[aIdx + 1].trim();
+
+  if (!qrCode) { showError('Invalid QR Code', 'Please scan the attendance QR code again.'); return; }
+
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+  function showError(title, sub) {
+    root.innerHTML =
+      '<div style="flex:1;display:flex;align-items:center;justify-content:center">' +
+      '<div class="state-error"><div class="icon">⚠️</div>' +
+      '<div class="title">' + esc(title) + '</div>' +
+      '<div class="sub">' + esc(sub) + '</div></div></div>' +
+      '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
+  }
+
+  loadLocation(qrCode);
+
+  async function loadLocation(code) {
+    try {
+      var res = await fetch('/api/public/location/' + encodeURIComponent(code.toUpperCase()));
+      if (!res.ok) {
+        if (res.status === 404) { showError('Location Not Found', 'This QR code is not linked to any location.'); return; }
+        showError('Error', 'Could not load location.'); return;
+      }
+      var loc = await res.json();
+
+      if (loc.attendanceMode !== 'advanced') {
+        showError('Attendance Not Available', 'Self-service attendance is not enabled for this location.');
+        return;
+      }
+
+      showAttendanceFlow(loc, code);
+    } catch(e) {
+      showError('Connection Error', 'Could not connect. Please check your internet.');
+    }
+  }
+
+  function showAttendanceFlow(loc, code) {
+    var parentInfo = loc.parentName ? esc(loc.parentName) + ' → ' + esc(loc.name) : esc(loc.name);
+
+    root.innerHTML =
+      '<div class="loc-card"><div class="loc-name">' + parentInfo + '</div>' +
+      '<div class="loc-meta">' + loc.type.replace(/_/g, ' ') + '</div>' +
+      '<div class="loc-org">' + esc(loc.orgName) + '</div></div>' +
+      '<div class="att-card" id="attMain">' +
+        '<h3>📸 Mark Attendance</h3>' +
+        '<div id="attShiftInfo" class="att-hint">Loading shift & workers…</div>' +
+        '<div id="attWorkerList" class="att-worker-list"></div>' +
+        '<div class="att-camera-wrap" id="attCameraWrap">' +
+          '<video id="attVideo" autoplay playsinline muted></video>' +
+          '<canvas id="attCanvas"></canvas>' +
+          '<div class="att-camera-overlay">' +
+            '<button class="att-snap-btn" id="attSnapBtn" title="Take Photo"></button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="att-preview" id="attPreview"><img id="attPreviewImg"></div>' +
+        '<div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.5rem">' +
+          '<button class="btn-submit" id="attSubmitBtn" disabled style="flex:1">Select a worker first</button>' +
+          '<button class="btn-outline" id="attRetakeBtn" style="display:none" onclick="window._attRetake()">↻ Retake</button>' +
+        '</div>' +
+        '<div class="form-error" id="attError"></div>' +
+        '<div class="att-offline-badge" id="attOffline">📡 Offline — will submit when connected</div>' +
+      '</div>' +
+      '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
+
+    var selectedWorker = null;
+    var capturedBlob = null;
+    var cameraStream = null;
+    var video = document.getElementById('attVideo');
+    var canvas = document.getElementById('attCanvas');
+    var cameraWrap = document.getElementById('attCameraWrap');
+    var preview = document.getElementById('attPreview');
+    var previewImg = document.getElementById('attPreviewImg');
+    var submitBtn = document.getElementById('attSubmitBtn');
+    var snapBtn = document.getElementById('attSnapBtn');
+    var retakeBtn = document.getElementById('attRetakeBtn');
+    var attError = document.getElementById('attError');
+
+    loadAttWorkers();
+
+    async function loadAttWorkers() {
+      try {
+        var res = await fetch('/api/public/attendance/workers?locationCode=' + encodeURIComponent(code));
+        if (!res.ok) {
+          var err = await res.json().catch(function() { return {}; });
+          document.getElementById('attShiftInfo').innerHTML = '<span style="color:var(--danger)">' + esc(err.error || 'Failed to load') + '</span>';
+          return;
+        }
+        var data = await res.json();
+        var shiftLabel = data.shift ? data.shift.charAt(0) + data.shift.slice(1).toLowerCase() : '';
+        document.getElementById('attShiftInfo').innerHTML = '<div class="att-shift-badge">🕐 ' + esc(shiftLabel) + ' Shift — ' + esc(data.date) + '</div>' +
+          '<div style="font-size:.75rem;color:var(--text-muted);margin-bottom:.35rem">' + data.workers.length + ' workers rostered</div>';
+
+        if (!data.workers.length) {
+          document.getElementById('attWorkerList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">No workers rostered for this shift & location</div>';
+          return;
+        }
+
+        var html = '';
+        for (var i = 0; i < data.workers.length; i++) {
+          var w = data.workers[i];
+          var isMarked = w.marked && w.marked.status;
+          html += '<div class="att-worker' + (isMarked ? ' marked' : '') + '" data-wid="' + esc(w.id) + '" data-wname="' + esc(w.name) + '">';
+          html += '<span class="att-worker-name">' + esc(w.name) + '</span>';
+          if (w.employeeId) html += '<span class="att-worker-id">' + esc(w.employeeId) + '</span>';
+          if (isMarked) html += '<span class="att-worker-status done">✓ ' + esc(w.marked.status.replace('_', ' ')) + '</span>';
+          html += '</div>';
+        }
+        document.getElementById('attWorkerList').innerHTML = html;
+
+        document.getElementById('attWorkerList').addEventListener('click', function(e) {
+          var el = e.target.closest('.att-worker');
+          if (!el || el.classList.contains('marked')) return;
+          var prev = document.querySelector('.att-worker.selected');
+          if (prev) prev.classList.remove('selected');
+          el.classList.add('selected');
+          selectedWorker = { id: el.dataset.wid, name: el.dataset.wname };
+          updateAttBtn();
+          if (!cameraStream) startCamera();
+        });
+      } catch(e) {
+        document.getElementById('attShiftInfo').innerHTML = '<span style="color:var(--danger)">Connection error. Please try again.</span>';
+      }
+    }
+
+    function updateAttBtn() {
+      if (!selectedWorker) { submitBtn.disabled = true; submitBtn.textContent = 'Select a worker first'; return; }
+      if (!capturedBlob) { submitBtn.disabled = true; submitBtn.textContent = 'Take a selfie to continue'; return; }
+      submitBtn.disabled = false;
+      submitBtn.textContent = '✓ Mark ' + selectedWorker.name + ' as Present';
+    }
+
+    async function startCamera() {
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+        video.srcObject = cameraStream;
+        cameraWrap.style.display = 'block';
+        preview.style.display = 'none';
+        retakeBtn.style.display = 'none';
+      } catch(e) {
+        attError.textContent = 'Camera access denied. Please allow camera permissions.';
+        attError.style.display = 'block';
+      }
+    }
+
+    function stopCamera() {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(function(t) { t.stop(); });
+        cameraStream = null;
+      }
+    }
+
+    snapBtn.addEventListener('click', function() {
+      if (!cameraStream) return;
+      var vw = video.videoWidth, vh = video.videoHeight;
+      canvas.width = vw; canvas.height = vh;
+      var ctx = canvas.getContext('2d');
+
+      ctx.translate(vw, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, vw, vh);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+      // Watermark: name + time + location
+      var now = new Date();
+      var timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      var dateStr = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      var workerName = selectedWorker ? selectedWorker.name : '';
+      var locName = loc.name;
+
+      var fontSize = Math.max(14, Math.floor(vw / 30));
+      ctx.font = '600 ' + fontSize + 'px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textBaseline = 'bottom';
+
+      var lines = [workerName, timeStr + ' • ' + dateStr, locName];
+      var lineH = fontSize * 1.35;
+      var padding = 8;
+      var bgH = lines.length * lineH + padding * 2;
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(0, vh - bgH, vw, bgH);
+
+      ctx.fillStyle = '#fff';
+      for (var l = 0; l < lines.length; l++) {
+        ctx.fillText(lines[l], padding, vh - bgH + padding + (l + 1) * lineH);
+      }
+
+      canvas.toBlob(function(blob) {
+        capturedBlob = blob;
+        previewImg.src = URL.createObjectURL(blob);
+        cameraWrap.style.display = 'none';
+        preview.style.display = 'block';
+        retakeBtn.style.display = 'inline-flex';
+        updateAttBtn();
+      }, 'image/jpeg', 0.85);
+    });
+
+    window._attRetake = function() {
+      capturedBlob = null;
+      preview.style.display = 'none';
+      retakeBtn.style.display = 'none';
+      if (cameraStream) { cameraWrap.style.display = 'block'; }
+      else { startCamera(); }
+      updateAttBtn();
+    };
+
+    submitBtn.addEventListener('click', async function() {
+      if (!selectedWorker || !capturedBlob) return;
+      attError.style.display = 'none';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Submitting…';
+
+      var clientReqId = 'att-' + Date.now() + '-' + Math.random().toString(36).substr(2, 8);
+
+      var form = new FormData();
+      form.append('locationCode', code);
+      form.append('workerId', selectedWorker.id);
+      form.append('status', 'PRESENT');
+      form.append('clientRequestId', clientReqId);
+      form.append('photo', capturedBlob, 'attendance.jpg');
+
+      try {
+        var res = await fetch('/api/public/attendance/mark', { method: 'POST', body: form });
+        var result = await res.json();
+        if (!res.ok) throw new Error(result.error || 'Failed to mark attendance');
+
+        stopCamera();
+        showAttSuccess(selectedWorker.name, loc, code);
+      } catch(e) {
+        if (!navigator.onLine) {
+          saveAttOffline({ locationCode: code, workerId: selectedWorker.id, workerName: selectedWorker.name, clientRequestId: clientReqId, savedAt: Date.now() });
+          document.getElementById('attOffline').style.display = 'inline-block';
+          attError.style.color = 'var(--success)';
+          attError.textContent = 'Saved offline. Will submit automatically when connected.';
+          attError.style.display = 'block';
+          submitBtn.textContent = 'Saved Offline ✓';
+          return;
+        }
+        attError.textContent = e.message || 'Something went wrong.';
+        attError.style.display = 'block';
+        submitBtn.disabled = false;
+        submitBtn.textContent = '✓ Mark ' + selectedWorker.name + ' as Present';
+      }
+    });
+  }
+
+  function showAttSuccess(workerName, loc, code) {
+    root.innerHTML =
+      '<div style="flex:1;display:flex;align-items:center;justify-content:center">' +
+      '<div class="status-wrap">' +
+        '<div class="success-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>' +
+        '<div class="status-title">Attendance Marked!</div>' +
+        '<div class="status-sub">' + esc(workerName) + ' marked as <b>Present</b></div>' +
+        '<div style="font-size:.75rem;color:var(--text-muted);margin-top:.35rem">' + esc(loc.name) + ' • ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '</div>' +
+        '<div class="sec-actions">' +
+          '<button class="btn-outline" onclick="window._markAnother()">📸 Mark Another</button>' +
+        '</div>' +
+      '</div></div>' +
+      '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
+
+    window._markAnother = function() { showAttendanceFlow(loc, code); };
+  }
+
+  // Offline queue
+  function saveAttOffline(data) {
+    try {
+      var q = JSON.parse(localStorage.getItem(ATT_OFFLINE_KEY) || '[]');
+      q.push(data);
+      localStorage.setItem(ATT_OFFLINE_KEY, JSON.stringify(q));
+    } catch(e) {}
+  }
+
+  // Flush offline queue when online
+  window.addEventListener('online', function() {
+    try {
+      var q = JSON.parse(localStorage.getItem(ATT_OFFLINE_KEY) || '[]');
+      if (!q.length) return;
+      localStorage.removeItem(ATT_OFFLINE_KEY);
+      q.forEach(function(item) {
+        var form = new FormData();
+        form.append('locationCode', item.locationCode);
+        form.append('workerId', item.workerId);
+        form.append('status', 'PRESENT');
+        form.append('clientRequestId', item.clientRequestId);
+        fetch('/api/public/attendance/mark', { method: 'POST', body: form })
+          .catch(function() {});
+      });
+    } catch(e) {}
+  });
+})();
+</script>
+</body>
+</html>

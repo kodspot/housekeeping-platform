@@ -57,6 +57,9 @@ async function pageRoutes(fastify) {
   fastify.get('/s/:code', pageRateLimit, sendPage('scan.html'));
   fastify.get('/scan/:code', pageRateLimit, sendPage('scan.html'));
 
+  // Attendance QR short URL (separate from complaint QR)
+  fastify.get('/a/:code', pageRateLimit, sendPage('attendance.html'));
+
   // Public review page (token-based, no auth)
   fastify.get('/review/:token', pageRateLimit, sendPage('review.html'));
 
