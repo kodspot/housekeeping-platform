@@ -3,7 +3,7 @@
 const { prisma } = require('../lib/prisma');
 
 // Valid module codes (keep in sync with superadmin.js VALID_MODULES)
-const VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints'];
+const VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints', 'nursing'];
 
 // Pages within a module scope
 const MODULE_PAGES = [
@@ -20,7 +20,8 @@ const MODULE_META = {
   ele:        { name: 'Kodspot Electrical',   short: 'Electrical',  color: '#d97706', desc: 'Electrical maintenance' },
   civil:      { name: 'Kodspot Civil',        short: 'Civil',       color: '#6366f1', desc: 'Civil maintenance' },
   asset:      { name: 'Kodspot Assets',       short: 'Assets',      color: '#0891b2', desc: 'Asset management' },
-  complaints: { name: 'Kodspot Complaints',   short: 'Complaints',  color: '#e11d48', desc: 'Complaint management' }
+  complaints: { name: 'Kodspot Complaints',   short: 'Complaints',  color: '#e11d48', desc: 'Complaint management' },
+  nursing:    { name: 'Kodspot Nursing',      short: 'Nursing',     color: '#7c3aed', desc: 'Nursing housekeeping' }
 };
 
 async function pageRoutes(fastify) {
