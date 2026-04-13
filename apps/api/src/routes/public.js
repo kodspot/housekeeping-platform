@@ -1030,15 +1030,6 @@ async function publicRoutes(fastify, opts) {
       return reply.code(400).send({ error: 'Status must be PRESENT or HALF_DAY' });
     }
 
-    // Idempotency check by clientRequestId
-    if (clientRequestId && clientRequestId.length >= 10) {
-      const existing = await prisma.attendance.findFirst({
-        where: { note: { contains: clientRequestId } },
-        select: { id: true }
-      });
-      if (existing) return { success: true, attendanceId: existing.id, duplicate: true };
-    }
-
     // Lookup location
     const location = await prisma.location.findUnique({
       where: { qrCode: locationCode },
@@ -1055,6 +1046,15 @@ async function publicRoutes(fastify, opts) {
     }
 
     const orgId = location.orgId;
+
+    // Idempotency check by clientRequestId (scoped to org)
+    if (clientRequestId && clientRequestId.length >= 10) {
+      const existing = await prisma.attendance.findFirst({
+        where: { orgId, note: { contains: clientRequestId } },
+        select: { id: true }
+      });
+      if (existing) return { success: true, attendanceId: existing.id, duplicate: true };
+    }
 
     // Verify worker belongs to this org
     const worker = await prisma.worker.findFirst({

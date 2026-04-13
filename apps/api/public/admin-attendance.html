@@ -286,10 +286,11 @@
 if (!App.initAdmin('admin-attendance')) throw '';
 var esc = App.esc, $ = App.$;
 var activeTab = 'daily';
-var advancedAtt = App.getAttendanceMode() === 'advanced';
+var advancedAtt = false;
 
 // ── Init ──
 (async function init() {
+  try { advancedAtt = (await App.getAttendanceMode()) === 'advanced'; } catch(e) {}
   setDefaults();
   try { await Promise.all([loadTodayStats(), loadShifts()]); } catch(e) { console.error('Init load error:', e); }
   await loadFloors();
@@ -797,7 +798,7 @@ async function loadHolidays(year) {
     html += '<span class="hol-name">' + esc(h.name) + '</span>';
     html += '<span class="hol-type">' + esc(h.type) + '</span>';
     if (h.isRecurring) html += '<span style="font-size:.65rem;color:var(--primary)" title="Recurring">🔄</span>';
-    html += '<button class="hol-del" onclick="deleteHoliday(\'' + h.id + '\')" title="Remove">✕</button>';
+    html += '<button class="hol-del" onclick="deleteHoliday(\'' + esc(h.id) + '\')" title="Remove">✕</button>';
     html += '</div>';
   }
   $('holList').innerHTML = html;

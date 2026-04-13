@@ -748,6 +748,14 @@ async function saveWorkers() {
   App.toast('Workers updated', 'success');
   await loadAttendance();
 }
+
+// Clean up camera on page unload
+window.addEventListener('pagehide', function() {
+  if (supCamStream) {
+    supCamStream.getTracks().forEach(function(t) { t.stop(); });
+    supCamStream = null;
+  }
+});
 </script>
 </body>
 </html>
