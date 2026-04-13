@@ -59,15 +59,24 @@
 .qr-section-head .sec-actions{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
 .qr-section-body{padding:1rem 1.15rem}
 
+/* ── Per-section title input ── */
+.sec-title-input{padding:.3rem .5rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.72rem;color:var(--text);background:var(--surface);width:140px;font-weight:600}
+.sec-title-input:focus{border-color:var(--primary);outline:none}
+
 /* ── Paper Size Select ── */
 .paper-select{padding:.3rem .5rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.72rem;color:var(--text);background:var(--surface);cursor:pointer}
 .paper-select:focus{border-color:var(--primary);outline:none}
+
+/* ── Attendance info ── */
+.att-info{display:flex;align-items:center;gap:.4rem;padding:.5rem .75rem;background:#f0fdf4;border-radius:var(--radius);font-size:.72rem;color:#15803d;margin-bottom:.5rem;border:1px solid #bbf7d0}
+.att-info svg{flex-shrink:0}
 
 /* ── Responsive ── */
 @media(max-width:640px){
   .config-row{flex-direction:column;align-items:stretch}
   .config-actions{margin-left:0;margin-top:.5rem}
   .config-group input[type="text"]{width:100%}
+  .sec-title-input{width:110px}
   .card-grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem}
   .qr-section-head{flex-direction:column;align-items:flex-start}
 }
@@ -96,10 +105,6 @@
         <label>Theme</label>
         <div class="theme-picker" id="themePicker"></div>
       </div>
-      <div class="config-group">
-        <label>Service Title</label>
-        <input type="text" id="serviceTitle" value="Housekeeping" maxlength="40" placeholder="e.g. Housekeeping">
-      </div>
       <div class="config-actions">
         <button class="btn btn-ghost btn-sm" onclick="location.href=App.orgPath('admin-locations')" style="display:inline-flex;align-items:center;gap:.3rem">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
@@ -125,8 +130,11 @@
     <div class="qr-section-head">
       <div class="sec-title">🏠 Room / Location QR Cards <span class="sec-count" id="roomCount"></span></div>
       <div class="sec-actions">
+        <label style="font-size:.68rem;color:var(--text-muted);font-weight:600">Card Title</label>
+        <input type="text" class="sec-title-input" id="roomTitle" value="Housekeeping" placeholder="Title on card" maxlength="30">
         <select class="paper-select" id="roomPaper"><option value="a4">A4 (4/page)</option><option value="a3">A3 (6/page)</option></select>
         <button class="btn btn-outline btn-sm" onclick="downloadSectionPNGs('room')" style="display:none" id="roomDlPng">📥 PNGs</button>
+        <button class="btn btn-outline btn-sm" onclick="downloadSectionPDF('room')" style="display:none" id="roomDlPdf">📄 PDF</button>
         <button class="btn btn-primary btn-sm" onclick="downloadSectionSheet('room')" style="display:none" id="roomDlSheet">🖨️ Print Sheet</button>
       </div>
     </div>
@@ -138,25 +146,37 @@
     <div class="qr-section-head" style="border-bottom-color:#d8b4fe">
       <div class="sec-title" style="color:#7c3aed">🏥 Nursing Floor QR Cards <span class="sec-count" id="nursingCount"></span></div>
       <div class="sec-actions">
+        <label style="font-size:.68rem;color:var(--text-muted);font-weight:600">Card Title</label>
+        <input type="text" class="sec-title-input" id="nursingTitle" value="Floor Hygiene" placeholder="Title on card" maxlength="30">
         <select class="paper-select" id="nursingPaper"><option value="a4">A4 (4/page)</option><option value="a3">A3 (6/page)</option></select>
         <button class="btn btn-outline btn-sm" onclick="downloadSectionPNGs('nursing')" style="display:none" id="nursingDlPng">📥 PNGs</button>
+        <button class="btn btn-outline btn-sm" onclick="downloadSectionPDF('nursing')" style="display:none" id="nursingDlPdf">📄 PDF</button>
         <button class="btn btn-primary btn-sm" onclick="downloadSectionSheet('nursing')" style="display:none" id="nursingDlSheet">🖨️ Print Sheet</button>
       </div>
     </div>
     <div class="qr-section-body"><div class="card-grid" id="nursingGrid"></div></div>
   </div>
 
-  <!-- ═══ SECTION 3: Attendance QR Cards ═══ -->
+  <!-- ═══ SECTION 3: Attendance QR Cards (Floor-based) ═══ -->
   <div class="qr-section" id="attendanceSection" style="display:none">
     <div class="qr-section-head" style="border-bottom-color:#5eead4">
       <div class="sec-title" style="color:#0d8e8e">📸 Attendance QR Cards <span class="sec-count" id="attendanceCount"></span></div>
       <div class="sec-actions">
+        <label style="font-size:.68rem;color:var(--text-muted);font-weight:600">Card Title</label>
+        <input type="text" class="sec-title-input" id="attendanceTitle" value="Attendance" placeholder="Title on card" maxlength="30">
         <select class="paper-select" id="attendancePaper"><option value="a4">A4 (4/page)</option><option value="a3">A3 (6/page)</option></select>
         <button class="btn btn-outline btn-sm" onclick="downloadSectionPNGs('attendance')" style="display:none" id="attendanceDlPng">📥 PNGs</button>
+        <button class="btn btn-outline btn-sm" onclick="downloadSectionPDF('attendance')" style="display:none" id="attendanceDlPdf">📄 PDF</button>
         <button class="btn btn-primary btn-sm" onclick="downloadSectionSheet('attendance')" style="display:none" id="attendanceDlSheet">🖨️ Print Sheet</button>
       </div>
     </div>
-    <div class="qr-section-body"><div class="card-grid" id="attendanceGrid"></div></div>
+    <div class="qr-section-body">
+      <div class="att-info">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+        Floor-based attendance QR codes. These use a separate <b>/a/</b> URL path — different from nursing complaint QRs which use <b>/s/</b>.
+      </div>
+      <div class="card-grid" id="attendanceGrid"></div>
+    </div>
   </div>
 
   <!-- ═══ SECTION 4: Login QR Cards ═══ -->
@@ -166,6 +186,7 @@
       <div class="sec-actions">
         <select class="paper-select" id="loginPaper"><option value="a4">A4 (4/page)</option><option value="a3">A3 (6/page)</option></select>
         <button class="btn btn-outline btn-sm" onclick="downloadSectionPNGs('login')" style="display:none" id="loginDlPng">📥 PNGs</button>
+        <button class="btn btn-outline btn-sm" onclick="downloadSectionPDF('login')" style="display:none" id="loginDlPdf">📄 PDF</button>
         <button class="btn btn-primary btn-sm" onclick="downloadSectionSheet('login')" style="display:none" id="loginDlSheet">🖨️ Print Sheet</button>
       </div>
     </div>
@@ -174,8 +195,9 @@
 </main>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/qr-card.js?v=18"></script>
+<script src="/js/qr-card.js?v=19"></script>
 <script src="/js/app.js?v=17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 /* ── Hash-based session restore (from admin-locations PWA) ── */
 try {
@@ -238,6 +260,10 @@ function buildThemePicker() {
       var all = picker.querySelectorAll('.theme-swatch');
       for (var i = 0; i < all.length; i++) all[i].classList.remove('active');
       this.classList.add('active');
+      /* Notify if cards already generated */
+      var anyGenerated = false;
+      for (var k in SEC) { if (SEC[k].generated) { anyGenerated = true; break; } }
+      if (anyGenerated) App.toast('Theme changed \u2014 click Regenerate All to apply', 'info');
     };
     picker.appendChild(sw);
   }
@@ -287,7 +313,7 @@ async function loadLocations() {
       totalCards += allRooms.length;
     }
 
-    /* ── Section 2: Nursing Floor QRs ── */
+    /* ── Section 2: Nursing Floor QRs (uses /s/ URL — complaint path) ── */
     var hasNursing = await App.hasModule('nursing');
     if (hasNursing && allFloors.length > 0) {
       SEC.nursing.locs = allFloors;
@@ -297,17 +323,14 @@ async function loadLocations() {
       totalCards += allFloors.length;
     }
 
-    /* ── Section 3: Attendance QRs ── */
+    /* ── Section 3: Attendance QRs — FLOOR-ONLY (uses /a/ URL — separate from nursing) ── */
     var attMode = App.getAttendanceMode ? await App.getAttendanceMode() : '';
-    if (attMode === 'advanced') {
-      var attLocs = allRooms.concat(allFloors);
-      SEC.attendance.locs = attLocs;
-      if (attLocs.length > 0) {
-        $('attendanceSection').style.display = '';
-        $('attendanceCount').textContent = '(' + attLocs.length + ')';
-        renderPlaceholders('attendanceGrid', attLocs, 'att');
-        totalCards += attLocs.length;
-      }
+    if (attMode === 'advanced' && allFloors.length > 0) {
+      SEC.attendance.locs = allFloors;
+      $('attendanceSection').style.display = '';
+      $('attendanceCount').textContent = '(' + allFloors.length + ')';
+      renderPlaceholders('attendanceGrid', allFloors, 'att');
+      totalCards += allFloors.length;
     }
 
     /* ── Section 4: Login QRs ── */
@@ -372,9 +395,10 @@ async function generateAllSections() {
 
   // Hide old download buttons
   ['room','nursing','attendance','login'].forEach(function(s) {
-    var dp = $(s + 'DlPng'), ds = $(s + 'DlSheet');
+    var dp = $(s + 'DlPng'), ds = $(s + 'DlSheet'), dd = $(s + 'DlPdf');
     if (dp) dp.style.display = 'none';
     if (ds) ds.style.display = 'none';
+    if (dd) dd.style.display = 'none';
   });
 
   // Count visible cards
@@ -389,13 +413,13 @@ async function generateAllSections() {
   $('progressText').textContent = '0 / ' + total;
 
   var theme = _selectedTheme;
-  var serviceTitle = $('serviceTitle').value.trim() || 'Housekeeping';
   var orgName = (_orgInfo && _orgInfo.name) || localStorage.getItem('orgName') || 'Hospital';
 
-  /* ── Room Cards ── */
+  /* ── Room Cards (per-section title) ── */
   if ($('roomSection').style.display !== 'none') {
+    var roomTitle = $('roomTitle').value.trim() || 'Housekeeping';
     done = await genLocationCards('room', SEC.room.locs, {
-      theme: theme, orgName: orgName, serviceTitle: serviceTitle,
+      theme: theme, orgName: orgName, serviceTitle: roomTitle,
       features: ['Raise a cleaning request', 'Report a concern', 'Get quick assistance'],
       qrLabel: 'Scan to Request Cleaning Service',
       qrSublabel: 'Available 24\u00D77 for your comfort',
@@ -403,10 +427,11 @@ async function generateAllSections() {
     }, done, total);
   }
 
-  /* ── Nursing Cards ── */
+  /* ── Nursing Cards (per-section title) ── */
   if ($('nursingSection').style.display !== 'none') {
+    var nursingTitle = $('nursingTitle').value.trim() || 'Floor Hygiene';
     done = await genLocationCards('nursing', SEC.nursing.locs, {
-      theme: theme, orgName: orgName, serviceTitle: 'Floor Hygiene',
+      theme: theme, orgName: orgName, serviceTitle: nursingTitle,
       features: ['Report hygiene issues', 'Request floor cleaning', 'Quick nurse assistance'],
       qrLabel: 'Scan to Report Hygiene Issue',
       qrSublabel: 'Nursing staff \u2014 report any concern',
@@ -414,10 +439,11 @@ async function generateAllSections() {
     }, done, total);
   }
 
-  /* ── Attendance Cards ── */
+  /* ── Attendance Cards (per-section title, floor-only, /a/ endpoint) ── */
   if ($('attendanceSection').style.display !== 'none') {
+    var attTitle = $('attendanceTitle').value.trim() || 'Attendance';
     done = await genLocationCards('att', SEC.attendance.locs, {
-      theme: theme, orgName: orgName, serviceTitle: '\uD83D\uDCF8 Attendance',
+      theme: theme, orgName: orgName, serviceTitle: attTitle,
       features: ['Mark daily attendance', 'Photo verification', 'Shift tracking'],
       qrLabel: 'Scan for Daily Attendance',
       qrSublabel: 'Workers & supervisors \u2014 mark your presence',
@@ -481,6 +507,7 @@ async function genLocationCards(prefix, locs, cfg, done, total) {
   }
   SEC[secKey].generated = true;
   $(secKey + 'DlPng').style.display = '';
+  $(secKey + 'DlPdf').style.display = '';
   $(secKey + 'DlSheet').style.display = '';
   return done;
 }
@@ -539,6 +566,7 @@ async function genLoginCards(theme, orgName, done, total) {
   }
   SEC.login.generated = true;
   $('loginDlPng').style.display = '';
+  $('loginDlPdf').style.display = '';
   $('loginDlSheet').style.display = '';
   return done;
 }
@@ -575,7 +603,7 @@ async function downloadSectionPNGs(secKey) {
   btn.disabled = false; btn.textContent = '\uD83D\uDCE5 PNGs';
 }
 
-/* ── Download print sheet for a section ── */
+/* ── Download print sheet (PNG) for a section ── */
 async function downloadSectionSheet(secKey) {
   var sec = SEC[secKey];
   if (!sec) return;
@@ -597,6 +625,72 @@ async function downloadSectionSheet(secKey) {
     App.toast('Failed to generate print sheet', 'error');
   }
   btn.disabled = false; btn.textContent = '\uD83D\uDDA8\uFE0F Print Sheet';
+}
+
+/* ══════════════════════════════════════
+   PDF PRINT-READY DOWNLOAD (via jsPDF)
+   ══════════════════════════════════════ */
+function blobToDataUrl(blob) {
+  return new Promise(function(resolve) {
+    var reader = new FileReader();
+    reader.onload = function() { resolve(reader.result); };
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function downloadSectionPDF(secKey) {
+  if (typeof window.jspdf === 'undefined') {
+    App.toast('PDF library still loading — try again in a moment', 'warning');
+    return;
+  }
+  var sec = SEC[secKey];
+  if (!sec) return;
+  var ids = Object.keys(sec.blobs);
+  if (!ids.length) { App.toast('Generate cards first', 'error'); return; }
+
+  var btn = $(secKey + 'DlPdf');
+  btn.disabled = true; btn.textContent = 'Creating PDF…';
+
+  try {
+    var format = $(secKey + 'Paper').value || 'a4';
+    var jsPDF = window.jspdf.jsPDF;
+
+    /* Page dimensions in mm */
+    var pageW = format === 'a3' ? 297 : 210;
+    var pageH = format === 'a3' ? 420 : 297;
+    var margin = 8;
+    var gap = 4;
+
+    /* Card layout — A6 aspect ratio 1240:1748 = 1:1.41 */
+    var cols = 2;
+    var cardW = (pageW - 2 * margin - (cols - 1) * gap) / cols;
+    var cardH = cardW * (1748 / 1240);
+    var rows = Math.floor((pageH - 2 * margin + gap) / (cardH + gap));
+    if (rows < 1) rows = 1;
+    var perPage = cols * rows;
+
+    var pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: format });
+
+    for (var i = 0; i < ids.length; i++) {
+      if (i > 0 && i % perPage === 0) pdf.addPage();
+      var idx = i % perPage;
+      var col = idx % cols;
+      var row = Math.floor(idx / cols);
+      var x = margin + col * (cardW + gap);
+      var y = margin + row * (cardH + gap);
+
+      var dataUrl = await blobToDataUrl(sec.blobs[ids[i]]);
+      pdf.addImage(dataUrl, 'PNG', x, y, cardW, cardH);
+    }
+
+    var label = secKey.charAt(0).toUpperCase() + secKey.slice(1);
+    pdf.save('QR-' + label + '-' + format.toUpperCase() + '.pdf');
+  } catch(e) {
+    console.error('PDF error:', e);
+    App.toast('Failed to generate PDF', 'error');
+  }
+
+  btn.disabled = false; btn.textContent = '\uD83D\uDCC4 PDF';
 }
 </script>
 </body>
