@@ -189,7 +189,8 @@ function registerErrorHandlers(fastify) {
     await logError(error);
 
     if (error.statusCode === 429) {
-      const retryAfter = reply.getHeader('retry-after') || error.retryAfter || '60';
+      const raw = reply.getHeader('retry-after') || error.retryAfter || '60';
+      const retryAfter = parseInt(String(raw)) || 60;
       return reply.status(429).send({
         error: 'Too many requests',
         retryAfter,

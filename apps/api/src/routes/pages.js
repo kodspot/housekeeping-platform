@@ -42,22 +42,25 @@ async function pageRoutes(fastify) {
   // Known static asset directories in /public
   var STATIC_DIRS = new Set(['css', 'js']);
 
+  // Rate limit config for page serves — exempt or very generous
+  const pageRateLimit = { config: { rateLimit: false } };
+
   // ── Static pages ──
-  fastify.get('/', sendPage('index.html'));
-  fastify.get('/superadmin-login', sendPage('superadmin-login.html'));
-  fastify.get('/superadmin-dashboard', sendPage('superadmin-dashboard.html'));
-  fastify.get('/privacy', sendPage('privacy.html'));
-  fastify.get('/terms', sendPage('terms.html'));
+  fastify.get('/', pageRateLimit, sendPage('index.html'));
+  fastify.get('/superadmin-login', pageRateLimit, sendPage('superadmin-login.html'));
+  fastify.get('/superadmin-dashboard', pageRateLimit, sendPage('superadmin-dashboard.html'));
+  fastify.get('/privacy', pageRateLimit, sendPage('privacy.html'));
+  fastify.get('/terms', pageRateLimit, sendPage('terms.html'));
 
   // QR scan short URL
-  fastify.get('/s/:code', sendPage('scan.html'));
-  fastify.get('/scan/:code', sendPage('scan.html'));
+  fastify.get('/s/:code', pageRateLimit, sendPage('scan.html'));
+  fastify.get('/scan/:code', pageRateLimit, sendPage('scan.html'));
 
   // Public review page (token-based, no auth)
-  fastify.get('/review/:token', sendPage('review.html'));
+  fastify.get('/review/:token', pageRateLimit, sendPage('review.html'));
 
   // ── Org landing page: /{org} ──
-  fastify.get('/:orgSlug', async (request, reply) => {
+  fastify.get('/:orgSlug', pageRateLimit, async (request, reply) => {
     const { orgSlug } = request.params;
     // Serve root-level static files (site.webmanifest, favicon.ico, robots.txt, etc.)
     if (isStaticFile(orgSlug)) return reply.sendFile(orgSlug);
@@ -69,7 +72,7 @@ async function pageRoutes(fastify) {
   });
 
   // ── Module landing page: /{org}/{mod} ──
-  fastify.get('/:orgSlug/:mod', async (request, reply) => {
+  fastify.get('/:orgSlug/:mod', pageRateLimit, async (request, reply) => {
     const { orgSlug, mod } = request.params;
     // Serve static asset files (e.g. /css/design-system.css, /js/app.js)
     if (STATIC_DIRS.has(orgSlug)) return reply.sendFile(orgSlug + '/' + mod);
@@ -83,7 +86,7 @@ async function pageRoutes(fastify) {
   });
 
   // ── Dynamic PWA manifest: /{org}/{mod}/manifest.json ──
-  fastify.get('/:orgSlug/:mod/manifest.json', async (request, reply) => {
+  fastify.get('/:orgSlug/:mod/manifest.json', pageRateLimit, async (request, reply) => {
     const { orgSlug, mod } = request.params;
     if (!VALID_MODULES.includes(mod)) return reply.callNotFound();
     const org = await prisma.organization.findUnique({
@@ -117,7 +120,7 @@ async function pageRoutes(fastify) {
   });
 
   // ── Module-scoped service worker: /{org}/{mod}/sw.js ──
-  fastify.get('/:orgSlug/:mod/sw.js', async (request, reply) => {
+  fastify.get('/:orgSlug/:mod/sw.js', pageRateLimit, async (request, reply) => {
     const { orgSlug, mod } = request.params;
     if (!VALID_MODULES.includes(mod)) return reply.callNotFound();
     const org = await validateOrg(orgSlug);
@@ -177,7 +180,7 @@ self.addEventListener('fetch', (event) => {
 
   // ── Module-scoped pages: /{org}/{mod}/{page} ──
   for (const page of MODULE_PAGES) {
-    fastify.get('/:orgSlug/:mod/' + page, async (request, reply) => {
+    fastify.get('/:orgSlug/:mod/' + page, pageRateLimit, async (request, reply) => {
       const { orgSlug, mod } = request.params;
       if (!VALID_MODULES.includes(mod)) return reply.callNotFound();
       const org = await validateOrg(orgSlug);
@@ -188,7 +191,7 @@ self.addEventListener('fetch', (event) => {
 
   // ── Backward compatibility: /{org}/{page} → redirect to /{org}/hk/{page} ──
   for (const page of MODULE_PAGES) {
-    fastify.get('/:orgSlug/' + page, async (request, reply) => {
+    fastify.get('/:orgSlug/' + page, pageRateLimit, async (request, reply) => {
       const { orgSlug } = request.params;
       const org = await validateOrg(orgSlug);
       if (!org) return reply.code(404).send({ error: 'Organization not found' });

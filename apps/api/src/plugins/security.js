@@ -43,7 +43,12 @@ async function registerSecurityPlugins(fastify) {
   await fastify.register(require('@fastify/rate-limit'), {
     max: parseInt(process.env.RATE_LIMIT_MAX) || 1000,
     timeWindow: parseInt(process.env.RATE_LIMIT_WINDOW) || 60000,
-    keyGenerator: (req) => req.ip,
+    // Authenticated users get their own bucket (token-based), anonymous fall back to IP
+    keyGenerator: (req) => {
+      var auth = req.headers.authorization;
+      if (auth && auth.startsWith('Bearer ')) return 'auth:' + auth.slice(7, 47);
+      return req.ip;
+    },
     errorResponseBuilder: (req, context) => ({
       statusCode: 429,
       error: 'Too Many Requests',

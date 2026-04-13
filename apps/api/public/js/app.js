@@ -132,6 +132,16 @@ window.App = (function () {
           location.href = loginRedirect;
           return null;
         }
+        // Rate limited — wait and retry once
+        if (res.status === 429 && i < 2) {
+          var retryData = null;
+          try { retryData = await res.clone().json(); } catch(e) {}
+          var retrySec = (retryData && retryData.retryAfter) ? parseInt(retryData.retryAfter) : 5;
+          if (retrySec > 30) retrySec = 30; // cap wait at 30s
+          toast('Rate limit hit. Retrying in ' + retrySec + 's…', 'warning', retrySec * 1000);
+          await _wait(retrySec * 1000);
+          continue;
+        }
         return res;
       } catch (err) {
         lastErr = err;
