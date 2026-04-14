@@ -484,7 +484,11 @@ async function attendanceRoutes(fastify, opts) {
     for (const w of allWorkers) {
       workerStats[w.id] = {
         worker: w, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
-        workingDays: totalBusinessDays
+        calendarDays: totalCalendarDays,
+        workingDays: totalBusinessDays,
+        sundays,
+        paidHolidays: fullHolidays,
+        halfHolidays
       };
     }
 
@@ -495,7 +499,11 @@ async function attendanceRoutes(fastify, opts) {
       if (!workerStats[r.workerId]) {
         workerStats[r.workerId] = {
           worker: r.worker, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
-          workingDays: totalBusinessDays
+          calendarDays: totalCalendarDays,
+          workingDays: totalBusinessDays,
+          sundays,
+          paidHolidays: fullHolidays,
+          halfHolidays
         };
       }
       const dk = r.date.toISOString().split('T')[0];
@@ -520,23 +528,25 @@ async function attendanceRoutes(fastify, opts) {
       }
     }
 
-    // ── Calculate percentages using business days as denominator ──
+    // ── Calculate percentages and payable days ──
     const workerSummaries = Object.values(workerStats).map(s => {
       const wd = s.workingDays;
       const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
+      // Payable = present + half*0.5 + leave (paid) + sundays + paid holidays + half holidays*0.5
+      const payableDays = s.present + (s.halfDay * 0.5) + s.leave + s.sundays + s.paidHolidays + (s.halfHolidays * 0.5);
       return {
         ...s,
-        workingDays: wd,
         unmarked: Math.max(0, wd - s.total),
-        attendancePercent: Math.min(pct, 100)
+        attendancePercent: Math.min(pct, 100),
+        payableDays
       };
     });
     workerSummaries.sort((a, b) => a.worker.name.localeCompare(b.worker.name));
 
-    let totP = 0, totA = 0, totL = 0, totH = 0, totWD = 0, totU = 0;
+    let totP = 0, totA = 0, totL = 0, totH = 0, totWD = 0, totU = 0, totPay = 0;
     for (const s of workerSummaries) {
       totP += s.present; totA += s.absent; totL += s.leave; totH += s.halfDay;
-      totWD += s.workingDays; totU += s.unmarked;
+      totWD += s.workingDays; totU += s.unmarked; totPay += s.payableDays;
     }
 
     return {
@@ -577,11 +587,34 @@ async function attendanceRoutes(fastify, opts) {
     const fromDate = new Date(from + 'T00:00:00Z');
     const toDate = new Date(to + 'T00:00:00Z');
 
+    // ── Calendar calculations ──
+    const csvHolidays = await prisma.holiday.findMany({
+      where: { orgId, date: { gte: fromDate, lte: toDate } },
+      select: { date: true, type: true }
+    });
+    const csvHolidayMap = {};
+    for (const h of csvHolidays) { csvHolidayMap[h.date.toISOString().split('T')[0]] = h.type; }
+
+    let csvSundays = 0, csvFullHolidays = 0, csvHalfHolidays = 0, csvCalendarDays = 0;
+    const csvBusinessDates = [];
+    let cdt = new Date(fromDate);
+    while (cdt <= toDate) {
+      csvCalendarDays++;
+      const dk = cdt.toISOString().split('T')[0];
+      const isSunday = cdt.getUTCDay() === 0;
+      const hType = csvHolidayMap[dk];
+      if (isSunday) { csvSundays++; }
+      else if (hType === 'full') { csvFullHolidays++; }
+      else { csvBusinessDates.push(dk); if (hType === 'half') csvHalfHolidays++; }
+      cdt = new Date(cdt.getTime() + 86400000);
+    }
+    const csvTotalBusinessDays = csvBusinessDates.length;
+
+    // ── Attendance + roster filtering ──
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
     if (shift && VALID_SHIFTS.includes(shift)) where.shift = shift;
     if (workerId) where.workerId = workerId;
 
-    // Filter by location through duty rosters (same logic as PDF)
     if (locationId && !workerId) {
       const rosterWhere = { orgId, date: { gte: fromDate, lte: toDate } };
       if (locationId) rosterWhere.locationId = locationId;
@@ -595,8 +628,7 @@ async function attendanceRoutes(fastify, opts) {
       if (rosteredIds.size > 0) {
         where.workerId = { in: [...rosteredIds] };
       } else {
-        // No workers in this location for the range — return empty CSV
-        const csv = 'Date,Worker,Employee ID,Shift,Status,Marked By,Note';
+        const csv = 'Worker Name,Employee ID,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %';
         return reply
           .header('content-type', 'text/csv; charset=utf-8')
           .header('content-disposition', `attachment; filename="attendance-${from}-to-${to}.csv"`)
@@ -606,34 +638,81 @@ async function attendanceRoutes(fastify, opts) {
 
     const records = await prisma.attendance.findMany({
       where,
-      include: {
-        worker: { select: { name: true, employeeId: true } },
-        markedBy: { select: { name: true } }
-      },
+      include: { worker: { select: { id: true, name: true, employeeId: true } } },
       orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }],
       take: 10000
     });
 
+    // ── Deduplicate per worker per day ──
+    const CSV_PRIO = { PRESENT: 4, HALF_DAY: 3, LEAVE: 2, ABSENT: 1 };
+    const dayBest = {};
+    for (const r of records) {
+      const dk = r.date.toISOString().split('T')[0];
+      const wid = r.workerId;
+      if (!dayBest[wid]) dayBest[wid] = {};
+      const cur = dayBest[wid][dk];
+      if (!cur || (CSV_PRIO[r.status] || 0) > (CSV_PRIO[cur] || 0)) {
+        dayBest[wid][dk] = r.status;
+      }
+    }
+
+    // ── Aggregate per worker ──
+    const csvWorkerStats = {};
+    for (const r of records) {
+      if (!csvWorkerStats[r.workerId]) {
+        csvWorkerStats[r.workerId] = {
+          worker: r.worker, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0
+        };
+      }
+    }
+    for (const [wid, days] of Object.entries(dayBest)) {
+      if (!csvWorkerStats[wid]) continue;
+      const s = csvWorkerStats[wid];
+      for (const status of Object.values(days)) {
+        s.total++;
+        if (status === 'PRESENT') s.present++;
+        else if (status === 'ABSENT') s.absent++;
+        else if (status === 'LEAVE') s.leave++;
+        else if (status === 'HALF_DAY') s.halfDay++;
+      }
+    }
+
+    const csvRows = Object.values(csvWorkerStats).map(s => {
+      const wd = csvTotalBusinessDays;
+      const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
+      const payable = s.present + (s.halfDay * 0.5) + s.leave + csvSundays + csvFullHolidays + (csvHalfHolidays * 0.5);
+      const paidOffs = csvSundays + csvFullHolidays;
+      return {
+        ...s, workingDays: wd, unmarked: Math.max(0, wd - s.total),
+        attendancePercent: Math.min(pct, 100), payableDays: payable, paidOffs
+      };
+    });
+    csvRows.sort((a, b) => a.worker.name.localeCompare(b.worker.name));
+
     const esc = (v) => {
       if (v == null) return '';
       let s = String(v);
-      // Guard against CSV formula injection
       if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
       return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
 
-    const header = 'Date,Worker,Employee ID,Shift,Status,Marked By,Note';
-    const rows = records.map(r => [
-      r.date.toISOString().split('T')[0],
-      esc(r.worker?.name),
-      esc(r.worker?.employeeId),
-      r.shift,
-      r.status,
-      esc(r.markedBy?.name),
-      esc(r.note)
+    const header = 'Worker Name,Employee ID,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %';
+    const lines = csvRows.map(r => [
+      esc(r.worker.name),
+      esc(r.worker.employeeId),
+      csvCalendarDays,
+      r.workingDays,
+      r.paidOffs,
+      r.present,
+      r.absent,
+      r.leave,
+      r.halfDay,
+      r.unmarked,
+      r.payableDays % 1 === 0 ? r.payableDays : r.payableDays.toFixed(1),
+      r.attendancePercent + '%'
     ].join(','));
 
-    const csv = [header, ...rows].join('\n');
+    const csv = [header, ...lines].join('\n');
     const filename = `attendance-${from}-to-${to}.csv`;
 
     reply
@@ -745,11 +824,16 @@ async function attendanceRoutes(fastify, opts) {
     });
 
     // Aggregate per worker from deduplicated day-level statuses
+    const pdfCalendarDays = pdfBusinessDates.length + pdfSundays + pdfFullHolidays;
     const workerStats = {};
     for (const w of allPdfWorkers) {
       workerStats[w.id] = {
         worker: w, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
-        workingDays: pdfTotalBusinessDays
+        calendarDays: pdfCalendarDays,
+        workingDays: pdfTotalBusinessDays,
+        sundays: pdfSundays,
+        paidHolidays: pdfFullHolidays,
+        halfHolidays: pdfHalfHolidays
       };
     }
     // Also register workers that have attendance records but weren't in worker query
@@ -757,7 +841,11 @@ async function attendanceRoutes(fastify, opts) {
       if (!workerStats[r.workerId]) {
         workerStats[r.workerId] = {
           worker: r.worker, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
-          workingDays: pdfTotalBusinessDays
+          calendarDays: pdfCalendarDays,
+          workingDays: pdfTotalBusinessDays,
+          sundays: pdfSundays,
+          paidHolidays: pdfFullHolidays,
+          halfHolidays: pdfHalfHolidays
         };
       }
     }
@@ -778,16 +866,18 @@ async function attendanceRoutes(fastify, opts) {
     const rows = Object.values(workerStats).map(s => {
       const wd = s.workingDays;
       const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
+      const payableDays = s.present + (s.halfDay * 0.5) + s.leave + s.sundays + s.paidHolidays + (s.halfHolidays * 0.5);
       return {
         ...s, workingDays: wd,
         unmarked: Math.max(0, wd - s.total),
-        attendancePercent: Math.min(pct, 100)
+        attendancePercent: Math.min(pct, 100),
+        payableDays
       };
     });
     rows.sort((a, b) => a.worker.name.localeCompare(b.worker.name));
 
-    let totP = 0, totA = 0, totL = 0, totH = 0, totWD = 0, totU = 0;
-    for (const s of rows) { totP += s.present; totA += s.absent; totL += s.leave; totH += s.halfDay; totWD += s.workingDays; totU += s.unmarked; }
+    let totP = 0, totA = 0, totL = 0, totH = 0, totWD = 0, totU = 0, totPay = 0;
+    for (const s of rows) { totP += s.present; totA += s.absent; totL += s.leave; totH += s.halfDay; totWD += s.workingDays; totU += s.unmarked; totPay += s.payableDays; }
     const avgPct = totWD > 0 ? Math.min(Math.round(((totP + totH * 0.5) / totWD) * 100), 100) : 0;
 
     // Resolve location + org name
@@ -875,14 +965,17 @@ async function attendanceRoutes(fastify, opts) {
     // Divider line
     doc.moveTo(50, boxY + 32).lineTo(40 + pageW - 10, boxY + 32).strokeColor('#d1fae5').lineWidth(0.5).stroke();
 
-    // Row 2: Attendance stats (Present → Absent → Leave → Half → Unmarked → Avg%)
+    // Row 2: Attendance stats (Present → Absent → Leave → Half → Unmarked → Payable → Avg%)
     const row2Y = boxY + 38;
+    const avgPayable = rows.length > 0 ? (totPay / rows.length) : 0;
+    const avgPayStr = avgPayable % 1 === 0 ? String(avgPayable) : avgPayable.toFixed(1);
     const attItems = [
       ['Present', String(totP), '#166534'],
       ['Absent', String(totA), '#991b1b'],
       ['Leave', String(totL), '#92400e'],
       ['Half Day', String(totH), '#1e40af'],
       ['Unmarked', String(totU), '#6b7280'],
+      ['Avg Payable', avgPayStr, '#0d9488'],
       ['Avg Attendance', avgPct + '%', avgPct >= 80 ? '#166534' : avgPct >= 50 ? '#92400e' : '#991b1b']
     ];
     const attColW = pageW / attItems.length;
@@ -899,16 +992,19 @@ async function attendanceRoutes(fastify, opts) {
 
     // Worker summary table
     const cols = [
-      { label: '#', width: 22 },
-      { label: 'Worker Name', width: pageW * 0.22 },
-      { label: 'Employee ID', width: pageW * 0.12 },
-      { label: 'Days', width: pageW * 0.08 },
-      { label: 'Present', width: pageW * 0.09 },
-      { label: 'Absent', width: pageW * 0.09 },
-      { label: 'Leave', width: pageW * 0.08 },
-      { label: 'Half Day', width: pageW * 0.08 },
-      { label: 'Unmarked', width: pageW * 0.08 },
-      { label: 'Att. %', width: pageW * 0.16 - 22 }
+      { label: '#', width: 20 },
+      { label: 'Worker Name', width: pageW * 0.18 },
+      { label: 'Emp ID', width: pageW * 0.09 },
+      { label: 'Total\nDays', width: pageW * 0.06 },
+      { label: 'Work\nDays', width: pageW * 0.06 },
+      { label: 'Sun+\nHol', width: pageW * 0.06 },
+      { label: 'Present', width: pageW * 0.07 },
+      { label: 'Absent', width: pageW * 0.07 },
+      { label: 'Leave', width: pageW * 0.06 },
+      { label: 'Half', width: pageW * 0.06 },
+      { label: 'Unmkd', width: pageW * 0.06 },
+      { label: 'Payable\nDays', width: pageW * 0.07 },
+      { label: 'Att. %', width: pageW * 0.16 - 20 }
     ];
 
     function drawTableHeader(startY) {
@@ -931,22 +1027,28 @@ async function attendanceRoutes(fastify, opts) {
       doc.moveTo(40, startY + 20).lineTo(40 + pageW, startY + 20).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
       let cx = 40;
       doc.fontSize(7.5).font('Helvetica').fillColor('#334155');
+      const paidOffs = (row.sundays || 0) + (row.paidHolidays || 0);
+      const payable = row.payableDays != null ? (row.payableDays % 1 === 0 ? String(row.payableDays) : row.payableDays.toFixed(1)) : '—';
       const vals = [
-        String(idx + 1), row.worker.name, row.worker.employeeId || '\u2014',
-        String(row.workingDays), String(row.present), String(row.absent),
+        String(idx + 1), row.worker.name, row.worker.employeeId || '—',
+        String(row.calendarDays || 0), String(row.workingDays), String(paidOffs),
+        String(row.present), String(row.absent),
         String(row.leave), String(row.halfDay), String(row.unmarked),
-        row.attendancePercent + '%'
+        payable, row.attendancePercent + '%'
       ];
       for (let i = 0; i < cols.length; i++) {
         const align = i === 0 ? 'center' : 'left';
-        if (i === 9) {
+        if (i === 12) {
           const pct = row.attendancePercent;
           doc.fillColor(pct >= 80 ? '#166534' : pct >= 50 ? '#92400e' : '#991b1b');
+          doc.font('Helvetica-Bold');
+        } else if (i === 11) {
+          doc.fillColor('#0d9488');
           doc.font('Helvetica-Bold');
         } else {
           doc.font('Helvetica').fillColor('#334155');
         }
-        doc.text(vals[i], cx + 3, startY + 5, { width: cols[i].width - 6, align });
+        doc.text(vals[i], cx + 2, startY + 5, { width: cols[i].width - 4, align });
         cx += cols[i].width;
       }
       doc.restore();

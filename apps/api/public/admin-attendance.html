@@ -238,7 +238,7 @@
 
       <div class="att-scroll" id="reportScroll">
         <table class="report-tbl">
-          <thead><tr><th>Worker</th><th>ID</th><th>Days</th><th>Present</th><th>Absent</th><th>Leave</th><th>Half</th><th>Unmarked</th><th>Attendance %</th></tr></thead>
+          <thead><tr><th>Worker</th><th>ID</th><th style="font-size:.65rem">Total<br>Days</th><th style="font-size:.65rem">Working<br>Days</th><th style="font-size:.65rem;color:#dc2626">Sun +<br>Holidays</th><th style="color:#10b981">Present</th><th style="color:#ef4444">Absent</th><th style="color:#f59e0b">Leave</th><th style="color:#3b82f6">Half</th><th>Unmarked</th><th style="font-size:.65rem;color:var(--primary)">Payable<br>Days</th><th>Att %</th></tr></thead>
           <tbody id="reportBody"></tbody>
         </table>
       </div>
@@ -528,7 +528,7 @@ async function loadReport() {
     return;
   }
 
-  $('reportBody').innerHTML = '<tr><td colspan="9" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
+  $('reportBody').innerHTML = '<tr><td colspan="12" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
   $('reportEmpty').style.display = 'none';
   $('reportSummary').style.display = 'none';
 
@@ -597,16 +597,22 @@ async function loadReport() {
     var w = workers[i];
     var pct = w.attendancePercent || 0;
     var pctCls = pct >= 80 ? 'good' : pct >= 50 ? 'ok' : 'bad';
+    var paidOffs = (w.sundays || 0) + (w.paidHolidays || 0);
+    var payable = w.payableDays != null ? w.payableDays : '—';
+    if (typeof payable === 'number') payable = payable % 1 === 0 ? payable : payable.toFixed(1);
 
     html += '<tr>';
     html += '<td style="font-weight:600">' + esc(w.worker.name) + '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + esc(w.worker.employeeId || '—') + '</td>';
+    html += '<td style="font-weight:600">' + (w.calendarDays || 0) + '</td>';
     html += '<td style="font-weight:600">' + (w.workingDays || 0) + '</td>';
+    html += '<td style="color:#dc2626;font-weight:600">' + paidOffs + '</td>';
     html += '<td style="color:#10b981;font-weight:600">' + w.present + '</td>';
     html += '<td style="color:#ef4444;font-weight:600">' + w.absent + '</td>';
     html += '<td style="color:#f59e0b;font-weight:600">' + w.leave + '</td>';
     html += '<td style="color:#3b82f6;font-weight:600">' + w.halfDay + '</td>';
     html += '<td style="color:var(--text-muted);font-weight:600">' + (w.unmarked || 0) + '</td>';
+    html += '<td style="color:var(--primary);font-weight:700;font-size:.88rem">' + payable + '</td>';
     html += '<td><div class="att-pct-bar"><div class="att-pct-fill ' + pctCls + '" style="width:' + Math.max(pct, 8) + '%"><span class="att-pct-label">' + pct + '%</span></div></div></td>';
     html += '</tr>';
   }
