@@ -108,10 +108,15 @@
 .shift-card-head h4{font-size:.85rem;font-weight:600;margin:0;display:flex;align-items:center;gap:.35rem}
 .shift-fields{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
 .shift-fields label{font-size:.72rem;color:var(--text-muted);display:block;margin-bottom:.15rem}
-.shift-fields input[type=time]{width:100%;font-size:.82rem;height:34px;padding:0 .5rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text)}
+.shift-time-row{display:flex;gap:.3rem;align-items:center}
+.shift-time-row select{font-size:.82rem;height:34px;padding:0 .3rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);cursor:pointer;min-width:58px;-webkit-appearance:auto}
+.shift-time-row .time-sep{font-weight:700;font-size:.9rem;color:var(--text-muted);padding:0 .1rem}
+.shift-time-row .time-period{font-size:.72rem;font-weight:600;color:var(--text-muted);min-width:28px;text-align:center}
 .shift-lunch{grid-column:1/-1;padding-top:.5rem;border-top:1px solid var(--border-light);margin-top:.25rem}
 .shift-lunch-row{display:flex;gap:.5rem;align-items:end;flex-wrap:wrap}
-.shift-lunch-row>div{flex:1;min-width:80px}
+.shift-lunch-row>div{flex:1;min-width:100px}
+.shift-lunch-row select{font-size:.82rem;height:34px;padding:0 .3rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);cursor:pointer;min-width:58px;-webkit-appearance:auto}
+.shift-lunch-row .time-sep{font-weight:700;font-size:.9rem;color:var(--text-muted);padding:0 .1rem}
 .hol-row{display:flex;align-items:center;gap:.75rem;padding:.55rem 0;border-bottom:1px solid var(--border-light);font-size:.82rem}
 .hol-row:last-child{border-bottom:none}
 .hol-date{font-weight:600;min-width:90px;color:var(--text)}
@@ -701,7 +706,38 @@ var SHIFT_NAMES = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
 var SHIFT_LABELS = { MORNING: '🌅 Morning', AFTERNOON: '☀️ Afternoon', NIGHT: '🌙 Night', GENERAL: '📋 General' };
 
 function pad2(n) { return String(n).padStart(2, '0'); }
-function toTimeStr(h, m) { return pad2(h) + ':' + pad2(m); }
+
+// Build an hour <select> with 12-hr display, value = 0-23
+function hourOptions(selVal) {
+  var html = '';
+  for (var h = 0; h < 24; h++) {
+    var display = h === 0 ? '12 AM' : h < 12 ? h + ' AM' : h === 12 ? '12 PM' : (h - 12) + ' PM';
+    html += '<option value="' + h + '"' + (h === selVal ? ' selected' : '') + '>' + display + '</option>';
+  }
+  return html;
+}
+
+// Build a minute <select>
+function minOptions(selVal) {
+  var html = '';
+  for (var m = 0; m < 60; m += 5) {
+    html += '<option value="' + m + '"' + (m === selVal ? ' selected' : '') + '>' + pad2(m) + '</option>';
+  }
+  // Also include the exact value if it's not a multiple of 5
+  if (selVal % 5 !== 0) {
+    html += '<option value="' + selVal + '" selected>' + pad2(selVal) + '</option>';
+  }
+  return html;
+}
+
+// Build duration <select> for lunch (15 to 120 min, step 5)
+function durationOptions(selVal) {
+  var html = '';
+  for (var d = 15; d <= 120; d += 5) {
+    html += '<option value="' + d + '"' + (d === selVal ? ' selected' : '') + '>' + d + ' min</option>';
+  }
+  return html;
+}
 
 async function loadShiftSettings() {
   var res = await App.apiFetch('/shift-config');
@@ -719,23 +755,51 @@ async function loadShiftSettings() {
     var startM = c ? c.startMin : 0;
     var endH = c ? c.endHour : (sh === 'MORNING' ? 14 : sh === 'AFTERNOON' ? 22 : sh === 'NIGHT' ? 6 : 18);
     var endM = c ? c.endMin : 0;
-    var lunchH = c && c.lunchStartHour != null ? c.lunchStartHour : '';
-    var lunchM = c && c.lunchStartMin != null ? c.lunchStartMin : '';
-    var lunchDur = c && c.lunchDurationMins != null ? c.lunchDurationMins : '';
-    var hasLunch = lunchH !== '' && lunchM !== '';
+    var lunchH = c && c.lunchStartHour != null ? c.lunchStartHour : 12;
+    var lunchM = c && c.lunchStartMin != null ? c.lunchStartMin : 0;
+    var lunchDur = c && c.lunchDurationMins != null ? c.lunchDurationMins : 30;
+    var hasLunch = c && c.lunchStartHour != null;
 
     html += '<div class="shift-card" id="shiftCard_' + sh + '">';
     html += '<div class="shift-card-head"><h4>' + SHIFT_LABELS[sh] + '</h4>';
     html += '<label style="font-size:.75rem;display:flex;align-items:center;gap:.3rem;cursor:pointer"><input type="checkbox" id="shiftActive_' + sh + '"' + (active ? ' checked' : '') + '> Active</label>';
     html += '</div>';
     html += '<div class="shift-fields">';
-    html += '<div><label>Start Time</label><input type="time" id="shiftStart_' + sh + '" value="' + toTimeStr(startH, startM) + '"></div>';
-    html += '<div><label>End Time</label><input type="time" id="shiftEnd_' + sh + '" value="' + toTimeStr(endH, endM) + '"></div>';
+
+    // Start Time dropdowns
+    html += '<div><label>Start Time</label>';
+    html += '<div class="shift-time-row">';
+    html += '<select id="shiftStartH_' + sh + '">' + hourOptions(startH) + '</select>';
+    html += '<span class="time-sep">:</span>';
+    html += '<select id="shiftStartM_' + sh + '">' + minOptions(startM) + '</select>';
+    html += '</div></div>';
+
+    // End Time dropdowns
+    html += '<div><label>End Time</label>';
+    html += '<div class="shift-time-row">';
+    html += '<select id="shiftEndH_' + sh + '">' + hourOptions(endH) + '</select>';
+    html += '<span class="time-sep">:</span>';
+    html += '<select id="shiftEndM_' + sh + '">' + minOptions(endM) + '</select>';
+    html += '</div></div>';
+
+    // Lunch Break section
     html += '<div class="shift-lunch">';
     html += '<label style="font-size:.72rem;color:var(--text-muted);margin-bottom:.35rem;display:flex;align-items:center;gap:.3rem"><input type="checkbox" id="shiftLunchOn_' + sh + '"' + (hasLunch ? ' checked' : '') + '> Lunch Break</label>';
     html += '<div class="shift-lunch-row" id="shiftLunchRow_' + sh + '"' + (hasLunch ? '' : ' style="display:none"') + '>';
-    html += '<div><label>Lunch Start</label><input type="time" id="shiftLunch_' + sh + '" value="' + (hasLunch ? toTimeStr(lunchH, lunchM) : '') + '"></div>';
-    html += '<div><label>Duration (min)</label><input type="number" id="shiftLunchDur_' + sh + '" value="' + lunchDur + '" min="15" max="120" step="5" style="width:100%;font-size:.82rem;height:34px;padding:0 .5rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text)"></div>';
+
+    // Lunch Start dropdowns
+    html += '<div><label>Lunch Start</label>';
+    html += '<div class="shift-time-row">';
+    html += '<select id="shiftLunchH_' + sh + '">' + hourOptions(lunchH) + '</select>';
+    html += '<span class="time-sep">:</span>';
+    html += '<select id="shiftLunchM_' + sh + '">' + minOptions(lunchM) + '</select>';
+    html += '</div></div>';
+
+    // Lunch Duration dropdown
+    html += '<div><label>Duration</label>';
+    html += '<select id="shiftLunchDur_' + sh + '" style="width:100%;font-size:.82rem;height:34px;padding:0 .3rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);cursor:pointer">' + durationOptions(lunchDur) + '</select>';
+    html += '</div>';
+
     html += '</div></div></div></div>';
   }
   $('shiftGrid').innerHTML = html;
@@ -755,22 +819,17 @@ async function saveShiftConfig() {
   for (var s = 0; s < SHIFT_NAMES.length; s++) {
     var sh = SHIFT_NAMES[s];
     if (!$('shiftActive_' + sh).checked) continue;
-    var startParts = ($('shiftStart_' + sh).value || '06:00').split(':');
-    var endParts = ($('shiftEnd_' + sh).value || '14:00').split(':');
     var obj = {
       shift: sh,
-      startHour: parseInt(startParts[0], 10),
-      startMin: parseInt(startParts[1], 10),
-      endHour: parseInt(endParts[0], 10),
-      endMin: parseInt(endParts[1], 10)
+      startHour: parseInt($('shiftStartH_' + sh).value, 10),
+      startMin: parseInt($('shiftStartM_' + sh).value, 10),
+      endHour: parseInt($('shiftEndH_' + sh).value, 10),
+      endMin: parseInt($('shiftEndM_' + sh).value, 10)
     };
     if ($('shiftLunchOn_' + sh).checked) {
-      var lParts = ($('shiftLunch_' + sh).value || '').split(':');
-      if (lParts.length === 2 && lParts[0] !== '') {
-        obj.lunchStartHour = parseInt(lParts[0], 10);
-        obj.lunchStartMin = parseInt(lParts[1], 10);
-        obj.lunchDurationMins = parseInt($('shiftLunchDur_' + sh).value, 10) || 30;
-      }
+      obj.lunchStartHour = parseInt($('shiftLunchH_' + sh).value, 10);
+      obj.lunchStartMin = parseInt($('shiftLunchM_' + sh).value, 10);
+      obj.lunchDurationMins = parseInt($('shiftLunchDur_' + sh).value, 10) || 30;
     }
     shifts.push(obj);
   }
