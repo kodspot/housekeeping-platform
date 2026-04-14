@@ -91,8 +91,10 @@
 /* ── Photo thumbnail + source badge ── */
 .att-photo-thumb{width:36px;height:36px;border-radius:var(--radius-sm);object-fit:cover;cursor:pointer;border:1px solid var(--border);transition:transform .15s}
 .att-photo-thumb:hover{transform:scale(1.1)}
-.att-photo-overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:999;display:flex;align-items:center;justify-content:center;cursor:pointer}
-.att-photo-overlay img{max-width:92vw;max-height:88vh;border-radius:var(--radius-lg);box-shadow:0 8px 40px rgba(0,0,0,.5)}
+.att-photo-overlay{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;gap:.8rem}
+.att-photo-overlay img{max-width:92vw;max-height:78vh;border-radius:var(--radius-lg);box-shadow:0 8px 40px rgba(0,0,0,.5)}
+.att-photo-overlay .photo-label{color:#fff;font-size:1rem;font-weight:700;text-align:center;text-shadow:0 2px 8px rgba(0,0,0,.6)}
+.att-photo-overlay .photo-label small{display:block;font-weight:400;font-size:.78rem;color:rgba(255,255,255,.7);margin-top:.2rem}
 .att-source{font-size:.62rem;font-weight:700;padding:.12rem .35rem;border-radius:var(--radius-sm);display:inline-block;text-transform:uppercase;letter-spacing:.03em}
 .att-source.src-self{background:rgba(139,92,246,.12);color:#8b5cf6}
 .att-source.src-supervisor{background:rgba(14,165,164,.12);color:#0ea5a4}
@@ -247,7 +249,11 @@
         Shift Configuration
       </div>
       <div style="font-size:.72rem;color:var(--text-muted);margin-bottom:.65rem;line-height:1.5;padding:.5rem .6rem;background:rgba(14,165,164,.04);border-radius:var(--radius);border:1px solid rgba(14,165,164,.1)">
-        <b>Note:</b> These shift timings apply to both <b>attendance</b> (worker duty hours) and <b>cleaning schedules</b> (cleaning rounds). Enable only the shifts your facility uses. For example, enable Morning &amp; Afternoon for 2-shift operations, or all three for 3-shift operations.
+        <b>How shifts work:</b><br>
+        • <b>Shift time windows</b> (start &amp; end time) define the hours for each shift — these are shared across attendance and cleaning.<br>
+        • <b>Lunch break</b> settings apply to <b>attendance only</b> — they have no effect on cleaning rounds.<br>
+        • <b>Cleaning uses</b> these same time windows to determine when a cleaning round was done (Morning round, Afternoon round, etc.).<br>
+        • Enable only the shifts your facility uses — e.g. Morning &amp; Afternoon for 2-shift operations, or all three for 3-shift operations.
       </div>
       <div class="shift-grid" id="shiftGrid"></div>
       <div style="margin-top:.85rem;display:flex;justify-content:flex-end">
@@ -420,12 +426,11 @@ async function loadDaily() {
   if (!date) return;
 
   var allShifts = !shift;
-  var baseCols = allShifts ? 6 : 5;
-  var colSpan = advancedAtt ? baseCols + 2 : baseCols;
+  var baseCols = allShifts ? 7 : 6;
+  var colSpan = advancedAtt ? baseCols + 1 : baseCols;
   // Update table header dynamically
   var thead = document.querySelector('#dailyScroll .att-tbl thead tr');
-  var hdr = '<th>Worker</th><th>ID</th>';
-  if (advancedAtt) hdr += '<th>Photo</th>';
+  var hdr = '<th>Worker</th><th>ID</th><th>Photo</th>';
   hdr += '<th>Status</th>';
   if (allShifts) hdr += '<th>Shift</th>';
   if (advancedAtt) hdr += '<th>Source</th>';
@@ -472,12 +477,10 @@ async function loadDaily() {
     html += '<tr>';
     html += '<td style="font-weight:600">' + esc(r.worker.name) + '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + esc(r.worker.employeeId || '—') + '</td>';
-    if (advancedAtt) {
-      if (r.photoUrl) {
-        html += '<td><img class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src)"></td>';
-      } else {
-        html += '<td style="font-size:.75rem;color:var(--text-muted)">—</td>';
-      }
+    if (r.photoUrl) {
+      html += '<td><img class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src, \'' + esc(r.worker.name).replace(/'/g, "\\'") + '\', \'' + esc(r.worker.employeeId || '').replace(/'/g, "\\'") + '\')"></td>';
+    } else {
+      html += '<td style="font-size:.75rem;color:var(--text-muted)">—</td>';
     }
     html += '<td><span class="att-status ' + statusCls + '">' + statusTxt + '</span></td>';
     if (allShifts) {
@@ -858,10 +861,13 @@ async function addIndiaPreset() {
 }
 
 // ── Photo overlay ──
-function showPhotoOverlay(src) {
+function showPhotoOverlay(src, name, empId) {
   var overlay = document.createElement('div');
   overlay.className = 'att-photo-overlay';
-  overlay.innerHTML = '<img src="' + esc(src) + '" alt="Attendance photo">';
+  var label = '<div class="photo-label">' + esc(name || 'Worker');
+  if (empId) label += '<small>ID: ' + esc(empId) + '</small>';
+  label += '</div>';
+  overlay.innerHTML = label + '<img src="' + esc(src) + '" alt="Attendance photo">';
   overlay.onclick = function() { document.body.removeChild(overlay); };
   document.body.appendChild(overlay);
 }
