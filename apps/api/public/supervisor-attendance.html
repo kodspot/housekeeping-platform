@@ -126,6 +126,17 @@
 .sup-camera-modal .modal{max-width:400px;padding:0}
 .sup-camera-video{width:100%;display:block;border-radius:var(--radius) var(--radius) 0 0}
 .sup-camera-actions{display:flex;gap:.5rem;padding:.75rem;justify-content:center}
+
+/* Self check-in card */
+.self-checkin{background:linear-gradient(135deg,rgba(14,165,164,.08),rgba(14,165,164,.03));border:1.5px solid rgba(14,165,164,.25);border-radius:var(--radius-lg);padding:.75rem .85rem;margin-bottom:.75rem;display:flex;align-items:center;gap:.65rem}
+.self-checkin-avatar{width:40px;height:40px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:700;flex-shrink:0}
+.self-checkin-info{flex:1;min-width:0}
+.self-checkin-name{font-size:.88rem;font-weight:600;color:var(--text)}
+.self-checkin-sub{font-size:.68rem;color:var(--text-muted)}
+.self-checkin-status{font-size:.62rem;color:var(--success);font-weight:600;margin-top:.1rem}
+.self-checkin-btn{padding:.4rem .75rem;border-radius:var(--radius);font-size:.75rem;font-weight:600;border:1.5px solid var(--primary);background:var(--primary);color:#fff;cursor:pointer;white-space:nowrap;transition:all .15s}
+.self-checkin-btn:active{opacity:.85}
+.self-checkin-btn.done{background:rgba(16,185,129,.12);color:var(--success);border-color:rgba(16,185,129,.3);cursor:default}
 </style>
 </head>
 <body>
@@ -209,6 +220,9 @@
         </button>
       </div>
     </div>
+
+    <!-- Self Check-in (supervisor marks their own attendance) -->
+    <div id="selfCheckinCard" style="display:none"></div>
 
     <!-- Stats -->
     <div class="att-stats">
@@ -294,6 +308,7 @@ var supCamStream = null;
 var supCamTarget = null; // workerId currently capturing for
 var qrStream = null; // QR scanner camera stream
 var qrScanning = false;
+var myWorker = null; // Supervisor's matching worker record
 
 // ── Init ──
 (async function init() {
@@ -472,6 +487,7 @@ function showAttendView() {
   var wc = (currentRoster.workers || []).length;
   var sc = getShiftConfig($('shiftSelect').value);
   $('rosterMeta').textContent = wc + ' worker' + (wc !== 1 ? 's' : '') + ' · ' + formatShiftLabel(sc);
+  loadSelfCheckin();
 }
 
 async function loadAttendance() {
@@ -523,6 +539,13 @@ function renderWorkers() {
     html += radioOpt(wId, 'LEAVE', 'Leave', 'leave', w.status);
     html += radioOpt(wId, 'HALF_DAY', 'Half Day', 'half', w.status);
     html += '</div>';
+    // Half-day sub-options (first/second half)
+    var hdVisible = w.status === 'HALF_DAY' ? 'flex' : 'none';
+    var hdType = w.halfDayType || '';
+    html += '<div class="att-half-sub" id="halfSub_' + wId + '" style="display:' + hdVisible + ';gap:.3rem;margin-top:.35rem">';
+    html += '<label style="flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s' + (hdType === 'FIRST_HALF' ? ';background:#3b82f6;border-color:#3b82f6;color:#fff' : '') + '"><input type="radio" name="hd_' + wId + '" value="FIRST_HALF" style="display:none"' + (hdType === 'FIRST_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')">1st Half</label>';
+    html += '<label style="flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s' + (hdType === 'SECOND_HALF' ? ';background:#3b82f6;border-color:#3b82f6;color:#fff' : '') + '"><input type="radio" name="hd_' + wId + '" value="SECOND_HALF" style="display:none"' + (hdType === 'SECOND_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')">2nd Half</label>';
+    html += '</div>';
     if (advancedMode) {
       var hasPhoto = workerPhotos[wId] || (w.photoUrl);
       html += '<button class="att-photo-btn' + (hasPhoto ? ' has-photo' : '') + '" id="photoBtn_' + wId + '" data-wid="' + wId + '" onclick="openSupCam(\'' + wId + '\')" style="display:inline-flex">' + (hasPhoto ? '✓ Photo taken' : '📷 Take Photo') + '</button>';
@@ -552,6 +575,15 @@ function onStatusChange(workerId, status) {
     if (workers[i].worker.id === workerId) { orig = workers[i].status; break; }
   }
   if (status === orig) delete changes[workerId]; else changes[workerId] = status;
+  // Show/hide half-day sub-options
+  var halfSub = $('halfSub_' + workerId);
+  if (halfSub) halfSub.style.display = status === 'HALF_DAY' ? 'flex' : 'none';
+  updateSubmitBar();
+}
+
+function onHalfChange(workerId) {
+  // Ensure the worker is tracked as changed when half type is selected
+  if (!changes[workerId]) changes[workerId] = 'HALF_DAY';
   updateSubmitBar();
 }
 
@@ -592,7 +624,14 @@ async function submitAttendance() {
   for (var i = 0; i < workers.length; i++) {
     var wId = workers[i].worker.id;
     var r = document.querySelector('input[name="att_' + wId + '"]:checked');
-    if (r) records.push({ workerId: wId, status: r.value });
+    if (r) {
+      var rec = { workerId: wId, status: r.value };
+      if (r.value === 'HALF_DAY') {
+        var hd = document.querySelector('input[name="hd_' + wId + '"]:checked');
+        if (hd) rec.halfDayType = hd.value;
+      }
+      records.push(rec);
+    }
   }
   if (!records.length) { App.toast('No attendance to save', 'error'); return; }
 
@@ -931,6 +970,57 @@ async function resolveQrAndStart(code) {
     App.toast('Error loading location', 'error');
     $('qrStatus').style.display = 'none';
     await checkRoster();
+  }
+}
+
+// ── Supervisor Self Check-in ──
+async function loadSelfCheckin() {
+  var card = $('selfCheckinCard');
+  if (!card) return;
+  try {
+    var res = await App.supFetch('/attendance/my-worker');
+    if (!res) { card.style.display = 'none'; return; }
+    var data = await res.json();
+    if (!data.worker) { card.style.display = 'none'; return; }
+    myWorker = data.worker;
+    var att = data.attendance;
+    var initials = getInitials(myWorker.name);
+    if (att && att.status) {
+      var statusLabel = att.status === 'HALF_DAY' ? 'Half Day' : att.status.charAt(0) + att.status.slice(1).toLowerCase();
+      card.innerHTML = '<div class="self-checkin">' +
+        '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
+        '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.68rem;color:var(--text-muted)">(You)</span></div>' +
+        '<div class="self-checkin-status">✓ Marked ' + esc(statusLabel) + '</div></div>' +
+        '<span class="self-checkin-btn done">✓ Done</span></div>';
+    } else {
+      card.innerHTML = '<div class="self-checkin">' +
+        '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
+        '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.68rem;color:var(--text-muted)">(You)</span></div>' +
+        '<div class="self-checkin-sub">Mark your own attendance</div></div>' +
+        '<button class="self-checkin-btn" onclick="markSelfPresent()">✓ Present</button></div>';
+    }
+    card.style.display = 'block';
+  } catch(e) {
+    card.style.display = 'none';
+  }
+}
+
+async function markSelfPresent() {
+  if (!myWorker) return;
+  var date = $('dateSelect').value, shift = $('shiftSelect').value;
+  if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
+  try {
+    var res = await App.supFetch('/attendance/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ date: date, shift: shift, records: [{ workerId: myWorker.id, status: 'PRESENT' }] })
+    });
+    if (!res) return;
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); return; }
+    App.toast('Your attendance marked ✓', 'success');
+    loadSelfCheckin();
+  } catch(e) {
+    App.toast('Failed to mark attendance', 'error');
   }
 }
 

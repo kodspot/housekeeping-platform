@@ -461,6 +461,7 @@ model Attendance {
   shift  Shift
   status AttendanceStatus
 
+  halfDayType String?  // "FIRST_HALF" or "SECOND_HALF" — only when status is HALF_DAY
   note String?
 
   // Advanced attendance fields (all nullable for backward compat)

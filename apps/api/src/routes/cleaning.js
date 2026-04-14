@@ -31,6 +31,12 @@ async function cleaningRoutes(fastify, opts) {
     return configs;
   }
 
+  // Expose cache clear for when shift config is updated elsewhere
+  fastify.decorate('clearShiftCache', function(orgId) {
+    if (orgId) delete _shiftCache[orgId];
+    else Object.keys(_shiftCache).forEach(k => delete _shiftCache[k]);
+  });
+
   function timeInMinutes(h, m) { return h * 60 + m; }
 
   function getExpectedShiftFromConfig(configs) {

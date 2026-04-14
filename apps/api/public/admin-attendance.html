@@ -246,6 +246,9 @@
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
         Shift Configuration
       </div>
+      <div style="font-size:.72rem;color:var(--text-muted);margin-bottom:.65rem;line-height:1.5;padding:.5rem .6rem;background:rgba(14,165,164,.04);border-radius:var(--radius);border:1px solid rgba(14,165,164,.1)">
+        <b>Note:</b> These shift timings apply to both <b>attendance</b> (worker duty hours) and <b>cleaning schedules</b> (cleaning rounds). Enable only the shifts your facility uses. For example, enable Morning &amp; Afternoon for 2-shift operations, or all three for 3-shift operations.
+      </div>
       <div class="shift-grid" id="shiftGrid"></div>
       <div style="margin-top:.85rem;display:flex;justify-content:flex-end">
         <button class="btn btn-sm btn-primary" id="saveShiftsBtn" onclick="saveShiftConfig()">Save Shifts</button>
@@ -460,6 +463,9 @@ async function loadDaily() {
     var r = records[i];
     var statusCls = r.status ? r.status.toLowerCase().replace('_', '-') : 'unmarked';
     var statusTxt = r.status ? r.status.replace('_', ' ') : 'UNMARKED';
+    if (r.status === 'HALF_DAY' && r.halfDayType) {
+      statusTxt = r.halfDayType === 'FIRST_HALF' ? 'HALF DAY (1st)' : 'HALF DAY (2nd)';
+    }
     var markedBy = r.markedBy ? esc(r.markedBy.name) : '—';
     var time = r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -468,7 +474,7 @@ async function loadDaily() {
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + esc(r.worker.employeeId || '—') + '</td>';
     if (advancedAtt) {
       if (r.photoUrl) {
-        html += '<td><img class="att-photo-thumb" src="' + esc(r.photoUrl) + '" alt="Photo" onclick="showPhotoOverlay(this.src)"></td>';
+        html += '<td><img class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src)"></td>';
       } else {
         html += '<td style="font-size:.75rem;color:var(--text-muted)">—</td>';
       }

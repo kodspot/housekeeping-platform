@@ -972,6 +972,7 @@ async function publicRoutes(fastify, opts) {
     });
 
     let workers = [];
+    let rosterSource = 'roster'; // 'roster' | 'roster_any_shift' | 'all_workers'
     if (rosters.length > 0) {
       const rosterWorkerRows = await prisma.dutyRosterWorker.findMany({
         where: { rosterId: { in: rosters.map(r => r.id) } },
@@ -979,6 +980,36 @@ async function publicRoutes(fastify, opts) {
       });
       workers = rosterWorkerRows.filter(rw => rw.worker.isActive).map(rw => rw.worker);
     }
+
+    // Fallback 1: No roster for this shift → try any shift for this location/date
+    if (workers.length === 0) {
+      const anyShiftRosters = await prisma.dutyRoster.findMany({
+        where: { orgId, date: dateObj, locationId: location.id },
+        select: { id: true }
+      });
+      if (anyShiftRosters.length > 0) {
+        const rw = await prisma.dutyRosterWorker.findMany({
+          where: { rosterId: { in: anyShiftRosters.map(r => r.id) } },
+          select: { workerId: true, worker: { select: { id: true, name: true, employeeId: true, isActive: true } } }
+        });
+        workers = rw.filter(r => r.worker.isActive).map(r => r.worker);
+        rosterSource = 'roster_any_shift';
+      }
+    }
+
+    // Fallback 2: No rosters at all → show all active workers in org
+    if (workers.length === 0) {
+      workers = await prisma.worker.findMany({
+        where: { orgId, isActive: true },
+        select: { id: true, name: true, employeeId: true },
+        orderBy: { name: 'asc' }
+      });
+      rosterSource = 'all_workers';
+    }
+
+    // Deduplicate workers (in case same worker appears in multiple rosters)
+    const seen = new Set();
+    workers = workers.filter(w => { if (seen.has(w.id)) return false; seen.add(w.id); return true; });
 
     // Get already-marked attendance for today/shift so UI can show status
     const existing = await prisma.attendance.findMany({
@@ -993,6 +1024,7 @@ async function publicRoutes(fastify, opts) {
       orgName: location.org.name,
       shift,
       date: dateStr,
+      rosterSource,
       workers: workers.map(w => ({
         id: w.id,
         name: w.name,

@@ -123,6 +123,7 @@ async function attendanceRoutes(fastify, opts) {
           attendanceId: r.id,
           worker: w,
           status: r.status,
+          halfDayType: r.halfDayType || null,
           shift: r.shift,
           note: r.note,
           markedBy: r.markedBy,
@@ -135,6 +136,7 @@ async function attendanceRoutes(fastify, opts) {
           attendanceId: null,
           worker: w,
           status: null,
+          halfDayType: null,
           shift: shift || null,
           note: null,
           markedBy: null,
@@ -152,6 +154,7 @@ async function attendanceRoutes(fastify, opts) {
           attendanceId: r.id,
           worker: r.worker,
           status: r.status,
+          halfDayType: r.halfDayType || null,
           shift: r.shift,
           note: r.note,
           markedBy: r.markedBy,
@@ -188,7 +191,8 @@ async function attendanceRoutes(fastify, opts) {
       records: z.array(z.object({
         workerId: z.string().uuid(),
         status: z.enum(VALID_STATUSES),
-        note: z.string().max(500).optional().nullable()
+        note: z.string().max(500).optional().nullable(),
+        halfDayType: z.enum(['FIRST_HALF', 'SECOND_HALF']).optional().nullable()
       })).min(1).max(200)
     });
 
@@ -239,11 +243,13 @@ async function attendanceRoutes(fastify, opts) {
           date: dateObj,
           shift: data.shift,
           status: rec.status,
+          halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
           note: rec.note?.trim() || null,
           source
         },
         update: {
           status: rec.status,
+          halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
           note: rec.note?.trim() || null,
           markedById: request.user.id,
           source
@@ -1064,6 +1070,46 @@ async function attendanceRoutes(fastify, opts) {
       .send(buffer);
   });
 
+  // ── Supervisor self-attendance: find matching Worker record ──
+  fastify.get('/attendance/my-worker', async (request) => {
+    const orgId = request.user.orgId;
+    const userId = request.user.id;
+
+    // Fetch full user details for matching
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, email: true, phone: true }
+    });
+    if (!user) return { worker: null };
+
+    // Try to find a Worker that matches the logged-in User (by phone, email, or name)
+    const conditions = [];
+    if (user.phone) conditions.push({ phone: user.phone });
+    if (user.email) conditions.push({ email: user.email });
+    if (user.name) conditions.push({ name: user.name });
+
+    if (!conditions.length) return { worker: null };
+
+    const worker = await prisma.worker.findFirst({
+      where: { orgId, isActive: true, OR: conditions },
+      select: { id: true, name: true, employeeId: true }
+    });
+
+    if (!worker) return { worker: null };
+
+    // Check if already marked today
+    const today = new Date();
+    const dateStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+    const dateObj = new Date(dateStr + 'T00:00:00Z');
+
+    const existing = await prisma.attendance.findFirst({
+      where: { orgId, workerId: worker.id, date: dateObj },
+      select: { id: true, status: true, shift: true, photoUrl: true }
+    });
+
+    return { worker, attendance: existing || null };
+  });
+
   // ── Today's attendance overview (for dashboard) ──
   fastify.get('/attendance/today', async (request) => {
     const orgId = request.user.orgId;
@@ -1222,6 +1268,11 @@ async function attendanceRoutes(fastify, opts) {
         update: s
       });
       results.push(result);
+    }
+
+    // Invalidate cleaning module's shift cache for this org
+    if (typeof fastify.clearShiftCache === 'function') {
+      fastify.clearShiftCache(orgId);
     }
 
     return results;
