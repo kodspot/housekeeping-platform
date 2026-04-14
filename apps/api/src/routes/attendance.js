@@ -91,14 +91,14 @@ async function attendanceRoutes(fastify, opts) {
     if (rosterWorkerIds && rosterWorkerIds.length > 0) {
       allWorkers = await prisma.worker.findMany({
         where: { id: { in: rosterWorkerIds }, orgId, isActive: true },
-        select: { id: true, name: true, employeeId: true, isActive: true },
+        select: { id: true, name: true, employeeId: true, type: true, isActive: true },
         orderBy: { name: 'asc' }
       });
     } else if (!locationId && !rosterId) {
       // No filter — all active workers
       allWorkers = await prisma.worker.findMany({
         where: { orgId, isActive: true },
-        select: { id: true, name: true, employeeId: true, isActive: true },
+        select: { id: true, name: true, employeeId: true, type: true, isActive: true },
         orderBy: { name: 'asc' }
       });
     } else {
