@@ -129,6 +129,7 @@ async function attendanceRoutes(fastify, opts) {
           markedBy: r.markedBy,
           photoUrl: r.photoUrl || null,
           source: r.source || null,
+          fraudFlags: r.fraudFlags || [],
           createdAt: r.createdAt
         });
       } else {
@@ -142,6 +143,7 @@ async function attendanceRoutes(fastify, opts) {
           markedBy: null,
           photoUrl: null,
           source: null,
+          fraudFlags: [],
           createdAt: null
         });
       }
@@ -160,6 +162,7 @@ async function attendanceRoutes(fastify, opts) {
           markedBy: r.markedBy,
           photoUrl: r.photoUrl || null,
           source: r.source || null,
+          fraudFlags: r.fraudFlags || [],
           createdAt: r.createdAt
         });
       }
@@ -264,7 +267,14 @@ async function attendanceRoutes(fastify, opts) {
         actorId: request.user.id,
         action: 'attendance_marked',
         entityType: 'Attendance',
-        newValue: { date: data.date, shift: data.shift, count: data.records.length }
+        ipAddress: request.ip || null,
+        userAgent: request.headers['user-agent'] || null,
+        newValue: {
+          date: data.date,
+          shift: data.shift,
+          count: data.records.length,
+          records: data.records.map(r => ({ workerId: r.workerId, status: r.status, halfDayType: r.halfDayType || null }))
+        }
       }
     });
 
@@ -340,14 +350,37 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     const photoHash = crypto.createHash('md5').update(buffer).digest('hex');
+
+    // Fraud check: detect same photo used for different workers
+    const duplicatePhoto = await prisma.attendance.findFirst({
+      where: {
+        photoHash,
+        orgId,
+        workerId: { not: record.workerId },
+        date: { gte: new Date(new Date().setDate(new Date().getDate() - 7)) }
+      },
+      select: { id: true, worker: { select: { name: true } }, date: true }
+    });
+
     const photoUrl = await uploadToR2(buffer, file.mimetype, orgId);
+
+    const updateData = { photoUrl, photoHash };
+    if (duplicatePhoto) {
+      updateData.fraudFlags = [
+        'DUPLICATE_PHOTO:' + duplicatePhoto.worker.name + ':' + duplicatePhoto.date.toISOString().slice(0, 10)
+      ];
+    }
 
     await prisma.attendance.update({
       where: { id },
-      data: { photoUrl, photoHash }
+      data: updateData
     });
 
-    return { success: true, photoUrl };
+    return {
+      success: true,
+      photoUrl,
+      warning: duplicatePhoto ? 'This photo matches another worker (' + duplicatePhoto.worker.name + ')' : undefined
+    };
   });
 
   // ── Attendance report (aggregated stats) ──

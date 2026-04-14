@@ -1129,6 +1129,43 @@ async function publicRoutes(fastify, opts) {
       photoUrl = await uploadToR2(buffer, file.mimetype, orgId);
     }
 
+    // ── Fraud detection flags ──
+    const fraudFlags = [];
+
+    // Check duplicate photo (same hash used for a different worker within 7 days)
+    if (photoHash) {
+      const duplicatePhoto = await prisma.attendance.findFirst({
+        where: {
+          photoHash,
+          orgId,
+          workerId: { not: workerId },
+          date: { gte: new Date(new Date().setDate(new Date().getDate() - 7)) }
+        },
+        select: { id: true, worker: { select: { name: true } }, date: true }
+      });
+      if (duplicatePhoto) {
+        fraudFlags.push('DUPLICATE_PHOTO:' + duplicatePhoto.worker.name);
+      }
+    }
+
+    // Check if marking is outside the detected shift window (unusual hour)
+    const nowHour = new Date().getHours();
+    if (shift !== 'GENERAL') {
+      const sc = configs[shift];
+      if (sc) {
+        const startH = sc.startHour;
+        const endH = sc.endHour;
+        const isOvernight = endH <= startH;
+        const inWindow = isOvernight
+          ? (nowHour >= startH || nowHour < endH)
+          : (nowHour >= startH && nowHour < endH);
+        // Allow 30-min grace before shift start (already past the hour check)
+        if (!inWindow) {
+          fraudFlags.push('OUT_OF_SHIFT_WINDOW:' + shift + ':' + nowHour + 'h');
+        }
+      }
+    }
+
     // We need a "system" user to act as markedBy for self-service
     // Use the first admin of the org as a fallback marker
     const adminUser = await prisma.user.findFirst({
@@ -1151,6 +1188,7 @@ async function publicRoutes(fastify, opts) {
           photoHash: photoHash || undefined,
           source: 'self',
           locationId: location.id,
+          fraudFlags: fraudFlags.length ? { set: fraudFlags } : undefined,
           note
         },
         create: {
@@ -1164,11 +1202,37 @@ async function publicRoutes(fastify, opts) {
           photoHash,
           source: 'self',
           locationId: location.id,
+          fraudFlags,
           note
         }
       });
 
-      return { success: true, attendanceId: attendance.id };
+      // Log to audit with IP
+      await prisma.auditLog.create({
+        data: {
+          orgId,
+          actorType: 'guest',
+          action: 'attendance_self_marked',
+          entityType: 'Attendance',
+          entityId: attendance.id,
+          ipAddress: request.ip || null,
+          userAgent: request.headers['user-agent'] || null,
+          newValue: {
+            workerId: worker.id,
+            workerName: worker.name,
+            shift,
+            status,
+            locationId: location.id,
+            fraudFlags: fraudFlags.length ? fraudFlags : undefined
+          }
+        }
+      }).catch(() => {}); // non-blocking
+
+      return {
+        success: true,
+        attendanceId: attendance.id,
+        warning: fraudFlags.length ? fraudFlags : undefined
+      };
     } catch (err) {
       // P2002 = unique constraint (already marked)
       if (err.code === 'P2002') {

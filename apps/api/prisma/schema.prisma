@@ -469,6 +469,7 @@ model Attendance {
   photoHash  String?  // MD5 of compressed image for duplicate detection
   source     String?  // "self" | "supervisor" | "admin" | "bulk"
   locationId String?  // QR location where attendance was marked
+  fraudFlags String[] // Fraud indicators: DUPLICATE_PHOTO, OUT_OF_SHIFT, etc.
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -477,6 +478,7 @@ model Attendance {
   @@index([orgId, date])
   @@index([workerId, date])
   @@index([markedById])
+  @@index([photoHash])
 }
 
 model DutyRoster {

@@ -99,6 +99,7 @@
 .att-source.src-self{background:rgba(139,92,246,.12);color:#8b5cf6}
 .att-source.src-supervisor{background:rgba(14,165,164,.12);color:#0ea5a4}
 .att-source.src-admin{background:rgba(59,130,246,.12);color:#3b82f6}
+.att-fraud{font-size:.6rem;font-weight:700;padding:.12rem .35rem;border-radius:var(--radius-sm);display:inline-block;background:rgba(239,68,68,.12);color:#dc2626;margin-left:.25rem;cursor:help}
 
 /* ── Settings tab ── */
 .shift-grid{display:grid;gap:.85rem}
@@ -474,8 +475,16 @@ async function loadDaily() {
     var markedBy = r.markedBy ? esc(r.markedBy.name) : '—';
     var time = r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
 
-    html += '<tr>';
-    html += '<td style="font-weight:600">' + esc(r.worker.name) + '</td>';
+    html += '<tr' + (r.fraudFlags && r.fraudFlags.length ? ' style="background:rgba(239,68,68,.04)"' : '') + '>';
+    html += '<td style="font-weight:600">' + esc(r.worker.name);
+    if (r.fraudFlags && r.fraudFlags.length) {
+      for (var f = 0; f < r.fraudFlags.length; f++) {
+        var flag = r.fraudFlags[f];
+        var flagLabel = flag.startsWith('DUPLICATE_PHOTO') ? '⚠ Duplicate Photo' : flag.startsWith('OUT_OF_SHIFT') ? '⚠ Off-hours' : '⚠ ' + flag.split(':')[0];
+        html += ' <span class="att-fraud" title="' + esc(flag) + '">' + flagLabel + '</span>';
+      }
+    }
+    html += '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + esc(r.worker.employeeId || '—') + '</td>';
     if (r.photoUrl) {
       html += '<td><img class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src, \'' + esc(r.worker.name).replace(/'/g, "\\'") + '\', \'' + esc(r.worker.employeeId || '').replace(/'/g, "\\'") + '\')"></td>';
