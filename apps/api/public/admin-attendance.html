@@ -159,6 +159,9 @@
     <div class="att-kpi kpi-half"><div class="att-kpi-val" id="kpiHalf">–</div><div class="att-kpi-lbl">Half Day</div></div>
     <div class="att-kpi kpi-unmarked"><div class="att-kpi-val" id="kpiUnmarked">–</div><div class="att-kpi-lbl">Unmarked</div></div>
   </div>
+  <div id="supAttRow" style="display:none;margin-top:.35rem;padding:.4rem .7rem;background:rgba(139,92,246,.06);border-radius:var(--radius);border:1px solid rgba(139,92,246,.12);font-size:.78rem;color:#7c3aed">
+    <b>Supervisors:</b> <span id="supAttInfo"></span>
+  </div>
 
   <!-- Tabs: Daily View / Report / Settings -->
   <div class="att-tabs">
@@ -238,7 +241,7 @@
 
       <div class="att-scroll" id="reportScroll">
         <table class="report-tbl">
-          <thead><tr><th>Worker</th><th>ID</th><th style="font-size:.65rem">Total<br>Days</th><th style="font-size:.65rem">Working<br>Days</th><th style="font-size:.65rem;color:#dc2626">Sun +<br>Holidays</th><th style="color:#10b981">Present</th><th style="color:#ef4444">Absent</th><th style="color:#f59e0b">Leave</th><th style="color:#3b82f6">Half</th><th>Unmarked</th><th style="font-size:.65rem;color:var(--primary)">Payable<br>Days</th><th>Att %</th></tr></thead>
+          <thead><tr><th>Worker</th><th>ID</th><th style="font-size:.65rem">Type</th><th style="font-size:.65rem">Total<br>Days</th><th style="font-size:.65rem">Working<br>Days</th><th style="font-size:.65rem;color:#dc2626">Sun +<br>Holidays</th><th style="color:#10b981">Present</th><th style="color:#ef4444">Absent</th><th style="color:#f59e0b">Leave</th><th style="color:#3b82f6">Half</th><th>Unmarked</th><th style="font-size:.65rem;color:var(--primary)">Payable<br>Days</th><th>Att %</th></tr></thead>
           <tbody id="reportBody"></tbody>
         </table>
       </div>
@@ -336,6 +339,14 @@ async function loadTodayStats() {
     $('kpiLeave').textContent = s.leave || 0;
     $('kpiHalf').textContent = s.halfDay || 0;
     $('kpiUnmarked').textContent = s.unmarked || 0;
+    // Supervisor attendance row
+    if (s.supervisors && s.supervisors.totalSupervisors > 0) {
+      var sv = s.supervisors;
+      $('supAttInfo').innerHTML = '<b>' + sv.present + '</b> Present · <b>' + sv.absent + '</b> Absent · <b>' + sv.leave + '</b> Leave · <b>' + sv.unmarked + '</b> Unmarked <span style="color:#9ca3af;font-size:.7rem">(of ' + sv.totalSupervisors + ')</span>';
+      $('supAttRow').style.display = '';
+    } else {
+      $('supAttRow').style.display = 'none';
+    }
   } catch(e) { console.error('KPI load error:', e); }
 }
 
@@ -482,6 +493,7 @@ async function loadDaily() {
 
     html += '<tr' + (r.fraudFlags && r.fraudFlags.length ? ' style="background:rgba(239,68,68,.04)"' : '') + '>';
     html += '<td style="font-weight:600">' + esc(r.worker.name);
+    if (r.worker.type === 'SUPERVISOR') html += ' <span style="display:inline-block;font-size:.55rem;background:#8b5cf6;color:#fff;padding:1px 5px;border-radius:3px;vertical-align:middle;margin-left:3px">S</span>';
     if (r.fraudFlags && r.fraudFlags.length) {
       for (var f = 0; f < r.fraudFlags.length; f++) {
         var flag = r.fraudFlags[f];
@@ -528,7 +540,7 @@ async function loadReport() {
     return;
   }
 
-  $('reportBody').innerHTML = '<tr><td colspan="12" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
+  $('reportBody').innerHTML = '<tr><td colspan="13" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
   $('reportEmpty').style.display = 'none';
   $('reportSummary').style.display = 'none';
 
@@ -604,6 +616,9 @@ async function loadReport() {
     html += '<tr>';
     html += '<td style="font-weight:600">' + esc(w.worker.name) + '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + esc(w.worker.employeeId || '—') + '</td>';
+    var typeBg = w.worker.type === 'SUPERVISOR' ? '#8b5cf6' : '#0d9488';
+    var typeLbl = w.worker.type === 'SUPERVISOR' ? 'Supervisor' : 'Worker';
+    html += '<td><span style="font-size:.62rem;background:' + typeBg + ';color:#fff;padding:1px 6px;border-radius:3px">' + typeLbl + '</span></td>';
     html += '<td style="font-weight:600">' + (w.calendarDays || 0) + '</td>';
     html += '<td style="font-weight:600">' + (w.workingDays || 0) + '</td>';
     html += '<td style="color:#dc2626;font-weight:600">' + paidOffs + '</td>';

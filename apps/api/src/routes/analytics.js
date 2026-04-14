@@ -296,7 +296,7 @@ async function analyticsRoutes(fastify, opts) {
     }));
   });
 
-  // Supervisor activity
+  // Supervisor activity + attendance stats
   fastify.get('/analytics/supervisors', async (request) => {
     const orgId = request.user.orgId;
     const { from, to } = request.query;
@@ -309,6 +309,7 @@ async function analyticsRoutes(fastify, opts) {
       where: { orgId, role: 'SUPERVISOR', isActive: true },
       select: {
         id: true, name: true, email: true,
+        linkedWorkerProfile: { select: { id: true } },
         cleaningRecords: {
           where: Object.keys(dateFilter).length ? { cleanedAt: dateFilter } : undefined,
           select: { id: true }
@@ -317,12 +318,58 @@ async function analyticsRoutes(fastify, opts) {
       orderBy: { name: 'asc' }
     });
 
-    return supervisors.map(s => ({
-      id: s.id,
-      name: s.name,
-      email: s.email,
-      recordCount: s.cleaningRecords.length
-    })).sort((a, b) => b.recordCount - a.recordCount);
+    // Gather attendance for linked workers
+    const attDateFilter = {};
+    if (from) attDateFilter.gte = new Date(from + 'T00:00:00Z');
+    if (to) attDateFilter.lte = new Date(to + 'T00:00:00Z');
+
+    const linkedWorkerIds = supervisors
+      .filter(s => s.linkedWorkerProfile)
+      .map(s => s.linkedWorkerProfile.id);
+
+    let attByWorker = {};
+    if (linkedWorkerIds.length > 0) {
+      const attRecords = await prisma.attendance.findMany({
+        where: {
+          orgId,
+          workerId: { in: linkedWorkerIds },
+          ...(Object.keys(attDateFilter).length ? { date: attDateFilter } : {})
+        },
+        select: { workerId: true, status: true, date: true }
+      });
+      // Deduplicate per worker per day
+      const dayBest = {};
+      const PRIO = { PRESENT: 4, HALF_DAY: 3, LEAVE: 2, ABSENT: 1 };
+      for (const r of attRecords) {
+        const dk = r.date.toISOString().split('T')[0];
+        const key = r.workerId + '|' + dk;
+        const cur = dayBest[key];
+        if (!cur || (PRIO[r.status] || 0) > (PRIO[cur.status] || 0)) {
+          dayBest[key] = r;
+        }
+      }
+      for (const r of Object.values(dayBest)) {
+        if (!attByWorker[r.workerId]) attByWorker[r.workerId] = { present: 0, absent: 0, leave: 0, halfDay: 0, total: 0 };
+        const s = attByWorker[r.workerId];
+        s.total++;
+        if (r.status === 'PRESENT') s.present++;
+        else if (r.status === 'ABSENT') s.absent++;
+        else if (r.status === 'LEAVE') s.leave++;
+        else if (r.status === 'HALF_DAY') s.halfDay++;
+      }
+    }
+
+    return supervisors.map(s => {
+      const wid = s.linkedWorkerProfile?.id;
+      const att = wid ? (attByWorker[wid] || { present: 0, absent: 0, leave: 0, halfDay: 0, total: 0 }) : null;
+      return {
+        id: s.id,
+        name: s.name,
+        email: s.email,
+        recordCount: s.cleaningRecords.length,
+        attendance: att
+      };
+    }).sort((a, b) => b.recordCount - a.recordCount);
   });
 
   // Overdue cleaning detection

@@ -80,7 +80,7 @@ async function attendanceRoutes(fastify, opts) {
     const records = await prisma.attendance.findMany({
       where,
       include: {
-        worker: { select: { id: true, name: true, employeeId: true, isActive: true } },
+        worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true } },
         markedBy: { select: { id: true, name: true } }
       },
       orderBy: { worker: { name: 'asc' } }
@@ -310,7 +310,7 @@ async function attendanceRoutes(fastify, opts) {
       where: { id },
       data: updateData,
       include: {
-        worker: { select: { id: true, name: true, employeeId: true } },
+        worker: { select: { id: true, name: true, employeeId: true, type: true } },
         markedBy: { select: { id: true, name: true } }
       }
     });
@@ -465,7 +465,7 @@ async function attendanceRoutes(fastify, opts) {
 
     const records = await prisma.attendance.findMany({
       where,
-      include: { worker: { select: { id: true, name: true, employeeId: true } } },
+      include: { worker: { select: { id: true, name: true, employeeId: true, type: true } } },
       orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }]
     });
 
@@ -476,7 +476,7 @@ async function attendanceRoutes(fastify, opts) {
 
     const allWorkers = await prisma.worker.findMany({
       where: workerWhere,
-      select: { id: true, name: true, employeeId: true }
+      select: { id: true, name: true, employeeId: true, type: true }
     });
 
     // ── Initialize stats for all workers ──
@@ -628,7 +628,7 @@ async function attendanceRoutes(fastify, opts) {
       if (rosteredIds.size > 0) {
         where.workerId = { in: [...rosteredIds] };
       } else {
-        const csv = 'Worker Name,Employee ID,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %';
+        const csv = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %';
         return reply
           .header('content-type', 'text/csv; charset=utf-8')
           .header('content-disposition', `attachment; filename="attendance-${from}-to-${to}.csv"`)
@@ -638,7 +638,7 @@ async function attendanceRoutes(fastify, opts) {
 
     const records = await prisma.attendance.findMany({
       where,
-      include: { worker: { select: { id: true, name: true, employeeId: true } } },
+      include: { worker: { select: { id: true, name: true, employeeId: true, type: true } } },
       orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }],
       take: 10000
     });
@@ -696,10 +696,11 @@ async function attendanceRoutes(fastify, opts) {
       return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
 
-    const header = 'Worker Name,Employee ID,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %';
+    const header = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %';
     const lines = csvRows.map(r => [
       esc(r.worker.name),
       esc(r.worker.employeeId),
+      r.worker.type === 'SUPERVISOR' ? 'Supervisor' : 'Worker',
       csvCalendarDays,
       r.workingDays,
       r.paidOffs,
@@ -798,7 +799,7 @@ async function attendanceRoutes(fastify, opts) {
 
     const records = await prisma.attendance.findMany({
       where,
-      include: { worker: { select: { id: true, name: true, employeeId: true } } },
+      include: { worker: { select: { id: true, name: true, employeeId: true, type: true } } },
       orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }]
     });
 
@@ -820,7 +821,7 @@ async function attendanceRoutes(fastify, opts) {
 
     const allPdfWorkers = await prisma.worker.findMany({
       where: pdfWorkerWhere,
-      select: { id: true, name: true, employeeId: true }
+      select: { id: true, name: true, employeeId: true, type: true }
     });
 
     // Aggregate per worker from deduplicated day-level statuses
@@ -993,18 +994,19 @@ async function attendanceRoutes(fastify, opts) {
     // Worker summary table
     const cols = [
       { label: '#', width: 20 },
-      { label: 'Worker Name', width: pageW * 0.18 },
-      { label: 'Emp ID', width: pageW * 0.09 },
-      { label: 'Total\nDays', width: pageW * 0.06 },
-      { label: 'Work\nDays', width: pageW * 0.06 },
-      { label: 'Sun+\nHol', width: pageW * 0.06 },
-      { label: 'Present', width: pageW * 0.07 },
-      { label: 'Absent', width: pageW * 0.07 },
-      { label: 'Leave', width: pageW * 0.06 },
-      { label: 'Half', width: pageW * 0.06 },
-      { label: 'Unmkd', width: pageW * 0.06 },
+      { label: 'Name', width: pageW * 0.16 },
+      { label: 'Emp ID', width: pageW * 0.07 },
+      { label: 'Type', width: pageW * 0.06 },
+      { label: 'Total\nDays', width: pageW * 0.05 },
+      { label: 'Work\nDays', width: pageW * 0.05 },
+      { label: 'Sun+\nHol', width: pageW * 0.05 },
+      { label: 'Present', width: pageW * 0.06 },
+      { label: 'Absent', width: pageW * 0.06 },
+      { label: 'Leave', width: pageW * 0.05 },
+      { label: 'Half', width: pageW * 0.05 },
+      { label: 'Unmkd', width: pageW * 0.05 },
       { label: 'Payable\nDays', width: pageW * 0.07 },
-      { label: 'Att. %', width: pageW * 0.16 - 20 }
+      { label: 'Att. %', width: pageW * 0.17 - 20 }
     ];
 
     function drawTableHeader(startY) {
@@ -1029,8 +1031,10 @@ async function attendanceRoutes(fastify, opts) {
       doc.fontSize(7.5).font('Helvetica').fillColor('#334155');
       const paidOffs = (row.sundays || 0) + (row.paidHolidays || 0);
       const payable = row.payableDays != null ? (row.payableDays % 1 === 0 ? String(row.payableDays) : row.payableDays.toFixed(1)) : '—';
+      const workerType = row.worker.type === 'SUPERVISOR' ? 'Supv' : 'Worker';
       const vals = [
         String(idx + 1), row.worker.name, row.worker.employeeId || '—',
+        workerType,
         String(row.calendarDays || 0), String(row.workingDays), String(paidOffs),
         String(row.present), String(row.absent),
         String(row.leave), String(row.halfDay), String(row.unmarked),
@@ -1038,12 +1042,15 @@ async function attendanceRoutes(fastify, opts) {
       ];
       for (let i = 0; i < cols.length; i++) {
         const align = i === 0 ? 'center' : 'left';
-        if (i === 12) {
+        if (i === 13) {
           const pct = row.attendancePercent;
           doc.fillColor(pct >= 80 ? '#166534' : pct >= 50 ? '#92400e' : '#991b1b');
           doc.font('Helvetica-Bold');
-        } else if (i === 11) {
+        } else if (i === 12) {
           doc.fillColor('#0d9488');
+          doc.font('Helvetica-Bold');
+        } else if (i === 3) {
+          doc.fillColor(row.worker.type === 'SUPERVISOR' ? '#7c3aed' : '#0d9488');
           doc.font('Helvetica-Bold');
         } else {
           doc.font('Helvetica').fillColor('#334155');
@@ -1140,7 +1147,8 @@ async function attendanceRoutes(fastify, opts) {
           doc.rect(40, startY, gridW, rowH).fill('#ffffff');
           doc.moveTo(40, startY + rowH).lineTo(40 + gridW, startY + rowH).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
           doc.fontSize(fs).font('Helvetica').fillColor('#334155');
-          doc.text(row.worker.name, 42, startY + (rowH - fs) / 2, { width: nameW - 4, ellipsis: true });
+          const nameTxt = row.worker.name + (row.worker.type === 'SUPERVISOR' ? ' (S)' : '');
+          doc.text(nameTxt, 42, startY + (rowH - fs) / 2, { width: nameW - 4, ellipsis: true });
           doc.fontSize(fs - 0.5).fillColor('#94a3b8');
           doc.text(row.worker.employeeId || '\u2014', 40 + nameW + 2, startY + (rowH - fs) / 2, { width: idW - 4 });
           for (let i = 0; i < chunkDates.length; i++) {
@@ -1205,32 +1213,57 @@ async function attendanceRoutes(fastify, opts) {
       .send(buffer);
   });
 
-  // ── Supervisor self-attendance: find matching Worker record ──
+  // ── Supervisor self-attendance: find or create linked Worker record ──
   fastify.get('/attendance/my-worker', async (request) => {
     const orgId = request.user.orgId;
     const userId = request.user.id;
 
-    // Fetch full user details for matching
+    // Fetch full user details
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { name: true, email: true, phone: true }
+      select: { name: true, email: true, phone: true, employeeId: true, department: true, designation: true, gender: true, bloodGroup: true, dateOfBirth: true, dateOfJoin: true, address: true, aadharNo: true }
     });
     if (!user) return { worker: null };
 
-    // Try to find a Worker that matches the logged-in User (by phone, email, or name)
-    const conditions = [];
-    if (user.phone) conditions.push({ phone: user.phone });
-    if (user.email) conditions.push({ email: user.email });
-    if (user.name) conditions.push({ name: user.name });
-
-    if (!conditions.length) return { worker: null };
-
-    const worker = await prisma.worker.findFirst({
-      where: { orgId, isActive: true, OR: conditions },
+    // First try: find Worker linked to this User
+    let worker = await prisma.worker.findFirst({
+      where: { linkedUserId: userId, orgId, isActive: true },
       select: { id: true, name: true, employeeId: true }
     });
 
-    if (!worker) return { worker: null };
+    // Fallback: match by phone/email/name (for backward compat)
+    if (!worker) {
+      const conditions = [];
+      if (user.phone) conditions.push({ phone: user.phone });
+      if (user.email) conditions.push({ email: user.email });
+      if (user.name) conditions.push({ name: user.name });
+      if (conditions.length) {
+        worker = await prisma.worker.findFirst({
+          where: { orgId, isActive: true, OR: conditions },
+          select: { id: true, name: true, employeeId: true }
+        });
+        // Link it if found but not yet linked
+        if (worker) {
+          await prisma.worker.update({ where: { id: worker.id }, data: { linkedUserId: userId, type: 'SUPERVISOR' } }).catch(() => {});
+        }
+      }
+    }
+
+    // Auto-create linked Worker if no match found
+    if (!worker) {
+      worker = await prisma.worker.create({
+        data: {
+          orgId, linkedUserId: userId, type: 'SUPERVISOR',
+          name: user.name, phone: user.phone, email: user.email,
+          employeeId: user.employeeId, department: user.department,
+          designation: user.designation || 'Supervisor',
+          gender: user.gender, bloodGroup: user.bloodGroup,
+          dateOfBirth: user.dateOfBirth, dateOfJoin: user.dateOfJoin,
+          address: user.address, aadharNo: user.aadharNo
+        },
+        select: { id: true, name: true, employeeId: true }
+      });
+    }
 
     // Check if already marked today
     const today = new Date();
@@ -1253,10 +1286,11 @@ async function attendanceRoutes(fastify, opts) {
 
     const records = await prisma.attendance.findMany({
       where: { orgId, date: today },
-      select: { workerId: true, status: true }
+      select: { workerId: true, status: true, worker: { select: { type: true } } }
     });
 
-    const totalWorkers = await prisma.worker.count({ where: { orgId, isActive: true } });
+    const totalWorkers = await prisma.worker.count({ where: { orgId, isActive: true, type: 'WORKER' } });
+    const totalSupervisors = await prisma.worker.count({ where: { orgId, isActive: true, type: 'SUPERVISOR' } });
 
     // Deduplicate across shifts: per worker, keep most-favorable status
     const PRIO = { PRESENT: 4, HALF_DAY: 3, LEAVE: 2, ABSENT: 1 };
@@ -1269,17 +1303,31 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     const stats = { present: 0, absent: 0, leave: 0, halfDay: 0, marked: 0 };
-    for (const status of Object.values(workerBest)) {
-      if (status === 'PRESENT') stats.present++;
-      else if (status === 'ABSENT') stats.absent++;
-      else if (status === 'LEAVE') stats.leave++;
-      else if (status === 'HALF_DAY') stats.halfDay++;
-      stats.marked++;
+    const supStats = { present: 0, absent: 0, leave: 0, halfDay: 0, marked: 0 };
+    for (const [wid, status] of Object.entries(workerBest)) {
+      const rec = records.find(r => r.workerId === wid);
+      const isSup = rec && rec.worker && rec.worker.type === 'SUPERVISOR';
+      const target = isSup ? supStats : stats;
+      if (status === 'PRESENT') target.present++;
+      else if (status === 'ABSENT') target.absent++;
+      else if (status === 'LEAVE') target.leave++;
+      else if (status === 'HALF_DAY') target.halfDay++;
+      target.marked++;
+      // Also count in overall stats
+      if (isSup) {
+        if (status === 'PRESENT') stats.present++;
+        else if (status === 'ABSENT') stats.absent++;
+        else if (status === 'LEAVE') stats.leave++;
+        else if (status === 'HALF_DAY') stats.halfDay++;
+        stats.marked++;
+      }
     }
-    stats.unmarked = Math.max(0, totalWorkers - stats.marked);
-    stats.totalWorkers = totalWorkers;
+    stats.unmarked = Math.max(0, (totalWorkers + totalSupervisors) - stats.marked);
+    stats.totalWorkers = totalWorkers + totalSupervisors;
+    supStats.unmarked = Math.max(0, totalSupervisors - supStats.marked);
+    supStats.totalSupervisors = totalSupervisors;
 
-    return stats;
+    return { ...stats, supervisors: supStats };
   });
 
   // ── Floors with rostered workers (for attendance dropdowns) ──

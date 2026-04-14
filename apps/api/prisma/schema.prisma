@@ -99,6 +99,7 @@ model User {
   notifications    Notification[]
   attendanceMarked Attendance[]     @relation("AttendanceMarkedBy")
   dutyRosters      DutyRoster[]     @relation("DutyRosterSupervisor")
+  linkedWorkerProfile Worker?       @relation("LinkedWorkerProfile")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -114,20 +115,23 @@ model Worker {
   orgId String
   org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
-  employeeId  String? // Unique worker ID within org (e.g., EMP-001)
-  name        String
-  phone       String?
-  email       String?
-  address     String?
-  department  String? // e.g., "Housekeeping", "Maintenance"
-  designation String? // e.g., "Room Attendant", "Floor Supervisor"
-  dateOfBirth DateTime?
-  dateOfJoin  DateTime?
-  gender      String? // "Male", "Female", "Other"
-  bloodGroup  String?
-  aadharNo    String? // ID proof
-  notes       String?
-  isActive    Boolean   @default(true)
+  employeeId   String? // Unique worker ID within org (e.g., EMP-001)
+  name         String
+  phone        String?
+  email        String?
+  address      String?
+  department   String? // e.g., "Housekeeping", "Maintenance"
+  designation  String? // e.g., "Room Attendant", "Floor Supervisor"
+  dateOfBirth  DateTime?
+  dateOfJoin   DateTime?
+  gender       String? // "Male", "Female", "Other"
+  bloodGroup   String?
+  aadharNo     String? // ID proof
+  notes        String?
+  isActive     Boolean   @default(true)
+  type         String    @default("WORKER") // "WORKER" or "SUPERVISOR"
+  linkedUserId String?   @unique // FK → User (for supervisor-linked Worker records)
+  linkedUser   User?     @relation("LinkedWorkerProfile", fields: [linkedUserId], references: [id])
 
   cleaningRecords CleaningRecord[]
   ticketsResolved Ticket[]           @relation("TicketResolvedWorkers")
@@ -140,6 +144,7 @@ model Worker {
 
   @@unique([orgId, employeeId])
   @@index([orgId, isActive])
+  @@index([linkedUserId])
 }
 
 model Location {

@@ -894,6 +894,12 @@ function renderSupervisors(sups) {
     var pct = Math.max(Math.round(s.records / max * 100), 5);
     var meta = '';
     if (s.flagged > 0) meta += '<span style="color:var(--danger)">' + s.flagged + ' flagged (' + s.flaggedRate + '%)</span>';
+    // Attendance badge
+    if (s.attendance) {
+      var a = s.attendance;
+      var attColor = a.present > 0 ? '#10b981' : a.total === 0 ? '#9ca3af' : '#ef4444';
+      meta += ' <span style="color:' + attColor + ';font-size:.7rem">' + a.present + 'P/' + a.absent + 'A/' + a.leave + 'L</span>';
+    }
     html += '<div class="an-perf-row"><div class="an-perf-name" title="' + esc(s.name) + '">' + esc(s.name) + '</div>' +
       '<div class="an-perf-bar"><div class="an-perf-fill supervisor" style="width:' + pct + '%"><span class="an-perf-lbl">' + s.records + '</span></div></div>' +
       '<div class="an-perf-meta">' + meta + '</div></div>';

@@ -141,6 +141,28 @@ async function supervisorRoutes(fastify, opts) {
       }
     });
 
+    // Auto-create linked Worker record for supervisor attendance tracking
+    await prisma.worker.create({
+      data: {
+        orgId,
+        linkedUserId: supervisor.id,
+        type: 'SUPERVISOR',
+        name: data.name,
+        phone: data.phone || null,
+        email: normalizedEmail,
+        employeeId: data.employeeId || null,
+        department: data.department || null,
+        designation: data.designation || 'Supervisor',
+        gender: data.gender || null,
+        bloodGroup: data.bloodGroup || null,
+        dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
+        dateOfJoin: data.dateOfJoin ? new Date(data.dateOfJoin) : null,
+        address: data.address || null,
+        aadharNo: data.aadharNo || null,
+        notes: data.notes || null
+      }
+    });
+
     return supervisor;
   });
 
@@ -213,6 +235,47 @@ async function supervisorRoutes(fastify, opts) {
       });
     }
 
+    // Sync linked Worker record with supervisor profile changes
+    const syncFields = {};
+    if (data.name !== undefined) syncFields.name = data.name;
+    if (data.phone !== undefined) syncFields.phone = data.phone;
+    if (data.employeeId !== undefined) syncFields.employeeId = data.employeeId;
+    if (data.department !== undefined) syncFields.department = data.department;
+    if (data.designation !== undefined) syncFields.designation = data.designation;
+    if (data.gender !== undefined) syncFields.gender = data.gender;
+    if (data.bloodGroup !== undefined) syncFields.bloodGroup = data.bloodGroup;
+    if (data.dateOfBirth !== undefined) syncFields.dateOfBirth = data.dateOfBirth;
+    if (data.dateOfJoin !== undefined) syncFields.dateOfJoin = data.dateOfJoin;
+    if (data.address !== undefined) syncFields.address = data.address;
+    if (data.aadharNo !== undefined) syncFields.aadharNo = data.aadharNo;
+    if (data.notes !== undefined) syncFields.notes = data.notes;
+    if (data.isActive !== undefined) syncFields.isActive = data.isActive;
+    if (Object.keys(syncFields).length > 0) {
+      const linkedWorker = await prisma.worker.findFirst({ where: { linkedUserId: id } });
+      if (linkedWorker) {
+        await prisma.worker.update({ where: { id: linkedWorker.id }, data: syncFields });
+      } else {
+        // Create linked Worker if it doesn't exist yet (backward compat)
+        await prisma.worker.create({
+          data: {
+            orgId, linkedUserId: id, type: 'SUPERVISOR',
+            name: updated.name, phone: updated.phone, email: user.email,
+            employeeId: data.employeeId !== undefined ? data.employeeId : user.employeeId,
+            department: data.department !== undefined ? data.department : user.department,
+            designation: data.designation !== undefined ? data.designation : (user.designation || 'Supervisor'),
+            gender: data.gender !== undefined ? data.gender : user.gender,
+            bloodGroup: data.bloodGroup !== undefined ? data.bloodGroup : user.bloodGroup,
+            dateOfBirth: data.dateOfBirth !== undefined ? data.dateOfBirth : user.dateOfBirth,
+            dateOfJoin: data.dateOfJoin !== undefined ? data.dateOfJoin : user.dateOfJoin,
+            address: data.address !== undefined ? data.address : user.address,
+            aadharNo: data.aadharNo !== undefined ? data.aadharNo : user.aadharNo,
+            notes: data.notes !== undefined ? data.notes : user.notes,
+            isActive: data.isActive !== undefined ? data.isActive : user.isActive
+          }
+        });
+      }
+    }
+
     return updated;
   });
 
@@ -257,6 +320,9 @@ async function supervisorRoutes(fastify, opts) {
     if (!user) return reply.code(404).send({ error: 'Supervisor not found' });
 
     await prisma.user.update({ where: { id }, data: { isActive: false } });
+
+    // Sync deactivation to linked Worker
+    await prisma.worker.updateMany({ where: { linkedUserId: id }, data: { isActive: false } });
 
     await prisma.auditLog.create({
       data: {
