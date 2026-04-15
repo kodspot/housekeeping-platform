@@ -172,6 +172,30 @@ async function locationRoutes(fastify, opts) {
     return svg;
   });
 
+  // Bulk QR SVG generation — returns all SVGs in one response to avoid rate limit issues
+  const qrSvgOpts = { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 512, color: { dark: '#1e293b', light: '#ffffff' } };
+  fastify.post('/locations/qr-svgs', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request) => {
+    const schema = z.object({
+      ids: z.array(z.string().uuid()).min(1).max(500),
+      type: z.enum(['scan', 'attendance'])
+    });
+    const { ids, type } = schema.parse(request.body);
+
+    const locations = await prisma.location.findMany({
+      where: { id: { in: ids }, orgId: request.user.orgId },
+      select: { id: true, qrCode: true }
+    });
+
+    const prefix = type === 'attendance' ? '/a/' : '/s/';
+    const svgs = {};
+    for (const loc of locations) {
+      svgs[loc.id] = await QRCode.toString(`${APP_URL}${prefix}${loc.qrCode}`, qrSvgOpts);
+    }
+    return { svgs };
+  });
+
   // Create location (Admin only)
   fastify.post('/locations', {
     preHandler: [requireRole('ADMIN')]
