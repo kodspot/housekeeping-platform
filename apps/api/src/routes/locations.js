@@ -8,7 +8,8 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { uploadToR2, deleteFromR2 } = require('../lib/r2');
 const { APP_URL } = require('../config/env');
 
-const LOCATION_TYPES = ['BUILDING', 'FLOOR', 'ROOM', 'CORRIDOR', 'WASHROOM', 'ICU', 'LOBBY', 'KITCHEN', 'WARD', 'MEETING_ROOM', 'OTHER'];
+const LOCATION_TYPES = ['BUILDING', 'FLOOR', 'ROOM', 'CORRIDOR', 'WASHROOM', 'ICU', 'LOBBY', 'KITCHEN', 'WARD', 'MEETING_ROOM', 'NURSE_STATION', 'OFFICE', 'OTHER'];
+const CONTAINER_TYPES = ['BUILDING', 'FLOOR'];
 
 // Generate 8-char alphanumeric QR code (A-Z, 0-9 only — no _ or - to avoid URL/regex issues)
 const QR_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -189,6 +190,9 @@ async function locationRoutes(fastify, opts) {
     if (data.parentId) {
       const parent = await prisma.location.findFirst({ where: { id: data.parentId, orgId } });
       if (!parent) return reply.code(400).send({ error: 'Parent location not found' });
+      if (!CONTAINER_TYPES.includes(parent.type)) {
+        return reply.code(400).send({ error: 'Locations can only be placed inside a Building or Floor' });
+      }
     }
 
     const qrCode = await generateUniqueQrCode();
@@ -248,6 +252,9 @@ async function locationRoutes(fastify, opts) {
       if (data.parentId === id) return reply.code(400).send({ error: 'Location cannot be its own parent' });
       const parent = await prisma.location.findFirst({ where: { id: data.parentId, orgId } });
       if (!parent) return reply.code(400).send({ error: 'Parent location not found' });
+      if (!CONTAINER_TYPES.includes(parent.type)) {
+        return reply.code(400).send({ error: 'Locations can only be placed inside a Building or Floor' });
+      }
       // Prevent circular references — walk up from proposed parent to root
       let cursor = parent;
       const visited = new Set([id]);

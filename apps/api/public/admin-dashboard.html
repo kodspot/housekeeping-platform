@@ -40,6 +40,9 @@
 .status-summary{display:flex;gap:1.5rem;flex-wrap:wrap;margin-bottom:.75rem;font-size:.78rem;color:var(--text-muted)}
 .status-summary b{color:var(--text);font-weight:600}
 .room-status-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:.45rem}
+.rs-group-header{grid-column:1/-1;font-size:.72rem;font-weight:700;color:var(--text-muted);padding:.6rem 0 .15rem;border-bottom:1px solid var(--border);margin-top:.3rem;display:flex;align-items:center;gap:.4rem}
+.rs-group-header:first-child{margin-top:0}
+.rs-group-count{font-size:.6rem;font-weight:600;background:var(--border);color:var(--text-muted);padding:0 .35rem;border-radius:8px}
 .rs-card{padding:.5rem .65rem;border-radius:var(--radius);border:1px solid var(--border);font-size:.78rem;position:relative;cursor:pointer;transition:transform .1s,box-shadow .15s}
 .rs-card:hover{transform:translateY(-1px);box-shadow:var(--shadow)}
 .rs-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:.1rem;padding-right:14px}
@@ -673,13 +676,31 @@ async function loadRoomStatus() {
     (c.UPCOMING > 0 ? '<span><b style="color:#3b82f6">' + c.UPCOMING + '</b> Upcoming</span>' : '') +
     '<span><b style="color:#94a3b8">' + c.NO_SCHEDULE + '</b> No schedule</span>';
   var cls = {CLEANED:'rs-cleaned', PARTIAL:'rs-partial', NOT_CLEANED:'rs-dirty', UPCOMING:'rs-upcoming', NO_SCHEDULE:'rs-nosched'};
-  $('roomGrid').innerHTML = data.map(function(r) {
-    var info = r.lastCleanedAt ? new Date(r.lastCleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '';
-    var parent = r.parentName ? r.parentName + ' — ' : '';
-    return '<div class="rs-card ' + cls[r.status] + '" onclick="openRoomDetail(\'' + r.id + '\')" title="' + esc(parent + r.name) + (info ? '\nLast: ' + info : '') + '\nClick for history">' +
-      '<div class="rs-dot"></div><div class="rs-name">' + esc(r.name) + '</div>' +
-      '<div class="rs-meta">' + esc(r.type.replace('_',' ')) + (info ? ' · ' + info : '') + '</div></div>';
-  }).join('');
+
+  // Group rooms by parent (floor)
+  var groups = {};
+  var groupOrder = [];
+  for (var i = 0; i < data.length; i++) {
+    var r = data[i];
+    var gk = r.parentName || '—';
+    if (!groups[gk]) { groups[gk] = []; groupOrder.push(gk); }
+    groups[gk].push(r);
+  }
+
+  var gridHtml = '';
+  for (var g = 0; g < groupOrder.length; g++) {
+    var gName = groupOrder[g];
+    var gRooms = groups[gName];
+    gridHtml += '<div class="rs-group-header">' + esc(gName) + '<span class="rs-group-count">' + gRooms.length + '</span></div>';
+    for (var j = 0; j < gRooms.length; j++) {
+      var r = gRooms[j];
+      var info = r.lastCleanedAt ? new Date(r.lastCleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '';
+      gridHtml += '<div class="rs-card ' + cls[r.status] + '" onclick="openRoomDetail(\'' + r.id + '\')" title="' + esc(gName + ' — ' + r.name) + (info ? '\nLast: ' + info : '') + '\nClick for history">' +
+        '<div class="rs-dot"></div><div class="rs-name">' + esc(r.name) + '</div>' +
+        '<div class="rs-meta">' + esc(r.type.replace('_',' ')) + (info ? ' · ' + info : '') + '</div></div>';
+    }
+  }
+  $('roomGrid').innerHTML = gridHtml;
 }
 
 // ── Room Drill-Down Modal ──

@@ -207,7 +207,8 @@
             <option value="BUILDING">Building</option><option value="FLOOR">Floor</option><option value="ROOM">Room</option>
             <option value="CORRIDOR">Corridor</option><option value="WASHROOM">Washroom</option><option value="ICU">ICU</option>
             <option value="LOBBY">Lobby</option><option value="KITCHEN">Kitchen</option><option value="WARD">Ward</option>
-            <option value="MEETING_ROOM">Meeting Room</option><option value="OTHER">Other</option>
+            <option value="MEETING_ROOM">Meeting Room</option><option value="NURSE_STATION">Nurse Station</option>
+            <option value="OFFICE">Office</option><option value="OTHER">Other</option>
           </select>
         </div>
       </div>
@@ -291,7 +292,8 @@ var ROOM_ICONS = {
   WASHROOM:{t:'WR',bg:'#eff6ff',c:'#2563eb'},ICU:{t:'IC',bg:'#fef2f2',c:'#dc2626'},
   LOBBY:{t:'LB',bg:'#faf5ff',c:'#9333ea'},KITCHEN:{t:'KT',bg:'#fefce8',c:'#ca8a04'},
   WARD:{t:'WD',bg:'#f0fdf4',c:'#16a34a'},MEETING_ROOM:{t:'MR',bg:'#f8fafc',c:'#475569'},
-  OTHER:{t:'?',bg:'#f1f5f9',c:'#64748b'}
+  NURSE_STATION:{t:'NS',bg:'#fdf2f8',c:'#db2777'},OFFICE:{t:'OF',bg:'#f5f3ff',c:'#7c3aed'},
+  OTHER:{t:'OT',bg:'#f1f5f9',c:'#64748b'}
 };
 var SHIFT_COLORS = {MORNING:'morning',AFTERNOON:'afternoon',NIGHT:'night',GENERAL:'general'};
 
@@ -372,13 +374,31 @@ function flattenTree(nodes, prefix) {
 function isContainer(type) { return CONTAINER_TYPES.indexOf(type) !== -1; }
 
 function countChildren(node) {
-  var rooms = 0, cleans = 0, tickets = 0;
+  var rooms = 0, cleans = 0, tickets = 0, byType = {};
   function walk(n) {
-    if (!isContainer(n.type)) { rooms++; cleans += n._count.cleaningRecords; tickets += n._count.tickets; }
+    if (!isContainer(n.type)) { rooms++; byType[n.type] = (byType[n.type] || 0) + 1; cleans += n._count.cleaningRecords; tickets += n._count.tickets; }
     if (n.children) for (var i = 0; i < n.children.length; i++) walk(n.children[i]);
   }
   if (node.children) for (var i = 0; i < node.children.length; i++) walk(node.children[i]);
-  return { rooms: rooms, cleans: cleans, tickets: tickets };
+  return { rooms: rooms, cleans: cleans, tickets: tickets, byType: byType };
+}
+
+function formatChildCount(stats) {
+  var bt = stats.byType;
+  var keys = Object.keys(bt);
+  if (keys.length === 0) return '0 locations';
+  if (keys.length === 1 && keys[0] === 'ROOM') return stats.rooms + ' room' + (stats.rooms !== 1 ? 's' : '');
+  var parts = [];
+  var labels = {ROOM:'room',CORRIDOR:'corridor',WASHROOM:'washroom',ICU:'ICU',LOBBY:'lobby',KITCHEN:'kitchen',WARD:'ward',MEETING_ROOM:'meeting room',NURSE_STATION:'nurse station',OFFICE:'office',OTHER:'other'};
+  var order = ['ROOM','CORRIDOR','WASHROOM','ICU','WARD','NURSE_STATION','LOBBY','KITCHEN','MEETING_ROOM','OFFICE','OTHER'];
+  for (var i = 0; i < order.length; i++) {
+    if (bt[order[i]]) {
+      var n = bt[order[i]];
+      var l = labels[order[i]] || order[i].toLowerCase();
+      parts.push(n + ' ' + l + (n > 1 && l !== 'ICU' ? 's' : ''));
+    }
+  }
+  return parts.join(' · ');
 }
 
 // SVG icons for action buttons
@@ -411,7 +431,7 @@ function renderNodes(nodes, depth) {
             '<div class="loc-group-icon ' + cls + '">' + icon + '</div>' +
             '<div class="loc-group-title">' +
               '<span class="loc-group-name">' + esc(n.name) + ' ' + inactiveB + '</span>' +
-              '<span class="loc-group-sub">' + n.type.charAt(0) + n.type.slice(1).toLowerCase() + ' · ' + stats.rooms + ' room' + (stats.rooms !== 1 ? 's' : '') + '</span>' +
+              '<span class="loc-group-sub">' + n.type.charAt(0) + n.type.slice(1).toLowerCase() + ' · ' + formatChildCount(stats) + '</span>' +
             '</div>' +
           '</div>' +
           '<div class="loc-group-right">' +
@@ -573,7 +593,7 @@ function onSearch() {
 
 function populateParentSelect() {
   var sel = $('locParent');
-  sel.innerHTML = '<option value="">— None (Top Level) —</option>' + allLocations.map(function(l) { return '<option value="' + l.id + '">' + esc(l.name) + ' (' + l.type + ')</option>'; }).join('');
+  sel.innerHTML = '<option value="">— None (Top Level) —</option>' + allLocations.filter(function(l) { return l.type === 'BUILDING' || l.type === 'FLOOR'; }).map(function(l) { return '<option value="' + l.id + '">' + esc(l.name) + ' (' + l.type + ')</option>'; }).join('');
 }
 
 function openAdd() {

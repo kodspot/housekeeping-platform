@@ -387,6 +387,8 @@ enum LocationType {
   KITCHEN
   WARD
   MEETING_ROOM
+  NURSE_STATION
+  OFFICE
   OTHER
 }
 

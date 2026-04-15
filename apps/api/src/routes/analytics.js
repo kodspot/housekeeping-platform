@@ -34,7 +34,7 @@ async function analyticsRoutes(fastify, opts) {
       shiftConfigRows
     ] = await Promise.all([
       prisma.location.count({ where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } }),
-      prisma.worker.count({ where: { orgId, isActive: true } }),
+      prisma.worker.count({ where: { orgId, isActive: true, type: 'WORKER' } }),
       prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }),
       prisma.cleaningRecord.count({ where: { orgId, cleanedAt: { gte: todayStart } } }),
       prisma.cleaningRecord.count({ where: { orgId, cleanedAt: { gte: yesterdayStart, lt: todayStart } } }),
