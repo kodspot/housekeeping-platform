@@ -685,13 +685,23 @@ async function downloadSectionPDF(secKey) {
     var margin = 8;
     var gap = 4;
 
-    /* Card layout — A6 aspect ratio 1240:1748 = 1:1.41 */
+    /* Fixed grid: A4 = 2×2 (4/page), A3 = 2×3 (6/page) */
     var cols = 2;
-    var cardW = (pageW - 2 * margin - (cols - 1) * gap) / cols;
-    var cardH = cardW * (1748 / 1240);
-    var rows = Math.floor((pageH - 2 * margin + gap) / (cardH + gap));
-    if (rows < 1) rows = 1;
+    var rows = format === 'a3' ? 3 : 2;
     var perPage = cols * rows;
+
+    /* Cell size available per card */
+    var cellW = (pageW - 2 * margin - (cols - 1) * gap) / cols;
+    var cellH = (pageH - 2 * margin - (rows - 1) * gap) / rows;
+
+    /* Fit card within cell preserving A6 aspect ratio (1240:1748) */
+    var cardAR = 1240 / 1748;
+    var cardW, cardH;
+    if (cellW / cellH > cardAR) {
+      cardH = cellH; cardW = cardH * cardAR;
+    } else {
+      cardW = cellW; cardH = cardW / cardAR;
+    }
 
     var pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: format });
 
@@ -700,8 +710,8 @@ async function downloadSectionPDF(secKey) {
       var idx = i % perPage;
       var col = idx % cols;
       var row = Math.floor(idx / cols);
-      var x = margin + col * (cardW + gap);
-      var y = margin + row * (cardH + gap);
+      var x = margin + col * (cellW + gap) + (cellW - cardW) / 2;
+      var y = margin + row * (cellH + gap) + (cellH - cardH) / 2;
 
       var dataUrl = await blobToDataUrl(sec.blobs[ids[i]]);
       pdf.addImage(dataUrl, 'PNG', x, y, cardW, cardH);
