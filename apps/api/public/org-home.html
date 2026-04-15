@@ -46,12 +46,31 @@
   var slug = location.pathname.split('/').filter(Boolean)[0];
   if (!slug) { location.href = '/'; return; }
 
+  // Auto-redirect if already logged in for this org
+  try {
+    var savedSlug = localStorage.getItem('orgSlug');
+    var savedMod  = localStorage.getItem('activeModule');
+    if (savedSlug === slug && savedMod) {
+      var tk  = localStorage.getItem('token');
+      var stk = localStorage.getItem('sup_token');
+      if (tk) { location.href = '/' + slug + '/' + savedMod + '/admin-dashboard'; return; }
+      if (stk) { location.href = '/' + slug + '/' + savedMod + '/supervisor-scan'; return; }
+    }
+  } catch(e) {}
+
   fetch('/api/org/' + encodeURIComponent(slug)).then(function(r) {
     if (!r.ok) { document.getElementById('root').innerHTML = '<div class="org-loading"><p style="color:var(--danger)">Organization not found</p><a href="/" style="color:var(--primary);font-size:.85rem">Back to Home</a></div>'; return null; }
     return r.json();
   }).then(function(org) {
     if (!org) return;
     var modules = org.enabledModules || ['hk'];
+
+    // Single module — skip picker, go directly to module home
+    if (modules.length === 1) {
+      location.href = '/' + slug + '/' + modules[0] + '/';
+      return;
+    }
+
     document.title = org.name + ' — Kodspot';
 
     var html = '<div class="org-name">' + esc(org.name) + '</div>' +

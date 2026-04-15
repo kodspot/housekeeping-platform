@@ -200,6 +200,7 @@
 <script src="/js/qr-card.js?v=19"></script>
 <script src="/js/app.js?v=17"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 /* ── Hash-based session restore (from admin-locations PWA) ── */
 try {
@@ -430,7 +431,7 @@ async function generateAllSections() {
       features: ['Raise a cleaning request', 'Report a concern', 'Get quick assistance'],
       qrLabel: 'Scan to Request Cleaning Service',
       qrSublabel: 'Available 24\u00D77 for your comfort',
-      qrEndpoint: function(loc) { return '/locations/' + loc.id + '/qr-image'; }
+      qrUrl: function(loc) { return location.origin + '/s/' + loc.qrCode; }
     }, done, total);
   }
 
@@ -442,7 +443,7 @@ async function generateAllSections() {
       features: ['Report hygiene issues', 'Request floor cleaning', 'Quick nurse assistance'],
       qrLabel: 'Scan to Report Hygiene Issue',
       qrSublabel: 'Nursing staff \u2014 report any concern',
-      qrEndpoint: function(loc) { return '/locations/' + loc.id + '/qr-image'; }
+      qrUrl: function(loc) { return location.origin + '/s/' + loc.qrCode; }
     }, done, total);
   }
 
@@ -454,7 +455,7 @@ async function generateAllSections() {
       features: ['Mark daily attendance', 'Photo verification', 'Shift tracking'],
       qrLabel: 'Scan for Daily Attendance',
       qrSublabel: 'Workers & supervisors \u2014 mark your presence',
-      qrEndpoint: function(loc) { return '/locations/' + loc.id + '/qr-image-attendance'; }
+      qrUrl: function(loc) { return location.origin + '/a/' + loc.qrCode; }
     }, done, total);
   }
 
@@ -473,14 +474,13 @@ async function generateAllSections() {
 /* ── Generate location-based cards for a section ── */
 async function genLocationCards(prefix, locs, cfg, done, total) {
   var secKey = prefix === 'att' ? 'attendance' : prefix;
-  var BATCH = 3;
+  var BATCH = 10;
   for (var b = 0; b < locs.length; b += BATCH) {
     var batch = locs.slice(b, b + BATCH);
     var promises = batch.map(function(loc) {
-      return App.apiFetch(cfg.qrEndpoint(loc)).then(function(r) {
-        return (r && r.ok) ? r.text() : null;
-      }).then(function(svg) {
-        if (!svg) return { loc: loc, blob: null };
+      var qrUrl = cfg.qrUrl(loc);
+      return QRCode.toString(qrUrl, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 512, color: { dark: '#1e293b', light: '#ffffff' } })
+      .then(function(svg) {
         return HospitalQR.generateCard({
           theme: cfg.theme, orgName: cfg.orgName,
           orgType: (_orgInfo && _orgInfo.type) || '',
@@ -526,11 +526,10 @@ async function genLoginCards(orgName, done, total) {
   for (var i = 0; i < locs.length; i++) {
     var loc = locs[i];
     try {
-      var res = await App.apiFetch('/auth/login-qr?mod=' + encodeURIComponent(loc._mod) + '&role=' + encodeURIComponent(loc._loginRole));
-      var svg = (res && res.ok) ? await res.text() : null;
+      var isAdmin = loc._loginRole === 'admin';
+      var loginUrl = location.origin + '/' + loc._slug + '/' + loc._mod + '/' + (isAdmin ? 'admin-login' : 'supervisor-login');
+      var svg = await QRCode.toString(loginUrl, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 512, color: { dark: '#1e293b', light: '#ffffff' } });
       if (svg) {
-        var isAdmin = loc._loginRole === 'admin';
-        var loginUrl = location.origin + '/' + loc._slug + '/' + loc._mod + '/' + (isAdmin ? 'admin-login' : 'supervisor-login');
         var blob = await HospitalQR.generateCard({
           theme: theme, orgName: orgName,
           orgType: (_orgInfo && _orgInfo.type) || '',

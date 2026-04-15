@@ -338,6 +338,17 @@ window.App = (function () {
     // Check AI status and add nav item if enabled
     _maybeAddAiNav(activePage);
 
+    // Hide attendance nav if attendance mode is off
+    getAttendanceMode().then(function(mode) {
+      if (mode === 'off') {
+        var navEl = $('topbar-nav');
+        if (navEl) {
+          var attLink = navEl.querySelector('a[href*="admin-attendance"]');
+          if (attLink) attLink.style.display = 'none';
+        }
+      }
+    }).catch(function() {});
+
     return true;
   }
 
@@ -454,6 +465,14 @@ window.App = (function () {
           'Logout</button>' +
       '</div>';
     document.body.appendChild(drawer);
+
+    // Hide attendance link if attendance mode is off
+    getAttendanceMode().then(function(mode) {
+      if (mode === 'off') {
+        var attLink = drawer.querySelector('a[href*="supervisor-attendance"]');
+        if (attLink) attLink.style.display = 'none';
+      }
+    }).catch(function() {});
 
     // Create Scan FAB (shown on tickets page on mobile — not on scan/attendance/clean)
     if (isTickets) {

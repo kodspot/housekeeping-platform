@@ -207,8 +207,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
       // Non-floor locations: only show non-nursing modules
       var availableModules = nonNursingModules.length > 0 ? nonNursingModules : modules;
-      if (availableModules.length > 1) showModulePicker(loc, code, availableModules);
-      else { try { localStorage.setItem('activeModule', availableModules[0]); } catch(e){} showComplaintForm(loc, code); }
+      // All non-nursing modules lead to the same complaint form — skip the picker
+      try { localStorage.setItem('activeModule', availableModules[0]); } catch(e){}
+      showComplaintForm(loc, code);
     } catch(e) {
       showError('Connection Error', 'Could not connect. Please check your internet.');
     }
