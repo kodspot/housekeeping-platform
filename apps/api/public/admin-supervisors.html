@@ -369,8 +369,8 @@ async function loadSupervisors(page) {
   var total = data.total || 0;
 
   // Summary
-  var active = sups.filter(function(s){return s.isActive !== false}).length;
-  var inactive = sups.filter(function(s){return s.isActive === false}).length;
+  var active = data.activeCount || 0;
+  var inactive = total - active;
   var totalRecords = sups.reduce(function(sum,s){return sum + (s._count ? s._count.cleaningRecords : 0)}, 0);
   var totalTickets = sups.reduce(function(sum,s){return sum + (s._count ? s._count.ticketsAssigned : 0)}, 0);
 

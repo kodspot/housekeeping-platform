@@ -46,9 +46,10 @@ async function supervisorRoutes(fastify, opts) {
       _count: { select: { cleaningRecords: true, ticketsAssigned: true } }
     };
 
-    const [supervisors, total] = await Promise.all([
+    const [supervisors, total, activeCount] = await Promise.all([
       prisma.user.findMany({ where, orderBy, select, skip, take }),
-      prisma.user.count({ where })
+      prisma.user.count({ where }),
+      prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } })
     ]);
 
     return {
@@ -56,6 +57,7 @@ async function supervisorRoutes(fastify, opts) {
       page: pageNum,
       limit: take,
       total,
+      activeCount,
       totalPages: Math.ceil(total / take)
     };
   });

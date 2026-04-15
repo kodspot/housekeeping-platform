@@ -371,8 +371,8 @@ async function loadWorkers(page) {
   }
 
   // Summary bar
-  var active = workers.filter(function(w){return w.isActive !== false}).length;
-  var inactive = workers.filter(function(w){return w.isActive === false}).length;
+  var active = data.activeCount || 0;
+  var inactive = total - active;
   var totalCleans = workers.reduce(function(s,w){return s + (w._count ? w._count.cleaningRecords : 0)}, 0);
   var deptSet = {};
   workers.forEach(function(w){ if(w.department) deptSet[w.department] = 1; });

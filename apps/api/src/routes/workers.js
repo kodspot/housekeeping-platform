@@ -14,7 +14,7 @@ async function workerRoutes(fastify, opts) {
   }, async (request) => {
     const { active, search, department, sort, page, limit } = request.query;
     const orgId = request.user.orgId;
-    const where = { orgId };
+    const where = { orgId, type: 'WORKER' };
 
     if (active !== undefined) where.isActive = active === 'true';
     if (department) where.department = department;
@@ -48,17 +48,16 @@ async function workerRoutes(fastify, opts) {
       _count: { select: { cleaningRecords: true } }
     };
 
-    const [workers, total] = await Promise.all([
+    const [workers, total, activeCount, departments] = await Promise.all([
       prisma.worker.findMany({ where, orderBy, select, skip, take }),
-      prisma.worker.count({ where })
+      prisma.worker.count({ where }),
+      prisma.worker.count({ where: { orgId, type: 'WORKER', isActive: true } }),
+      prisma.worker.findMany({
+        where: { orgId, type: 'WORKER' },
+        select: { department: true },
+        distinct: ['department']
+      })
     ]);
-
-    // Get distinct departments for filter dropdown
-    const departments = await prisma.worker.findMany({
-      where: { orgId },
-      select: { department: true },
-      distinct: ['department']
-    });
     const deptList = departments.map(d => d.department).filter(Boolean).sort();
 
     return {
@@ -67,6 +66,7 @@ async function workerRoutes(fastify, opts) {
       page: pageNum,
       limit: take,
       total,
+      activeCount,
       totalPages: Math.ceil(total / take)
     };
   });
