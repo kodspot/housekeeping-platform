@@ -682,7 +682,7 @@ async function analyticsRoutes(fastify, opts) {
       where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
       select: {
         id: true, name: true, type: true,
-        parent: { select: { name: true } },
+        parent: { select: { name: true, sortOrder: true } },
         cleaningSchedules: { select: { shifts: true }, where: { isActive: true } },
         cleaningRecords: {
           where: { cleanedAt: { gte: dayStart, lte: dayEnd } },
@@ -690,7 +690,7 @@ async function analyticsRoutes(fastify, opts) {
           orderBy: { cleanedAt: 'desc' }
         }
       },
-      orderBy: [{ type: 'asc' }, { name: 'asc' }]
+      orderBy: [{ parent: { sortOrder: 'asc' } }, { parent: { name: 'asc' } }, { sortOrder: 'asc' }, { name: 'asc' }]
     });
 
     return locations.map(loc => {
