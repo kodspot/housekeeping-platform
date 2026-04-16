@@ -568,7 +568,7 @@ async function genLoginCards(orgName, done, total) {
           theme: theme, orgName: orgName,
           orgType: (_orgInfo && _orgInfo.type) || '',
           logoUrl: _logoUrl || '',
-          serviceTitle: isAdmin ? '\uD83D\uDD10 Admin Portal' : '\uD83D\uDCCB Supervisor Portal',
+          serviceTitle: isAdmin ? 'Admin Portal' : 'Supervisor Portal',
           locationName: loc.name, qrCode: '', qrSvg: svg,
           features: isAdmin
             ? ['Access admin dashboard', 'Manage team & analytics', 'Configure settings']
