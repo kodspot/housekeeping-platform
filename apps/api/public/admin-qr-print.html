@@ -715,8 +715,9 @@ async function downloadSectionPDF(secKey) {
     }
 
     /* Split into batches to avoid jsPDF string-length overflow.
-       ~50 full-res 1240×1748 PNG cards per batch stays safely under limits. */
-    var BATCH = 50;
+       Batch must be a multiple of perPage so each PDF has only full pages.
+       A3: 6 pages × 8 = 48 cards/batch, A4: 12 pages × 4 = 48 cards/batch */
+    var BATCH = perPage * (isA3 ? 6 : 12);  // 48 cards per batch
     var totalBatches = Math.ceil(ids.length / BATCH);
 
     for (var b = 0; b < totalBatches; b++) {
