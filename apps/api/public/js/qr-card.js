@@ -623,12 +623,13 @@ var HospitalQR = (function () {
 
   /* ── Sheet generation (A4 / A3) ─────────────────────── */
   function generateSheet(blobs, format) {
-    // A4: 2 cols × 2 rows = 4 cards  |  A3: 2 cols × 3 rows = 6 cards
-    var cols = 2, rows = format === 'a3' ? 3 : 2;
+    // A4 portrait: 2×2 = 4 cards  |  A3 landscape: 4×2 = 8 cards
+    var isA3 = format === 'a3';
+    var cols = isA3 ? 4 : 2, rows = 2;
     var perPage = cols * rows;
-    // Sheets at 300 DPI
-    var sheetW = format === 'a3' ? mm(297) : mm(210);
-    var sheetH = format === 'a3' ? mm(420) : mm(297);
+    // Sheets at 300 DPI — A3 landscape (420×297), A4 portrait (210×297)
+    var sheetW = isA3 ? mm(420) : mm(210);
+    var sheetH = mm(297);
     var margin = mm(5), gap = mm(3);
     var cellW = Math.floor((sheetW - margin * 2 - gap * (cols - 1)) / cols);
     var cellH = Math.floor((sheetH - margin * 2 - gap * (rows - 1)) / rows);
