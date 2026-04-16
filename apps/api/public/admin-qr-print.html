@@ -672,30 +672,6 @@ async function downloadSectionSheet(secKey) {
    PDF PRINT-READY DOWNLOAD (via jsPDF)
    ══════════════════════════════════════ */
 
-/* Convert PNG blob → JPEG data-URL at reduced resolution for PDF.
-   Shrinks each image ~10-15× vs raw PNG base64, preventing jsPDF
-   "Invalid string length" overflow on large batches (100+ cards). */
-function blobToJpegDataUrl(blob, maxW, quality) {
-  return new Promise(function(resolve) {
-    var img = new Image();
-    img.onload = function() {
-      var w = img.width, h = img.height;
-      if (maxW && w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
-      var c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      var ctx = c.getContext('2d');
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(img, 0, 0, w, h);
-      resolve(c.toDataURL('image/jpeg', quality || 0.85));
-      URL.revokeObjectURL(img.src);
-      c.width = c.height = 0; // free canvas memory
-    };
-    img.onerror = function() { URL.revokeObjectURL(img.src); resolve(null); };
-    img.src = URL.createObjectURL(blob);
-  });
-}
-
 async function downloadSectionPDF(secKey) {
   if (typeof window.jspdf === 'undefined') {
     App.toast('PDF library still loading — try again in a moment', 'warning');
@@ -738,26 +714,37 @@ async function downloadSectionPDF(secKey) {
       cardW = cellW; cardH = cardW / cardAR;
     }
 
-    var pdf = new jsPDF({ orientation: isA3 ? 'landscape' : 'portrait', unit: 'mm', format: format });
+    /* Split into batches to avoid jsPDF string-length overflow.
+       ~50 full-res 1240×1748 PNG cards per batch stays safely under limits. */
+    var BATCH = 50;
+    var totalBatches = Math.ceil(ids.length / BATCH);
 
-    /* 800px width ≈ 200 dpi at ~100mm card width — plenty for QR readability */
-    var PDF_IMG_MAX_W = 800;
+    for (var b = 0; b < totalBatches; b++) {
+      var batchIds = ids.slice(b * BATCH, (b + 1) * BATCH);
+      var pdf = new jsPDF({ orientation: isA3 ? 'landscape' : 'portrait', unit: 'mm', format: format });
 
-    for (var i = 0; i < ids.length; i++) {
-      if (i > 0 && i % perPage === 0) pdf.addPage();
-      var idx = i % perPage;
-      var col = idx % cols;
-      var row = Math.floor(idx / cols);
-      var x = margin + col * (cellW + gap) + (cellW - cardW) / 2;
-      var y = margin + row * (cellH + gap) + (cellH - cardH) / 2;
+      for (var i = 0; i < batchIds.length; i++) {
+        if (i > 0 && i % perPage === 0) pdf.addPage();
+        var idx = i % perPage;
+        var col = idx % cols;
+        var row = Math.floor(idx / cols);
+        var x = margin + col * (cellW + gap) + (cellW - cardW) / 2;
+        var y = margin + row * (cellH + gap) + (cellH - cardH) / 2;
 
-      btn.textContent = 'PDF ' + (i + 1) + '/' + ids.length + '…';
-      var dataUrl = await blobToJpegDataUrl(sec.blobs[ids[i]], PDF_IMG_MAX_W, 0.85);
-      if (dataUrl) pdf.addImage(dataUrl, 'JPEG', x, y, cardW, cardH);
+        var overall = b * BATCH + i;
+        btn.textContent = 'PDF ' + (overall + 1) + '/' + ids.length + '…';
+
+        /* Use Uint8Array + FAST compression — full PNG quality, no base64 bloat */
+        var arrBuf = await sec.blobs[batchIds[i]].arrayBuffer();
+        pdf.addImage(new Uint8Array(arrBuf), 'PNG', x, y, cardW, cardH, 'c' + overall, 'FAST');
+      }
+
+      var label = secKey.charAt(0).toUpperCase() + secKey.slice(1);
+      var suffix = totalBatches > 1 ? '-Part' + (b + 1) : '';
+      pdf.save('QR-' + label + '-' + format.toUpperCase() + suffix + '.pdf');
     }
 
-    var label = secKey.charAt(0).toUpperCase() + secKey.slice(1);
-    pdf.save('QR-' + label + '-' + format.toUpperCase() + '.pdf');
+    if (totalBatches > 1) App.toast(totalBatches + ' PDF files saved (split for reliability)', 'info');
   } catch(e) {
     console.error('PDF error:', e);
     App.toast('Failed to generate PDF', 'error');
