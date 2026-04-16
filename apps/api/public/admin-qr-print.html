@@ -236,6 +236,7 @@ if (typeof HospitalQR !== 'undefined') buildAllThemePickers();
 (async function() {
   try {
     await loadOrgInfo();
+    await preloadLogo();
     await loadLocations();
   } catch(e) {
     console.error('QR print boot error:', e);
@@ -288,6 +289,22 @@ async function loadOrgInfo() {
       if (_orgInfo.logoUrl) _logoUrl = App.imgUrl(_orgInfo.logoUrl);
     }
   } catch(e) {}
+}
+
+/* ── Preload logo as data URL (avoids CORS/caching issues with canvas) ── */
+async function preloadLogo() {
+  if (!_logoUrl) return;
+  try {
+    var res = await fetch(_logoUrl);
+    if (!res.ok) return;
+    var blob = await res.blob();
+    _logoUrl = await new Promise(function(ok) {
+      var reader = new FileReader();
+      reader.onload = function() { ok(reader.result); };
+      reader.onerror = function() { ok(''); };
+      reader.readAsDataURL(blob);
+    });
+  } catch(e) { console.warn('Logo preload failed:', e); }
 }
 
 /* ── Load Locations & Build All Sections ── */
@@ -683,8 +700,8 @@ async function downloadSectionPDF(secKey) {
     var isA3 = format === 'a3';
     var pageW = isA3 ? 420 : 210;
     var pageH = 297;
-    var margin = 8;
-    var gap = 4;
+    var margin = 5;
+    var gap = 3;
 
     /* Fixed grid: A4 portrait 2×2 (4/page), A3 landscape 4×2 (8/page) */
     var cols = isA3 ? 4 : 2;
