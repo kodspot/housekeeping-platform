@@ -671,11 +671,28 @@ async function downloadSectionSheet(secKey) {
 /* ══════════════════════════════════════
    PDF PRINT-READY DOWNLOAD (via jsPDF)
    ══════════════════════════════════════ */
-function blobToDataUrl(blob) {
+
+/* Convert PNG blob → JPEG data-URL at reduced resolution for PDF.
+   Shrinks each image ~10-15× vs raw PNG base64, preventing jsPDF
+   "Invalid string length" overflow on large batches (100+ cards). */
+function blobToJpegDataUrl(blob, maxW, quality) {
   return new Promise(function(resolve) {
-    var reader = new FileReader();
-    reader.onload = function() { resolve(reader.result); };
-    reader.readAsDataURL(blob);
+    var img = new Image();
+    img.onload = function() {
+      var w = img.width, h = img.height;
+      if (maxW && w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+      var c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(c.toDataURL('image/jpeg', quality || 0.85));
+      URL.revokeObjectURL(img.src);
+      c.width = c.height = 0; // free canvas memory
+    };
+    img.onerror = function() { URL.revokeObjectURL(img.src); resolve(null); };
+    img.src = URL.createObjectURL(blob);
   });
 }
 
@@ -723,6 +740,9 @@ async function downloadSectionPDF(secKey) {
 
     var pdf = new jsPDF({ orientation: isA3 ? 'landscape' : 'portrait', unit: 'mm', format: format });
 
+    /* 800px width ≈ 200 dpi at ~100mm card width — plenty for QR readability */
+    var PDF_IMG_MAX_W = 800;
+
     for (var i = 0; i < ids.length; i++) {
       if (i > 0 && i % perPage === 0) pdf.addPage();
       var idx = i % perPage;
@@ -731,8 +751,9 @@ async function downloadSectionPDF(secKey) {
       var x = margin + col * (cellW + gap) + (cellW - cardW) / 2;
       var y = margin + row * (cellH + gap) + (cellH - cardH) / 2;
 
-      var dataUrl = await blobToDataUrl(sec.blobs[ids[i]]);
-      pdf.addImage(dataUrl, 'PNG', x, y, cardW, cardH);
+      btn.textContent = 'PDF ' + (i + 1) + '/' + ids.length + '…';
+      var dataUrl = await blobToJpegDataUrl(sec.blobs[ids[i]], PDF_IMG_MAX_W, 0.85);
+      if (dataUrl) pdf.addImage(dataUrl, 'JPEG', x, y, cardW, cardH);
     }
 
     var label = secKey.charAt(0).toUpperCase() + secKey.slice(1);
