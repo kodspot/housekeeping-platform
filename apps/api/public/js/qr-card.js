@@ -570,7 +570,9 @@ var HospitalQR = (function () {
 
     var canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
-    var ctx = canvas.getContext('2d');
+    var ctx = canvas.getContext('2d', { alpha: false });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
 
     // 1. Background + outer border
     drawOuterBorder(ctx);

@@ -737,7 +737,7 @@ async function downloadSectionPDF(secKey) {
 
         /* Use Uint8Array + FAST compression — full PNG quality, no base64 bloat */
         var arrBuf = await sec.blobs[batchIds[i]].arrayBuffer();
-        pdf.addImage(new Uint8Array(arrBuf), 'PNG', x, y, cardW, cardH, 'c' + overall, 'FAST');
+        pdf.addImage(new Uint8Array(arrBuf), 'PNG', x, y, cardW, cardH, 'c' + overall, 'SLOW');
       }
 
       var label = secKey.charAt(0).toUpperCase() + secKey.slice(1);

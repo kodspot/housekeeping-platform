@@ -388,9 +388,9 @@ async function authRoutes(fastify, opts) {
 
     const svg = await QRCode.toString(qrData, {
       type: 'svg',
-      errorCorrectionLevel: 'M',
+      errorCorrectionLevel: 'H',
       margin: 2,
-      width: 512,
+      width: 1024,
       color: { dark: '#1e293b', light: '#ffffff' }
     });
 

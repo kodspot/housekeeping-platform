@@ -136,9 +136,9 @@ async function locationRoutes(fastify, opts) {
     const qrData = `${APP_URL}/s/${location.qrCode}`;
     const svg = await QRCode.toString(qrData, {
       type: 'svg',
-      errorCorrectionLevel: 'M',
+      errorCorrectionLevel: 'H',
       margin: 2,
-      width: 512,
+      width: 1024,
       color: { dark: '#1e293b', light: '#ffffff' }
     });
 
@@ -161,9 +161,9 @@ async function locationRoutes(fastify, opts) {
     const qrData = `${APP_URL}/a/${location.qrCode}`;
     const svg = await QRCode.toString(qrData, {
       type: 'svg',
-      errorCorrectionLevel: 'M',
+      errorCorrectionLevel: 'H',
       margin: 2,
-      width: 512,
+      width: 1024,
       color: { dark: '#1e293b', light: '#ffffff' }
     });
 
@@ -173,7 +173,7 @@ async function locationRoutes(fastify, opts) {
   });
 
   // Bulk QR SVG generation — returns all SVGs in one response to avoid rate limit issues
-  const qrSvgOpts = { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 512, color: { dark: '#1e293b', light: '#ffffff' } };
+  const qrSvgOpts = { type: 'svg', errorCorrectionLevel: 'H', margin: 2, width: 1024, color: { dark: '#1e293b', light: '#ffffff' } };
   fastify.post('/locations/qr-svgs', {
     preHandler: [requireRole('ADMIN')]
   }, async (request) => {
