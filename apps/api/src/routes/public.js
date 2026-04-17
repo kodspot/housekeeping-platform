@@ -41,12 +41,16 @@ async function publicRoutes(fastify, opts) {
         type: true,
         orgId: true,
         isActive: true,
-        parent: { select: { name: true } },
+        parent: { select: { name: true, isActive: true } },
         org: { select: { name: true, status: true, slug: true, enabledModules: true, attendanceMode: true } }
       }
     });
 
     if (!location || !location.isActive) {
+      return reply.code(404).send({ error: 'Location not found' });
+    }
+
+    if (location.parent && location.parent.isActive === false) {
       return reply.code(404).send({ error: 'Location not found' });
     }
 

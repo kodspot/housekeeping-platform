@@ -109,7 +109,7 @@ async function locationRoutes(fastify, opts) {
     const location = await prisma.location.findUnique({
       where: { qrCode: code },
       include: {
-        parent: { select: { id: true, name: true, type: true } },
+        parent: { select: { id: true, name: true, type: true, isActive: true } },
         cleaningSchedules: true
       }
     });
@@ -118,6 +118,9 @@ async function locationRoutes(fastify, opts) {
     }
     if (!location.isActive) {
       return reply.code(410).send({ error: 'Location is deactivated' });
+    }
+    if (location.parent && location.parent.isActive === false) {
+      return reply.code(410).send({ error: 'Parent location is deactivated' });
     }
     return location;
   });
@@ -219,6 +222,12 @@ async function locationRoutes(fastify, opts) {
       }
     }
 
+    // Check duplicate name within same parent
+    const duplicate = await prisma.location.findFirst({
+      where: { orgId, parentId: data.parentId || null, name: data.name, isActive: true }
+    });
+    if (duplicate) return reply.code(409).send({ error: 'A location with this name already exists in this parent' });
+
     const qrCode = await generateUniqueQrCode();
 
     // Retry-safe: if a race condition causes duplicate qrCode (P2002), retry with a new code
@@ -272,6 +281,16 @@ async function locationRoutes(fastify, opts) {
     const existing = await prisma.location.findFirst({ where: { id, orgId } });
     if (!existing) return reply.code(404).send({ error: 'Location not found' });
 
+    // Check duplicate name within same parent (if name or parentId is changing)
+    if (data.name || data.parentId !== undefined) {
+      const checkName = data.name || existing.name;
+      const checkParent = data.parentId !== undefined ? (data.parentId || null) : existing.parentId;
+      const duplicate = await prisma.location.findFirst({
+        where: { orgId, parentId: checkParent, name: checkName, isActive: true, id: { not: id } }
+      });
+      if (duplicate) return reply.code(409).send({ error: 'A location with this name already exists in this parent' });
+    }
+
     if (data.parentId) {
       if (data.parentId === id) return reply.code(400).send({ error: 'Location cannot be its own parent' });
       const parent = await prisma.location.findFirst({ where: { id: data.parentId, orgId } });
@@ -290,6 +309,11 @@ async function locationRoutes(fastify, opts) {
     }
 
     const updated = await prisma.location.update({ where: { id }, data });
+
+    // Re-activate schedule when location is re-activated
+    if (data.isActive === true && !existing.isActive) {
+      await prisma.cleaningSchedule.updateMany({ where: { locationId: id, isActive: false }, data: { isActive: true } });
+    }
 
     await prisma.auditLog.create({
       data: {
@@ -333,7 +357,22 @@ async function locationRoutes(fastify, opts) {
       });
     }
 
-    await prisma.location.update({ where: { id }, data: { isActive: false } });
+    // Cascade deactivation to all descendant locations
+    async function collectDescendantIds(parentId) {
+      const children = await prisma.location.findMany({ where: { parentId, isActive: true }, select: { id: true } });
+      let ids = children.map(c => c.id);
+      for (const child of children) {
+        ids = ids.concat(await collectDescendantIds(child.id));
+      }
+      return ids;
+    }
+    const descendantIds = await collectDescendantIds(id);
+    const allIds = [id, ...descendantIds];
+
+    await prisma.$transaction([
+      prisma.location.updateMany({ where: { id: { in: allIds } }, data: { isActive: false } }),
+      prisma.cleaningSchedule.updateMany({ where: { locationId: { in: allIds }, isActive: true }, data: { isActive: false } }),
+    ]);
 
     await prisma.auditLog.create({
       data: {
@@ -342,11 +381,12 @@ async function locationRoutes(fastify, opts) {
         actorId: request.user.id,
         action: 'location_deactivated',
         entityType: 'Location',
-        entityId: id
+        entityId: id,
+        newValue: descendantIds.length > 0 ? { cascadedCount: descendantIds.length } : undefined
       }
     });
 
-    return { success: true, message: 'Location deactivated' };
+    return { success: true, message: 'Location deactivated' + (descendantIds.length > 0 ? ' (including ' + descendantIds.length + ' child location' + (descendantIds.length > 1 ? 's' : '') + ')' : '') };
   });
 
   // === Cleaning Schedules ===
@@ -459,6 +499,14 @@ async function locationRoutes(fastify, opts) {
 
     const buffer = await file.toBuffer();
     if (buffer.length > 5 * 1024 * 1024) return reply.code(400).send({ error: 'File too large (5 MB max)' });
+
+    // Reject SVG with embedded scripts (XSS prevention)
+    if (file.mimetype === 'image/svg+xml') {
+      const svgStr = buffer.toString('utf8').toLowerCase();
+      if (svgStr.includes('<script') || svgStr.includes('javascript:') || svgStr.includes('onerror') || svgStr.includes('onload')) {
+        return reply.code(400).send({ error: 'SVG files must not contain scripts or event handlers' });
+      }
+    }
 
     const orgId = request.user.orgId;
     const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { logoUrl: true } });

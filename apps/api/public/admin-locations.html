@@ -629,8 +629,13 @@ $('locForm').addEventListener('submit', async function(e) {
   var id = $('locId').value;
   var body = { name: $('locName').value.trim(), type: $('locType').value, sortOrder: parseInt($('locSort').value) || 0, notes: $('locNotes').value.trim() || undefined };
   var parentId = $('locParent').value;
-  if (parentId) body.parentId = parentId;
-  if (id) body.isActive = $('locActive').value === 'true';
+  if (id) {
+    // On edit, always send parentId (null to clear, uuid to set)
+    body.parentId = parentId || null;
+    body.isActive = $('locActive').value === 'true';
+  } else if (parentId) {
+    body.parentId = parentId;
+  }
   var res = await App.apiFetch(id ? '/locations/' + id : '/locations', { method: id ? 'PATCH' : 'POST', body: JSON.stringify(body) });
   if (!res) return;
   if (!res.ok) { var d = await res.json(); App.showError('modalError', d.error || 'Failed'); return; }
@@ -793,7 +798,7 @@ async function activateLoc(id, name) {
 
 // ── Deactivate with confirmation ──
 async function deleteLoc(id, name) {
-  if (!await App.confirmDialog('Deactivate "' + name + '"?\n\nThis will hide the location but preserve all associated data.')) return;
+  if (!await App.confirmDialog('Deactivate "' + name + '"?\n\nThis will hide the location (and all its children) but preserve all associated data.')) return;
   var res = await App.apiFetch('/locations/' + id, { method: 'DELETE' });
   if (!res) return;
   if (res.status === 409) {
@@ -803,7 +808,7 @@ async function deleteLoc(id, name) {
     if (deps.children > 0) msg += '• ' + deps.children + ' child location(s)\n';
     if (deps.cleaningRecords > 0) msg += '• ' + deps.cleaningRecords + ' cleaning record(s)\n';
     if (deps.tickets > 0) msg += '• ' + deps.tickets + ' ticket(s)\n';
-    msg += '\nDeactivate anyway? All data will be preserved.';
+    msg += '\nDeactivate anyway? All children will also be deactivated. Data will be preserved.';
     if (!await App.confirmDialog(msg)) return;
     var res2 = await App.apiFetch('/locations/' + id + '?force=true', { method: 'DELETE' });
     if (!res2) return;
