@@ -739,7 +739,7 @@ async function openRoomDetail(locationId) {
     var dayLabel = dt.toLocaleDateString(undefined, {weekday:'narrow'});
     var dayNum = dt.getDate();
     var tip = day.date + ': ' + day.status.replace('_', ' ') + ' (' + day.done + '/' + day.required + ')';
-    html += '<div class="rd-day ' + (dayCls[day.status] || 'rd-nosched') + '" title="' + tip + '">' +
+    html += '<div class="rd-day ' + (dayCls[day.status] || 'rd-nosched') + '" title="' + esc(tip) + '">' +
       '<div class="rd-day-label">' + dayLabel + '</div>' +
       '<div class="rd-day-dot"></div>' +
       '<div class="rd-day-label">' + dayNum + '</div>' +
@@ -1088,14 +1088,10 @@ async function loadImageGallery() {
 }
 
 // ── Load everything in parallel ──
-var _abortController = null;
 function loadAll() {
-  if (_abortController) _abortController.abort();
-  _abortController = new AbortController();
-  return Promise.all([loadKPIs(), loadRoomStatus(), loadTrend(), loadOverdue(), loadTickets(), loadWorkerPerf(), loadProblems(), loadImageGallery()]).then(function() {
+  return Promise.allSettled([loadKPIs(), loadRoomStatus(), loadTrend(), loadOverdue(), loadTickets(), loadWorkerPerf(), loadProblems(), loadImageGallery()]).then(function() {
     updateRefreshTime();
-    _abortController = null;
-  }).catch(function() { _abortController = null; });
+  });
 }
 function manualRefresh() {
   var btn = $('refreshBtn');
@@ -1107,8 +1103,14 @@ loadAll();
 
 // ── Auto-refresh every 5 minutes ──
 var _refreshInterval = setInterval(function() {
+  if (document.hidden) return;
   loadAll();
 }, 5 * 60 * 1000);
+
+// Pause/resume timers based on tab visibility
+document.addEventListener('visibilitychange', function() {
+  if (!document.hidden) loadAll(); // refresh immediately when tab becomes visible
+});
 
 // ── Login QR Codes ──
 
@@ -1230,7 +1232,7 @@ async function saveShiftConfig() {
   // Save cleaning settings + shift config in parallel
   var [settingsRes, res] = await Promise.all([
     App.apiFetch('/cleaning-settings', { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ allowDuplicateCleaning: $('allowDuplicateToggle').checked }) }),
-    App.apiFetch('/shift-config', { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(configs) })
+    App.apiFetch('/shift-config', { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ shifts: configs }) })
   ]);
 
   btn.disabled = false;
@@ -1401,7 +1403,7 @@ var _alertTimer = null;
     var d = await App.apiFetchJson('/tickets?status=OPEN,IN_PROGRESS&limit=50');
     if (d && d.tickets) _lastTicketIds = d.tickets.map(function(t){ return t.id; });
   } catch(e){}
-  setInterval(pollDashboardTickets, 20000);
+  setInterval(function() { if (!document.hidden) pollDashboardTickets(); }, 20000);
 })();
 
 async function pollDashboardTickets() {
@@ -1426,7 +1428,8 @@ function showNextDashAlert() {
   _alertVisible = true;
   var t = _alertQueue.shift();
   $('alertTitle').textContent = t.title || 'Untitled Ticket';
-  $('alertPriority').innerHTML = '<span class="tk-alert-pri ' + (t.priority || 'NORMAL').toLowerCase() + '">' + (t.priority || 'NORMAL') + '</span>';
+  var _pri = (t.priority || 'NORMAL');
+  $('alertPriority').innerHTML = '<span class="tk-alert-pri ' + esc(_pri.toLowerCase()) + '">' + esc(_pri) + '</span>';
   $('alertLocation').textContent = t.location ? '📍 ' + t.location.name : '';
   $('alertSource').textContent = t.source === 'PUBLIC' ? '🔗 Public QR' : '🏠 Internal';
   $('alertTime').textContent = '🕐 Just now';

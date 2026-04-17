@@ -644,7 +644,7 @@ async function analyticsRoutes(fastify, opts) {
     const ranked = problemIds.map(id => ({
       location: locMap.get(id),
       ...scoreMap.get(id)
-    })).sort((a, b) => b.score - a.score);
+    })).filter(r => r.location).sort((a, b) => b.score - a.score);
 
     return { locations: ranked, lookbackDays };
   });
