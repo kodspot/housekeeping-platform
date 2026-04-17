@@ -418,32 +418,41 @@ async function supervisorRoutes(fastify, opts) {
     }
 
     // Check all FK-blocking relations before attempting delete
-    const [recordCount, attendanceCount, rosterCount] = await Promise.all([
+    const linkedWorker = await prisma.worker.findFirst({ where: { linkedUserId: id } });
+
+    const [recordCount, attendanceMarkedCount, rosterCount, ticketsCreated, ticketsAssigned, workerAttendanceCount] = await Promise.all([
       prisma.cleaningRecord.count({ where: { supervisorId: id } }),
       prisma.attendance.count({ where: { markedById: id } }),
       prisma.dutyRoster.count({ where: { supervisorId: id } }),
+      prisma.ticket.count({ where: { createdById: id } }),
+      prisma.ticket.count({ where: { assignedToId: id } }),
+      linkedWorker ? prisma.attendance.count({ where: { workerId: linkedWorker.id } }) : 0,
     ]);
 
-    if (recordCount > 0 || attendanceCount > 0 || rosterCount > 0) {
+    const hasHistory = recordCount > 0 || attendanceMarkedCount > 0 || rosterCount > 0
+      || ticketsCreated > 0 || ticketsAssigned > 0 || workerAttendanceCount > 0;
+
+    if (hasHistory) {
       return reply.code(409).send({
         error: 'Cannot permanently delete supervisor with operational history. They will remain archived.',
         cleaningRecords: recordCount,
-        attendanceMarked: attendanceCount,
+        attendanceMarked: attendanceMarkedCount,
+        selfAttendance: workerAttendanceCount,
         dutyRosters: rosterCount,
+        ticketsCreated,
+        ticketsAssigned,
       });
     }
 
-    // Clean up linked Worker record and its FK-blocking references, then delete User
-    const linkedWorker = await prisma.worker.findFirst({ where: { linkedUserId: id } });
+    // All checks passed — do full cleanup in a single transaction
+    const ops = [];
     if (linkedWorker) {
-      await prisma.$transaction([
-        prisma.dutyRosterWorker.deleteMany({ where: { workerId: linkedWorker.id } }),
-        prisma.worker.update({ where: { id: linkedWorker.id }, data: { cleaningRecords: { set: [] }, ticketsResolved: { set: [] } } }),
-        prisma.worker.delete({ where: { id: linkedWorker.id } }),
-      ]);
+      ops.push(prisma.dutyRosterWorker.deleteMany({ where: { workerId: linkedWorker.id } }));
+      ops.push(prisma.worker.update({ where: { id: linkedWorker.id }, data: { cleaningRecords: { set: [] }, ticketsResolved: { set: [] } } }));
+      ops.push(prisma.worker.delete({ where: { id: linkedWorker.id } }));
     }
-
-    await prisma.user.delete({ where: { id } });
+    ops.push(prisma.user.delete({ where: { id } }));
+    await prisma.$transaction(ops);
 
     await prisma.auditLog.create({
       data: {
