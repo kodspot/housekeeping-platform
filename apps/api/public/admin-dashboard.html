@@ -23,6 +23,9 @@
 .kpi-card.kpi-workers::before{background:linear-gradient(90deg,#6366f1,#818cf8)}
 .kpi-card.kpi-supervisors::before{background:linear-gradient(90deg,#8b5cf6,#a78bfa)}
 .kpi-card.kpi-records::before{background:linear-gradient(90deg,#3b82f6,#60a5fa)}
+.kpi-card.kpi-attendance::before{background:linear-gradient(90deg,#06b6d4,#22d3ee)}
+.kpi-card.kpi-timepunch::before{background:linear-gradient(90deg,#ec4899,#f472b6)}
+.kpi-card.kpi-leave::before{background:linear-gradient(90deg,#d946ef,#f0abfc)}
 .kpi-label{font-size:.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;font-weight:600}
 .kpi-value{font-size:1.75rem;font-weight:700;line-height:1.2;margin-top:.1rem;color:var(--text)}
 .kpi-sub{font-size:.68rem;color:var(--text-muted);margin-top:.2rem}
@@ -578,7 +581,16 @@ async function loadKPIs() {
     kpi('kpi-tickets', 'Active Tickets', d.openTickets, d.openTickets > 0 ? 'Open + In Progress' : 'All clear') +
     kpi('kpi-workers', 'Workers', d.activeWorkers, 'Active staff') +
     kpi('kpi-supervisors', 'Supervisors', d.activeSupervisors, 'Active') +
-    kpi('kpi-records', 'Total Records', d.totalRecords, d.weeklyAvg > 0 ? 'Avg <b>' + d.weeklyAvg + '</b>/day this week' : 'Lifetime');
+    kpi('kpi-records', 'Total Records', d.totalRecords, d.weeklyAvg > 0 ? 'Avg <b>' + d.weeklyAvg + '</b>/day this week' : 'Lifetime') +
+    (d.attendanceSummary ? kpi('kpi-attendance', 'Attendance Today',
+      d.attendanceSummary.present + d.attendanceSummary.halfDay,
+      'P:' + d.attendanceSummary.present + ' H:' + d.attendanceSummary.halfDay + ' L:' + d.attendanceSummary.leave + ' A:' + d.attendanceSummary.absent
+    ) : '') +
+    (d.timePunchSummary ? kpi('kpi-timepunch', 'Clocked In',
+      d.timePunchSummary.currentlyClockedIn,
+      d.timePunchSummary.totalPunchedIn + ' punched in · ' + d.timePunchSummary.totalPunchedOut + ' out'
+    ) : '') +
+    (d.pendingLeaveRequests > 0 ? kpi('kpi-leave', 'Leave Pending', d.pendingLeaveRequests, 'Awaiting approval') : '');
 
   // Render shift progress
   renderShiftProgress(d.shiftProgress, d.shiftConfig);

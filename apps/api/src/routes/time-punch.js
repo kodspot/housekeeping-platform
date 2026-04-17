@@ -212,6 +212,21 @@ async function timePunchRoutes(fastify, opts) {
       recalcResult = await recalculateAndPersist(orgId, data.workerId, dateStr, shift, request.user.id);
     }
 
+    // Audit log
+    prisma.auditLog.create({
+      data: {
+        orgId,
+        actorType: request.user.role === 'ADMIN' ? 'admin' : 'supervisor',
+        actorId: request.user.id,
+        action: 'time_punch_single',
+        entityType: 'TimePunch',
+        entityId: punch.id,
+        ipAddress: request.ip || null,
+        userAgent: request.headers['user-agent'] || null,
+        newValue: { workerId: data.workerId, date: dateStr, shift, punchType: data.punchType }
+      }
+    }).catch(() => {});
+
     return {
       success: true,
       punch: { id: punch.id, punchType: punch.punchType, punchTime: punch.punchTime },
@@ -459,6 +474,20 @@ async function timePunchRoutes(fastify, opts) {
       const result = await recalculateAndPersist(orgId, workerId, data.date, data.shift, request.user.id);
       if (result) count++;
     }
+
+    // Audit log
+    prisma.auditLog.create({
+      data: {
+        orgId,
+        actorType: request.user.role === 'ADMIN' ? 'admin' : 'supervisor',
+        actorId: request.user.id,
+        action: 'time_punch_recalculate',
+        entityType: 'TimePunch',
+        ipAddress: request.ip || null,
+        userAgent: request.headers['user-agent'] || null,
+        newValue: { date: data.date, shift: data.shift, recalculated: count }
+      }
+    }).catch(() => {});
 
     return { success: true, recalculated: count };
   });

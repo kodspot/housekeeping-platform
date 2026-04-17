@@ -142,16 +142,26 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift) {
   const absoluteBreaks = configuredBreaks.map(b => breakToAbsoluteTimes(b, dateStr));
 
   // Pair punches: [IN, OUT], [IN, OUT], ...
+  // Handles edge cases: leading OUTs are skipped, consecutive INs use first IN
   const pairs = [];
-  for (let i = 0; i < punches.length; i++) {
-    if (punches[i].punchType === 'IN') {
-      const outPunch = punches[i + 1]?.punchType === 'OUT' ? punches[i + 1] : null;
-      const inTime = punches[i].punchTime;
-      // If no matching OUT, use shift end as virtual OUT
-      const outTime = outPunch ? outPunch.punchTime : shiftTimes.end;
-      pairs.push({ inTime, outTime });
-      if (outPunch) i++; // Skip the OUT punch
-    }
+  let i = 0;
+  while (i < punches.length) {
+    // Find next IN punch (skip any leading OUTs)
+    while (i < punches.length && punches[i].punchType !== 'IN') i++;
+    if (i >= punches.length) break;
+
+    const inTime = punches[i].punchTime;
+    i++;
+
+    // Skip consecutive INs (keep first IN as the clock-in time)
+    while (i < punches.length && punches[i].punchType === 'IN') i++;
+
+    // Match with next OUT, or use shift end as virtual OUT
+    const outTime = (i < punches.length && punches[i].punchType === 'OUT')
+      ? punches[i].punchTime
+      : shiftTimes.end;
+    pairs.push({ inTime, outTime });
+    if (i < punches.length && punches[i].punchType === 'OUT') i++;
   }
 
   if (pairs.length === 0) return null;
@@ -298,11 +308,11 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
     create: {
       orgId,
       workerId,
-      markedById: markedById,
+      markedById: markedById || 'system',
       date: dateObj,
       shift,
       status: summary.autoStatus,
-      source: 'system',
+      source: 'auto',
       ...attendanceData
     },
     update: {

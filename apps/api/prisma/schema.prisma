@@ -64,6 +64,7 @@ model Organization {
   leavePolicies     LeavePolicy[]
   leaveBalances     LeaveBalance[]
   leaveRequests     LeaveRequest[]
+  leaveTransactions  LeaveTransaction[]
   loginSessions     LoginSession[]
 
   // Tenant data reset (superadmin-only)
@@ -732,6 +733,7 @@ model LeaveBalance {
 model LeaveTransaction {
   id    String @id @default(uuid())
   orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   workerId String
   worker   Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)

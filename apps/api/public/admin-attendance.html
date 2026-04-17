@@ -454,8 +454,9 @@ async function loadDaily() {
   hdr += '<th>Status</th>';
   if (allShifts) hdr += '<th>Shift</th>';
   if (advancedAtt) hdr += '<th>Source</th>';
+  hdr += '<th>First In</th><th>Last Out</th><th>Work</th>';
   hdr += '<th>Marked By</th><th>Time</th>';
-  colSpan += 1; // for # column
+  colSpan += 4; // for # column + 3 new time columns
   thead.innerHTML = hdr;
   $('dailyBody').innerHTML = '<tr><td colspan="' + colSpan + '" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
   $('dailyEmpty').style.display = 'none';
@@ -552,6 +553,19 @@ async function loadDaily() {
       var srcTxt = r.source ? r.source.charAt(0).toUpperCase() + r.source.slice(1) : '—';
       html += '<td><span class="att-source ' + srcCls + '">' + srcTxt + '</span></td>';
     }
+    // Time-tracking columns
+    var fIn = r.firstIn ? new Date(r.firstIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+    var lOut = r.lastOut ? new Date(r.lastOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+    var workStr = '—';
+    if (r.totalWorkMins != null) {
+      var hrs = Math.floor(r.totalWorkMins / 60), mins = r.totalWorkMins % 60;
+      workStr = hrs + 'h' + (mins > 0 ? ' ' + mins + 'm' : '');
+      if (r.overtimeMins > 0) workStr += ' <span style="color:#f59e0b;font-weight:600">+' + r.overtimeMins + 'm OT</span>';
+      else if (r.shortfallMins > 0) workStr += ' <span style="color:#ef4444;font-size:.65rem">-' + r.shortfallMins + 'm</span>';
+    }
+    html += '<td style="font-size:.75rem;color:var(--text-muted)">' + fIn + '</td>';
+    html += '<td style="font-size:.75rem;color:var(--text-muted)">' + lOut + '</td>';
+    html += '<td style="font-size:.75rem">' + workStr + '</td>';
     html += '<td style="font-size:.75rem">' + markedBy + '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + time + '</td>';
     html += '</tr>';

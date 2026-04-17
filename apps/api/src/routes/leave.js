@@ -433,7 +433,7 @@ async function leaveRoutes(fastify, opts) {
             status: 'LEAVE',
             halfDayType: isHalfDay ? data.halfDayType : null,
             note: data.reason?.trim() || null,
-            source: 'system'
+            source: 'admin'
           },
           update: {
             status: 'LEAVE',
@@ -610,7 +610,7 @@ async function leaveRoutes(fastify, opts) {
               status: 'LEAVE',
               halfDayType: leaveReq.halfDayType || null,
               note: leaveReq.reason || null,
-              source: 'system'
+              source: 'admin'
             },
             update: {
               status: 'LEAVE',
@@ -760,7 +760,7 @@ async function leaveRoutes(fastify, opts) {
           return true;
         });
 
-        const amount = policy.accrualMode === 'yearly' ? policy.accrualAmount * 12 : policy.accrualAmount;
+        const amount = policy.accrualAmount;
         if (amount <= 0) continue;
 
         for (const worker of applicableWorkers) {

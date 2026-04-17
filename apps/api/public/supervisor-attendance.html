@@ -123,6 +123,13 @@
 .att-photo-btn.has-photo{background:rgba(16,185,129,.12);color:var(--success)}
 .att-photo-preview{display:none;margin-top:.35rem}
 .att-photo-preview img{width:80px;height:60px;object-fit:cover;border-radius:4px;border:1px solid var(--border)}
+/* Time-punch buttons */
+.att-punch-btn{border:none;font-size:.68rem;font-weight:600;padding:.35rem .65rem;border-radius:var(--radius-sm);cursor:pointer;transition:all .15s}
+.att-punch-btn.punch-in{background:rgba(16,185,129,.12);color:#10b981}
+.att-punch-btn.punch-in:active{background:rgba(16,185,129,.25)}
+.att-punch-btn.punch-out{background:rgba(239,68,68,.1);color:#ef4444}
+.att-punch-btn.punch-out:active{background:rgba(239,68,68,.2)}
+.att-punch-btn:disabled{opacity:.5;cursor:not-allowed}
 .sup-camera-modal .modal{max-width:400px;padding:0}
 .sup-camera-video{width:100%;display:block;border-radius:var(--radius) var(--radius) 0 0}
 .sup-camera-actions{display:flex;gap:.5rem;padding:.75rem;justify-content:center}
@@ -299,6 +306,7 @@ var esc = App.esc, $ = App.$;
 var currentRoster = null; // { id, locationId, location, workers }
 var workers = [];
 var changes = {};
+var punchStatus = {}; // workerId → { lastPunchType, lastPunchTime, punchCount }
 var shiftConfigs = [];
 var selectedLocId = '';
 var allWorkersCache = [];
@@ -500,6 +508,7 @@ async function loadAttendance() {
   var date = $('dateSelect').value, shift = $('shiftSelect').value;
   App.showSkeletonCards('workerList', 4);
   changes = {};
+  punchStatus = {};
 
   var url = '/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id);
   var res = await App.supFetch(url);
@@ -507,6 +516,23 @@ async function loadAttendance() {
   var data = await res.json();
   workers = data.records || [];
   updateStats(data.summary || {});
+
+  // Load time-punch status for semi/advanced mode
+  if (advancedMode) {
+    try {
+      var pRes = await App.supFetch('/time-punch/status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+      if (pRes && pRes.ok) {
+        var pData = await pRes.json();
+        if (pData.workers) {
+          for (var pi = 0; pi < pData.workers.length; pi++) {
+            var pw = pData.workers[pi];
+            punchStatus[pw.id] = { lastPunchType: pw.status === 'CLOCKED_IN' ? 'IN' : (pw.status === 'CLOCKED_OUT' ? 'OUT' : null), lastPunchTime: pw.lastPunchTime, punchCount: pw.punchCount };
+          }
+        }
+      }
+    } catch (e) { console.warn('Failed to load punch status:', e); }
+  }
+
   renderWorkers();
 }
 
@@ -556,6 +582,14 @@ function renderWorkers() {
       if (hasPhoto && workerPhotos[wId]) {
         html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img src="' + URL.createObjectURL(workerPhotos[wId]) + '"></div>';
       }
+      // Time-punch IN/OUT buttons
+      var pState = punchStatus[wId];
+      var nextPunch = pState ? (pState.lastPunchType === 'IN' ? 'OUT' : 'IN') : 'IN';
+      var punchInfo = pState ? (pState.lastPunchType === 'IN' ? '<span style="color:#10b981;font-size:.65rem;font-weight:600">● Clocked In</span>' : '<span style="color:#94a3b8;font-size:.65rem">Clocked Out</span>') : '';
+      html += '<div style="display:flex;gap:.3rem;margin-top:.35rem;align-items:center">';
+      if (punchInfo) html += '<div style="flex:1">' + punchInfo + '</div>';
+      html += '<button class="att-punch-btn' + (nextPunch === 'IN' ? ' punch-in' : ' punch-out') + '" onclick="punchWorker(\'' + wId + '\',\'' + nextPunch + '\')">' + (nextPunch === 'IN' ? '🔵 Punch IN' : '🔴 Punch OUT') + '</button>';
+      html += '</div>';
     }
     html += '</div>';
   }
@@ -589,6 +623,33 @@ function onHalfChange(workerId) {
   // Ensure the worker is tracked as changed when half type is selected
   if (!changes[workerId]) changes[workerId] = 'HALF_DAY';
   updateSubmitBar();
+}
+
+async function punchWorker(workerId, punchType) {
+  var date = $('dateSelect').value, shift = $('shiftSelect').value;
+  if (!date || !shift) { App.toast('Select date and shift first', 'error'); return; }
+
+  var btn = event.target;
+  btn.disabled = true;
+  btn.textContent = punchType === 'IN' ? 'Punching…' : 'Punching…';
+
+  try {
+    var res = await App.supFetch('/time-punch', {
+      method: 'POST',
+      body: JSON.stringify({ workerId: workerId, date: date, shift: shift, punchType: punchType })
+    });
+    if (!res) { btn.disabled = false; return; }
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); btn.disabled = false; return; }
+
+    // Update local state
+    punchStatus[workerId] = { lastPunchType: punchType, lastPunchTime: new Date().toISOString(), punchCount: (punchStatus[workerId]?.punchCount || 0) + 1 };
+    App.toast(punchType === 'IN' ? 'Punched IN' : 'Punched OUT', 'success');
+    renderWorkers();
+  } catch (e) {
+    App.toast('Punch failed', 'error');
+    btn.disabled = false;
+  }
 }
 
 function markAll(status) {

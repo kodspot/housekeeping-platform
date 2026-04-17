@@ -40,7 +40,10 @@ async function analyticsRoutes(fastify, opts) {
       scheduledCount,
       schedules,
       todayCleaningShifts,
-      shiftConfigRows
+      shiftConfigRows,
+      todayAttendanceCounts,
+      pendingLeaveRequests,
+      todayTimePunchSummary
     ] = await Promise.all([
       prisma.location.count({ where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } }),
       prisma.worker.count({ where: { orgId, isActive: true, type: 'WORKER' } }),
@@ -62,7 +65,21 @@ async function analyticsRoutes(fastify, opts) {
         select: { locationId: true, shift: true }
       }),
       // Org shift config
-      prisma.shiftConfig.findMany({ where: { orgId } })
+      prisma.shiftConfig.findMany({ where: { orgId } }),
+      // Today's attendance status counts
+      prisma.attendance.groupBy({
+        by: ['status'],
+        where: { orgId, date: todayStart },
+        _count: true
+      }),
+      // Pending leave requests
+      prisma.leaveRequest.count({ where: { orgId, status: 'PENDING' } }),
+      // Today's time-punch summary (distinct workers with IN/OUT)
+      prisma.timePunch.findMany({
+        where: { orgId, date: todayStart, isAutoBreak: false },
+        select: { workerId: true, punchType: true },
+        distinct: ['workerId', 'punchType']
+      })
     ]);
 
     const weeklyAvg = weekRecords > 0 ? Math.round(weekRecords / 7 * 10) / 10 : 0;
@@ -99,6 +116,25 @@ async function analyticsRoutes(fastify, opts) {
       defaultShifts[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
     }
 
+    // Build attendance summary from today's data
+    const attendanceSummary = { present: 0, absent: 0, leave: 0, halfDay: 0 };
+    for (const row of todayAttendanceCounts) {
+      if (row.status === 'PRESENT') attendanceSummary.present = row._count;
+      else if (row.status === 'ABSENT') attendanceSummary.absent = row._count;
+      else if (row.status === 'LEAVE') attendanceSummary.leave = row._count;
+      else if (row.status === 'HALF_DAY') attendanceSummary.halfDay = row._count;
+    }
+
+    // Build time-punch summary
+    const punchedInWorkers = new Set();
+    const punchedOutWorkers = new Set();
+    for (const p of todayTimePunchSummary) {
+      if (p.punchType === 'IN') punchedInWorkers.add(p.workerId);
+      if (p.punchType === 'OUT') punchedOutWorkers.add(p.workerId);
+    }
+    // Workers currently clocked in = have IN but no OUT (or last punch is IN)
+    const clockedInCount = [...punchedInWorkers].filter(id => !punchedOutWorkers.has(id)).length;
+
     return {
       totalLocations,
       activeWorkers,
@@ -116,7 +152,14 @@ async function analyticsRoutes(fastify, opts) {
         NIGHT: { required: shiftRequired.NIGHT, done: shiftDone.NIGHT },
         GENERAL: { required: shiftRequired.GENERAL, done: shiftDone.GENERAL }
       },
-      shiftConfig: defaultShifts
+      shiftConfig: defaultShifts,
+      attendanceSummary,
+      pendingLeaveRequests,
+      timePunchSummary: {
+        totalPunchedIn: punchedInWorkers.size,
+        totalPunchedOut: punchedOutWorkers.size,
+        currentlyClockedIn: clockedInCount
+      }
     };
   });
 
