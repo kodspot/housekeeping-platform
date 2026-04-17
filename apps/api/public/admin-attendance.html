@@ -447,11 +447,12 @@ async function loadDaily() {
   var colSpan = advancedAtt ? baseCols + 1 : baseCols;
   // Update table header dynamically
   var thead = document.querySelector('#dailyScroll .att-tbl thead tr');
-  var hdr = '<th>Worker</th><th>ID</th><th>Photo</th>';
+  var hdr = '<th style="width:2.5rem">#</th><th>Worker</th><th>ID</th><th>Photo</th>';
   hdr += '<th>Status</th>';
   if (allShifts) hdr += '<th>Shift</th>';
   if (advancedAtt) hdr += '<th>Source</th>';
   hdr += '<th>Marked By</th><th>Time</th>';
+  colSpan += 1; // for # column
   thead.innerHTML = hdr;
   $('dailyBody').innerHTML = '<tr><td colspan="' + colSpan + '" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
   $('dailyEmpty').style.display = 'none';
@@ -480,9 +481,38 @@ async function loadDaily() {
   }
 
   $('dailyEmpty').style.display = 'none';
+
+  /* Sort: supervisors first, then workers — each group by employeeId numeric part */
+  function empIdSort(a, b) {
+    var aId = a.worker.employeeId || '', bId = b.worker.employeeId || '';
+    var aNum = parseInt(aId.replace(/\D/g, '')) || 9999;
+    var bNum = parseInt(bId.replace(/\D/g, '')) || 9999;
+    return aNum - bNum || aId.localeCompare(bId) || (a.worker.name || '').localeCompare(b.worker.name || '');
+  }
+  var supervisors = records.filter(function(r) { return r.worker.type === 'SUPERVISOR'; }).sort(empIdSort);
+  var workers = records.filter(function(r) { return r.worker.type !== 'SUPERVISOR'; }).sort(empIdSort);
+  var sorted = supervisors.concat(workers);
+
   var html = '';
-  for (var i = 0; i < records.length; i++) {
-    var r = records[i];
+  var rowNum = 0;
+  var hasSups = supervisors.length > 0;
+  var hasWorkers = workers.length > 0;
+
+  /* Section header row helper */
+  function secRow(label, count) {
+    return '<tr style="background:#f3f0ff"><td colspan="' + colSpan + '" style="font-weight:700;font-size:.78rem;color:#6d28d9;padding:6px 12px;letter-spacing:.02em">' + label + ' <span style="font-weight:400;color:#8b5cf6">(' + count + ')</span></td></tr>';
+  }
+
+  if (hasSups) html += secRow('Supervisors', supervisors.length);
+
+  for (var i = 0; i < sorted.length; i++) {
+    /* Insert Workers section header at the boundary */
+    if (hasSups && hasWorkers && i === supervisors.length) {
+      rowNum = 0;
+      html += secRow('Workers', workers.length);
+    }
+    rowNum++;
+    var r = sorted[i];
     var statusCls = r.status ? r.status.toLowerCase().replace('_', '-') : 'unmarked';
     var statusTxt = r.status ? r.status.replace('_', ' ') : 'UNMARKED';
     if (r.status === 'HALF_DAY' && r.halfDayType) {
@@ -492,6 +522,7 @@ async function loadDaily() {
     var time = r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
 
     html += '<tr' + (r.fraudFlags && r.fraudFlags.length ? ' style="background:rgba(239,68,68,.04)"' : '') + '>';
+    html += '<td style="font-size:.72rem;color:var(--text-muted);text-align:center">' + rowNum + '</td>';
     html += '<td style="font-weight:600">' + esc(r.worker.name);
     if (r.worker.type === 'SUPERVISOR') html += ' <span style="display:inline-block;font-size:.55rem;background:#8b5cf6;color:#fff;padding:1px 5px;border-radius:3px;vertical-align:middle;margin-left:3px">S</span>';
     if (r.fraudFlags && r.fraudFlags.length) {
