@@ -5,6 +5,13 @@ const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII } = require('../lib/crypto');
 
+// IST timezone helpers (server runs in UTC on Docker)
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+function istToday() {
+  const ds = new Date(Date.now() + IST_OFFSET_MS).toISOString().split('T')[0];
+  return { start: new Date(ds + 'T00:00:00+05:30'), end: new Date(ds + 'T23:59:59.999+05:30') };
+}
+
 async function workerRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
 
@@ -106,12 +113,12 @@ async function workerRoutes(fastify, opts) {
     const data = schema.parse(request.body);
     const orgId = request.user.orgId;
 
-    // Check duplicate name within org
-    const dupName = await prisma.worker.findFirst({ where: { orgId, name: data.name } });
+    // Check duplicate name within org (scoped to WORKER type only)
+    const dupName = await prisma.worker.findFirst({ where: { orgId, name: data.name, type: 'WORKER' } });
     if (dupName) return reply.code(409).send({ error: 'A worker with this name already exists' });
 
     if (data.employeeId) {
-      const dupId = await prisma.worker.findFirst({ where: { orgId, employeeId: data.employeeId } });
+      const dupId = await prisma.worker.findFirst({ where: { orgId, employeeId: data.employeeId, type: 'WORKER' } });
       if (dupId) return reply.code(409).send({ error: 'A worker with this employee ID already exists' });
     }
 
@@ -179,15 +186,15 @@ async function workerRoutes(fastify, opts) {
     });
     if (!worker) return reply.code(404).send({ error: 'Worker not found' });
 
-    // Check duplicate name
+    // Check duplicate name (scoped to WORKER type, exclude self)
     if (data.name && data.name !== worker.name) {
-      const dup = await prisma.worker.findFirst({ where: { orgId: request.user.orgId, name: data.name } });
+      const dup = await prisma.worker.findFirst({ where: { orgId: request.user.orgId, name: data.name, type: 'WORKER', id: { not: id } } });
       if (dup) return reply.code(409).send({ error: 'A worker with this name already exists' });
     }
 
-    // Check duplicate employeeId
+    // Check duplicate employeeId (scoped to WORKER type, exclude self)
     if (data.employeeId && data.employeeId !== worker.employeeId) {
-      const dup = await prisma.worker.findFirst({ where: { orgId: request.user.orgId, employeeId: data.employeeId } });
+      const dup = await prisma.worker.findFirst({ where: { orgId: request.user.orgId, employeeId: data.employeeId, type: 'WORKER', id: { not: id } } });
       if (dup) return reply.code(409).send({ error: 'A worker with this employee ID already exists' });
     }
 
@@ -262,8 +269,7 @@ async function workerRoutes(fastify, opts) {
     });
     if (!worker) return reply.code(404).send({ error: 'Worker not found' });
 
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const { start: today } = istToday();
     const weekAgo = new Date(today); weekAgo.setDate(weekAgo.getDate() - 7);
     const monthAgo = new Date(today); monthAgo.setMonth(monthAgo.getMonth() - 1);
     const yearAgo = new Date(today); yearAgo.setFullYear(yearAgo.getFullYear() - 1);
@@ -321,11 +327,11 @@ async function workerRoutes(fastify, opts) {
       return reply.code(400).send({ error: 'Worker must be deactivated before permanent deletion' });
     }
 
-    // Disconnect from cleaning records, then delete
-    await prisma.worker.update({
-      where: { id },
-      data: { cleaningRecords: { set: [] } }
-    });
+    // Disconnect many-to-many relations and delete dependent records, then delete worker
+    await prisma.$transaction([
+      prisma.dutyRosterWorker.deleteMany({ where: { workerId: id } }),
+      prisma.worker.update({ where: { id }, data: { cleaningRecords: { set: [] }, ticketsResolved: { set: [] } } }),
+    ]);
     await prisma.worker.delete({ where: { id } });
 
     await prisma.auditLog.create({
