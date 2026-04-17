@@ -1234,6 +1234,11 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(function() {});
 }
 
+// Global error boundary — prevent white-screen crashes
+window.addEventListener('unhandledrejection', function(e) {
+  console.error('Unhandled promise rejection:', e.reason);
+});
+
 // Lock PWA to portrait orientation
 try {
   if (screen.orientation && screen.orientation.lock) {

@@ -221,7 +221,7 @@
   <img class="lightbox-img" id="lightboxImg" onclick="event.stopPropagation()">
 </div>
 
-<script src="/js/app.js?v=17"></script>
+<script src="/js/app.js?v=18"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -232,7 +232,7 @@ var activeTab = 'UNASSIGNED';
 async function loadTickets() {
   App.showSkeletonCards('ticketList', 3);
   var res = await App.supFetch('/tickets?limit=100');
-  if (!res) return;
+  if (!res || !res.ok) { App.toast('Failed to load tickets', 'error'); return; }
   var data = await res.json();
   allTickets = data.tickets || [];
   updateCounts(data.unassignedCount || 0);

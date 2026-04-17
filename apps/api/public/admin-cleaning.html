@@ -269,7 +269,7 @@
   <img id="lightboxImg" src="" alt="Photo">
 </div>
 
-<script src="/js/app.js?v=17"></script>
+<script src="/js/app.js?v=18"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('cleaning')) throw '';
@@ -377,7 +377,7 @@ async function loadRecords(page) {
   var sort = $('sortSelect').value; if (sort && sort !== 'newest') params.push('sort=' + sort);
 
   var res = await App.apiFetch('/cleaning-records?' + params.join('&'));
-  if (!res) return;
+  if (!res || !res.ok) { App.toast('Failed to load records', 'error'); return; }
   var data = await res.json();
   var records = data.records || [];
   totalPages = data.totalPages || data.pages || 1;

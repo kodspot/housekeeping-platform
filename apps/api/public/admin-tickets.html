@@ -359,7 +359,7 @@
 </div>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/app.js?v=17"></script>
+<script src="/js/app.js?v=18"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('tickets')) throw '';
@@ -416,7 +416,7 @@ async function loadTickets(page) {
   var to = $('filterTo').value; if (to) params.push('to=' + to);
 
   var res = await App.apiFetch('/tickets?' + params.join('&'));
-  if (!res) return;
+  if (!res || !res.ok) { App.toast('Failed to load tickets', 'error'); return; }
   var data = await res.json();
   var tickets = data.tickets || [];
   totalPages = data.pages || 1;

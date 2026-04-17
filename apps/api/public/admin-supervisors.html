@@ -324,7 +324,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=17"></script>
+<script src="/js/app.js?v=18"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('supervisors')) throw '';
@@ -362,7 +362,7 @@ async function loadSupervisors(page) {
   if (search) params.push('search=' + encodeURIComponent(search));
 
   var res = await App.apiFetch('/supervisors?' + params.join('&'));
-  if (!res) return;
+  if (!res || !res.ok) { App.toast('Failed to load supervisors', 'error'); return; }
   var data = await res.json();
   var sups = data.supervisors || [];
   totalPages = data.totalPages || 1;

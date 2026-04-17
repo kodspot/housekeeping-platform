@@ -48,7 +48,7 @@
   </p>
 </div>
 
-<script src="/js/app.js?v=17"></script>
+<script src="/js/app.js?v=18"></script>
 <script>
 var $ = App.$;
 
@@ -94,7 +94,8 @@ $('bForm').addEventListener('submit', async function(e) {
 
 // Redirect if already logged in as SA
 if (localStorage.getItem('token')) {
-  var u = JSON.parse(localStorage.getItem('user') || '{}');
+  var u = {};
+  try { u = JSON.parse(localStorage.getItem('user') || '{}'); } catch(e) { /* corrupted */ }
   if (u.role === 'SUPER_ADMIN') location.href = '/superadmin-dashboard';
 }
 </script>

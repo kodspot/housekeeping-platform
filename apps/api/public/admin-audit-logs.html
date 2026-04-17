@@ -202,7 +202,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=17"></script>
+<script src="/js/app.js?v=18"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('audit')) throw '';
@@ -285,7 +285,7 @@ async function loadLogs(page) {
   var to = $('filterTo').value; if (to) params.push('to=' + to);
 
   var res = await App.apiFetch('/audit-logs?' + params.join('&'));
-  if (!res) return;
+  if (!res || !res.ok) { App.toast('Failed to load audit logs', 'error'); return; }
   var data = await res.json();
   var logs = data.logs || [];
   _currentLogs = logs;
