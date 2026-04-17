@@ -1656,9 +1656,10 @@ function extractDate(message) {
 
   // Day names (returns most recent past occurrence)
   const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const istDow = new Date(now.getTime() + IST_OFFSET_MS).getUTCDay(); // IST day-of-week
   for (let i = 0; i < dayNames.length; i++) {
     if (new RegExp('\\b' + dayNames[i] + '\\b').test(msgLower)) {
-      let diff = now.getDay() - i;
+      let diff = istDow - i;
       if (diff <= 0) diff += 7;
       return istDayStart(new Date(now.getTime() - diff * 86400000));
     }
