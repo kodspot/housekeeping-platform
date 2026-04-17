@@ -39,7 +39,7 @@ async function timePunchRoutes(fastify, opts) {
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       shift: z.enum(VALID_SHIFTS),
       punchType: z.enum(['IN', 'OUT']),
-      workerIds: z.array(z.string().uuid()).min(1).max(200),
+      workerIds: z.array(z.string().uuid()).min(1).max(200).transform(ids => [...new Set(ids)]),
       punchTime: z.string().datetime().optional(), // ISO 8601 — defaults to now
       note: z.string().max(500).optional()
     });

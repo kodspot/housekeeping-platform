@@ -40,10 +40,7 @@ async function analyticsRoutes(fastify, opts) {
       scheduledCount,
       schedules,
       todayCleaningShifts,
-      shiftConfigRows,
-      todayAttendanceCounts,
-      pendingLeaveRequests,
-      todayTimePunchSummary
+      shiftConfigRows
     ] = await Promise.all([
       prisma.location.count({ where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } }),
       prisma.worker.count({ where: { orgId, isActive: true, type: 'WORKER' } }),
@@ -65,22 +62,28 @@ async function analyticsRoutes(fastify, opts) {
         select: { locationId: true, shift: true }
       }),
       // Org shift config
-      prisma.shiftConfig.findMany({ where: { orgId } }),
-      // Today's attendance status counts
-      prisma.attendance.groupBy({
-        by: ['status'],
-        where: { orgId, date: todayStart },
-        _count: true
-      }),
-      // Pending leave requests
-      prisma.leaveRequest.count({ where: { orgId, status: 'PENDING' } }),
-      // Today's time-punch summary (distinct workers with IN/OUT)
-      prisma.timePunch.findMany({
-        where: { orgId, date: todayStart, isAutoBreak: false },
-        select: { workerId: true, punchType: true },
-        distinct: ['workerId', 'punchType']
-      })
+      prisma.shiftConfig.findMany({ where: { orgId } })
     ]);
+
+    // New attendance/leave/time-punch queries — gracefully degrade if tables not migrated yet
+    let todayAttendanceCounts = [];
+    let pendingLeaveRequests = 0;
+    let todayTimePunchSummary = [];
+    try {
+      [todayAttendanceCounts, pendingLeaveRequests, todayTimePunchSummary] = await Promise.all([
+        prisma.attendance.groupBy({
+          by: ['status'],
+          where: { orgId, date: todayStart },
+          _count: true
+        }),
+        prisma.leaveRequest.count({ where: { orgId, status: 'PENDING' } }),
+        prisma.timePunch.findMany({
+          where: { orgId, date: todayStart, isAutoBreak: false },
+          select: { workerId: true, punchType: true },
+          distinct: ['workerId', 'punchType']
+        })
+      ]);
+    } catch (_) { /* tables may not exist yet — dashboard still works */ }
 
     const weeklyAvg = weekRecords > 0 ? Math.round(weekRecords / 7 * 10) / 10 : 0;
 

@@ -243,6 +243,7 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift) {
  * In semi mode, also generates auto-break TimePunches.
  */
 async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById) {
+  if (!markedById) throw new Error('recalculateAndPersist requires markedById');
   const summary = await calculateDailySummary(orgId, workerId, dateStr, shift);
   if (!summary) return null;
 
@@ -255,11 +256,6 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
   });
 
   if (org?.attendanceMode === 'semi') {
-    // Delete existing auto-break punches first
-    await prisma.timePunch.deleteMany({
-      where: { orgId, workerId, date: dateObj, shift, isAutoBreak: true }
-    });
-
     // Get shift config for break times
     const shiftConfig = await prisma.shiftConfig.findFirst({
       where: { orgId, shift, isActive: true }
@@ -283,9 +279,15 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
         }
       }
 
-      if (autoBreakPunches.length > 0) {
-        await prisma.timePunch.createMany({ data: autoBreakPunches });
-      }
+      // Atomic delete+create to prevent duplicate auto-breaks from concurrent requests
+      await prisma.$transaction([
+        prisma.timePunch.deleteMany({
+          where: { orgId, workerId, date: dateObj, shift, isAutoBreak: true }
+        }),
+        ...(autoBreakPunches.length > 0
+          ? [prisma.timePunch.createMany({ data: autoBreakPunches })]
+          : [])
+      ]);
     }
   }
 
@@ -308,7 +310,7 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
     create: {
       orgId,
       workerId,
-      markedById: markedById || 'system',
+      markedById: markedById,
       date: dateObj,
       shift,
       status: summary.autoStatus,
