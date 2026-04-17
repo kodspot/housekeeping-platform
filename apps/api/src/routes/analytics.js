@@ -561,16 +561,19 @@ async function analyticsRoutes(fastify, opts) {
     const nowMins = istHourMin();
 
     // Use org shift config for accurate cutoffs (consistent with overdue endpoint)
-    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { shiftConfig: true } });
-    const shiftCfg = org?.shiftConfig || {};
+    const shiftCfgRows = await prisma.shiftConfig.findMany({ where: { orgId } });
     const OD_DEFAULTS = {
       MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
       AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
       NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
       GENERAL:   { startHour: 6, startMin: 0, endHour: 23, endMin: 0 }
     };
+    const shiftCfg = { ...OD_DEFAULTS };
+    for (const r of shiftCfgRows) {
+      shiftCfg[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
+    }
     function shiftEndMins(shift) {
-      const c = shiftCfg[shift] || OD_DEFAULTS[shift] || OD_DEFAULTS.GENERAL;
+      const c = shiftCfg[shift] || OD_DEFAULTS.GENERAL;
       return c.endHour * 60 + (c.endMin || 0);
     }
 
