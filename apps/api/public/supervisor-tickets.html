@@ -239,7 +239,7 @@ async function loadTickets() {
   renderList();
 }
 
-function updateCounts(unassignedCount) {
+function updateCounts(serverUnassignedCount) {
   var open = 0, progress = 0, done = 0, urgent = 0, unassigned = 0;
   for (var i = 0; i < allTickets.length; i++) {
     var t = allTickets[i];
@@ -255,12 +255,14 @@ function updateCounts(unassignedCount) {
       done++;
     }
   }
-  $('countUnassigned').textContent = unassigned;
+  // Use server-side count for pool if available (accurate when >100 tickets)
+  var poolCount = serverUnassignedCount != null ? serverUnassignedCount : unassigned;
+  $('countUnassigned').textContent = poolCount;
   $('countOpen').textContent = open;
   $('countProgress').textContent = progress;
   $('countDone').textContent = done;
   $('statUrgent').textContent = urgent;
-  $('statUnassigned').textContent = unassigned;
+  $('statUnassigned').textContent = poolCount;
   $('statOpen').textContent = open;
   $('statInProgress').textContent = progress;
   $('statDone').textContent = done;

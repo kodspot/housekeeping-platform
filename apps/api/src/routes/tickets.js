@@ -168,8 +168,8 @@ async function ticketRoutes(fastify, opts) {
     }
     if (from || to) {
       where.createdAt = {};
-      if (from) where.createdAt.gte = new Date(from + 'T00:00:00Z');
-      if (to) where.createdAt.lte = new Date(to + 'T23:59:59Z');
+      if (from) where.createdAt.gte = new Date(from + 'T00:00:00+05:30');
+      if (to) where.createdAt.lte = new Date(to + 'T23:59:59+05:30');
     }
 
     const take = Math.min(parseInt(limit) || 50, 100);
@@ -343,17 +343,19 @@ async function ticketRoutes(fastify, opts) {
     preHandler: [requireRole('SUPERVISOR')]
   }, async (request, reply) => {
     const { id } = request.params;
-    const ticket = await prisma.ticket.findFirst({
-      where: { id, orgId: request.user.orgId, assignedToId: request.user.id }
+    // Atomic update: prevent race condition where two requests accept simultaneously
+    const { count } = await prisma.ticket.updateMany({
+      where: { id, orgId: request.user.orgId, assignedToId: request.user.id, status: 'OPEN' },
+      data: { status: 'IN_PROGRESS' }
     });
-    if (!ticket) return reply.code(404).send({ error: 'Ticket not found or not assigned to you' });
-    if (ticket.status !== 'OPEN') {
+    if (count === 0) {
+      const ticket = await prisma.ticket.findFirst({ where: { id, orgId: request.user.orgId } });
+      if (!ticket || ticket.assignedToId !== request.user.id) return reply.code(404).send({ error: 'Ticket not found or not assigned to you' });
       return reply.code(400).send({ error: 'Only OPEN tickets can be accepted' });
     }
 
-    const updated = await prisma.ticket.update({
+    const updated = await prisma.ticket.findUnique({
       where: { id },
-      data: { status: 'IN_PROGRESS' },
       include: TICKET_INCLUDE
     });
 
@@ -378,14 +380,15 @@ async function ticketRoutes(fastify, opts) {
     preHandler: [requireRole('SUPERVISOR')]
   }, async (request, reply) => {
     const { id } = request.params;
-    const ticket = await prisma.ticket.findFirst({
-      where: { id, orgId: request.user.orgId, assignedToId: null, status: 'OPEN' }
+    // Atomic update: prevent race condition where two supervisors pick up simultaneously
+    const { count } = await prisma.ticket.updateMany({
+      where: { id, orgId: request.user.orgId, assignedToId: null, status: 'OPEN' },
+      data: { assignedToId: request.user.id, status: 'IN_PROGRESS' }
     });
-    if (!ticket) return reply.code(404).send({ error: 'Ticket not found or already assigned' });
+    if (count === 0) return reply.code(404).send({ error: 'Ticket not found or already assigned' });
 
-    const updated = await prisma.ticket.update({
+    const updated = await prisma.ticket.findUnique({
       where: { id },
-      data: { assignedToId: request.user.id, status: 'IN_PROGRESS' },
       include: TICKET_INCLUDE
     });
 
