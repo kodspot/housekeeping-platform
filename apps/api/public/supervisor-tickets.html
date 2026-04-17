@@ -267,7 +267,7 @@ function updateCounts(serverUnassignedCount) {
   $('statInProgress').textContent = progress;
   $('statDone').textContent = done;
   var dotPool = $('dotPool');
-  if (dotPool) dotPool.style.display = unassigned > 0 ? 'block' : 'none';
+  if (dotPool) dotPool.style.display = poolCount > 0 ? 'block' : 'none';
   var dotEl = $('dotOpen');
   if (dotEl) dotEl.style.display = (open > 0 && urgent > 0) ? 'block' : 'none';
 }
