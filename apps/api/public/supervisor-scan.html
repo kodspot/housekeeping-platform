@@ -214,6 +214,9 @@ async function lookupCode(raw) {
   var loc = await res.json();
   $('locationCard').innerHTML = '<div class="loc-result-header"><span class="loc-result-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></span><h3>' + esc(loc.name) + '</h3></div><p class="loc-result-type">' + esc(loc.type + (loc.parent ? ' in ' + loc.parent.name : '')) + '</p><a href="' + App.orgPath('supervisor-clean') + '?locationId=' + loc.id + '&name=' + encodeURIComponent(loc.name) + '" class="btn btn-success btn-block" style="text-decoration:none"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M3 21h4L20.06 7.94a1.5 1.5 0 00-2.12-2.12L4.88 18.88H3v2.12z"/></svg> Start Cleaning Record</a>';
   App.toast('Location found!', 'success');
+  } catch(e) {
+    $('locationCard').classList.remove('show');
+    App.toast('Failed to look up location', 'error');
   } finally { _lookingUp = false; }
 }
 </script>

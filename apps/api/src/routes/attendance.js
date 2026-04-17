@@ -26,10 +26,17 @@ function getISTDateStr() {
 
 // Calendar calculation helper — shared by report, CSV, and PDF endpoints
 async function calculateCalendar(orgId, fromDate, toDate) {
-  const holidays = await prisma.holiday.findMany({
-    where: { orgId, date: { gte: fromDate, lte: toDate } },
-    select: { date: true, name: true, type: true }
-  });
+  const [holidays, org] = await Promise.all([
+    prisma.holiday.findMany({
+      where: { orgId, date: { gte: fromDate, lte: toDate } },
+      select: { date: true, name: true, type: true }
+    }),
+    prisma.organization.findUnique({
+      where: { id: orgId },
+      select: { weeklyOffDays: true }
+    })
+  ]);
+  const weeklyOffSet = new Set(Array.isArray(org?.weeklyOffDays) && org.weeklyOffDays.length ? org.weeklyOffDays : [0]);
   const holidayMap = {};
   const holidayList = [];
   for (const h of holidays) {
@@ -37,23 +44,23 @@ async function calculateCalendar(orgId, fromDate, toDate) {
     holidayMap[dk] = h.type;
     holidayList.push({ date: dk, name: h.name, type: h.type });
   }
-  let sundays = 0, fullHolidays = 0, halfHolidays = 0;
+  let weeklyOffs = 0, fullHolidays = 0, halfHolidays = 0;
   const businessDates = [];
   const allDates = [];
   let dt = new Date(fromDate);
   while (dt <= toDate) {
     const dk = dt.toISOString().split('T')[0];
     allDates.push(dk);
-    if (dt.getUTCDay() === 0) sundays++;
+    if (weeklyOffSet.has(dt.getUTCDay())) weeklyOffs++;
     else if (holidayMap[dk] === 'full') fullHolidays++;
     else { businessDates.push(dk); if (holidayMap[dk] === 'half') halfHolidays++; }
     dt = new Date(dt.getTime() + 86400000);
   }
   return {
-    totalCalendarDays: allDates.length, sundays, fullHolidays, halfHolidays,
+    totalCalendarDays: allDates.length, sundays: weeklyOffs, fullHolidays, halfHolidays,
     businessDates, totalBusinessDays: businessDates.length,
     effectiveWorkingDays: businessDates.length - halfHolidays * 0.5,
-    holidayMap, holidayList, allDates
+    holidayMap, holidayList, allDates, weeklyOffSet
   };
 }
 
@@ -766,6 +773,7 @@ async function attendanceRoutes(fastify, opts) {
     const pdfSundays = pdfCal.sundays, pdfFullHolidays = pdfCal.fullHolidays, pdfHalfHolidays = pdfCal.halfHolidays;
     const pdfBusinessDates = pdfCal.businessDates;
     const pdfTotalBusinessDays = pdfCal.totalBusinessDays;
+    const pdfWeeklyOffSet = pdfCal.weeklyOffSet || new Set([0]);
 
     // ── Get roster data for location/shift filtering + date-wise grid ──
     const rosterWhere = { orgId, date: { gte: fromDate, lte: toDate } };
@@ -1122,15 +1130,15 @@ async function attendanceRoutes(fastify, opts) {
             const dd = new Date(chunkDates[i] + 'T00:00:00Z');
             const day = String(dd.getUTCDate());
             const mon = dd.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }).substring(0, 3);
-            // Highlight Sundays and holidays
-            const isSun = dd.getUTCDay() === 0;
+            // Highlight weekly offs and holidays
+            const isWeeklyOff = pdfWeeklyOffSet.has(dd.getUTCDay());
             const isHol = pdfHolidayMap[chunkDates[i]];
-            if (isSun || isHol) {
+            if (isWeeklyOff || isHol) {
               doc.save();
-              doc.rect(x, startY, dateColW, 28).fill(isSun ? '#0f766e' : '#0e7490');
+              doc.rect(x, startY, dateColW, 28).fill(isWeeklyOff ? '#0f766e' : '#0e7490');
               doc.fontSize(fs).font('Helvetica-Bold').fillColor('#fef3c7');
               doc.text(day, x, startY + 4, { width: dateColW, align: 'center' });
-              doc.fontSize(fs - 1.5).text(isSun ? 'Sun' : mon, x, startY + 4 + fs + 1, { width: dateColW, align: 'center' });
+              doc.fontSize(fs - 1.5).text(isWeeklyOff ? dd.toLocaleDateString('en', { weekday: 'short', timeZone: 'UTC' }).substring(0, 3) : mon, x, startY + 4 + fs + 1, { width: dateColW, align: 'center' });
               doc.restore();
             } else {
               doc.fontSize(fs).text(day, x, startY + 4, { width: dateColW, align: 'center' });
@@ -1154,10 +1162,10 @@ async function attendanceRoutes(fastify, opts) {
             const x = 40 + fixedW + i * dateColW;
             const dk = chunkDates[i];
             const dd = new Date(dk + 'T00:00:00Z');
-            const isSun = dd.getUTCDay() === 0;
+            const isWeeklyOff = pdfWeeklyOffSet.has(dd.getUTCDay());
             const isHol = pdfHolidayMap[dk] === 'full';
-            // Grey background for Sundays / holidays
-            if (isSun || isHol) {
+            // Grey background for weekly offs / holidays
+            if (isWeeklyOff || isHol) {
               doc.save();
               doc.rect(x, startY, dateColW, rowH).fill('#f1f5f9');
               doc.restore();
@@ -1435,7 +1443,15 @@ async function attendanceRoutes(fastify, opts) {
         isActive: z.boolean().default(true),
         lunchStartHour: z.number().int().min(0).max(23).nullable().optional(),
         lunchStartMin: z.number().int().min(0).max(59).nullable().optional(),
-        lunchDurationMins: z.number().int().min(15).max(120).nullable().optional()
+        lunchDurationMins: z.number().int().min(15).max(120).nullable().optional(),
+        breaks: z.array(z.object({
+          name: z.string().min(1).max(50),
+          startHour: z.number().int().min(0).max(23),
+          startMin: z.number().int().min(0).max(59).default(0),
+          durationMins: z.number().int().min(5).max(120)
+        })).max(5).nullable().optional(),
+        graceMinutes: z.number().int().min(0).max(60).default(10),
+        autoDeductBreaks: z.boolean().default(true)
       })).min(1).max(4)
     });
 
@@ -1443,10 +1459,11 @@ async function attendanceRoutes(fastify, opts) {
 
     const results = [];
     for (const s of shifts) {
+      const { shift, ...updateFields } = s;
       const result = await prisma.shiftConfig.upsert({
-        where: { orgId_shift: { orgId, shift: s.shift } },
-        create: { orgId, ...s },
-        update: s
+        where: { orgId_shift: { orgId, shift } },
+        create: { orgId, shift, ...updateFields },
+        update: updateFields
       });
       results.push(result);
     }

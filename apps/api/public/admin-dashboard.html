@@ -1170,6 +1170,7 @@ async function fetchAdminQR(mod, role) {
 // ── Shift Config ──
 var _shiftIcons = {MORNING:'🌅', AFTERNOON:'☀️', NIGHT:'🌙', GENERAL:'🏠'};
 var _shiftLabels = {MORNING:'Morning', AFTERNOON:'Afternoon', NIGHT:'Night', GENERAL:'General'};
+var _shiftConfigs = []; // Cached configs for preserving breaks/grace fields on save
 
 async function openShiftConfig() {
   $('shiftConfigBody').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">Loading settings…</div>';
@@ -1189,6 +1190,7 @@ async function openShiftConfig() {
 
   if (!res || !res.ok) { $('shiftConfigBody').innerHTML = '<div style="text-align:center;color:var(--danger-text);font-size:.82rem">Failed to load shift config</div>'; return; }
   var configs = await res.json();
+  _shiftConfigs = configs; // Cache for preserving fields on save
   var html = '';
   for (var i = 0; i < configs.length; i++) {
     var c = configs[i];
@@ -1208,7 +1210,7 @@ async function openShiftConfig() {
 function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 
 async function saveShiftConfig() {
-  var shifts = ['MORNING', 'AFTERNOON', 'NIGHT'];
+  var shifts = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
   var configs = [];
   for (var i = 0; i < shifts.length; i++) {
     var s = shifts[i];
@@ -1217,13 +1219,24 @@ async function saveShiftConfig() {
     if (!startEl || !endEl) continue;
     var startParts = startEl.value.split(':');
     var endParts = endEl.value.split(':');
-    configs.push({
+    var cfg = {
       shift: s,
       startHour: parseInt(startParts[0]),
       startMin: parseInt(startParts[1] || 0),
       endHour: parseInt(endParts[0]),
       endMin: parseInt(endParts[1] || 0)
-    });
+    };
+    // Preserve existing breaks/graceMinutes/autoDeductBreaks from cached configs
+    var existing = _shiftConfigs.find(function(c) { return c.shift === s; });
+    if (existing) {
+      if (existing.breaks) cfg.breaks = existing.breaks;
+      if (existing.graceMinutes != null) cfg.graceMinutes = existing.graceMinutes;
+      if (existing.autoDeductBreaks != null) cfg.autoDeductBreaks = existing.autoDeductBreaks;
+      if (existing.lunchStartHour != null) cfg.lunchStartHour = existing.lunchStartHour;
+      if (existing.lunchStartMin != null) cfg.lunchStartMin = existing.lunchStartMin;
+      if (existing.lunchDurationMins != null) cfg.lunchDurationMins = existing.lunchDurationMins;
+    }
+    configs.push(cfg);
   }
   var btn = $('saveShiftBtn');
   btn.disabled = true;

@@ -98,7 +98,8 @@ $('loginForm').addEventListener('submit', async function(e) {
 
 // Redirect if already logged in as ADMIN
 if (localStorage.getItem('token')) {
-  var u = JSON.parse(localStorage.getItem('user') || '{}');
+  var u = {};
+  try { u = JSON.parse(localStorage.getItem('user') || '{}'); } catch(e) { /* corrupted */ }
   if (u.role === 'ADMIN') location.href = App.orgPath('admin-dashboard');
 }
 </script>

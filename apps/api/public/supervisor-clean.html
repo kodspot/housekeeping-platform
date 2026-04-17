@@ -414,7 +414,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
     }
     App.toast('Cleaning record submitted successfully!', 'success');
     $('formView').style.display = 'none';
-    $('successView').style.display = '';
+    $('successView').style.display = 'block';
     // Auto-redirect to scan page after 2 seconds
     setTimeout(function() { location.href = App.orgPath('supervisor-scan'); }, 2000);
   } catch (err) {

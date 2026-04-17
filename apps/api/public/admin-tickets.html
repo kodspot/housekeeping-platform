@@ -516,7 +516,7 @@ async function loadLocations() {
 }
 
 async function loadSupervisors() {
-  var res = await App.apiFetch('/supervisors');
+  var res = await App.apiFetch('/supervisors?limit=200');
   if (!res) return;
   var data = await res.json();
   var sups = data.supervisors || [];
@@ -652,7 +652,7 @@ async function viewDetail(id) {
     html += '<div style="margin:.6rem 0"><div class="tk-detail-label" style="margin-bottom:.3rem">Complaint Photos</div>';
     html += '<div style="display:flex;gap:.35rem;flex-wrap:wrap">';
     complaintImages.forEach(function(url) {
-      html += '<img style="width:72px;height:72px;border-radius:6px;object-fit:cover;border:1px solid var(--border);cursor:pointer" src="' + esc(App.imgUrl(url)) + '" onclick="openLightbox(this.src)" loading="lazy" alt="Complaint photo">';
+      html += '<img style="width:72px;height:72px;border-radius:6px;object-fit:cover;border:1px solid var(--border);cursor:pointer" src="' + esc(App.imgUrl(url)) + '" onclick="openLightbox(this.src,event)" loading="lazy" alt="Complaint photo">';
     });
     html += '</div></div>';
   }
@@ -664,7 +664,7 @@ async function viewDetail(id) {
     if (t.resolvedWorkers && t.resolvedWorkers.length) {
       html += '<p style="font-size:.75rem"><b>Workers:</b> ' + t.resolvedWorkers.map(function(w) { return esc(w.name); }).join(', ') + '</p>';
     }
-    if (t.resolvedImageUrl) html += '<img src="' + esc(App.imgUrl(t.resolvedImageUrl)) + '" onclick="openLightbox(this.src)" alt="Resolution proof">';
+    if (t.resolvedImageUrl) html += '<img src="' + esc(App.imgUrl(t.resolvedImageUrl)) + '" onclick="openLightbox(this.src,event)" alt="Resolution proof">';
     if (t.resolvedAt) html += '<p style="font-size:.72rem;margin-top:.4rem;opacity:.7">Resolved on ' + App.fmtDate(t.resolvedAt) + '</p>';
     // Review status for PUBLIC tickets
     if (t.source === 'PUBLIC' && t.reviewStatus) {
@@ -672,7 +672,7 @@ async function viewDetail(id) {
       var rvLabel = t.reviewStatus === 'CONFIRMED' ? '✅ Guest Confirmed' : t.reviewStatus === 'REJECTED' ? '❌ Guest Rejected' : '⏳ Awaiting Guest Review';
       html += '<div style="margin-top:.5rem"><span class="badge ' + rvCls + '" style="font-size:.72rem">' + rvLabel + '</span></div>';
       if (t.reviewNote) html += '<p style="font-size:.72rem;margin-top:.25rem;color:#166534"><b>Guest note:</b> ' + esc(t.reviewNote) + '</p>';
-      if (t.reviewImageUrl) html += '<div style="margin-top:.35rem"><div style="font-size:.68rem;color:var(--text-muted);margin-bottom:.2rem">Guest photo:</div><img style="width:80px;height:80px;border-radius:6px;object-fit:cover;border:1px solid var(--border);cursor:pointer" src="' + esc(App.imgUrl(t.reviewImageUrl)) + '" onclick="openLightbox(this.src)" loading="lazy"></div>';
+      if (t.reviewImageUrl) html += '<div style="margin-top:.35rem"><div style="font-size:.68rem;color:var(--text-muted);margin-bottom:.2rem">Guest photo:</div><img style="width:80px;height:80px;border-radius:6px;object-fit:cover;border:1px solid var(--border);cursor:pointer" src="' + esc(App.imgUrl(t.reviewImageUrl)) + '" onclick="openLightbox(this.src,event)" loading="lazy"></div>';
       if (t.rejectionCount > 1) html += '<p style="font-size:.72rem;margin-top:.25rem;color:var(--danger);font-weight:600">⚠️ Rejected ' + t.rejectionCount + ' times — escalated</p>';
     }
     html += '</div>';
@@ -684,8 +684,8 @@ async function viewDetail(id) {
 }
 
 // ── Lightbox ──
-function openLightbox(src) {
-  if (event) event.stopPropagation();
+function openLightbox(src, e) {
+  if (e) e.stopPropagation();
   $('lightboxImg').src = src;
   $('lightbox').classList.add('show');
   document.body.style.overflow = 'hidden';

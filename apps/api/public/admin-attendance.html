@@ -308,7 +308,10 @@ var advancedAtt = false;
 
 // ── Init ──
 (async function init() {
-  try { advancedAtt = (await App.getAttendanceMode()) === 'advanced'; } catch(e) {}
+  try {
+    var attMode = await App.getAttendanceMode();
+    advancedAtt = (attMode === 'advanced' || attMode === 'semi');
+  } catch(e) {}
   setDefaults();
   try { await Promise.all([loadTodayStats(), loadShifts()]); } catch(e) { console.error('Init load error:', e); }
   await loadFloors();
@@ -582,7 +585,7 @@ async function loadReport() {
   if (shift) url += '&shift=' + encodeURIComponent(shift);
 
   var res = await App.apiFetch(url);
-  if (!res) return;
+  if (!res || !res.ok) { App.toast('Failed to load report', 'error'); $('reportBody').innerHTML = ''; return; }
   var data = await res.json();
 
   if (data.error) {
@@ -779,6 +782,7 @@ async function downloadCSV() {
 // ── Shift Settings ──
 var SHIFT_NAMES = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
 var SHIFT_LABELS = { MORNING: '🌅 Morning', AFTERNOON: '☀️ Afternoon', NIGHT: '🌙 Night', GENERAL: '📋 General' };
+var _shiftConfigMap = {}; // Cached configs for preserving breaks/grace fields
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 
@@ -820,6 +824,7 @@ async function loadShiftSettings() {
   var configs = await res.json();
   var map = {};
   for (var i = 0; i < configs.length; i++) map[configs[i].shift] = configs[i];
+  _shiftConfigMap = map; // Cache for preserving breaks/grace fields on save
 
   var html = '';
   for (var s = 0; s < SHIFT_NAMES.length; s++) {
@@ -905,6 +910,13 @@ async function saveShiftConfig() {
       obj.lunchStartHour = parseInt($('shiftLunchH_' + sh).value, 10);
       obj.lunchStartMin = parseInt($('shiftLunchM_' + sh).value, 10);
       obj.lunchDurationMins = parseInt($('shiftLunchDur_' + sh).value, 10) || 30;
+    }
+    // Preserve existing breaks/graceMinutes/autoDeductBreaks from cached configs
+    var cached = _shiftConfigMap[sh];
+    if (cached) {
+      if (cached.breaks) obj.breaks = cached.breaks;
+      if (cached.graceMinutes != null) obj.graceMinutes = cached.graceMinutes;
+      if (cached.autoDeductBreaks != null) obj.autoDeductBreaks = cached.autoDeductBreaks;
     }
     shifts.push(obj);
   }

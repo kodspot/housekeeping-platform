@@ -312,7 +312,11 @@ var myWorker = null; // Supervisor's matching worker record
 
 // ── Init ──
 (async function init() {
-  try { advancedMode = (await App.getAttendanceMode()) === 'advanced'; } catch(e) {}
+  try {
+    var attMode = await App.getAttendanceMode();
+    if (attMode === 'off') { location.href = App.orgPath('supervisor-scan'); return; }
+    advancedMode = (attMode === 'advanced' || attMode === 'semi');
+  } catch(e) {}
   await loadShifts();
   setDefaultDate();
 

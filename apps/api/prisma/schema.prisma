@@ -20,8 +20,13 @@ model Organization {
   logoUrl        String?
   enabledModules String[] @default(["hk"])
 
-  // Attendance mode: "off" | "basic" | "advanced"
+  // Attendance mode: "off" | "basic" | "semi" | "advanced"
   attendanceMode String @default("basic")
+
+  // Attendance thresholds (semi/advanced mode)
+  weeklyOffDays      Int[]  @default([0])    // 0=Sun,1=Mon..6=Sat. Empty = no fixed off
+  presentThreshold   Float  @default(0.75)   // >= this ratio of expected hours = PRESENT
+  halfDayThreshold   Float  @default(0.40)   // >= this ratio = HALF_DAY, below = ABSENT
 
   // Cleaning settings
   allowDuplicateCleaning Boolean @default(false)
@@ -55,6 +60,11 @@ model Organization {
   attendance        Attendance[]
   dutyRosters       DutyRoster[]
   holidays          Holiday[]
+  timePunches       TimePunch[]
+  leavePolicies     LeavePolicy[]
+  leaveBalances     LeaveBalance[]
+  leaveRequests     LeaveRequest[]
+  loginSessions     LoginSession[]
 
   // Tenant data reset (superadmin-only)
   dataResetInProgress Boolean   @default(false)
@@ -100,6 +110,9 @@ model User {
   attendanceMarked Attendance[]     @relation("AttendanceMarkedBy")
   dutyRosters      DutyRoster[]     @relation("DutyRosterSupervisor")
   linkedWorkerProfile Worker?       @relation("LinkedWorkerProfile")
+  timePunchesMarked TimePunch[]     @relation("TimePunchMarkedBy")
+  leaveRequestsReviewed LeaveRequest[] @relation("LeaveReviewedBy")
+  loginSessions    LoginSession[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -130,6 +143,7 @@ model Worker {
   notes        String?
   isActive     Boolean   @default(true)
   type         String    @default("WORKER") // "WORKER" or "SUPERVISOR"
+  defaultShift Shift?    // Normally assigned shift (null = flexible/unassigned)
   linkedUserId String?   @unique // FK → User (for supervisor-linked Worker records)
   linkedUser   User?     @relation("LinkedWorkerProfile", fields: [linkedUserId], references: [id])
 
@@ -138,6 +152,10 @@ model Worker {
   assignments     WorkerAssignment[]
   attendance      Attendance[]
   dutyRosterAssignments DutyRosterWorker[]
+  timePunches     TimePunch[]
+  leaveBalances   LeaveBalance[]
+  leaveRequests   LeaveRequest[]
+  leaveTransactions LeaveTransaction[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -357,6 +375,14 @@ model ShiftConfig {
   lunchStartMin     Int?    @default(0)
   lunchDurationMins Int?    @default(30)
 
+  // Multi-break config (overrides single lunch when present)
+  // Format: [{"name":"Tea Break","startHour":10,"startMin":0,"durationMins":30}, ...]
+  breaks            Json?
+
+  // Time-tracking rules (semi/advanced mode)
+  graceMinutes      Int      @default(10)   // Late within grace = not flagged
+  autoDeductBreaks  Boolean  @default(true) // Semi mode: auto-deduct configured breaks
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -478,6 +504,18 @@ model Attendance {
   locationId String?  // QR location where attendance was marked
   fraudFlags String[] // Fraud indicators: DUPLICATE_PHOTO, OUT_OF_SHIFT, etc.
 
+  // Time-tracking fields (computed from TimePunches — null = basic mode)
+  firstIn          DateTime? // First IN punch timestamp
+  lastOut          DateTime? // Last OUT punch timestamp
+  totalWorkMins    Int?      // Net working minutes (excluding breaks)
+  totalBreakMins   Int?      // Total break minutes
+  expectedWorkMins Int?      // Expected from shift config
+  overtimeMins     Int?      // Surplus over expected (positive only)
+  shortfallMins    Int?      // Deficit below expected (positive only)
+  lateByMins       Int?      // Minutes late for first IN
+  earlyByMins      Int?      // Minutes early on last OUT
+  punchCount       Int?      // Number of punches for sanity check
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -559,4 +597,213 @@ model AiUsageLog {
   @@index([orgId, createdAt])
   @@index([userId, createdAt])
   @@index([orgId, source])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// TIME-TRACKING & LEAVE MANAGEMENT
+// ═══════════════════════════════════════════════════════════════════
+
+enum PunchType {
+  IN
+  OUT
+}
+
+enum LeaveType {
+  PAID
+  UNPAID
+  SICK
+  COMPENSATORY
+}
+
+enum LeaveRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+// ── Time Punches (raw IN/OUT events for semi + advanced mode) ──
+model TimePunch {
+  id    String       @id @default(uuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  workerId String
+  worker   Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  punchTime DateTime   // Actual timestamp (UTC)
+  punchType PunchType  // IN or OUT
+  date      DateTime   @db.Date // Work date (IST date for grouping)
+  shift     Shift
+
+  // Context
+  source     String?   // "supervisor" | "admin" | "self" | "system"
+  markedById String?
+  markedBy   User?     @relation("TimePunchMarkedBy", fields: [markedById], references: [id])
+  locationId String?   // QR location where punched
+  photoUrl   String?   // Selfie (advanced mode)
+  photoHash  String?   // For duplicate detection
+  note       String?   // "Late due to transport", etc.
+
+  // Auto-flags
+  isAutoBreak Boolean @default(false) // TRUE = system-generated break punch (semi mode)
+  isLate      Boolean @default(false)
+  lateByMins  Int     @default(0)
+  fraudFlags  String[]
+
+  createdAt DateTime @default(now())
+
+  @@index([orgId, date])
+  @@index([workerId, date])
+  @@index([orgId, workerId, date, shift])
+  @@index([photoHash])
+}
+
+// ── Leave Policy (org-level rules) ──
+model LeavePolicy {
+  id    String       @id @default(uuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  name String  // "Paid Leave", "Sick Leave", "Casual Leave"
+  code String  // "PL", "SL", "CL" — short code for reports
+  type LeaveType
+
+  // Accrual
+  accrualMode   String @default("monthly") // "monthly" | "yearly" | "none" (manual only)
+  accrualAmount Float  @default(0)         // Days credited per period
+  accrualDay    Int    @default(1)         // Day of month/year when credited
+
+  // Limits
+  maxBalance     Float? // Cap on accumulated balance (null = unlimited)
+  maxConsecutive Int?   // Max consecutive days (null = unlimited)
+
+  // Carry-forward
+  carryForward           Boolean @default(false)
+  maxCarryForward        Float?  // Max days to carry (null = all)
+  carryForwardExpiryDays Int?    // Days after period end when carried balance expires
+
+  // Rules
+  requiresApproval Boolean @default(false) // false = supervisor direct-marks
+  allowHalfDay     Boolean @default(true)
+  allowBackdated   Boolean @default(false) // Can apply for past dates
+  minNoticeDays    Int     @default(0)     // Advance notice required
+
+  applicableTo String  @default("ALL") // "ALL" | "WORKERS" | "SUPERVISORS"
+  isActive     Boolean @default(true)
+
+  balances     LeaveBalance[]
+  transactions LeaveTransaction[]
+  requests     LeaveRequest[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([orgId, code])
+  @@index([orgId, isActive])
+}
+
+// ── Leave Balance (per worker per policy per year) ──
+model LeaveBalance {
+  id    String       @id @default(uuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  workerId String
+  worker   Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  policyId String
+  policy   LeavePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  year          Int           // e.g. 2026
+  totalCredited Float @default(0)
+  totalUsed     Float @default(0)
+  totalExpired  Float @default(0)
+  balance       Float @default(0) // = credited - used - expired
+  carriedOver   Float @default(0) // Days carried from previous year
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([workerId, policyId, year])
+  @@index([orgId, policyId])
+  @@index([workerId])
+}
+
+// ── Leave Transaction (audit trail — every credit/debit) ──
+model LeaveTransaction {
+  id    String @id @default(uuid())
+  orgId String
+
+  workerId String
+  worker   Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  policyId String
+  policy   LeavePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  type         String // "CREDIT" | "DEBIT" | "EXPIRY" | "ADJUSTMENT" | "CARRY_FORWARD"
+  amount       Float  // +ve for credit, -ve for debit
+  balanceAfter Float  // Balance after this transaction
+
+  date        DateTime? @db.Date // Leave date (for DEBIT entries)
+  reason      String?            // "Monthly accrual", "Leave on 2026-04-15", "Admin adjustment"
+  requestId   String?            // Links to LeaveRequest if from approval flow
+  createdById String?            // User who performed this
+
+  createdAt DateTime @default(now())
+
+  @@index([orgId, workerId, policyId])
+  @@index([orgId, createdAt])
+}
+
+// ── Leave Request (optional approval workflow) ──
+model LeaveRequest {
+  id    String       @id @default(uuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  workerId String
+  worker   Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  policyId String
+  policy   LeavePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  fromDate    DateTime @db.Date
+  toDate      DateTime @db.Date
+  days        Float    // Could be 0.5 for half-day
+  halfDayType String?  // "FIRST_HALF" | "SECOND_HALF"
+  reason      String?
+
+  status LeaveRequestStatus @default(PENDING)
+
+  reviewedById String?
+  reviewedBy   User?    @relation("LeaveReviewedBy", fields: [reviewedById], references: [id])
+  reviewedAt   DateTime?
+  reviewNote   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([orgId, status])
+  @@index([workerId, status])
+  @@index([orgId, fromDate, toDate])
+}
+
+// ── Login Session (tracks admin/supervisor system usage) ──
+model LoginSession {
+  id     String        @id @default(uuid())
+  orgId  String?
+  org    Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  userId String
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  loginAt    DateTime
+  logoutAt   DateTime?
+  lastSeenAt DateTime   // Updated on API calls (throttled 1/min)
+  duration   Int?       // Minutes, computed on logout or auto-close
+  ipAddress  String?
+  userAgent  String?
+  device     String?    // "mobile" | "desktop" | "tablet"
+  logoutType String?    // "manual" | "token_expiry" | "auto_idle" | "forced"
+
+  createdAt DateTime @default(now())
+
+  @@index([orgId, userId, loginAt])
+  @@index([userId, loginAt])
 }

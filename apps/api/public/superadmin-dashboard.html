@@ -401,9 +401,27 @@
         <div style="display:flex;gap:.5rem;flex-wrap:wrap">
           <label class="mod-toggle"><input type="radio" name="attMode" value="off"><span class="mod-chip" style="--mc:#6b7280">⏸ Off</span></label>
           <label class="mod-toggle"><input type="radio" name="attMode" value="basic" checked><span class="mod-chip" style="--mc:#1a7f64">📋 Basic</span></label>
+          <label class="mod-toggle"><input type="radio" name="attMode" value="semi"><span class="mod-chip" style="--mc:#d97706">⏱ Semi</span></label>
           <label class="mod-toggle"><input type="radio" name="attMode" value="advanced"><span class="mod-chip" style="--mc:#7c3aed">📸 Advanced <small style="font-size:.6rem;opacity:.8">Premium</small></span></label>
         </div>
-        <small style="color:#666">Basic = manual marking. Advanced = QR + camera photo verification.</small>
+        <small style="color:#666">Basic = manual marking. Semi = IN/OUT with auto-break. Advanced = QR + camera photo verification.</small>
+      </div>
+      <div class="form-group" id="attSettingsGroup" style="display:none">
+        <label class="form-label">Weekly Off Days</label>
+        <div style="display:flex;gap:.35rem;flex-wrap:wrap" id="weeklyOffDays">
+          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="0" checked> Sun</label>
+          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="1"> Mon</label>
+          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="2"> Tue</label>
+          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="3"> Wed</label>
+          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="4"> Thu</label>
+          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="5"> Fri</label>
+          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="6"> Sat</label>
+        </div>
+        <div style="display:flex;gap:.75rem;margin-top:.5rem">
+          <div><label class="form-label" style="font-size:.72rem">Present Threshold</label><input type="number" class="form-input" id="orgPresentThreshold" value="0.75" min="0" max="1" step="0.05" style="width:80px"></div>
+          <div><label class="form-label" style="font-size:.72rem">Half-Day Threshold</label><input type="number" class="form-input" id="orgHalfDayThreshold" value="0.40" min="0" max="1" step="0.05" style="width:80px"></div>
+        </div>
+        <small style="color:#666">Thresholds as ratio of expected hours (0–1). Used in semi/advanced mode only.</small>
       </div>
       <div class="form-group" id="orgStatusGroup" style="display:none"><label class="form-label">Status</label>
         <select class="form-select" id="orgStatus"><option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option></select>
@@ -777,7 +795,7 @@ async function loadOrgs() {
     var sCls = o.status === 'ACTIVE' ? 'status-active' : o.status === 'SUSPENDED' ? 'status-suspended' : 'status-deleted';
     var mods = (o.enabledModules || ['hk']).map(function(m) { var meta = MOD.get(m); return '<span title="' + meta.label + '" style="font-size:.75rem;padding:.1rem .4rem;border-radius:10px;background:color-mix(in srgb,' + meta.color + ' 12%,white);color:' + meta.color + ';font-weight:600;white-space:nowrap">' + meta.icon + ' ' + meta.label + '</span>'; }).join(' ');
     var attM = o.attendanceMode || 'basic';
-    var attLabel = attM === 'advanced' ? '<span style="font-size:.7rem;padding:.1rem .4rem;border-radius:10px;background:#f3e8ff;color:#7c3aed;font-weight:600;white-space:nowrap" title="Advanced attendance (QR+Photo)">📸 Adv</span>' : attM === 'basic' ? '<span style="font-size:.7rem;padding:.1rem .4rem;border-radius:10px;background:#ecfdf5;color:#059669;font-weight:600;white-space:nowrap">📋 Basic</span>' : '';
+    var attLabel = attM === 'advanced' ? '<span style="font-size:.7rem;padding:.1rem .4rem;border-radius:10px;background:#f3e8ff;color:#7c3aed;font-weight:600;white-space:nowrap" title="Advanced attendance (QR+Photo)">📸 Adv</span>' : attM === 'semi' ? '<span style="font-size:.7rem;padding:.1rem .4rem;border-radius:10px;background:#fef3c7;color:#d97706;font-weight:600;white-space:nowrap" title="Semi attendance (time-tracking)">⏱ Semi</span>' : attM === 'basic' ? '<span style="font-size:.7rem;padding:.1rem .4rem;border-radius:10px;background:#ecfdf5;color:#059669;font-weight:600;white-space:nowrap">📋 Basic</span>' : attM === 'off' ? '<span style="font-size:.7rem;padding:.1rem .4rem;border-radius:10px;background:#f3f4f6;color:#6b7280;font-weight:600;white-space:nowrap">⏸ Off</span>' : '';
     if (attLabel) mods += ' ' + attLabel;
     var aiLabel = '';
     if (o.aiEnabled && o.aiProvider) {
@@ -874,6 +892,14 @@ $('orgLogoFile').addEventListener('change', function() {
   }
 });
 
+function toggleAttSettings(mode) {
+  var show = (mode === 'semi' || mode === 'advanced');
+  $('attSettingsGroup').style.display = show ? '' : 'none';
+}
+document.querySelectorAll('input[name=attMode]').forEach(function(r) {
+  r.addEventListener('change', function() { toggleAttSettings(this.value); });
+});
+
 async function editOrg(id) {
   var org = allOrgs.find(function(o) { return o.id === id; });
   if (!org) return;
@@ -901,6 +927,14 @@ async function editOrg(id) {
   setModuleCheckboxes(org.enabledModules || ['hk']);
   var attMode = org.attendanceMode || 'basic';
   document.querySelectorAll('input[name=attMode]').forEach(function(r) { r.checked = r.value === attMode; });
+  // Populate weekly off days
+  var offDays = org.weeklyOffDays || [0];
+  document.querySelectorAll('#weeklyOffDays input[type=checkbox]').forEach(function(cb) {
+    cb.checked = offDays.indexOf(parseInt(cb.value)) !== -1;
+  });
+  $('orgPresentThreshold').value = org.presentThreshold != null ? org.presentThreshold : 0.75;
+  $('orgHalfDayThreshold').value = org.halfDayThreshold != null ? org.halfDayThreshold : 0.40;
+  toggleAttSettings(attMode);
   App.hideError('orgError');
   App.openModal('orgModal');
 }
@@ -910,6 +944,12 @@ $('orgForm').addEventListener('submit', async function(e) {
   var id = $('orgId').value;
   var attMode = document.querySelector('input[name=attMode]:checked');
   var body = { name: $('orgName').value.trim(), slug: $('orgSlug').value.trim().toLowerCase(), type: $('orgType').value, enabledModules: getModuleCheckboxes(), attendanceMode: attMode ? attMode.value : 'basic' };
+  // Weekly off days + thresholds
+  var offDays = [];
+  document.querySelectorAll('#weeklyOffDays input[type=checkbox]:checked').forEach(function(cb) { offDays.push(parseInt(cb.value)); });
+  body.weeklyOffDays = offDays;
+  body.presentThreshold = parseFloat($('orgPresentThreshold').value) || 0.75;
+  body.halfDayThreshold = parseFloat($('orgHalfDayThreshold').value) || 0.40;
   if (!body.enabledModules.length) { App.showError('orgError', 'Select at least one module'); return; }
   var v = $('orgPhone').value.trim(); if (v) body.phone = v; else body.phone = '';
   v = $('orgEmail').value.trim(); if (v) body.email = v; else body.email = '';
