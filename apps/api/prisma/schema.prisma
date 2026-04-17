@@ -146,7 +146,7 @@ model Worker {
   type         String    @default("WORKER") // "WORKER" or "SUPERVISOR"
   defaultShift Shift?    // Normally assigned shift (null = flexible/unassigned)
   linkedUserId String?   @unique // FK → User (for supervisor-linked Worker records)
-  linkedUser   User?     @relation("LinkedWorkerProfile", fields: [linkedUserId], references: [id])
+  linkedUser   User?     @relation("LinkedWorkerProfile", fields: [linkedUserId], references: [id], onDelete: SetNull)
 
   cleaningRecords CleaningRecord[]
   ticketsResolved Ticket[]           @relation("TicketResolvedWorkers")
@@ -171,7 +171,7 @@ model Location {
   orgId    String
   org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   parentId String?
-  parent   Location?    @relation("LocationHierarchy", fields: [parentId], references: [id])
+  parent   Location?    @relation("LocationHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
   children Location[]   @relation("LocationHierarchy")
 
   name      String
@@ -223,7 +223,7 @@ model CleaningRecord {
   locationId   String
   location     Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
   supervisorId String
-  supervisor   User     @relation("VerifiedBy", fields: [supervisorId], references: [id])
+  supervisor   User     @relation("VerifiedBy", fields: [supervisorId], references: [id], onDelete: Restrict)
 
   workers Worker[]
   images  CleaningImage[]
@@ -270,9 +270,9 @@ model Ticket {
   locationId   String
   location     Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
   createdById  String?
-  createdBy    User?    @relation("TicketCreatedBy", fields: [createdById], references: [id])
+  createdBy    User?    @relation("TicketCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   assignedToId String?
-  assignedTo   User?    @relation("TicketAssignedTo", fields: [assignedToId], references: [id])
+  assignedTo   User?    @relation("TicketAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
 
   title       String
   description String?
@@ -341,11 +341,11 @@ model AuditLog {
 }
 
 model Notification {
-  id     String        @id @default(uuid())
+  id     String       @id @default(uuid())
   orgId  String
-  org    Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   userId String
-  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   type     String // ticket_assigned, ticket_created, ticket_resolved, public_complaint
   title    String
@@ -489,7 +489,7 @@ model Attendance {
   workerId   String
   worker     Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
   markedById String
-  markedBy   User   @relation("AttendanceMarkedBy", fields: [markedById], references: [id])
+  markedBy   User   @relation("AttendanceMarkedBy", fields: [markedById], references: [id], onDelete: Restrict)
 
   date   DateTime         @db.Date
   shift  Shift
@@ -535,9 +535,9 @@ model DutyRoster {
   date         DateTime @db.Date
   shift        Shift
   locationId   String
-  location     Location @relation(fields: [locationId], references: [id])
+  location     Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
   supervisorId String
-  supervisor   User     @relation("DutyRosterSupervisor", fields: [supervisorId], references: [id])
+  supervisor   User     @relation("DutyRosterSupervisor", fields: [supervisorId], references: [id], onDelete: Cascade)
 
   workers DutyRosterWorker[]
 
@@ -554,7 +554,7 @@ model DutyRosterWorker {
   rosterId String
   roster   DutyRoster @relation(fields: [rosterId], references: [id], onDelete: Cascade)
   workerId String
-  worker   Worker     @relation(fields: [workerId], references: [id])
+  worker   Worker     @relation(fields: [workerId], references: [id], onDelete: Cascade)
 
   @@unique([rosterId, workerId])
   @@index([workerId])
@@ -640,7 +640,7 @@ model TimePunch {
   // Context
   source     String?   // "supervisor" | "admin" | "self" | "system"
   markedById String?
-  markedBy   User?     @relation("TimePunchMarkedBy", fields: [markedById], references: [id])
+  markedBy   User?     @relation("TimePunchMarkedBy", fields: [markedById], references: [id], onDelete: SetNull)
   locationId String?   // QR location where punched
   photoUrl   String?   // Selfie (advanced mode)
   photoHash  String?   // For duplicate detection
@@ -775,7 +775,7 @@ model LeaveRequest {
   status LeaveRequestStatus @default(PENDING)
 
   reviewedById String?
-  reviewedBy   User?    @relation("LeaveReviewedBy", fields: [reviewedById], references: [id])
+  reviewedBy   User?    @relation("LeaveReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   reviewedAt   DateTime?
   reviewNote   String?
 

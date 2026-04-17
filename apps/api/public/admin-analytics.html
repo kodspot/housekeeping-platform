@@ -398,7 +398,7 @@ function setActive(btn) {
 // ── Section error handler ──
 function sectionError(elId, msg) {
   var el = $(elId);
-  if (el) el.innerHTML = '<div class="an-error">⚠ ' + (msg || 'Failed to load') + '</div>';
+  if (el) el.innerHTML = '<div class="an-error">⚠ ' + App.esc(msg || 'Failed to load') + '</div>';
 }
 
 // ── Main data loader ──

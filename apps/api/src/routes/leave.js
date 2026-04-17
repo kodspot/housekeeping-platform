@@ -567,39 +567,57 @@ async function leaveRoutes(fastify, opts) {
       }
     });
 
-    // If approved, deduct balance and create attendance records
+    // If approved, deduct balance and create attendance records (inside transaction to prevent race)
     if (data.action === 'APPROVED') {
       const year = leaveReq.fromDate.getUTCFullYear();
-
-      let balance = await prisma.leaveBalance.findUnique({
-        where: { workerId_policyId_year: { workerId: leaveReq.workerId, policyId: leaveReq.policyId, year } }
-      });
-
-      if (!balance) {
-        balance = await prisma.leaveBalance.create({
-          data: { orgId, workerId: leaveReq.workerId, policyId: leaveReq.policyId, year, balance: 0 }
-        });
-      }
-
-      // Check balance for non-UNPAID
-      if (leaveReq.policy.type !== 'UNPAID' && balance.balance < leaveReq.days) {
-        // Revert to PENDING and inform
-        await prisma.leaveRequest.update({ where: { id }, data: { status: 'PENDING', reviewedById: null, reviewedAt: null, reviewNote: null } });
-        return reply.code(400).send({ error: `Insufficient leave balance. Available: ${balance.balance}, Required: ${leaveReq.days}` });
-      }
-
-      const newBalance = leaveReq.policy.type !== 'UNPAID' ? balance.balance - leaveReq.days : balance.balance;
-      const newUsed = leaveReq.policy.type !== 'UNPAID' ? balance.totalUsed + leaveReq.days : balance.totalUsed;
-
       const shift = leaveReq.worker.defaultShift || 'GENERAL';
 
-      // Create attendance records
-      const attendanceOps = [];
-      let dt = new Date(leaveReq.fromDate);
-      while (dt <= leaveReq.toDate) {
-        const dateObj = new Date(dt);
-        attendanceOps.push(
-          prisma.attendance.upsert({
+      const txResult = await prisma.$transaction(async (tx) => {
+        let balance = await tx.leaveBalance.findUnique({
+          where: { workerId_policyId_year: { workerId: leaveReq.workerId, policyId: leaveReq.policyId, year } }
+        });
+
+        if (!balance) {
+          balance = await tx.leaveBalance.create({
+            data: { orgId, workerId: leaveReq.workerId, policyId: leaveReq.policyId, year, balance: 0 }
+          });
+        }
+
+        // Check balance for non-UNPAID
+        if (leaveReq.policy.type !== 'UNPAID' && balance.balance < leaveReq.days) {
+          // Revert to PENDING inside transaction
+          await tx.leaveRequest.update({ where: { id }, data: { status: 'PENDING', reviewedById: null, reviewedAt: null, reviewNote: null } });
+          return { insufficient: true, available: balance.balance };
+        }
+
+        const newBalance = leaveReq.policy.type !== 'UNPAID' ? balance.balance - leaveReq.days : balance.balance;
+        const newUsed = leaveReq.policy.type !== 'UNPAID' ? balance.totalUsed + leaveReq.days : balance.totalUsed;
+
+        await tx.leaveBalance.update({
+          where: { id: balance.id },
+          data: { balance: newBalance, totalUsed: newUsed }
+        });
+
+        await tx.leaveTransaction.create({
+          data: {
+            orgId,
+            workerId: leaveReq.workerId,
+            policyId: leaveReq.policyId,
+            type: 'DEBIT',
+            amount: -leaveReq.days,
+            balanceAfter: newBalance,
+            date: leaveReq.fromDate,
+            reason: `Approved request: ${leaveReq.fromDate.toISOString().split('T')[0]} to ${leaveReq.toDate.toISOString().split('T')[0]}`,
+            requestId: id,
+            createdById: request.user.id
+          }
+        });
+
+        // Create attendance records
+        let dt = new Date(leaveReq.fromDate);
+        while (dt <= leaveReq.toDate) {
+          const dateObj = new Date(dt);
+          await tx.attendance.upsert({
             where: { workerId_date_shift: { workerId: leaveReq.workerId, date: dateObj, shift } },
             create: {
               orgId,
@@ -617,32 +635,16 @@ async function leaveRoutes(fastify, opts) {
               halfDayType: leaveReq.halfDayType || null,
               markedById: request.user.id
             }
-          })
-        );
-        dt.setDate(dt.getDate() + 1);
-      }
+          });
+          dt.setDate(dt.getDate() + 1);
+        }
 
-      await prisma.$transaction([
-        prisma.leaveBalance.update({
-          where: { id: balance.id },
-          data: { balance: newBalance, totalUsed: newUsed }
-        }),
-        prisma.leaveTransaction.create({
-          data: {
-            orgId,
-            workerId: leaveReq.workerId,
-            policyId: leaveReq.policyId,
-            type: 'DEBIT',
-            amount: -leaveReq.days,
-            balanceAfter: newBalance,
-            date: leaveReq.fromDate,
-            reason: `Approved request: ${leaveReq.fromDate.toISOString().split('T')[0]} to ${leaveReq.toDate.toISOString().split('T')[0]}`,
-            requestId: id,
-            createdById: request.user.id
-          }
-        }),
-        ...attendanceOps
-      ]);
+        return { insufficient: false };
+      });
+
+      if (txResult.insufficient) {
+        return reply.code(400).send({ error: `Insufficient leave balance. Available: ${txResult.available}, Required: ${leaveReq.days}` });
+      }
     }
 
     // Audit

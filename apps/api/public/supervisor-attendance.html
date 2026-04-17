@@ -625,13 +625,13 @@ function onHalfChange(workerId) {
   updateSubmitBar();
 }
 
-async function punchWorker(workerId, punchType) {
+async function punchWorker(e, workerId, punchType) {
   var date = $('dateSelect').value, shift = $('shiftSelect').value;
   if (!date || !shift) { App.toast('Select date and shift first', 'error'); return; }
 
-  var btn = event.target;
+  var btn = e.currentTarget;
   btn.disabled = true;
-  btn.textContent = punchType === 'IN' ? 'Punching…' : 'Punching…';
+  btn.textContent = 'Punching…';
 
   try {
     var res = await App.supFetch('/time-punch', {
@@ -643,10 +643,11 @@ async function punchWorker(workerId, punchType) {
     if (data.error) { App.toast(data.error, 'error'); btn.disabled = false; return; }
 
     // Update local state
-    punchStatus[workerId] = { lastPunchType: punchType, lastPunchTime: new Date().toISOString(), punchCount: (punchStatus[workerId]?.punchCount || 0) + 1 };
+    var prev = punchStatus[workerId];
+    punchStatus[workerId] = { lastPunchType: punchType, lastPunchTime: new Date().toISOString(), punchCount: (prev && prev.punchCount || 0) + 1 };
     App.toast(punchType === 'IN' ? 'Punched IN' : 'Punched OUT', 'success');
     renderWorkers();
-  } catch (e) {
+  } catch (ex) {
     App.toast('Punch failed', 'error');
     btn.disabled = false;
   }

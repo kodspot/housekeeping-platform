@@ -544,7 +544,7 @@ setInterval(_tickRefresh, 30000);
 
 // ── Section error handler ──
 function sectionError(elId, msg) {
-  $(elId).innerHTML = '<div class="dash-error"><span class="dash-error-icon">⚠</span>' + (msg || 'Failed to load') + '</div>';
+  $(elId).innerHTML = '<div class="dash-error"><span class="dash-error-icon">⚠</span>' + App.esc(msg || 'Failed to load') + '</div>';
 }
 
 // ── KPI Cards ──

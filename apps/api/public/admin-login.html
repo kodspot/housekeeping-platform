@@ -8,6 +8,7 @@
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
+<script>document.documentElement.setAttribute('data-theme',localStorage.getItem('ks-theme')||'dark')</script>
 <title>Admin Login — Kodspot</title>
 <link rel="stylesheet" href="/css/design-system.css?v=16">
 </head>
@@ -42,6 +43,7 @@
 <script src="/js/custom-select.js"></script>
 <script>
 var $ = App.$;
+var esc = App.esc;
 var orgSlug = App.getOrgSlug();
 var mod = App.getModule();
 
@@ -76,7 +78,7 @@ $('loginForm').addEventListener('submit', async function(e) {
     if (res.status === 400 && data.organizations) {
       $('orgSelect').style.display = 'block';
       var sel = $('orgId');
-      sel.innerHTML = data.organizations.map(function(o) { return '<option value="' + o.orgId + '">' + o.role + ' — ' + o.orgId.slice(0, 8) + '</option>'; }).join('');
+      sel.innerHTML = data.organizations.map(function(o) { return '<option value="' + esc(o.orgId) + '">' + esc(o.role) + ' — ' + esc(o.orgId.slice(0, 8)) + '</option>'; }).join('');
       showErr('Multiple accounts found. Select an organization.');
       return;
     }
