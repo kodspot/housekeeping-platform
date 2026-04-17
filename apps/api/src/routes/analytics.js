@@ -3,6 +3,14 @@
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 
+// IST helpers — server runs in UTC, users are in India (UTC+05:30)
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+function istNow() { return new Date(Date.now() + IST_OFFSET_MS); }
+function istToday() { return istNow().toISOString().split('T')[0]; }
+function istDayStart(dateStr) { return new Date(dateStr + 'T00:00:00+05:30'); }
+function istDayEnd(dateStr) { return new Date(dateStr + 'T23:59:59.999+05:30'); }
+function istHourMin() { const n = istNow(); return n.getUTCHours() * 60 + n.getUTCMinutes(); }
+
 async function analyticsRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('ADMIN'));
@@ -10,14 +18,15 @@ async function analyticsRoutes(fastify, opts) {
   // Dashboard overview
   fastify.get('/analytics/dashboard', async (request) => {
     const orgId = request.user.orgId;
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
-    const yesterdayStart = new Date(todayStart);
-    yesterdayStart.setDate(yesterdayStart.getDate() - 1);
-    const weekAgo = new Date(todayStart);
-    weekAgo.setDate(weekAgo.getDate() - 7);
+    const todayIST = istToday();
+    const todayStart = istDayStart(todayIST);
+    const todayEnd = istDayEnd(todayIST);
+    const yesterdayDate = new Date(todayStart.getTime() - 86400000);
+    const yesterdayIST = new Date(yesterdayDate.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
+    const yesterdayStart = istDayStart(yesterdayIST);
+    const weekAgoDate = new Date(todayStart.getTime() - 7 * 86400000);
+    const weekAgoIST = new Date(weekAgoDate.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
+    const weekAgo = istDayStart(weekAgoIST);
 
     const [
       totalLocations,
@@ -115,9 +124,9 @@ async function analyticsRoutes(fastify, opts) {
   fastify.get('/analytics/worker-performance', async (request) => {
     const orgId = request.user.orgId;
     const days = Math.min(parseInt(request.query.days) || 30, 365);
-    const since = new Date();
-    since.setDate(since.getDate() - days);
-    since.setHours(0, 0, 0, 0);
+    const sinceIST = new Date(istNow().getTime() - days * 86400000);
+    const sinceStr = sinceIST.toISOString().split('T')[0];
+    const since = istDayStart(sinceStr);
 
     const workers = await prisma.worker.findMany({
       where: { orgId },
@@ -147,22 +156,22 @@ async function analyticsRoutes(fastify, opts) {
   fastify.get('/analytics/cleaning-trend', async (request) => {
     const orgId = request.user.orgId;
     const days = Math.min(parseInt(request.query.days) || 7, 90);
-    const since = new Date();
-    since.setDate(since.getDate() - days);
-    since.setHours(0, 0, 0, 0);
+    const sinceIST = new Date(istNow().getTime() - days * 86400000);
+    const sinceStr = sinceIST.toISOString().split('T')[0];
+    const since = istDayStart(sinceStr);
 
     const trend = await prisma.$queryRaw`
-      SELECT DATE("cleanedAt") as date, COUNT(*)::int as count
+      SELECT DATE("cleanedAt" AT TIME ZONE 'Asia/Kolkata') as date, COUNT(*)::int as count
        FROM "CleaningRecord"
        WHERE "orgId"::text = ${orgId} AND "cleanedAt" >= ${since}
-       GROUP BY DATE("cleanedAt")
+       GROUP BY DATE("cleanedAt" AT TIME ZONE 'Asia/Kolkata')
        ORDER BY date ASC`;
 
     // Fill in all days in range (include 0-count days for proper chart)
     const allDays = [];
+    const now = istNow();
     for (let i = days - 1; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
+      const d = new Date(now.getTime() - i * 86400000);
       allDays.push(d.toISOString().split('T')[0]);
     }
     const countMap = new Map((trend || []).map(d => {
@@ -178,8 +187,8 @@ async function analyticsRoutes(fastify, opts) {
     const { from, to } = request.query;
 
     const dateFilter = {};
-    if (from) dateFilter.gte = new Date(from);
-    if (to) dateFilter.lte = new Date(to);
+    if (from) dateFilter.gte = istDayStart(from);
+    if (to) dateFilter.lte = istDayEnd(to);
     const hasDateFilter = Object.keys(dateFilter).length > 0;
 
     // Query 1: workers + their cleaning records (status, locationId, supervisor)
@@ -269,8 +278,8 @@ async function analyticsRoutes(fastify, opts) {
     const { from, to } = request.query;
 
     const dateFilter = {};
-    if (from) dateFilter.gte = new Date(from);
-    if (to) dateFilter.lte = new Date(to);
+    if (from) dateFilter.gte = istDayStart(from);
+    if (to) dateFilter.lte = istDayEnd(to);
 
     const locations = await prisma.location.findMany({
       where: { orgId, isActive: true },
@@ -302,8 +311,8 @@ async function analyticsRoutes(fastify, opts) {
     const { from, to } = request.query;
 
     const dateFilter = {};
-    if (from) dateFilter.gte = new Date(from);
-    if (to) dateFilter.lte = new Date(to);
+    if (from) dateFilter.gte = istDayStart(from);
+    if (to) dateFilter.lte = istDayEnd(to);
 
     const supervisors = await prisma.user.findMany({
       where: { orgId, role: 'SUPERVISOR', isActive: true },
@@ -320,8 +329,8 @@ async function analyticsRoutes(fastify, opts) {
 
     // Gather attendance for linked workers
     const attDateFilter = {};
-    if (from) attDateFilter.gte = new Date(from + 'T00:00:00Z');
-    if (to) attDateFilter.lte = new Date(to + 'T00:00:00Z');
+    if (from) attDateFilter.gte = new Date(from + 'T00:00:00+05:30');
+    if (to) attDateFilter.lte = new Date(to + 'T00:00:00+05:30');
 
     const linkedWorkerIds = supervisors
       .filter(s => s.linkedWorkerProfile)
@@ -378,16 +387,14 @@ async function analyticsRoutes(fastify, opts) {
     const orgId = request.user.orgId;
     const { date } = request.query;
 
-    // Target date — defaults to today
-    const targetDate = date ? new Date(date) : new Date();
-    const dayStart = new Date(targetDate);
-    dayStart.setHours(0, 0, 0, 0);
-    const dayEnd = new Date(targetDate);
-    dayEnd.setHours(23, 59, 59, 999);
+    // Target date — defaults to today (IST)
+    const targetDateStr = date || istToday();
+    const dayStart = istDayStart(targetDateStr);
+    const dayEnd = istDayEnd(targetDateStr);
 
-    // Determine which shifts should be considered overdue by current time
+    // Determine which shifts should be considered overdue by current IST time
     // Only flag shifts whose window has passed (avoids false positives for future shifts)
-    const isToday = dayStart.toDateString() === new Date().toDateString();
+    const isToday = targetDateStr === istToday();
 
     // Fetch org shift config for accurate shift windows
     const OD_DEFAULTS = {
@@ -402,7 +409,7 @@ async function analyticsRoutes(fastify, opts) {
       odConfigs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
     }
 
-    const nowMinsOd = new Date().getHours() * 60 + new Date().getMinutes();
+    const nowMinsOd = istHourMin();
     function isShiftOverdue(shift) {
       if (!isToday) return true; // past dates: all shifts overdue
       if (shift === 'GENERAL') return nowMinsOd >= 23 * 60; // end of day
@@ -490,7 +497,7 @@ async function analyticsRoutes(fastify, opts) {
           scheduledFrequency: schedule.frequency,
           lastCleaningAt: completed?.lastRecord?.cleanedAt || null,
           lastSupervisor: completed?.lastRecord?.supervisor || null,
-          date: dayStart.toISOString().split('T')[0]
+          date: targetDateStr
         });
       }
     }
@@ -507,7 +514,7 @@ async function analyticsRoutes(fastify, opts) {
       summary: {
         total: overdue.length,
         checked: activeSchedules.length,
-        date: dayStart.toISOString().split('T')[0],
+        date: targetDateStr,
         byShift: {
           MORNING: overdue.filter(o => o.missingShift === 'MORNING').length,
           AFTERNOON: overdue.filter(o => o.missingShift === 'AFTERNOON').length,
@@ -524,9 +531,9 @@ async function analyticsRoutes(fastify, opts) {
     const { days } = request.query;
 
     const lookbackDays = Math.min(parseInt(days) || 7, 90);
-    const since = new Date();
-    since.setDate(since.getDate() - lookbackDays);
-    since.setHours(0, 0, 0, 0);
+    const sinceIST = new Date(istNow().getTime() - lookbackDays * 86400000);
+    const sinceStr = sinceIST.toISOString().split('T')[0];
+    const since = istDayStart(sinceStr);
 
     // 3 parallel queries across the lookback window
     const [flaggedRecords, openTickets, schedules] = await Promise.all([
@@ -547,11 +554,25 @@ async function analyticsRoutes(fastify, opts) {
       })
     ]);
 
-    // Count overdue shifts for today
-    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
-    const currentHour = new Date().getHours();
-    const SHIFT_CUTOFFS = { MORNING: 12, AFTERNOON: 18, NIGHT: 23, GENERAL: 23 };
+    // Count overdue shifts for today (IST)
+    const todayStr = istToday();
+    const todayStart = istDayStart(todayStr);
+    const todayEnd = istDayEnd(todayStr);
+    const nowMins = istHourMin();
+
+    // Use org shift config for accurate cutoffs (consistent with overdue endpoint)
+    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { shiftConfig: true } });
+    const shiftCfg = org?.shiftConfig || {};
+    const OD_DEFAULTS = {
+      MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
+      AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
+      NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
+      GENERAL:   { startHour: 6, startMin: 0, endHour: 23, endMin: 0 }
+    };
+    function shiftEndMins(shift) {
+      const c = shiftCfg[shift] || OD_DEFAULTS[shift] || OD_DEFAULTS.GENERAL;
+      return c.endHour * 60 + (c.endMin || 0);
+    }
 
     const scheduledLocationIds = schedules.map(s => s.locationId);
     let todayRecords = [];
@@ -592,7 +613,7 @@ async function analyticsRoutes(fastify, opts) {
       const done = completedToday.get(schedule.locationId) || new Set();
       let missed = 0;
       for (const shift of schedule.shifts) {
-        if (!done.has(shift) && currentHour >= SHIFT_CUTOFFS[shift]) missed++;
+        if (!done.has(shift) && nowMins >= shiftEndMins(shift)) missed++;
       }
       if (missed > 0) getEntry(schedule.locationId).overdueShifts = missed;
     }
@@ -638,12 +659,12 @@ async function analyticsRoutes(fastify, opts) {
     const validShifts = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
     if (shift && !validShifts.includes(shift)) return reply.code(400).send({ error: 'Invalid shift. Use MORNING, AFTERNOON, NIGHT, or GENERAL.' });
 
-    // Determine target date range
-    const targetDate = date ? new Date(date + 'T00:00:00') : new Date();
-    if (isNaN(targetDate.getTime())) return reply.code(400).send({ error: 'Invalid date value.' });
-    const dayStart = new Date(targetDate); dayStart.setHours(0, 0, 0, 0);
-    const dayEnd = new Date(targetDate); dayEnd.setHours(23, 59, 59, 999);
-    const isToday = dayStart.toDateString() === new Date().toDateString();
+    // Determine target date range (IST)
+    const targetDateStr = date || istToday();
+    const dayStart = istDayStart(targetDateStr);
+    const dayEnd = istDayEnd(targetDateStr);
+    if (isNaN(dayStart.getTime())) return reply.code(400).send({ error: 'Invalid date value.' });
+    const isToday = targetDateStr === istToday();
 
     // Fetch shift configs to know which shifts have started
     const DEFAULT_SHIFTS = {
@@ -659,10 +680,9 @@ async function analyticsRoutes(fastify, opts) {
     }
 
     // For past dates, all shifts are considered started/due
-    // For today, check current time against shift windows
-    const now = new Date();
-    const isFuture = dayStart > now;
-    const nowMins = now.getHours() * 60 + now.getMinutes();
+    // For today, check current IST time against shift windows
+    const isFuture = dayStart > new Date();
+    const nowMins = istHourMin();
     function hasShiftStarted(s) {
       if (isFuture) return false; // future dates: no shifts are due yet
       if (!isToday) return true; // past dates: all shifts are finalized
@@ -755,8 +775,10 @@ async function analyticsRoutes(fastify, opts) {
     const dateRe = /^\d{4}-\d{2}-\d{2}$/;
     if (from && !dateRe.test(from)) return reply.code(400).send({ error: 'Invalid from date format. Use YYYY-MM-DD.' });
     if (to && !dateRe.test(to)) return reply.code(400).send({ error: 'Invalid to date format. Use YYYY-MM-DD.' });
-    const periodStart = from ? new Date(from + 'T00:00:00') : (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })();
-    const periodEnd = to ? new Date(to + 'T23:59:59.999') : (() => { const d = new Date(); d.setHours(23,59,59,999); return d; })();
+    const periodStartStr = from || istToday();
+    const periodEndStr = to || istToday();
+    const periodStart = istDayStart(periodStartStr);
+    const periodEnd = istDayEnd(periodEndStr);
     if (isNaN(periodStart.getTime()) || isNaN(periodEnd.getTime())) return reply.code(400).send({ error: 'Invalid date value.' });
     if (periodStart > periodEnd) return reply.code(400).send({ error: 'from date must be before or equal to to date.' });
 
@@ -767,8 +789,10 @@ async function analyticsRoutes(fastify, opts) {
     // C1 FIX: For single-day periods, previous period = the day before (not same day)
     const prevDuration = Math.max(periodMs, 86400000); // at least 1 day
     const prevEnd = new Date(periodStart.getTime() - 1);
-    const prevStart = new Date(prevEnd.getTime() - prevDuration + 1);
-    prevStart.setHours(0, 0, 0, 0);
+    const prevStartDate = new Date(prevEnd.getTime() - prevDuration + 1);
+    const prevStartStr = new Date(prevStartDate.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
+    const prevEndStr = new Date(prevEnd.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
+    const prevStart = istDayStart(prevStartStr);
 
     // All parallel queries
     const [
@@ -859,18 +883,18 @@ async function analyticsRoutes(fastify, opts) {
     // Per-shift daily trend: { date → { MORNING: N, AFTERNOON: N, ... } }
     const shiftDayMap = new Map();
     for (const r of cleaningRecords) {
-      const day = r.cleanedAt.toISOString().split('T')[0];
+      const day = new Date(r.cleanedAt.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
       dayMap.set(day, (dayMap.get(day) || 0) + 1);
       if (!shiftDayMap.has(day)) shiftDayMap.set(day, {});
       const sd = shiftDayMap.get(day);
       sd[r.shift] = (sd[r.shift] || 0) + 1;
     }
-    // Fill all days in range
+    // Fill all days in range (iterate IST dates)
     const trend = [];
     const shiftTrend = [];
-    const d = new Date(periodStart);
-    while (d <= periodEnd) {
-      const key = d.toISOString().split('T')[0];
+    const allDates = [];
+    { let cur = periodStartStr; while (cur <= periodEndStr) { allDates.push(cur); const nd = new Date(istDayStart(cur).getTime() + 86400000 + IST_OFFSET_MS); cur = nd.toISOString().split('T')[0]; } }
+    for (const key of allDates) {
       trend.push({ date: key, count: dayMap.get(key) || 0 });
       const sd = shiftDayMap.get(key) || {};
       shiftTrend.push({
@@ -880,7 +904,6 @@ async function analyticsRoutes(fastify, opts) {
         NIGHT: sd.NIGHT || 0,
         GENERAL: sd.GENERAL || 0
       });
-      d.setDate(d.getDate() + 1);
     }
 
     // ── Shift completion rates (required vs done per shift across period) ──
@@ -894,7 +917,7 @@ async function analyticsRoutes(fastify, opts) {
     for (const r of cleaningRecords) {
       if (!locRecordMap.has(r.locationId)) locRecordMap.set(r.locationId, []);
       locRecordMap.get(r.locationId).push(r.shift);
-      const dayKey = r.cleanedAt.toISOString().split('T')[0];
+      const dayKey = new Date(r.cleanedAt.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
       const key = r.locationId + '|' + dayKey;
       if (!locDayShiftMap.has(key)) locDayShiftMap.set(key, new Set());
       locDayShiftMap.get(key).add(r.shift);
@@ -916,10 +939,8 @@ async function analyticsRoutes(fastify, opts) {
       // For WEEKLY schedules, only count up to 1 per week (7-day window)
       if (frequency === 'WEEKLY') {
         const weekDone = {}; // shift → Set of week indices where at least one record exists
-        const dLoop = new Date(periodStart);
         let dayIdx = 0;
-        while (dLoop <= periodEnd) {
-          const dateKey = dLoop.toISOString().split('T')[0];
+        for (const dateKey of allDates) {
           const completedShifts = locDayShiftMap.get(loc.id + '|' + dateKey);
           if (completedShifts) {
             const weekNum = Math.floor(dayIdx / 7);
@@ -930,23 +951,19 @@ async function analyticsRoutes(fastify, opts) {
               }
             }
           }
-          dLoop.setDate(dLoop.getDate() + 1);
           dayIdx++;
         }
         for (const s of requiredShifts) {
           if (shiftCompletionData[s] && weekDone[s]) shiftCompletionData[s].done += weekDone[s].size;
         }
       } else {
-        const dLoop = new Date(periodStart);
-        while (dLoop <= periodEnd) {
-          const dateKey = dLoop.toISOString().split('T')[0];
+        for (const dateKey of allDates) {
           const completedShifts = locDayShiftMap.get(loc.id + '|' + dateKey);
           if (completedShifts) {
             for (const s of requiredShifts) {
               if (completedShifts.has(s) && shiftCompletionData[s]) shiftCompletionData[s].done++;
             }
           }
-          dLoop.setDate(dLoop.getDate() + 1);
         }
       }
     }
@@ -1057,7 +1074,7 @@ async function analyticsRoutes(fastify, opts) {
     })).sort((a, b) => b.records - a.records).slice(0, 10);
 
     return {
-      period: { from: periodStart.toISOString().split('T')[0], to: periodEnd.toISOString().split('T')[0], days: daysInPeriod },
+      period: { from: periodStartStr, to: periodEndStr, days: daysInPeriod },
       summary: {
         totalRecords,
         prevRecords: prevCleaningCount,
@@ -1111,21 +1128,17 @@ async function analyticsRoutes(fastify, opts) {
     if (!from || !dateRe.test(from)) return reply.code(400).send({ error: 'from date required (YYYY-MM-DD).' });
     if (!to || !dateRe.test(to)) return reply.code(400).send({ error: 'to date required (YYYY-MM-DD).' });
 
-    const periodStart = new Date(from + 'T00:00:00');
-    const periodEnd = new Date(to + 'T23:59:59.999');
+    const periodStart = istDayStart(from);
+    const periodEnd = istDayEnd(to);
     if (isNaN(periodStart.getTime()) || isNaN(periodEnd.getTime())) return reply.code(400).send({ error: 'Invalid date value.' });
     if (periodStart > periodEnd) return reply.code(400).send({ error: 'from date must be before or equal to to date.' });
 
     const daysInPeriod = Math.max(1, Math.round((periodEnd - periodStart) / (1000 * 60 * 60 * 24)));
     if (daysInPeriod > 90) return reply.code(400).send({ error: 'Maximum 90 days range.' });
 
-    // Build list of dates
+    // Build list of IST dates
     const dates = [];
-    const d = new Date(periodStart);
-    while (d <= periodEnd) {
-      dates.push(d.toISOString().split('T')[0]);
-      d.setDate(d.getDate() + 1);
-    }
+    { let cur = from; while (cur <= to) { dates.push(cur); const nd = new Date(istDayStart(cur).getTime() + 86400000 + IST_OFFSET_MS); cur = nd.toISOString().split('T')[0]; } }
 
     // Fetch all cleanable locations with their schedules
     const locations = await prisma.location.findMany({
@@ -1153,13 +1166,13 @@ async function analyticsRoutes(fastify, opts) {
     // Build lookup: locationId → date → Set of completed shifts
     const recordMap = new Map();
     for (const r of records) {
-      const dateKey = r.cleanedAt.toISOString().split('T')[0];
+      const dateKey = new Date(r.cleanedAt.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
       const locKey = r.locationId + '|' + dateKey;
       if (!recordMap.has(locKey)) recordMap.set(locKey, new Set());
       recordMap.get(locKey).add(r.shift);
     }
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = istToday();
 
     // Compute status per location per day
     const rows = locations.map(loc => {
@@ -1237,9 +1250,9 @@ async function analyticsRoutes(fastify, opts) {
     });
     if (!location) return reply.code(404).send({ error: 'Location not found.' });
 
-    const since = new Date();
-    since.setDate(since.getDate() - days);
-    since.setHours(0, 0, 0, 0);
+    const sinceIST = new Date(istNow().getTime() - days * 86400000);
+    const sinceStr = sinceIST.toISOString().split('T')[0];
+    const since = istDayStart(sinceStr);
 
     // Fetch cleaning records for this location
     const records = await prisma.cleaningRecord.findMany({
@@ -1266,16 +1279,15 @@ async function analyticsRoutes(fastify, opts) {
     // Build per-day breakdown
     const dailyMap = new Map();
     for (const r of records) {
-      const dateKey = r.cleanedAt.toISOString().split('T')[0];
+      const dateKey = new Date(r.cleanedAt.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
       if (!dailyMap.has(dateKey)) dailyMap.set(dateKey, []);
       dailyMap.get(dateKey).push(r.shift);
     }
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = istToday();
     const dailyStatus = [];
     for (let i = 0; i < days; i++) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
+      const d = new Date(istNow().getTime() - i * 86400000);
       const dateKey = d.toISOString().split('T')[0];
       const completedShifts = dailyMap.get(dateKey) || [];
       const done = requiredShifts.filter(s => completedShifts.includes(s)).length;
@@ -1342,16 +1354,16 @@ async function analyticsRoutes(fastify, opts) {
       return reply.code(400).send({ error: 'date parameter required (YYYY-MM-DD).' });
     }
 
-    const dayStart = new Date(date + 'T00:00:00');
-    const dayEnd = new Date(date + 'T23:59:59.999');
+    const dayStart = istDayStart(date);
+    const dayEnd = istDayEnd(date);
     if (isNaN(dayStart.getTime())) {
       return reply.code(400).send({ error: 'Invalid date value.' });
     }
 
     // Only allow last 7 days (images older than 7 days are deleted by cleanup job)
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - 7);
-    cutoff.setHours(0, 0, 0, 0);
+    const cutoffIST = new Date(istNow().getTime() - 7 * 86400000);
+    const cutoffStr = cutoffIST.toISOString().split('T')[0];
+    const cutoff = istDayStart(cutoffStr);
     if (dayStart < cutoff) {
       return { records: [], message: 'Images older than 7 days are automatically removed.' };
     }
