@@ -17,6 +17,56 @@ function isValidDateStr(s) {
   return !isNaN(d.getTime()) && d.toISOString().startsWith(s);
 }
 
+// Get today's date string in IST (UTC+5:30) — avoids timezone mismatch on UTC servers
+function getISTDateStr() {
+  const now = new Date();
+  const ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  return ist.toISOString().split('T')[0];
+}
+
+// Calendar calculation helper — shared by report, CSV, and PDF endpoints
+async function calculateCalendar(orgId, fromDate, toDate) {
+  const holidays = await prisma.holiday.findMany({
+    where: { orgId, date: { gte: fromDate, lte: toDate } },
+    select: { date: true, name: true, type: true }
+  });
+  const holidayMap = {};
+  const holidayList = [];
+  for (const h of holidays) {
+    const dk = h.date.toISOString().split('T')[0];
+    holidayMap[dk] = h.type;
+    holidayList.push({ date: dk, name: h.name, type: h.type });
+  }
+  let sundays = 0, fullHolidays = 0, halfHolidays = 0;
+  const businessDates = [];
+  const allDates = [];
+  let dt = new Date(fromDate);
+  while (dt <= toDate) {
+    const dk = dt.toISOString().split('T')[0];
+    allDates.push(dk);
+    if (dt.getUTCDay() === 0) sundays++;
+    else if (holidayMap[dk] === 'full') fullHolidays++;
+    else { businessDates.push(dk); if (holidayMap[dk] === 'half') halfHolidays++; }
+    dt = new Date(dt.getTime() + 86400000);
+  }
+  return {
+    totalCalendarDays: allDates.length, sundays, fullHolidays, halfHolidays,
+    businessDates, totalBusinessDays: businessDates.length,
+    effectiveWorkingDays: businessDates.length - halfHolidays * 0.5,
+    holidayMap, holidayList, allDates
+  };
+}
+
+// Supervisor-first sort by employeeId numeric part (matches frontend sorting)
+function supervisorFirstSort(a, b) {
+  const aType = a.worker.type === 'SUPERVISOR' ? 0 : 1;
+  const bType = b.worker.type === 'SUPERVISOR' ? 0 : 1;
+  if (aType !== bType) return aType - bType;
+  const aNum = parseInt((a.worker.employeeId || '').replace(/\D/g, '')) || 9999;
+  const bNum = parseInt((b.worker.employeeId || '').replace(/\D/g, '')) || 9999;
+  return aNum - bNum || (a.worker.employeeId || '').localeCompare(b.worker.employeeId || '') || a.worker.name.localeCompare(b.worker.name);
+}
+
 async function attendanceRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('ADMIN', 'SUPERVISOR'));
@@ -397,40 +447,11 @@ async function attendanceRoutes(fastify, opts) {
     const fromDate = new Date(from + 'T00:00:00Z');
     const toDate = new Date(to + 'T00:00:00Z');
 
-    // ── Calculate business days from calendar ──
-    const holidays = await prisma.holiday.findMany({
-      where: { orgId, date: { gte: fromDate, lte: toDate } },
-      select: { date: true, name: true, type: true }
-    });
-    const holidayMap = {};
-    const holidayList = [];
-    for (const h of holidays) {
-      const dk = h.date.toISOString().split('T')[0];
-      holidayMap[dk] = h.type; // "full" | "half" | "optional"
-      holidayList.push({ date: dk, name: h.name, type: h.type });
-    }
+    if (fromDate > toDate) return reply.code(400).send({ error: 'From date must be before or equal to to date' });
+    if ((toDate - fromDate) / 86400000 > 366) return reply.code(400).send({ error: 'Date range cannot exceed 366 days' });
 
-    let totalCalendarDays = 0, sundays = 0, fullHolidays = 0, halfHolidays = 0;
-    const businessDates = []; // all working date keys
-    let dt = new Date(fromDate);
-    while (dt <= toDate) {
-      totalCalendarDays++;
-      const dk = dt.toISOString().split('T')[0];
-      const isSunday = dt.getUTCDay() === 0;
-      const hType = holidayMap[dk];
-      if (isSunday) {
-        sundays++;
-      } else if (hType === 'full') {
-        fullHolidays++;
-      } else {
-        businessDates.push(dk);
-        if (hType === 'half') halfHolidays++;
-      }
-      dt = new Date(dt.getTime() + 86400000);
-    }
-    // Half holidays are business days but count as 0.5
-    const totalBusinessDays = businessDates.length;
-    const effectiveWorkingDays = totalBusinessDays - halfHolidays * 0.5;
+    // ── Calculate business days from calendar ──
+    const { totalCalendarDays, sundays, fullHolidays, halfHolidays, businessDates, totalBusinessDays, effectiveWorkingDays, holidayList } = await calculateCalendar(orgId, fromDate, toDate);
 
     // ── Get roster data for location/shift filtering ──
     const rosterWhere = { orgId, date: { gte: fromDate, lte: toDate } };
@@ -470,7 +491,7 @@ async function attendanceRoutes(fastify, opts) {
     });
 
     // ── Get all workers for the org (or filtered by roster location) ──
-    const workerWhere = { orgId };
+    const workerWhere = { orgId, isActive: true };
     if (workerIdFilter) workerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
     else if (locationId && rosteredIds.size > 0) workerWhere.id = { in: [...rosteredIds] };
 
@@ -541,7 +562,7 @@ async function attendanceRoutes(fastify, opts) {
         payableDays
       };
     });
-    workerSummaries.sort((a, b) => a.worker.name.localeCompare(b.worker.name));
+    workerSummaries.sort(supervisorFirstSort);
 
     let totP = 0, totA = 0, totL = 0, totH = 0, totWD = 0, totU = 0, totPay = 0;
     for (const s of workerSummaries) {
@@ -587,28 +608,13 @@ async function attendanceRoutes(fastify, opts) {
     const fromDate = new Date(from + 'T00:00:00Z');
     const toDate = new Date(to + 'T00:00:00Z');
 
-    // ── Calendar calculations ──
-    const csvHolidays = await prisma.holiday.findMany({
-      where: { orgId, date: { gte: fromDate, lte: toDate } },
-      select: { date: true, type: true }
-    });
-    const csvHolidayMap = {};
-    for (const h of csvHolidays) { csvHolidayMap[h.date.toISOString().split('T')[0]] = h.type; }
+    if (fromDate > toDate) return reply.code(400).send({ error: 'From date must be before or equal to to date' });
+    if ((toDate - fromDate) / 86400000 > 366) return reply.code(400).send({ error: 'Date range cannot exceed 366 days' });
 
-    let csvSundays = 0, csvFullHolidays = 0, csvHalfHolidays = 0, csvCalendarDays = 0;
-    const csvBusinessDates = [];
-    let cdt = new Date(fromDate);
-    while (cdt <= toDate) {
-      csvCalendarDays++;
-      const dk = cdt.toISOString().split('T')[0];
-      const isSunday = cdt.getUTCDay() === 0;
-      const hType = csvHolidayMap[dk];
-      if (isSunday) { csvSundays++; }
-      else if (hType === 'full') { csvFullHolidays++; }
-      else { csvBusinessDates.push(dk); if (hType === 'half') csvHalfHolidays++; }
-      cdt = new Date(cdt.getTime() + 86400000);
-    }
-    const csvTotalBusinessDays = csvBusinessDates.length;
+    // ── Calendar calculations ──
+    const csvCal = await calculateCalendar(orgId, fromDate, toDate);
+    const csvSundays = csvCal.sundays, csvFullHolidays = csvCal.fullHolidays, csvHalfHolidays = csvCal.halfHolidays;
+    const csvCalendarDays = csvCal.totalCalendarDays, csvTotalBusinessDays = csvCal.totalBusinessDays;
 
     // ── Attendance + roster filtering ──
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
@@ -643,6 +649,14 @@ async function attendanceRoutes(fastify, opts) {
       take: 10000
     });
 
+    // ── Get all workers (including those with zero attendance) ──
+    const csvWorkerWhere = { orgId, isActive: true };
+    if (where.workerId) csvWorkerWhere.id = where.workerId;
+    const allCsvWorkers = await prisma.worker.findMany({
+      where: csvWorkerWhere,
+      select: { id: true, name: true, employeeId: true, type: true }
+    });
+
     // ── Deduplicate per worker per day ──
     const CSV_PRIO = { PRESENT: 4, HALF_DAY: 3, LEAVE: 2, ABSENT: 1 };
     const dayBest = {};
@@ -656,8 +670,14 @@ async function attendanceRoutes(fastify, opts) {
       }
     }
 
-    // ── Aggregate per worker ──
+    // ── Initialize stats for all workers ──
     const csvWorkerStats = {};
+    for (const w of allCsvWorkers) {
+      csvWorkerStats[w.id] = {
+        worker: w, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0
+      };
+    }
+    // Also include workers from records not in allCsvWorkers (edge case: deactivated but had attendance)
     for (const r of records) {
       if (!csvWorkerStats[r.workerId]) {
         csvWorkerStats[r.workerId] = {
@@ -687,7 +707,7 @@ async function attendanceRoutes(fastify, opts) {
         attendancePercent: Math.min(pct, 100), payableDays: payable, paidOffs
       };
     });
-    csvRows.sort((a, b) => a.worker.name.localeCompare(b.worker.name));
+    csvRows.sort(supervisorFirstSort);
 
     const esc = (v) => {
       if (v == null) return '';
@@ -736,32 +756,16 @@ async function attendanceRoutes(fastify, opts) {
     const fromDate = new Date(from + 'T00:00:00Z');
     const toDate = new Date(to + 'T00:00:00Z');
 
-    // ── Calculate business days from calendar (same as report endpoint) ──
-    const pdfHolidays = await prisma.holiday.findMany({
-      where: { orgId, date: { gte: fromDate, lte: toDate } },
-      select: { date: true, name: true, type: true }
-    });
-    const pdfHolidayMap = {};
-    const pdfHolidayList = [];
-    for (const h of pdfHolidays) {
-      const dk = h.date.toISOString().split('T')[0];
-      pdfHolidayMap[dk] = h.type;
-      pdfHolidayList.push({ date: dk, name: h.name, type: h.type });
-    }
+    if (fromDate > toDate) return reply.code(400).send({ error: 'From date must be before or equal to to date' });
+    if ((toDate - fromDate) / 86400000 > 366) return reply.code(400).send({ error: 'Date range cannot exceed 366 days' });
 
-    let pdfSundays = 0, pdfFullHolidays = 0, pdfHalfHolidays = 0;
-    const pdfBusinessDates = [];
-    let pdt = new Date(fromDate);
-    while (pdt <= toDate) {
-      const dk = pdt.toISOString().split('T')[0];
-      const isSunday = pdt.getUTCDay() === 0;
-      const hType = pdfHolidayMap[dk];
-      if (isSunday) { pdfSundays++; }
-      else if (hType === 'full') { pdfFullHolidays++; }
-      else { pdfBusinessDates.push(dk); if (hType === 'half') pdfHalfHolidays++; }
-      pdt = new Date(pdt.getTime() + 86400000);
-    }
-    const pdfTotalBusinessDays = pdfBusinessDates.length;
+    // ── Calculate business days from calendar ──
+    const pdfCal = await calculateCalendar(orgId, fromDate, toDate);
+    const pdfHolidayMap = pdfCal.holidayMap;
+    const pdfHolidayList = pdfCal.holidayList;
+    const pdfSundays = pdfCal.sundays, pdfFullHolidays = pdfCal.fullHolidays, pdfHalfHolidays = pdfCal.halfHolidays;
+    const pdfBusinessDates = pdfCal.businessDates;
+    const pdfTotalBusinessDays = pdfCal.totalBusinessDays;
 
     // ── Get roster data for location/shift filtering + date-wise grid ──
     const rosterWhere = { orgId, date: { gte: fromDate, lte: toDate } };
@@ -815,7 +819,7 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     // Get all workers for this org (or filtered)
-    const pdfWorkerWhere = { orgId };
+    const pdfWorkerWhere = { orgId, isActive: true };
     if (workerIdFilter) pdfWorkerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
     else if (locationId && rosteredIds.size > 0) pdfWorkerWhere.id = { in: [...rosteredIds] };
 
@@ -875,7 +879,7 @@ async function attendanceRoutes(fastify, opts) {
         payableDays
       };
     });
-    rows.sort((a, b) => a.worker.name.localeCompare(b.worker.name));
+    rows.sort(supervisorFirstSort);
 
     let totP = 0, totA = 0, totL = 0, totH = 0, totWD = 0, totU = 0, totPay = 0;
     for (const s of rows) { totP += s.present; totA += s.absent; totL += s.leave; totH += s.halfDay; totWD += s.workingDays; totU += s.unmarked; totPay += s.payableDays; }
@@ -893,13 +897,8 @@ async function attendanceRoutes(fastify, opts) {
     const org = await prisma.organization.findFirst({ where: { id: orgId }, select: { name: true } });
     const orgName = org?.name || 'Organization';
 
-    // Generate all dates in range
-    const allDates = [];
-    let dt = new Date(fromDate);
-    while (dt <= toDate) {
-      allDates.push(dt.toISOString().split('T')[0]);
-      dt = new Date(dt.getTime() + 86400000);
-    }
+    // Generate all dates in range from calendar helper
+    const allDates = pdfCal.allDates;
 
     // ── Generate PDF ──
     const doc = new PDFDocument({ size: 'A4', margins: { top: 40, bottom: 40, left: 40, right: 40 } });
@@ -1265,9 +1264,8 @@ async function attendanceRoutes(fastify, opts) {
       });
     }
 
-    // Check if already marked today
-    const today = new Date();
-    const dateStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+    // Check if already marked today (IST)
+    const dateStr = getISTDateStr();
     const dateObj = new Date(dateStr + 'T00:00:00Z');
 
     const existing = await prisma.attendance.findFirst({
@@ -1281,8 +1279,7 @@ async function attendanceRoutes(fastify, opts) {
   // ── Today's attendance overview (for dashboard) ──
   fastify.get('/attendance/today', async (request) => {
     const orgId = request.user.orgId;
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
+    const today = new Date(getISTDateStr() + 'T00:00:00Z');
 
     const records = await prisma.attendance.findMany({
       where: { orgId, date: today },
@@ -1304,9 +1301,10 @@ async function attendanceRoutes(fastify, opts) {
 
     const stats = { present: 0, absent: 0, leave: 0, halfDay: 0, marked: 0 };
     const supStats = { present: 0, absent: 0, leave: 0, halfDay: 0, marked: 0 };
+    const workerTypeMap = {};
+    for (const r of records) workerTypeMap[r.workerId] = r.worker?.type;
     for (const [wid, status] of Object.entries(workerBest)) {
-      const rec = records.find(r => r.workerId === wid);
-      const isSup = rec && rec.worker && rec.worker.type === 'SUPERVISOR';
+      const isSup = workerTypeMap[wid] === 'SUPERVISOR';
       const target = isSup ? supStats : stats;
       if (status === 'PRESENT') target.present++;
       else if (status === 'ABSENT') target.absent++;

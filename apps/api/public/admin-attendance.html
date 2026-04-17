@@ -221,7 +221,7 @@
       </div>
 
       <div id="reportSummary" style="display:none;margin-bottom:.75rem">
-        <div id="calendarBreakdown" style="display:none;display:flex;gap:.85rem;flex-wrap:wrap;font-size:.76rem;color:var(--text-muted);padding:.4rem 0;border-bottom:1px dashed var(--border-light);margin-bottom:.35rem">
+        <div id="calendarBreakdown" style="display:none;gap:.85rem;flex-wrap:wrap;font-size:.76rem;color:var(--text-muted);padding:.4rem 0;border-bottom:1px dashed var(--border-light);margin-bottom:.35rem">
           <span>Total Days: <b id="rptCalDays" style="color:var(--text)">0</b></span>
           <span>Sundays: <b id="rptSundays" style="color:#dc2626">0</b></span>
           <span>Holidays: <b id="rptHolidays" style="color:#d97706">0</b></span>
@@ -241,7 +241,7 @@
 
       <div class="att-scroll" id="reportScroll">
         <table class="report-tbl">
-          <thead><tr><th>Worker</th><th>ID</th><th style="font-size:.65rem">Type</th><th style="font-size:.65rem">Total<br>Days</th><th style="font-size:.65rem">Working<br>Days</th><th style="font-size:.65rem;color:#dc2626">Sun +<br>Holidays</th><th style="color:#10b981">Present</th><th style="color:#ef4444">Absent</th><th style="color:#f59e0b">Leave</th><th style="color:#3b82f6">Half</th><th>Unmarked</th><th style="font-size:.65rem;color:var(--primary)">Payable<br>Days</th><th>Att %</th></tr></thead>
+          <thead><tr><th style="width:2.5rem">#</th><th>Worker</th><th>ID</th><th style="font-size:.65rem">Type</th><th style="font-size:.65rem">Total<br>Days</th><th style="font-size:.65rem">Working<br>Days</th><th style="font-size:.65rem;color:#dc2626">Sun +<br>Holidays</th><th style="color:#10b981">Present</th><th style="color:#ef4444">Absent</th><th style="color:#f59e0b">Leave</th><th style="color:#3b82f6">Half</th><th>Unmarked</th><th style="font-size:.65rem;color:var(--primary)">Payable<br>Days</th><th>Att %</th></tr></thead>
           <tbody id="reportBody"></tbody>
         </table>
       </div>
@@ -571,7 +571,7 @@ async function loadReport() {
     return;
   }
 
-  $('reportBody').innerHTML = '<tr><td colspan="13" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
+  $('reportBody').innerHTML = '<tr><td colspan="14" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
   $('reportEmpty').style.display = 'none';
   $('reportSummary').style.display = 'none';
 
@@ -636,8 +636,30 @@ async function loadReport() {
   }
 
   var html = '';
-  for (var i = 0; i < workers.length; i++) {
-    var w = workers[i];
+
+  /* Sort: supervisors first, then workers — each group by employeeId numeric part */
+  function rptEmpIdSort(a, b) {
+    var aId = a.worker.employeeId || '', bId = b.worker.employeeId || '';
+    var aNum = parseInt(aId.replace(/\D/g, '')) || 9999;
+    var bNum = parseInt(bId.replace(/\D/g, '')) || 9999;
+    return aNum - bNum || aId.localeCompare(bId) || (a.worker.name || '').localeCompare(b.worker.name || '');
+  }
+  var supW = workers.filter(function(w) { return w.worker.type === 'SUPERVISOR'; }).sort(rptEmpIdSort);
+  var regW = workers.filter(function(w) { return w.worker.type !== 'SUPERVISOR'; }).sort(rptEmpIdSort);
+  var sorted = supW.concat(regW);
+  var rowNum = 0;
+  var hasSups = supW.length > 0;
+  var hasRegW = regW.length > 0;
+
+  if (hasSups) html += '<tr style="background:#f3f0ff"><td colspan="14" style="font-weight:700;font-size:.78rem;color:#6d28d9;padding:6px 12px;letter-spacing:.02em">Supervisors <span style="font-weight:400;color:#8b5cf6">(' + supW.length + ')</span></td></tr>';
+
+  for (var i = 0; i < sorted.length; i++) {
+    if (hasSups && hasRegW && i === supW.length) {
+      rowNum = 0;
+      html += '<tr style="background:#f3f0ff"><td colspan="14" style="font-weight:700;font-size:.78rem;color:#6d28d9;padding:6px 12px;letter-spacing:.02em">Workers <span style="font-weight:400;color:#8b5cf6">(' + regW.length + ')</span></td></tr>';
+    }
+    rowNum++;
+    var w = sorted[i];
     var pct = w.attendancePercent || 0;
     var pctCls = pct >= 80 ? 'good' : pct >= 50 ? 'ok' : 'bad';
     var paidOffs = (w.sundays || 0) + (w.paidHolidays || 0);
@@ -645,6 +667,7 @@ async function loadReport() {
     if (typeof payable === 'number') payable = payable % 1 === 0 ? payable : payable.toFixed(1);
 
     html += '<tr>';
+    html += '<td style="font-size:.72rem;color:var(--text-muted);text-align:center">' + rowNum + '</td>';
     html += '<td style="font-weight:600">' + esc(w.worker.name) + '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + esc(w.worker.employeeId || '—') + '</td>';
     var typeBg = w.worker.type === 'SUPERVISOR' ? '#8b5cf6' : '#0d9488';
