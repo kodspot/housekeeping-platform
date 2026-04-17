@@ -42,6 +42,8 @@ const attendanceRoutes = require('./src/routes/attendance');
 const dutyRosterRoutes = require('./src/routes/duty-roster');
 const holidayRoutes = require('./src/routes/holidays');
 const aiRoutes = require('./src/routes/ai');
+const timePunchRoutes = require('./src/routes/time-punch');
+const leaveRoutes = require('./src/routes/leave');
 const pageRoutes = require('./src/routes/pages');
 
 // Services
@@ -86,6 +88,8 @@ async function start() {
       api.register(dutyRosterRoutes);
       api.register(holidayRoutes);
       api.register(aiRoutes);
+      api.register(timePunchRoutes);
+      api.register(leaveRoutes);
     }, { prefix: '/api' });
 
     // Page-serving routes (org-scoped URLs, short QR, etc.)

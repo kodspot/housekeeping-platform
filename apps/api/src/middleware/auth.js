@@ -55,6 +55,18 @@ async function authenticateJWT(request, reply) {
     }
 
     request.user = user;
+
+    // Throttled lastSeenAt update for LoginSession (once per 60s per user)
+    const now = Date.now();
+    const cacheKey = `ls_${user.id}`;
+    if (!authenticateJWT._lastSeen) authenticateJWT._lastSeen = {};
+    if (!authenticateJWT._lastSeen[cacheKey] || now - authenticateJWT._lastSeen[cacheKey] > 60000) {
+      authenticateJWT._lastSeen[cacheKey] = now;
+      prisma.loginSession.updateMany({
+        where: { userId: user.id, logoutAt: null },
+        data: { lastSeenAt: new Date() }
+      }).catch(() => {});
+    }
   } catch (err) {
     return reply.code(401).send({ error: 'Unauthorized' });
   }

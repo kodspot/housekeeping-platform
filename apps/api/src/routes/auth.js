@@ -127,6 +127,13 @@ async function authRoutes(fastify, opts) {
         newValue: { name: superAdmin.name, email: superAdmin.email, role: 'SUPER_ADMIN', method: 'admin_key' },
         ...auditContext(request)
       } }).catch(() => {});
+      // Create LoginSession (fire-and-forget)
+      const _ac1 = auditContext(request);
+      prisma.loginSession.create({ data: {
+        orgId: null, userId: superAdmin.id,
+        loginAt: new Date(), lastSeenAt: new Date(),
+        ipAddress: _ac1.ipAddress, userAgent: _ac1.userAgent, device: _ac1.deviceType
+      } }).catch(() => {});
       return { token, user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
     }
 
@@ -216,6 +223,13 @@ async function authRoutes(fastify, opts) {
       newValue: { name: user.name, email: user.email, role: user.role, orgName: orgNameValue || null },
       ...auditContext(request)
     } }).catch(() => {});
+    // Create LoginSession (fire-and-forget)
+    const _ac2 = auditContext(request);
+    prisma.loginSession.create({ data: {
+      orgId: user.orgId, userId: user.id,
+      loginAt: new Date(), lastSeenAt: new Date(),
+      ipAddress: _ac2.ipAddress, userAgent: _ac2.userAgent, device: _ac2.deviceType
+    } }).catch(() => {});
 
     return {
       token,
@@ -299,6 +313,18 @@ async function authRoutes(fastify, opts) {
         newValue: { name: user.name, email: user.email, role: user.role },
         ...auditContext(request)
       } });
+      // Close the most recent open LoginSession for this user
+      const openSession = await prisma.loginSession.findFirst({
+        where: { userId: user.id, logoutAt: null },
+        orderBy: { loginAt: 'desc' }
+      });
+      if (openSession) {
+        const duration = Math.round((Date.now() - openSession.loginAt.getTime()) / 60000);
+        await prisma.loginSession.update({
+          where: { id: openSession.id },
+          data: { logoutAt: new Date(), logoutType: 'manual', duration }
+        }).catch(() => {});
+      }
     }
     return { success: true };
   });
@@ -397,6 +423,36 @@ async function authRoutes(fastify, opts) {
     reply.header('Content-Type', 'image/svg+xml');
     reply.header('Cache-Control', 'public, max-age=3600');
     return svg;
+  });
+
+  // ── Admin: view login sessions ──
+  fastify.get('/auth/login-sessions', {
+    preHandler: [authenticateJWT, requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const orgId = request.user.orgId;
+
+    const schema = z.object({
+      userId: z.string().uuid().optional(),
+      limit: z.string().regex(/^\d+$/).optional(),
+      offset: z.string().regex(/^\d+$/).optional()
+    });
+
+    const query = schema.parse(request.query);
+    const where = { orgId };
+    if (query.userId) where.userId = query.userId;
+
+    const [sessions, total] = await Promise.all([
+      prisma.loginSession.findMany({
+        where,
+        include: { user: { select: { id: true, name: true, email: true, role: true } } },
+        orderBy: { loginAt: 'desc' },
+        take: Math.min(parseInt(query.limit || '50'), 200),
+        skip: parseInt(query.offset || '0')
+      }),
+      prisma.loginSession.count({ where })
+    ]);
+
+    return { sessions, total };
   });
 }
 

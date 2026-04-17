@@ -128,6 +128,129 @@ async function cleanupAttendancePhotos(logger) {
   return deleted;
 }
 
+/**
+ * Auto-close idle LoginSessions.
+ * Sessions with no activity for 30+ minutes get closed with logoutType 'auto_idle'.
+ */
+const IDLE_THRESHOLD_MS = 30 * 60 * 1000; // 30 minutes
+
+async function autoCloseIdleSessions(logger) {
+  const cutoff = new Date(Date.now() - IDLE_THRESHOLD_MS);
+
+  const idleSessions = await prisma.loginSession.findMany({
+    where: {
+      logoutAt: null,
+      lastSeenAt: { lt: cutoff }
+    },
+    select: { id: true, loginAt: true, lastSeenAt: true }
+  });
+
+  if (idleSessions.length === 0) {
+    logger.info('[cleanup] No idle login sessions to close');
+    return 0;
+  }
+
+  let closed = 0;
+  for (const session of idleSessions) {
+    try {
+      const duration = Math.round((session.lastSeenAt.getTime() - session.loginAt.getTime()) / 60000);
+      await prisma.loginSession.update({
+        where: { id: session.id },
+        data: { logoutAt: session.lastSeenAt, logoutType: 'auto_idle', duration }
+      });
+      closed++;
+    } catch (err) {
+      logger.error(`[cleanup] Failed to close session ${session.id}: ${err.message}`);
+    }
+  }
+
+  logger.info(`[cleanup] Auto-closed ${closed} idle login sessions`);
+  return closed;
+}
+
+/**
+ * Monthly leave accrual: credits leave balances for all orgs with active policies.
+ * Only runs once per month (checks if already accrued this month).
+ */
+async function runMonthlyLeaveAccrual(logger) {
+  const now = new Date();
+  const month = now.getMonth() + 1;
+  const year = now.getFullYear();
+  const reason = `Auto accrual — ${['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month]} ${year}`;
+
+  // Get all active policies that need monthly accrual
+  const policies = await prisma.leavePolicy.findMany({
+    where: { isActive: true, accrualMode: 'monthly', accrualAmount: { gt: 0 } },
+    include: { org: { select: { id: true, status: true } } }
+  });
+
+  let totalCredited = 0;
+
+  for (const policy of policies) {
+    if (policy.org.status !== 'ACTIVE') continue;
+    const orgId = policy.orgId;
+
+    // Check if already accrued this month (look for a CREDIT transaction in this month)
+    const monthStart = new Date(year, month - 1, 1);
+    const monthEnd = new Date(year, month, 0, 23, 59, 59);
+    const alreadyAccrued = await prisma.leaveTransaction.findFirst({
+      where: { orgId, policyId: policy.id, type: 'CREDIT', createdAt: { gte: monthStart, lte: monthEnd } }
+    });
+    if (alreadyAccrued) continue;
+
+    // Get applicable workers
+    const workerWhere = { orgId, isActive: true };
+    if (policy.applicableTo === 'WORKERS') workerWhere.type = 'WORKER';
+    if (policy.applicableTo === 'SUPERVISORS') workerWhere.type = 'SUPERVISOR';
+
+    const workers = await prisma.worker.findMany({
+      where: workerWhere,
+      select: { id: true }
+    });
+
+    for (const worker of workers) {
+      try {
+        let balance = await prisma.leaveBalance.findUnique({
+          where: { workerId_policyId_year: { workerId: worker.id, policyId: policy.id, year } }
+        });
+
+        if (!balance) {
+          balance = await prisma.leaveBalance.create({
+            data: { orgId, workerId: worker.id, policyId: policy.id, year, balance: 0 }
+          });
+        }
+
+        let creditAmount = policy.accrualAmount;
+        if (policy.maxBalance != null) {
+          creditAmount = Math.min(creditAmount, Math.max(0, policy.maxBalance - balance.balance));
+        }
+        if (creditAmount <= 0) continue;
+
+        const newBalance = balance.balance + creditAmount;
+
+        await prisma.$transaction([
+          prisma.leaveBalance.update({
+            where: { id: balance.id },
+            data: { balance: newBalance, totalCredited: balance.totalCredited + creditAmount }
+          }),
+          prisma.leaveTransaction.create({
+            data: { orgId, workerId: worker.id, policyId: policy.id, type: 'CREDIT', amount: creditAmount, balanceAfter: newBalance, reason }
+          })
+        ]);
+
+        totalCredited++;
+      } catch (err) {
+        logger.error(`[cleanup] Leave accrual failed for worker ${worker.id}, policy ${policy.id}: ${err.message}`);
+      }
+    }
+  }
+
+  if (totalCredited > 0) {
+    logger.info(`[cleanup] Monthly leave accrual: credited ${totalCredited} worker-policy balances`);
+  }
+  return totalCredited;
+}
+
 const INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 function startCleanupScheduler(logger) {
@@ -142,9 +265,22 @@ function startCleanupScheduler(logger) {
     anonymizeGuestData(logger).catch(err => {
       logger.error('[cleanup] Startup guest anonymization failed:', err.message);
     });
+    autoCloseIdleSessions(logger).catch(err => {
+      logger.error('[cleanup] Startup idle session cleanup failed:', err.message);
+    });
+    runMonthlyLeaveAccrual(logger).catch(err => {
+      logger.error('[cleanup] Startup leave accrual failed:', err.message);
+    });
   }, 30000); // 30 seconds after boot
 
-  // Then run every 24 hours
+  // Auto-close idle sessions every 5 minutes
+  setInterval(() => {
+    autoCloseIdleSessions(logger).catch(err => {
+      logger.error('[cleanup] Idle session cleanup failed:', err.message);
+    });
+  }, 5 * 60 * 1000);
+
+  // Then run daily jobs every 24 hours
   const interval = setInterval(() => {
     cleanupExpiredImages(logger).catch(err => {
       logger.error('[cleanup] Scheduled cleanup failed:', err.message);
@@ -154,6 +290,9 @@ function startCleanupScheduler(logger) {
     });
     anonymizeGuestData(logger).catch(err => {
       logger.error('[cleanup] Scheduled guest anonymization failed:', err.message);
+    });
+    runMonthlyLeaveAccrual(logger).catch(err => {
+      logger.error('[cleanup] Scheduled leave accrual failed:', err.message);
     });
   }, INTERVAL_MS);
 
