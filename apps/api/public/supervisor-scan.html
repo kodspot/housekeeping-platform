@@ -207,7 +207,7 @@ async function lookupCode(raw) {
   var res = await App.supFetch('/locations/qr/' + encodeURIComponent(code));
   if (!res) { $('locationCard').classList.remove('show'); return; }
   if (!res.ok) {
-    App.toast('Location not found for: ' + code, 'error');
+    App.toast(res.status === 410 ? 'This location has been deactivated' : 'Location not found for: ' + code, 'error');
     $('locationCard').classList.remove('show');
     return;
   }

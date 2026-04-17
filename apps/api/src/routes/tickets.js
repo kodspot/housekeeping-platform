@@ -103,8 +103,8 @@ async function ticketRoutes(fastify, opts) {
       return reply.code(400).send({ error: 'Invalid priority' });
     }
 
-    const location = await prisma.location.findFirst({ where: { id: data.locationId, orgId } });
-    if (!location) return reply.code(404).send({ error: 'Location not found' });
+    const location = await prisma.location.findFirst({ where: { id: data.locationId, orgId, isActive: true } });
+    if (!location) return reply.code(404).send({ error: 'Location not found or deactivated' });
 
     const ticket = await prisma.ticket.create({
       data: {

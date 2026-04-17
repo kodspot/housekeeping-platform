@@ -167,7 +167,7 @@ if (!locationId && qrParam) {
   (async function() {
     try {
       var res = await App.supFetch('/locations/qr/' + encodeURIComponent(qrParam));
-      if (!res || !res.ok) { App.toast('Location not found for this QR code', 'error'); location.href = App.orgPath('supervisor-scan'); return; }
+      if (!res || !res.ok) { App.toast(res && res.status === 410 ? 'This location has been deactivated' : 'Location not found for this QR code', 'error'); location.href = App.orgPath('supervisor-scan'); return; }
       var loc = await res.json();
       location.replace(App.orgPath('supervisor-clean') + '?locationId=' + loc.id + '&name=' + encodeURIComponent(loc.name));
     } catch(e) { location.href = App.orgPath('supervisor-scan'); }
