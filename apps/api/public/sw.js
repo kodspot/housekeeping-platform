@@ -1,7 +1,7 @@
 // Kodspot Housekeeping — Service Worker
 // Enables PWA install on desktop & mobile, provides offline fallback
 
-const CACHE_NAME = 'kodspot-v79';
+const CACHE_NAME = 'kodspot-v80';
 const OFFLINE_URL = '/offline.html';
 
 // Pre-cache essential assets on install

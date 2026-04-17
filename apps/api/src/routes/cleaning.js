@@ -145,8 +145,11 @@ async function cleaningRoutes(fastify, opts) {
     });
 
     if (!org?.allowDuplicateCleaning) {
-      const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
-      const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
+      // Use IST day boundaries for duplicate check (server may run in UTC)
+      const nowMs = Date.now();
+      const istDateStr = new Date(nowMs + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const todayStart = new Date(istDateStr + 'T00:00:00+05:30');
+      const todayEnd = new Date(istDateStr + 'T23:59:59.999+05:30');
       const existingRecord = await prisma.cleaningRecord.findFirst({
         where: {
           orgId,
@@ -161,7 +164,7 @@ async function cleaningRoutes(fastify, opts) {
         }
       });
       if (existingRecord) {
-        const time = existingRecord.cleanedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+        const time = existingRecord.cleanedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
         return reply.code(409).send({
           error: `This location was already cleaned for ${shift} shift today at ${time} by ${existingRecord.supervisor?.name || 'a supervisor'}.`,
           code: 'DUPLICATE_CLEANING',
@@ -280,13 +283,8 @@ async function cleaningRoutes(fastify, opts) {
 
     if (from || to) {
       where.cleanedAt = {};
-      if (from) where.cleanedAt.gte = new Date(from);
-      if (to) {
-        const toDate = new Date(to);
-        // If 'to' is just a date (no time), set to end of day
-        if (to.length === 10) toDate.setHours(23, 59, 59, 999);
-        where.cleanedAt.lte = toDate;
-      }
+      if (from) where.cleanedAt.gte = new Date(from.length === 10 ? from + 'T00:00:00+05:30' : from);
+      if (to) where.cleanedAt.lte = new Date(to.length === 10 ? to + 'T23:59:59.999+05:30' : to);
     }
 
     const take = Math.min(parseInt(limit) || 50, 100);
@@ -352,8 +350,8 @@ async function cleaningRoutes(fastify, opts) {
     if (isLate === 'true') where.isLate = true;
     if (from || to) {
       where.cleanedAt = {};
-      if (from) where.cleanedAt.gte = new Date(from);
-      if (to) { const d = new Date(to); if (to.length === 10) d.setHours(23, 59, 59, 999); where.cleanedAt.lte = d; }
+      if (from) where.cleanedAt.gte = new Date(from.length === 10 ? from + 'T00:00:00+05:30' : from);
+      if (to) where.cleanedAt.lte = new Date(to.length === 10 ? to + 'T23:59:59.999+05:30' : to);
     }
 
     const records = await prisma.cleaningRecord.findMany({
@@ -380,8 +378,8 @@ async function cleaningRoutes(fastify, opts) {
     const rows = records.map(r => {
       const d = new Date(r.cleanedAt);
       return [
-        d.toLocaleDateString('en-IN'),
-        d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }),
+        d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }),
         esc(r.location?.name),
         esc(r.location?.type),
         r.shift,
