@@ -339,7 +339,7 @@ function onDateShiftChange() {
 // ── Load shifts ──
 async function loadShifts() {
   var res = await App.supFetch('/shift-config');
-  if (!res) return;
+  if (!res || !res.ok) return;
   shiftConfigs = await res.json();
   var sel = $('shiftSelect');
   sel.innerHTML = '';
@@ -378,7 +378,7 @@ async function checkRoster() {
   showView('none');
 
   var res = await App.supFetch('/duty-roster/mine?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
-  if (!res) { showSetup(); return; }
+  if (!res || !res.ok) { showSetup(); return; }
 
   var data = await res.json();
   if (data && data.id) {

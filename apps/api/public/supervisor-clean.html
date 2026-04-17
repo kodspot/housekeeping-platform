@@ -315,7 +315,7 @@ loadShiftConfig();
 async function loadWorkers() {
   $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Loading workers…</div>';
   var res = await App.supFetch('/workers?limit=100&active=true');
-  if (!res) { $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>'; return; }
+  if (!res || !res.ok) { $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>'; return; }
   var data = await res.json();
   var workers = data.workers || [];
   if (!workers.length) { $('workerList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">No workers available</div>'; return; }

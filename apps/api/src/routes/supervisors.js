@@ -47,8 +47,7 @@ async function supervisorRoutes(fastify, opts) {
 
     const select = {
       id: true, name: true, email: true, phone: true, designation: true,
-      employeeId: true, department: true, gender: true, bloodGroup: true,
-      dateOfBirth: true, dateOfJoin: true, address: true, aadharNo: true, notes: true,
+      employeeId: true, department: true, gender: true,
       isActive: true, createdAt: true,
       _count: { select: { cleaningRecords: true, ticketsAssigned: true } }
     };
@@ -406,30 +405,49 @@ async function supervisorRoutes(fastify, opts) {
     };
   });
 
-  // Permanent delete supervisor (must be deactivated first, no cleaning records)
+  // Permanent delete supervisor (must be deactivated first, no operational records)
   fastify.delete('/supervisors/:id/permanent', async (request, reply) => {
     const { id } = request.params;
+    const orgId = request.user.orgId;
     const user = await prisma.user.findFirst({
-      where: { id, orgId: request.user.orgId, role: 'SUPERVISOR' }
+      where: { id, orgId, role: 'SUPERVISOR' }
     });
     if (!user) return reply.code(404).send({ error: 'Supervisor not found' });
     if (user.isActive) {
       return reply.code(400).send({ error: 'Supervisor must be deactivated before permanent deletion' });
     }
 
-    const recordCount = await prisma.cleaningRecord.count({ where: { supervisorId: id } });
-    if (recordCount > 0) {
+    // Check all FK-blocking relations before attempting delete
+    const [recordCount, attendanceCount, rosterCount] = await Promise.all([
+      prisma.cleaningRecord.count({ where: { supervisorId: id } }),
+      prisma.attendance.count({ where: { markedById: id } }),
+      prisma.dutyRoster.count({ where: { supervisorId: id } }),
+    ]);
+
+    if (recordCount > 0 || attendanceCount > 0 || rosterCount > 0) {
       return reply.code(409).send({
-        error: 'Cannot permanently delete supervisor with ' + recordCount + ' cleaning records. They will remain archived.',
-        cleaningRecords: recordCount
+        error: 'Cannot permanently delete supervisor with operational history. They will remain archived.',
+        cleaningRecords: recordCount,
+        attendanceMarked: attendanceCount,
+        dutyRosters: rosterCount,
       });
+    }
+
+    // Clean up linked Worker record and its FK-blocking references, then delete User
+    const linkedWorker = await prisma.worker.findFirst({ where: { linkedUserId: id } });
+    if (linkedWorker) {
+      await prisma.$transaction([
+        prisma.dutyRosterWorker.deleteMany({ where: { workerId: linkedWorker.id } }),
+        prisma.worker.update({ where: { id: linkedWorker.id }, data: { cleaningRecords: { set: [] }, ticketsResolved: { set: [] } } }),
+        prisma.worker.delete({ where: { id: linkedWorker.id } }),
+      ]);
     }
 
     await prisma.user.delete({ where: { id } });
 
     await prisma.auditLog.create({
       data: {
-        orgId: request.user.orgId,
+        orgId,
         actorType: 'admin',
         actorId: request.user.id,
         action: 'supervisor_deleted_permanent',

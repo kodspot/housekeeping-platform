@@ -390,6 +390,19 @@ async function superadminRoutes(fastify, opts) {
       }
     });
 
+    // Auto-create linked Worker record for supervisor attendance tracking
+    await prisma.worker.create({
+      data: {
+        orgId,
+        linkedUserId: supervisor.id,
+        type: 'SUPERVISOR',
+        name: data.name,
+        phone: data.phone || null,
+        email: normalizedEmail,
+        designation: 'Supervisor',
+      }
+    });
+
     return supervisor;
   });
 
