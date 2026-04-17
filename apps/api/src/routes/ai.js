@@ -8,6 +8,48 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { postToSlack } = require('../errors');
 
 // ═══════════════════════════════════════════════════════════════════
+// IST TIMEZONE HELPERS — server may run in UTC (Docker on GCE)
+// India has no DST so fixed +05:30 offset is safe
+// ═══════════════════════════════════════════════════════════════════
+
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+/** Returns IST "today" start/end as UTC Date objects */
+function istToday() {
+  const istDateStr = new Date(Date.now() + IST_OFFSET_MS).toISOString().split('T')[0];
+  return {
+    start: new Date(istDateStr + 'T00:00:00+05:30'),
+    end:   new Date(istDateStr + 'T23:59:59.999+05:30')
+  };
+}
+
+/** Returns IST date string (YYYY-MM-DD) */
+function istDateStr(date) {
+  return new Date((date || new Date()).getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
+}
+
+/** Returns IST current hour (0-23) and minutes */
+function istNow() {
+  const d = new Date(Date.now() + IST_OFFSET_MS);
+  return { hours: d.getUTCHours(), minutes: d.getUTCMinutes() };
+}
+
+/** Converts a date to IST day start (midnight IST as UTC) */
+function istDayStart(date) {
+  const ds = new Date((date || new Date()).getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
+  return new Date(ds + 'T00:00:00+05:30');
+}
+
+/** Converts a date to IST day end (23:59:59.999 IST as UTC) */
+function istDayEnd(date) {
+  const ds = new Date((date || new Date()).getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
+  return new Date(ds + 'T23:59:59.999+05:30');
+}
+
+/** Locale format options with IST timezone baked in */
+const IST_TZ = { timeZone: 'Asia/Kolkata' };
+
+// ═══════════════════════════════════════════════════════════════════
 // VERTEX AI — Auth via GCE Metadata Server (primary) or SA Key (fallback)
 // With network_mode: host, the container shares the VM's network
 // and can reach the metadata server at 169.254.169.254 directly.
@@ -376,21 +418,21 @@ function isLLMEnabled() {
 const _dailyLLMCount = new Map(); // `userId:YYYY-MM-DD` → count
 
 function checkDailyLLMLimit(userId, dailyLimit) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDateStr();
   const key = `${userId}:${today}`;
   const count = _dailyLLMCount.get(key) || 0;
   return count < dailyLimit;
 }
 
 function incrementDailyLLMCount(userId) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDateStr();
   const key = `${userId}:${today}`;
   _dailyLLMCount.set(key, (_dailyLLMCount.get(key) || 0) + 1);
 }
 
 // Cleanup old date entries every 30 min
 setInterval(() => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDateStr();
   for (const key of _dailyLLMCount.keys()) {
     if (!key.endsWith(today)) _dailyLLMCount.delete(key);
   }
@@ -416,8 +458,8 @@ async function getMonthlyTokenStatus(orgId) {
 
   // Auto-reset on new month
   const resetAt = new Date(org.aiTokensResetAt);
-  const currentMonth = new Date();
-  currentMonth.setDate(1); currentMonth.setHours(0, 0, 0, 0);
+  const istNowDate = new Date(Date.now() + IST_OFFSET_MS);
+  const currentMonth = new Date(`${istNowDate.getUTCFullYear()}-${String(istNowDate.getUTCMonth() + 1).padStart(2, '0')}-01T00:00:00+05:30`);
 
   let used = org.aiTokensUsedThisMonth;
   if (resetAt < currentMonth) {
@@ -634,8 +676,7 @@ setInterval(() => {
 
 async function buildOrgDataContext(orgId) {
   const now = new Date();
-  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
+  const { start: todayStart, end: todayEnd } = istToday();
   const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 7);
 
   const safe = (promise, fallback) => promise.catch(() => fallback);
@@ -715,7 +756,7 @@ async function buildOrgDataContext(orgId) {
   });
 
   return `ORGANIZATION: ${org?.name || 'Unknown'} (${org?.type || 'General'})
-DATE: ${now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+DATE: ${now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', ...IST_TZ })}
 
 TODAY'S STATUS:
 - Locations: ${locationCount} total, ${cleanedToday} cleaned, ${pendingToday} pending
@@ -872,9 +913,7 @@ async function sqlGreeting(orgId, message) {
   // Quick dashboard peek for contextual greeting
   let contextLine = '';
   try {
-    const now = new Date();
-    const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
+    const { start: todayStart, end: todayEnd } = istToday();
     const [cleaned, totalLocations] = await Promise.all([
       prisma.cleaningRecord.count({ where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } } }),
       prisma.location.count({ where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } })
@@ -885,8 +924,8 @@ async function sqlGreeting(orgId, message) {
     }
   } catch (_) { /* non-critical */ }
 
-  const hour = new Date().getHours();
-  const timeGreeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const { hours: istHour } = istNow();
+  const timeGreeting = istHour < 12 ? 'Good morning' : istHour < 17 ? 'Good afternoon' : 'Good evening';
 
   // Thanks / acknowledgment
   if (/^(thanks?|thank you|thankyou|ty|thx|great|awesome|ok|okay|got it|cool|nice|perfect)/.test(msg)) {
@@ -921,8 +960,6 @@ async function sqlGreeting(orgId, message) {
 async function sqlDashboardSummary(orgId) {
   const safe = (p, fb) => p.catch(() => fb);
   const now = new Date();
-  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
 
   const [dashboard, overdue] = await Promise.all([
     safe(fetchDashboardData(orgId), null),
@@ -936,7 +973,7 @@ async function sqlDashboardSummary(orgId) {
   const overdueCount = overdue?.summary?.total || 0;
 
   let md = `**📊 Today's Operations Summary**\n`;
-  md += `*${now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}*\n\n`;
+  md += `*${now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', ...IST_TZ })}*\n\n`;
   md += `---\n\n`;
   md += `**Key Metrics:**\n`;
   md += `- Total locations: **${d.totalLocations}**\n`;
@@ -1087,7 +1124,7 @@ async function sqlShiftAnalysis(orgId) {
 
   const now = new Date();
   let md = `**🔄 Shift Analysis**\n`;
-  md += `*${now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}*\n\n`;
+  md += `*${now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', ...IST_TZ })}*\n\n`;
 
   if (dashboard.shiftProgress) {
     md += `**Today's Shift Completion:**\n\n`;
@@ -1186,7 +1223,7 @@ async function sqlCleaningTrend(orgId) {
   const max = Math.max(...data.trend.map(t => t.count));
   data.trend.forEach(t => {
     const date = new Date(t.date);
-    const dayName = date.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
+    const dayName = date.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric', ...IST_TZ });
     const barLen = max > 0 ? Math.round(t.count / max * 15) : 0;
     const bar = '█'.repeat(barLen) + '░'.repeat(15 - barLen);
     md += `- ${dayName}: ${bar} **${t.count}**\n`;
@@ -1203,9 +1240,8 @@ async function sqlCleaningTrend(orgId) {
 
 async function fetchDashboardData(orgId) {
   const now = new Date();
-  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
-  const yesterdayStart = new Date(todayStart); yesterdayStart.setDate(yesterdayStart.getDate() - 1);
+  const { start: todayStart, end: todayEnd } = istToday();
+  const yesterdayStart = new Date(todayStart.getTime() - 86400000);
   const yesterdayEnd = new Date(todayStart.getTime() - 1);
   const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 7);
 
@@ -1258,7 +1294,8 @@ async function fetchDashboardData(orgId) {
 
 async function fetchOverdueData(orgId) {
   const now = new Date();
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = istDateStr();
+  const { start: odStart, end: odEnd } = istToday();
 
   // Fetch shift time configs for accurate overdue detection (same as dashboard)
   const OD_DEFAULTS = {
@@ -1273,7 +1310,8 @@ async function fetchOverdueData(orgId) {
     odConfigs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
   }
 
-  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const { hours: istH, minutes: istM } = istNow();
+  const nowMins = istH * 60 + istM;
   function isShiftOverdue(shift) {
     if (shift === 'GENERAL') return nowMins >= 23 * 60;
     const c = odConfigs[shift];
@@ -1297,7 +1335,7 @@ async function fetchOverdueData(orgId) {
       }
     }),
     prisma.cleaningRecord.findMany({
-      where: { orgId, cleanedAt: { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()), lte: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999) } },
+      where: { orgId, cleanedAt: { gte: odStart, lte: odEnd } },
       select: { locationId: true, shift: true }
     })
   ]);
@@ -1444,9 +1482,7 @@ async function fetchProblemLocations(orgId) {
 }
 
 async function fetchRoomStatusData(orgId) {
-  const now = new Date();
-  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
-  const dayEnd = new Date(now); dayEnd.setHours(23, 59, 59, 999);
+  const { start: dayStart, end: dayEnd } = istToday();
 
   const locations = await prisma.location.findMany({
     where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
@@ -1494,14 +1530,14 @@ async function fetchCleaningTrend(orgId) {
 
   const dayMap = new Map();
   records.forEach(r => {
-    const day = r.cleanedAt.toISOString().split('T')[0];
+    const day = istDateStr(r.cleanedAt);
     dayMap.set(day, (dayMap.get(day) || 0) + 1);
   });
 
   const trend = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(); d.setDate(d.getDate() - i);
-    const key = d.toISOString().split('T')[0];
+    const key = istDateStr(d);
     trend.push({ date: key, count: dayMap.get(key) || 0 });
   }
 
@@ -1511,9 +1547,7 @@ async function fetchCleaningTrend(orgId) {
 // ── SQL handler dispatcher for chat queries ──
 
 async function fetchLateSubmissions(orgId) {
-  const now = new Date();
-  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
+  const { start: todayStart, end: todayEnd } = istToday();
 
   return prisma.cleaningRecord.findMany({
     where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd }, isLate: true },
@@ -1556,7 +1590,7 @@ async function sqlLateSubmissions(orgId) {
 
   md += `**Details:**\n`;
   lateRecords.slice(0, 15).forEach(r => {
-    const time = r.cleanedAt ? new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '?';
+    const time = r.cleanedAt ? new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', ...IST_TZ }) : '?';
     const expected = r.expectedShift ? ` (expected: ${r.expectedShift})` : '';
     const reason = r.lateReason ? ` — Reason: ${r.lateReason}` : '';
     const supervisor = r.supervisor?.name ? ` | Sup: ${r.supervisor.name}` : '';
@@ -1608,16 +1642,17 @@ function extractDate(message) {
   const now = new Date();
   const msgLower = message.toLowerCase();
 
-  if (/\bday before yesterday\b/.test(msgLower)) { const d = new Date(now); d.setDate(d.getDate() - 2); d.setHours(0,0,0,0); return d; }
-  if (/\byesterday\b/.test(msgLower)) { const d = new Date(now); d.setDate(d.getDate() - 1); d.setHours(0,0,0,0); return d; }
+  if (/\bday before yesterday\b/.test(msgLower)) { return istDayStart(new Date(now.getTime() - 2 * 86400000)); }
+  if (/\byesterday\b/.test(msgLower)) { return istDayStart(new Date(now.getTime() - 86400000)); }
 
   const monthMap = { jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11 };
 
-  // "April 5" / "5th April"
+  // "April 5" / "5th April" — construct as IST midnight
+  const istYear = new Date(now.getTime() + IST_OFFSET_MS).getUTCFullYear();
   let m = msgLower.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\b/);
-  if (m && monthMap[m[1]] !== undefined) return new Date(now.getFullYear(), monthMap[m[1]], parseInt(m[2]));
+  if (m && monthMap[m[1]] !== undefined) { const mo = String(monthMap[m[1]] + 1).padStart(2, '0'); const dy = String(parseInt(m[2])).padStart(2, '0'); return new Date(`${istYear}-${mo}-${dy}T00:00:00+05:30`); }
   m = msgLower.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/);
-  if (m && monthMap[m[2]] !== undefined) return new Date(now.getFullYear(), monthMap[m[2]], parseInt(m[1]));
+  if (m && monthMap[m[2]] !== undefined) { const mo = String(monthMap[m[2]] + 1).padStart(2, '0'); const dy = String(parseInt(m[1])).padStart(2, '0'); return new Date(`${istYear}-${mo}-${dy}T00:00:00+05:30`); }
 
   // Day names (returns most recent past occurrence)
   const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -1625,14 +1660,13 @@ function extractDate(message) {
     if (new RegExp('\\b' + dayNames[i] + '\\b').test(msgLower)) {
       let diff = now.getDay() - i;
       if (diff <= 0) diff += 7;
-      const d = new Date(now); d.setDate(d.getDate() - diff); d.setHours(0,0,0,0);
-      return d;
+      return istDayStart(new Date(now.getTime() - diff * 86400000));
     }
   }
 
   // ISO: 2026-04-05
   m = msgLower.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return new Date(parseInt(m[1]), parseInt(m[2]) - 1, parseInt(m[3]));
+  if (m) return new Date(`${m[1]}-${String(parseInt(m[2])).padStart(2,'0')}-${String(parseInt(m[3])).padStart(2,'0')}T00:00:00+05:30`);
 
   return null;
 }
@@ -1670,8 +1704,7 @@ async function sqlPersonInfo(orgId, message) {
   if (person) {
     const now = new Date();
     const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 7);
-    const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
+    const { start: todayStart, end: todayEnd } = istToday();
 
     if (person.type === 'worker') {
       const [allTimeCount, todayRecords, weekRecords, attendance] = await Promise.all([
@@ -1707,7 +1740,7 @@ async function sqlPersonInfo(orgId, message) {
         md += `- No cleaning records submitted today.\n`;
       } else {
         todayRecords.forEach(r => {
-          const time = new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+          const time = new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', ...IST_TZ });
           const flags = (r.isLate ? ' \u26A0\uFE0F Late' : '') + (r.status === 'FLAGGED' ? ' \uD83D\uDEA9 Flagged' : '');
           md += `- **${r.location?.name || '?'}** \u2014 ${r.shift} at ${time} (Sup: ${r.supervisor?.name || '?'})${flags}\n`;
         });
@@ -1722,7 +1755,7 @@ async function sqlPersonInfo(orgId, message) {
         const absent = attendance.filter(a => a.status === 'ABSENT').length;
         md += `- ${present} present, ${absent} absent out of ${attendance.length} entries\n`;
         attendance.slice(0, 7).forEach(a => {
-          const d = new Date(a.date).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
+          const d = new Date(a.date).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric', ...IST_TZ });
           const icon = a.status === 'PRESENT' ? '\u2705' : a.status === 'ABSENT' ? '\u274C' : a.status === 'HALF_DAY' ? '\uD83D\uDFE1' : '\uD83D\uDCDD';
           md += `- ${d}: ${icon} ${a.status}\n`;
         });
@@ -1757,7 +1790,7 @@ async function sqlPersonInfo(orgId, message) {
         md += `- No records submitted today.\n`;
       } else {
         todayRecords.forEach(r => {
-          const time = new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+          const time = new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', ...IST_TZ });
           const flags = r.isLate ? ' \u26A0\uFE0F Late' : '';
           const workers = r.workers?.length ? ' \u2014 Workers: ' + r.workers.map(w => w.name).join(', ') : '';
           md += `- **${r.location?.name || '?'}** \u2014 ${r.shift} at ${time}${flags}${workers}\n`;
@@ -1791,8 +1824,7 @@ async function sqlRoomInfo(orgId, message) {
   }
 
   const now = new Date();
-  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date(now); todayEnd.setHours(23, 59, 59, 999);
+  const { start: todayStart, end: todayEnd } = istToday();
   const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 7);
 
   const [schedule, todayRecords, weekRecords, tickets] = await Promise.all([
@@ -1835,7 +1867,7 @@ async function sqlRoomInfo(orgId, message) {
     md += `- \uD83D\uDD34 Not cleaned yet. Pending: ${required.join(', ')}\n`;
   } else if (todayRecords.length > 0) {
     todayRecords.forEach(r => {
-      const time = new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+      const time = new Date(r.cleanedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', ...IST_TZ });
       const late = r.isLate ? ' \u26A0\uFE0F Late' : '';
       const workers = r.workers?.length ? ' \u2014 ' + r.workers.map(w => w.name).join(', ') : '';
       md += `- \u2705 ${r.shift} at ${time} by ${r.supervisor?.name || '?'}${workers}${late}\n`;
@@ -1863,9 +1895,10 @@ async function sqlDateSummary(orgId, message) {
   const targetDate = extractDate(message);
   if (!targetDate) return null;
 
-  const dayStart = new Date(targetDate); dayStart.setHours(0, 0, 0, 0);
-  const dayEnd = new Date(targetDate); dayEnd.setHours(23, 59, 59, 999);
-  const isToday = dayStart.toDateString() === new Date().toDateString();
+  const dayStart = istDayStart(targetDate);
+  const dayEnd = istDayEnd(targetDate);
+  const { start: todayIstStart } = istToday();
+  const isToday = dayStart.getTime() === todayIstStart.getTime();
   if (isToday) return null; // fall through — dashboard handler covers today
 
   const safe = (p, fb) => p.catch(() => fb);
@@ -1881,7 +1914,7 @@ async function sqlDateSummary(orgId, message) {
     }), [])
   ]);
 
-  const dateLabel = targetDate.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const dateLabel = targetDate.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', ...IST_TZ });
   let md = `**\uD83D\uDCC5 Summary for ${dateLabel}**\n\n---\n\n`;
 
   if (records.length === 0) {
@@ -2316,7 +2349,7 @@ async function aiRoutes(fastify, opts) {
     }
 
     const now = new Date();
-    const dateTag = `[Today: ${now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}, Current time: ${now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}]\n\n`;
+    const dateTag = `[Today: ${now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', ...IST_TZ })}, Current time: ${now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, ...IST_TZ })}]\n\n`;
 
     // Add safety prefix if injection detected
     const safeMessage = isInjection
@@ -2517,8 +2550,9 @@ RULES:
   }, async (request) => {
     const orgId = request.user.orgId;
     const now = new Date();
-    const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const { start: todayStart } = istToday();
+    const istNd = new Date(now.getTime() + IST_OFFSET_MS);
+    const monthStart = new Date(`${istNd.getUTCFullYear()}-${String(istNd.getUTCMonth() + 1).padStart(2, '0')}-01T00:00:00+05:30`);
 
     const safe = (p, fb) => p.catch(() => fb);
 
