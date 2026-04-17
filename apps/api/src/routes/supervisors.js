@@ -6,6 +6,13 @@ const { prisma } = require('../lib/prisma');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 
+// IST timezone helper (server runs in UTC on Docker)
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+function istToday() {
+  const ds = new Date(Date.now() + IST_OFFSET_MS).toISOString().split('T')[0];
+  return { start: new Date(ds + 'T00:00:00+05:30'), end: new Date(ds + 'T23:59:59.999+05:30') };
+}
+
 async function supervisorRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('ADMIN'));
@@ -350,8 +357,7 @@ async function supervisorRoutes(fastify, opts) {
     });
     if (!user) return reply.code(404).send({ error: 'Supervisor not found' });
 
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const { start: today } = istToday();
     const weekAgo = new Date(today); weekAgo.setDate(weekAgo.getDate() - 7);
     const monthAgo = new Date(today); monthAgo.setMonth(monthAgo.getMonth() - 1);
     const yearAgo = new Date(today); yearAgo.setFullYear(yearAgo.getFullYear() - 1);

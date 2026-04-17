@@ -435,13 +435,13 @@ async function superadminRoutes(fastify, opts) {
 
     const data = schema.parse(request.body);
 
-    // Check duplicate name
-    const dupName = await prisma.worker.findFirst({ where: { orgId, name: data.name } });
+    // Check duplicate name (scoped to WORKER type)
+    const dupName = await prisma.worker.findFirst({ where: { orgId, name: data.name, type: 'WORKER' } });
     if (dupName) return reply.code(409).send({ error: 'A worker with this name already exists in this organization' });
 
-    // Check duplicate employeeId
+    // Check duplicate employeeId (scoped to WORKER type)
     if (data.employeeId) {
-      const dupId = await prisma.worker.findFirst({ where: { orgId, employeeId: data.employeeId } });
+      const dupId = await prisma.worker.findFirst({ where: { orgId, employeeId: data.employeeId, type: 'WORKER' } });
       if (dupId) return reply.code(409).send({ error: 'A worker with this employee ID already exists' });
     }
 
@@ -505,15 +505,15 @@ async function superadminRoutes(fastify, opts) {
 
     const data = schema.parse(request.body);
 
-    // Check duplicate name
+    // Check duplicate name (scoped to WORKER type, exclude self)
     if (data.name && data.name !== worker.name) {
-      const dup = await prisma.worker.findFirst({ where: { orgId: worker.orgId, name: data.name } });
+      const dup = await prisma.worker.findFirst({ where: { orgId: worker.orgId, name: data.name, type: 'WORKER', id: { not: id } } });
       if (dup) return reply.code(409).send({ error: 'A worker with this name already exists' });
     }
 
-    // Check duplicate employeeId
+    // Check duplicate employeeId (scoped to WORKER type, exclude self)
     if (data.employeeId && data.employeeId !== worker.employeeId) {
-      const dup = await prisma.worker.findFirst({ where: { orgId: worker.orgId, employeeId: data.employeeId } });
+      const dup = await prisma.worker.findFirst({ where: { orgId: worker.orgId, employeeId: data.employeeId, type: 'WORKER', id: { not: id } } });
       if (dup) return reply.code(409).send({ error: 'A worker with this employee ID already exists' });
     }
 
