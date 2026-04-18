@@ -4,6 +4,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII } = require('../lib/crypto');
+const { audit, auditCtx } = require('../lib/audit');
 
 // IST timezone helpers (server runs in UTC on Docker)
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -243,6 +244,7 @@ async function workerRoutes(fastify, opts) {
     encryptWorkerPII(data);
 
     const updated = await prisma.worker.update({ where: { id }, data });
+    audit({ ...auditCtx(request), action: 'worker_updated', entityType: 'Worker', entityId: id, newValue: { fields: Object.keys(data) } });
     return decryptWorkerPII(updated);
   });
 

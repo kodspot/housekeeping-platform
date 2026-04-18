@@ -105,8 +105,8 @@
   .cr-loc-cell{font-size:.95rem;font-weight:700}
   .cr-loc-type{display:block;font-size:.68rem;color:var(--text-muted);margin-top:2px;font-weight:500;text-transform:capitalize}
 
-  /* Shift — badge row */
-  .cr-tbl tbody td[data-label="Shift"]{padding:.4rem 1rem}
+  /* Cleaning Round — badge row */
+  .cr-tbl tbody td[data-label="Round"]{padding:.4rem 1rem}
 
   /* Photos — accent */
   .cr-photos{font-size:.9rem;font-weight:800;color:var(--primary)}
@@ -190,7 +190,7 @@
       <option value="">All Supervisors</option>
     </select>
     <select class="form-select cr-filter-sel" id="filterShift" onchange="loadRecords(1)">
-      <option value="">All Shifts</option>
+      <option value="">All Rounds</option>
       <option value="MORNING">Morning</option>
       <option value="AFTERNOON">Afternoon</option>
       <option value="EVENING">Evening</option>
@@ -229,7 +229,7 @@
           <tr>
             <th>#</th>
             <th>Location</th>
-            <th>Shift</th>
+            <th>Round</th>
             <th class="hide-mobile">Supervisor</th>
             <th class="hide-mobile">Workers</th>
             <th>Photos</th>
@@ -284,13 +284,13 @@
 <div class="modal-overlay" id="cleanSettingsModal">
   <div class="modal" style="max-width:500px">
     <h2 class="modal-title">⚙ Cleaning Settings</h2>
-    <p style="font-size:.78rem;color:var(--text-muted);margin-bottom:.75rem">Configure cleaning shift timings and rules for your organization.</p>
+    <p style="font-size:.78rem;color:var(--text-muted);margin-bottom:.75rem">Configure cleaning round timings and rules for your organization.</p>
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:.65rem .75rem;margin-bottom:.75rem">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem">
         <div>
           <div style="font-size:.82rem;font-weight:600">Allow Duplicate Cleaning</div>
-          <div style="font-size:.7rem;color:var(--text-muted);margin-top:.15rem">When enabled, supervisors can submit multiple cleaning records for the same room and shift in a day.</div>
+          <div style="font-size:.7rem;color:var(--text-muted);margin-top:.15rem">When enabled, supervisors can submit multiple cleaning records for the same room and round in a day.</div>
         </div>
         <label class="toggle-switch" style="flex-shrink:0">
           <input type="checkbox" id="allowDuplicateToggle">
@@ -299,7 +299,7 @@
       </div>
     </div>
 
-    <div style="font-size:.78rem;font-weight:600;margin-bottom:.4rem;color:var(--text-muted)">⏱ Shift Timings</div>
+    <div style="font-size:.78rem;font-weight:600;margin-bottom:.4rem;color:var(--text-muted)">⏱ Round Timings</div>
     <div id="shiftConfigBody" style="display:flex;flex-direction:column;gap:.65rem"></div>
     <div class="modal-actions" style="margin-top:.75rem">
       <button type="button" class="btn btn-outline" onclick="App.closeModal('cleanSettingsModal')">Cancel</button>
@@ -453,7 +453,7 @@ async function loadRecords(page) {
       '<td data-label="#">' + num + '</td>' +
       '<td data-label="Location"><span class="cr-loc-cell">' + esc(r.location ? r.location.name : '—') + '</span>' +
         (locType ? '<span class="cr-loc-type">' + esc(locType) + '</span>' : '') + '</td>' +
-      '<td data-label="Shift"><span class="badge badge-muted">' + esc(r.shift) + '</span>' + lateBadge + '</td>' +
+      '<td data-label="Round"><span class="badge badge-muted">' + esc(r.shift) + '</span>' + lateBadge + '</td>' +
       '<td data-label="Supervisor" class="hide-mobile"><span class="cr-supervisor">' + esc(r.supervisor ? r.supervisor.name : '—') + '</span></td>' +
       '<td data-label="Workers" class="hide-mobile"><span class="cr-workers" title="' + esc(workers) + '">' + (workerCount > 2 ? esc(r.workers[0].name) + ' +' + (workerCount - 1) : workers) + '</span></td>' +
       '<td data-label="Photos"><span class="cr-photos">' + photoCount + '</span></td>' +
@@ -505,7 +505,7 @@ async function viewDetail(id) {
   var html = '<div class="cr-detail-grid">' +
     row('Location', locInfo) +
     row('Status', statusBadge) +
-    row('Shift', '<span class="badge badge-muted">' + esc(r.shift) + '</span>') +
+    row('Round', '<span class="badge badge-muted">' + esc(r.shift) + '</span>') +
     row('Supervisor', esc(r.supervisor ? r.supervisor.name : '—')) +
     row('Workers', workers, true) +
     row('Cleaned At', App.fmtDate(r.cleanedAt)) +
@@ -515,7 +515,7 @@ async function viewDetail(id) {
 
   // Late alert
   if (r.isLate) {
-    html += '<div class="cr-late-alert"><b>⚠ Late / Cross-shift submission</b><br>Expected shift: <b>' + esc(r.expectedShift || '—') + '</b><br>Reason: ' + esc(r.lateReason || 'No reason provided') + '</div>';
+    html += '<div class="cr-late-alert"><b>⚠ Late / Cross-round submission</b><br>Expected round: <b>' + esc(r.expectedShift || '—') + '</b><br>Reason: ' + esc(r.lateReason || 'No reason provided') + '</div>';
   }
 
   // Flag alert
@@ -611,7 +611,7 @@ async function openCleaningSettings() {
     $('allowDuplicateToggle').checked = !!settings.allowDuplicateCleaning;
   }
 
-  if (!res || !res.ok) { $('shiftConfigBody').innerHTML = '<div style="text-align:center;color:var(--danger-text);font-size:.82rem">Failed to load shift config</div>'; return; }
+  if (!res || !res.ok) { $('shiftConfigBody').innerHTML = '<div style="text-align:center;color:var(--danger-text);font-size:.82rem">Failed to load round config</div>'; return; }
   var configs = await res.json();
   _shiftConfigs = configs;
   var html = '';

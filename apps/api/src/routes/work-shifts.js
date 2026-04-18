@@ -249,6 +249,18 @@ async function workShiftRoutes(fastify, opts) {
       data: { workShiftId: id }
     });
 
+    prisma.auditLog.create({
+      data: {
+        orgId,
+        actorType: 'admin',
+        actorId: request.user.id,
+        action: 'work_shift_workers_assigned',
+        entityType: 'WorkShift',
+        entityId: id,
+        newValue: { shiftName: shift.name, workerIds: validIds, count: validIds.length }
+      }
+    }).catch(() => {});
+
     return { success: true, assigned: validIds.length };
   });
 
@@ -266,6 +278,17 @@ async function workShiftRoutes(fastify, opts) {
       where: { id: { in: workerIds }, orgId },
       data: { workShiftId: null }
     });
+
+    prisma.auditLog.create({
+      data: {
+        orgId,
+        actorType: 'admin',
+        actorId: request.user.id,
+        action: 'work_shift_workers_unassigned',
+        entityType: 'WorkShift',
+        newValue: { workerIds, count: result.count }
+      }
+    }).catch(() => {});
 
     return { success: true, unassigned: result.count };
   });

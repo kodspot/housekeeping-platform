@@ -265,6 +265,7 @@ window.App = (function () {
     { page: 'admin-cleaning', label: 'Cleaning' },
     { page: 'admin-tickets', label: 'Tickets' },
     { page: 'admin-attendance', label: 'Attendance' },
+    { page: 'admin-work-shifts', label: 'Work Shifts' },
     { page: 'admin-audit-logs', label: 'Audit Logs' }
   ];
 

@@ -88,18 +88,18 @@
   </div>
 
   <form id="cleanForm">
-    <!-- Shift -->
+    <!-- Cleaning Round -->
     <div class="form-section">
-      <div class="form-section-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Shift</div>
+      <div class="form-section-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Cleaning Round</div>
       <select class="form-select" id="shift" required onchange="checkShiftMismatch()">
-        <option value="">Loading shifts…</option>
+        <option value="">Loading rounds…</option>
       </select>
       <div id="shiftWarning" style="display:none;margin-top:.5rem;padding:.55rem .7rem;background:var(--warning-bg);border:1px solid var(--warning);border-radius:var(--radius-sm);font-size:.78rem;color:var(--warning-text)">
-        <b>⚠ Cross-shift submission:</b> <span id="shiftWarningText"></span>
+        <b>⚠ Cross-round submission:</b> <span id="shiftWarningText"></span>
       </div>
       <div id="lateReasonWrap" style="display:none;margin-top:.45rem">
-        <label class="form-label" style="font-size:.78rem;margin-bottom:.2rem">Reason for late / cross-shift submission <span style="color:var(--danger)">*</span></label>
-        <textarea class="form-textarea" id="lateReason" rows="2" placeholder="Explain why you are submitting this record outside the shift window…" maxlength="500" style="font-size:.82rem"></textarea>
+        <label class="form-label" style="font-size:.78rem;margin-bottom:.2rem">Reason for late / cross-round submission <span style="color:var(--danger)">*</span></label>
+        <textarea class="form-textarea" id="lateReason" rows="2" placeholder="Explain why you are submitting this record outside the round window…" maxlength="500" style="font-size:.82rem"></textarea>
       </div>
     </div>
 

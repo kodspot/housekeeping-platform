@@ -262,7 +262,7 @@
           <option value="THRICE_DAILY">Thrice Daily</option><option value="WEEKLY">Weekly</option><option value="CUSTOM">Custom</option>
         </select>
       </div>
-      <label class="form-label">Required Shifts</label>
+      <label class="form-label">Required Cleaning Rounds</label>
       <div class="flex gap-sm" style="flex-wrap:wrap;margin:.5rem 0">
         <label class="form-check"><input type="checkbox" id="sMorning" value="MORNING"> Morning</label>
         <label class="form-check"><input type="checkbox" id="sAfternoon" value="AFTERNOON"> Afternoon</label>
@@ -674,7 +674,7 @@ $('schedForm').addEventListener('submit', async function(e) {
   if ($('sEvening').checked) shifts.push('EVENING');
   if ($('sNight').checked) shifts.push('NIGHT');
   if ($('sGeneral').checked) shifts.push('GENERAL');
-  if (shifts.length === 0) { App.showError('schedError', 'Select at least one shift'); return; }
+  if (shifts.length === 0) { App.showError('schedError', 'Select at least one cleaning round'); return; }
   var res = await App.apiFetch('/locations/' + locId + '/schedule', { method: 'PUT', body: JSON.stringify({ frequency: $('schedFreq').value, shifts: shifts }) });
   if (!res) return;
   if (!res.ok) { var d = await res.json(); App.showError('schedError', d.error || 'Failed'); return; }

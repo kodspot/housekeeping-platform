@@ -3,6 +3,7 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { uploadToR2 } = require('../lib/r2');
+const { audit, auditCtx } = require('../lib/audit');
 const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 
@@ -249,8 +250,11 @@ async function cleaningRoutes(fastify, opts) {
 
     // If some images failed upload, include a warning (record still saved)
     if (uploadFailures > 0) {
+      audit({ ...auditCtx(request), action: 'cleaning_image_upload_partial_failure', entityType: 'CleaningRecord', entityId: record.id, newValue: { locationId, shift, uploadedCount: uploadedUrls.length, failedCount: uploadFailures } });
       return { ...record, _warning: `${uploadFailures} image(s) failed to upload. The cleaning record was saved with ${uploadedUrls.length} image(s).` };
     }
+
+    audit({ ...auditCtx(request), action: 'cleaning_record_submitted', entityType: 'CleaningRecord', entityId: record.id, newValue: { locationId, locationName: record.location?.name, shift, workerCount: workerIdList.length, imageCount: uploadedUrls.length, isLate } });
 
     return record;
   });

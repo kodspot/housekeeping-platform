@@ -1,6 +1,13 @@
-const path = require('path');
-const { appendFile, mkdir, stat, truncate } = require('fs/promises');
-const { isProduction } = require('./config/env');
+const path = require('path');\nconst { appendFile, mkdir, stat, truncate } = require('fs/promises');\nconst { isProduction } = require('./config/env');
+
+// Lazy-loaded audit helper (avoids circular deps at module load time)
+let _audit;
+function getAudit() {
+  if (!_audit) {
+    try { _audit = require('./lib/audit'); } catch { _audit = { audit() {}, auditCtx() { return {}; } }; }
+  }
+  return _audit;
+}
 
 // Maximum error log size in bytes (50 MB) — auto-truncated to prevent disk fill
 const MAX_LOG_SIZE = 50 * 1024 * 1024;
@@ -187,6 +194,10 @@ function registerErrorHandlers(fastify) {
   fastify.setErrorHandler(async (error, request, reply) => {
     fastify.log.error(error);
     await logError(error);
+
+    // Fire-and-forget audit log for every API error
+    const { audit, auditCtx } = getAudit();
+    audit({ ...auditCtx(request), action: 'api_error', newValue: { url: request.url, method: request.method, error: error.message || String(error), code: error.code || error.statusCode, statusCode: reply.statusCode } });
 
     if (error.statusCode === 429) {
       const raw = reply.getHeader('retry-after') || error.retryAfter || '60';

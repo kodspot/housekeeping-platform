@@ -227,7 +227,7 @@ async function timePunchRoutes(fastify, opts) {
     // Recalculate on OUT punch
     let recalcResult = null;
     if (data.punchType === 'OUT') {
-      recalcResult = await recalculateAndPersist(orgId, data.workerId, dateStr, shift, request.user.id, worker.workShiftId || null);
+      recalcResult = await recalculateAndPersist(orgId, data.workerId, dateStr, shift, request.user.id, workerShiftId);
     }
 
     // Audit log
@@ -524,6 +524,252 @@ async function timePunchRoutes(fastify, opts) {
     }).catch(() => {});
 
     return { success: true, recalculated: count };
+  });
+
+  // ── Get break status for all workers on a date/shift ──
+  fastify.get('/time-punch/break-status', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const date = request.query.date || getISTDateStr();
+    const shift = request.query.shift;
+
+    if (!shift || !VALID_SHIFTS.includes(shift)) {
+      return reply.code(400).send({ error: 'shift query parameter is required' });
+    }
+    if (!isValidDateStr(date)) {
+      return reply.code(400).send({ error: 'Invalid date' });
+    }
+
+    const dateObj = new Date(date + 'T00:00:00Z');
+
+    // Get all punches with break notes for this date/shift
+    const punches = await prisma.timePunch.findMany({
+      where: {
+        orgId,
+        date: dateObj,
+        shift,
+        isAutoBreak: false,
+        note: { not: null }
+      },
+      orderBy: { punchTime: 'asc' },
+      select: {
+        workerId: true,
+        punchType: true,
+        punchTime: true,
+        note: true
+      }
+    });
+
+    // Filter to only break-related punches (note starts with "Tea Break" or "Lunch Break")
+    const breakPunches = punches.filter(p => p.note && (p.note.startsWith('Tea Break') || p.note.startsWith('Lunch Break')));
+
+    // Group by worker
+    const workerMap = {};
+    for (const p of breakPunches) {
+      if (!workerMap[p.workerId]) workerMap[p.workerId] = [];
+      workerMap[p.workerId].push(p);
+    }
+
+    // Build break status per worker
+    const workers = {};
+    for (const [workerId, wPunches] of Object.entries(workerMap)) {
+      const breaks = {};
+      for (const p of wPunches) {
+        const breakName = p.note; // "Tea Break" or "Lunch Break"
+        if (!breaks[breakName]) breaks[breakName] = { name: breakName, startTime: null, endTime: null, active: false, durationMins: null };
+        if (p.punchType === 'OUT') {
+          breaks[breakName].startTime = p.punchTime;
+          breaks[breakName].active = true;
+        }
+        if (p.punchType === 'IN') {
+          breaks[breakName].endTime = p.punchTime;
+          breaks[breakName].active = false;
+          if (breaks[breakName].startTime) {
+            breaks[breakName].durationMins = Math.round((new Date(p.punchTime) - new Date(breaks[breakName].startTime)) / 60000);
+          }
+        }
+      }
+      workers[workerId] = Object.values(breaks);
+    }
+
+    return { date, shift, workers };
+  });
+
+  // ── Batch start/end break for multiple workers ──
+  fastify.post('/time-punch/break', async (request, reply) => {
+    const orgId = request.user.orgId;
+
+    const org = await prisma.organization.findUnique({
+      where: { id: orgId },
+      select: { attendanceMode: true }
+    });
+    if (!org || (org.attendanceMode !== 'semi' && org.attendanceMode !== 'advanced')) {
+      return reply.code(400).send({ error: 'Break management requires semi or advanced attendance mode' });
+    }
+
+    const schema = z.object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      shift: z.enum(VALID_SHIFTS),
+      breakName: z.enum(['Tea Break', 'Lunch Break']),
+      action: z.enum(['start', 'end']),
+      workerIds: z.array(z.string().uuid()).min(1).max(200).transform(ids => [...new Set(ids)])
+    });
+
+    const data = schema.parse(request.body);
+
+    if (!isValidDateStr(data.date)) {
+      return reply.code(400).send({ error: 'Invalid date' });
+    }
+
+    // Only allow today or yesterday for non-admins
+    const dateObj = new Date(data.date + 'T00:00:00Z');
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+
+    if (request.user.role !== 'ADMIN' && dateObj < yesterday) {
+      return reply.code(400).send({ error: 'Cannot manage breaks for dates older than yesterday' });
+    }
+
+    // Verify workers belong to this org and are active
+    const workers = await prisma.worker.findMany({
+      where: { id: { in: data.workerIds }, orgId, isActive: true },
+      select: { id: true, workShiftId: true }
+    });
+    const validIds = new Set(workers.map(w => w.id));
+    const invalid = data.workerIds.filter(id => !validIds.has(id));
+    if (invalid.length) {
+      return reply.code(400).send({ error: `${invalid.length} worker(s) not found or inactive` });
+    }
+
+    // Check for conflicts: can't start if already on this break, can't end if not on this break
+    const existingPunches = await prisma.timePunch.findMany({
+      where: {
+        orgId,
+        date: dateObj,
+        shift: data.shift,
+        workerId: { in: data.workerIds },
+        isAutoBreak: false,
+        note: data.breakName
+      },
+      orderBy: { punchTime: 'asc' }
+    });
+
+    // Build per-worker break state
+    const workerBreakState = {};
+    for (const p of existingPunches) {
+      if (!workerBreakState[p.workerId]) workerBreakState[p.workerId] = { hasOut: false, hasIn: false };
+      if (p.punchType === 'OUT') workerBreakState[p.workerId].hasOut = true;
+      if (p.punchType === 'IN') workerBreakState[p.workerId].hasIn = true;
+    }
+
+    const errors = [];
+    const eligibleWorkerIds = [];
+
+    for (const wId of data.workerIds) {
+      const state = workerBreakState[wId] || { hasOut: false, hasIn: false };
+      if (data.action === 'start') {
+        if (state.hasOut && !state.hasIn) {
+          errors.push({ workerId: wId, reason: 'Already on ' + data.breakName });
+          continue;
+        }
+        if (state.hasOut && state.hasIn) {
+          errors.push({ workerId: wId, reason: data.breakName + ' already completed' });
+          continue;
+        }
+      }
+      if (data.action === 'end') {
+        if (!state.hasOut) {
+          errors.push({ workerId: wId, reason: data.breakName + ' not started' });
+          continue;
+        }
+        if (state.hasIn) {
+          errors.push({ workerId: wId, reason: data.breakName + ' already ended' });
+          continue;
+        }
+      }
+      eligibleWorkerIds.push(wId);
+    }
+
+    if (!eligibleWorkerIds.length) {
+      return reply.code(400).send({ error: 'No eligible workers', details: errors });
+    }
+
+    // Also verify that workers have attendance for this shift (must be PRESENT)
+    const attendance = await prisma.attendance.findMany({
+      where: {
+        orgId,
+        date: dateObj,
+        shift: data.shift,
+        workerId: { in: eligibleWorkerIds },
+        status: 'PRESENT'
+      },
+      select: { workerId: true }
+    });
+    const presentIds = new Set(attendance.map(a => a.workerId));
+    const notPresent = eligibleWorkerIds.filter(id => !presentIds.has(id));
+    if (notPresent.length) {
+      for (const wId of notPresent) errors.push({ workerId: wId, reason: 'Not marked PRESENT' });
+    }
+    const finalWorkerIds = eligibleWorkerIds.filter(id => presentIds.has(id));
+
+    if (!finalWorkerIds.length) {
+      return reply.code(400).send({ error: 'No eligible workers (none marked PRESENT)', details: errors });
+    }
+
+    const punchType = data.action === 'start' ? 'OUT' : 'IN';
+    const now = new Date();
+
+    // Create punches in transaction
+    const created = await prisma.$transaction(
+      finalWorkerIds.map(wId => {
+        const worker = workers.find(w => w.id === wId);
+        const punchData = {
+          orgId,
+          workerId: wId,
+          date: dateObj,
+          shift: data.shift,
+          punchType,
+          punchTime: now,
+          note: data.breakName,
+          markedById: request.user.id,
+          isAutoBreak: false
+        };
+        // Add workShiftId if available
+        try { if (worker?.workShiftId) punchData.workShiftId = worker.workShiftId; } catch {}
+        return prisma.timePunch.create({ data: punchData });
+      })
+    );
+
+    // If ending break (IN punch), recalculate attendance for each worker
+    if (data.action === 'end') {
+      for (const wId of finalWorkerIds) {
+        const worker = workers.find(w => w.id === wId);
+        recalculateAndPersist(orgId, wId, data.date, data.shift, request.user.id, worker?.workShiftId || null).catch(() => {});
+      }
+    }
+
+    // Audit log
+    prisma.auditLog.create({
+      data: {
+        orgId,
+        actorType: request.user.role === 'ADMIN' ? 'admin' : 'supervisor',
+        actorId: request.user.id,
+        action: 'break_' + data.action,
+        entityType: 'TimePunch',
+        ipAddress: request.ip || null,
+        userAgent: request.headers['user-agent'] || null,
+        newValue: { date: data.date, shift: data.shift, breakName: data.breakName, action: data.action, workerCount: finalWorkerIds.length }
+      }
+    }).catch(() => {});
+
+    return {
+      success: true,
+      action: data.action,
+      breakName: data.breakName,
+      processed: finalWorkerIds.length,
+      errors: errors.length ? errors : undefined
+    };
   });
 }
 

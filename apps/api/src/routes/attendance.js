@@ -7,6 +7,7 @@ const { prisma } = require('../lib/prisma');
 const { uploadToR2, getFromR2 } = require('../lib/r2');
 const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { audit, auditCtx } = require('../lib/audit');
 
 const VALID_STATUSES = ['PRESENT', 'ABSENT', 'LEAVE', 'HALF_DAY'];
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
@@ -388,6 +389,8 @@ async function attendanceRoutes(fastify, opts) {
       }
     });
 
+    audit({ ...auditCtx(request), action: 'attendance_updated', entityType: 'Attendance', entityId: id, oldValue: { status: record.status, note: record.note }, newValue: { status: updated.status, note: updated.note, workerName: updated.worker?.name } });
+
     return updated;
   });
 
@@ -448,6 +451,8 @@ async function attendanceRoutes(fastify, opts) {
       where: { id },
       data: updateData
     });
+
+    audit({ ...auditCtx(request), action: 'attendance_photo_uploaded', entityType: 'Attendance', entityId: id, newValue: { workerId: record.workerId, date: record.date, shift: record.shift, hasDuplicate: !!duplicatePhoto, duplicateWorker: duplicatePhoto?.worker?.name || null } });
 
     return {
       success: true,
@@ -1488,6 +1493,19 @@ async function attendanceRoutes(fastify, opts) {
     if (typeof fastify.clearShiftCache === 'function') {
       fastify.clearShiftCache(orgId);
     }
+
+    prisma.auditLog.create({
+      data: {
+        orgId,
+        actorType: 'admin',
+        actorId: request.user.id,
+        action: 'shift_config_updated',
+        entityType: 'ShiftConfig',
+        ipAddress: request.ip || null,
+        userAgent: request.headers['user-agent'] || null,
+        newValue: { shifts: shifts.map(s => ({ shift: s.shift, startHour: s.startHour, startMin: s.startMin, endHour: s.endHour, endMin: s.endMin })) }
+      }
+    }).catch(() => {});
 
     return results;
   });

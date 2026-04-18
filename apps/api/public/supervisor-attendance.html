@@ -144,6 +144,43 @@
 .self-checkin-btn{padding:.4rem .75rem;border-radius:var(--radius);font-size:.75rem;font-weight:600;border:1.5px solid var(--primary);background:var(--primary);color:#fff;cursor:pointer;white-space:nowrap;transition:all .15s}
 .self-checkin-btn:active{opacity:.85}
 .self-checkin-btn.done{background:rgba(16,185,129,.12);color:var(--success);border-color:rgba(16,185,129,.3);cursor:default}
+
+/* Break Management Panel */
+.break-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:.65rem .8rem;margin-bottom:.75rem;display:none}
+.break-panel.visible{display:block}
+.break-panel-title{font-size:.78rem;font-weight:700;color:var(--text);margin-bottom:.5rem;display:flex;align-items:center;gap:.35rem}
+.break-row{display:flex;align-items:center;gap:.5rem;padding:.45rem 0;border-top:1px solid var(--border-light)}
+.break-row:first-of-type{border-top:none}
+.break-icon{font-size:1rem;flex-shrink:0;width:24px;text-align:center}
+.break-info{flex:1;min-width:0}
+.break-name{font-size:.78rem;font-weight:600;color:var(--text)}
+.break-meta{font-size:.62rem;color:var(--text-muted)}
+.break-timer{font-size:.68rem;font-weight:600;color:#f59e0b;display:none}
+.break-timer.active{display:inline}
+.break-done{font-size:.68rem;color:var(--success);font-weight:600;display:none}
+.break-done.show{display:inline}
+.break-btn{border:none;font-size:.7rem;font-weight:600;padding:.4rem .65rem;border-radius:var(--radius-sm);cursor:pointer;transition:all .15s;min-height:var(--touch-min);min-width:70px;text-align:center}
+.break-btn.start{background:rgba(14,165,164,.12);color:var(--primary)}
+.break-btn.start:active{background:rgba(14,165,164,.25)}
+.break-btn.end{background:rgba(239,68,68,.1);color:#ef4444}
+.break-btn.end:active{background:rgba(239,68,68,.2)}
+.break-btn:disabled{opacity:.5;cursor:not-allowed}
+.break-count{font-size:.62rem;color:var(--text-muted);white-space:nowrap}
+/* Worker break badges */
+.att-break-badges{display:flex;gap:.3rem;margin-top:.3rem;flex-wrap:wrap}
+.att-break-badge{font-size:.6rem;font-weight:600;padding:.15rem .35rem;border-radius:var(--radius-sm);display:inline-flex;align-items:center;gap:.2rem}
+.att-break-badge.tea{background:rgba(245,158,11,.1);color:#f59e0b}
+.att-break-badge.lunch{background:rgba(59,130,246,.1);color:#3b82f6}
+.att-break-badge.on-break{animation:breakPulse 1.5s ease-in-out infinite}
+@keyframes breakPulse{0%,100%{opacity:1}50%{opacity:.5}}
+
+/* Break worker selection modal */
+.brk-modal-list{max-height:320px;overflow-y:auto;margin:.5rem 0}
+.brk-worker-row{display:flex;align-items:center;gap:.5rem;padding:.4rem .3rem;border-radius:var(--radius-sm)}
+.brk-worker-row:hover{background:rgba(14,165,164,.04)}
+.brk-worker-row input{width:16px;height:16px;accent-color:var(--primary);flex-shrink:0}
+.brk-worker-name{font-size:.82rem;font-weight:500;color:var(--text);flex:1}
+.brk-worker-id{font-size:.65rem;color:var(--text-muted)}
 </style>
 </head>
 <body>
@@ -247,6 +284,12 @@
       <button class="att-quick-btn" onclick="clearAll()">↺ Clear</button>
     </div>
 
+    <!-- Break Management Panel -->
+    <div class="break-panel" id="breakPanel">
+      <div class="break-panel-title">☕ Break Management</div>
+      <div id="breakRows"></div>
+    </div>
+
     <!-- Worker list -->
     <div id="workerList"></div>
 
@@ -295,6 +338,27 @@
   </div>
 </div>
 
+<!-- Break Worker Selection Modal -->
+<div class="modal-overlay" id="breakWorkerModal">
+  <div class="modal" style="max-width:420px;padding:0">
+    <div style="padding:1rem 1rem .5rem">
+      <h2 class="modal-title" style="margin:0" id="breakModalTitle">Start Break</h2>
+      <p style="font-size:.72rem;color:var(--text-muted);margin:.2rem 0 0" id="breakModalDesc">Select workers to send on break</p>
+    </div>
+    <div style="padding:0 1rem">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.3rem">
+        <span class="brk-worker-id" id="breakSelectedCount">0 selected</span>
+        <button class="btn btn-sm btn-ghost" style="font-size:.68rem;padding:.15rem .35rem" onclick="toggleAllBreakWorkers()">Toggle All</button>
+      </div>
+      <div class="brk-modal-list" id="breakWorkerList"></div>
+    </div>
+    <div class="modal-actions" style="padding:.75rem 1rem;gap:.5rem">
+      <button class="btn btn-outline" onclick="App.closeModal('breakWorkerModal')">Cancel</button>
+      <button class="btn btn-primary" id="breakConfirmBtn" onclick="confirmBreakAction()">Start Break</button>
+    </div>
+  </div>
+</div>
+
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
 <script src="/js/app.js?v=18"></script>
@@ -317,6 +381,11 @@ var supCamTarget = null; // workerId currently capturing for
 var qrStream = null; // QR scanner camera stream
 var qrScanning = false;
 var myWorker = null; // Supervisor's matching worker record
+
+// ── Break Management State ──
+var breakStatus = {}; // workerId → [{ name, startTime, endTime, active, durationMins }]
+var pendingBreakAction = null; // { breakName, action }
+var breakTimerInterval = null;
 
 // ── Init ──
 (async function init() {
@@ -533,7 +602,20 @@ async function loadAttendance() {
     } catch (e) { console.warn('Failed to load punch status:', e); }
   }
 
+  // Load break status (semi/advanced mode)
+  breakStatus = {};
+  if (advancedMode) {
+    try {
+      var bRes = await App.supFetch('/time-punch/break-status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+      if (bRes && bRes.ok) {
+        var bData = await bRes.json();
+        breakStatus = bData.workers || {};
+      }
+    } catch (e) { console.warn('Failed to load break status:', e); }
+  }
+
   renderWorkers();
+  renderBreakPanel();
 }
 
 function updateStats(s) {
@@ -589,6 +671,21 @@ function renderWorkers() {
       html += '<div style="display:flex;gap:.3rem;margin-top:.35rem;align-items:center">';
       if (punchInfo) html += '<div style="flex:1">' + punchInfo + '</div>';
       html += '<button class="att-punch-btn' + (nextPunch === 'IN' ? ' punch-in' : ' punch-out') + '" onclick="punchWorker(\'' + wId + '\',\'' + nextPunch + '\')">' + (nextPunch === 'IN' ? '🔵 Punch IN' : '🔴 Punch OUT') + '</button>';
+      html += '</div>';
+    }
+    // Break badges (show for semi/advanced when worker has break data)
+    if (advancedMode && breakStatus[wId] && breakStatus[wId].length) {
+      html += '<div class="att-break-badges">';
+      for (var bi = 0; bi < breakStatus[wId].length; bi++) {
+        var brk = breakStatus[wId][bi];
+        var brkCls = brk.name === 'Tea Break' ? 'tea' : 'lunch';
+        var brkIcon = brk.name === 'Tea Break' ? '☕' : '🍽';
+        if (brk.active) {
+          html += '<span class="att-break-badge ' + brkCls + ' on-break">' + brkIcon + ' On break</span>';
+        } else if (brk.durationMins != null) {
+          html += '<span class="att-break-badge ' + brkCls + '">' + brkIcon + ' ' + brk.durationMins + 'm</span>';
+        }
+      }
       html += '</div>';
     }
     html += '</div>';
@@ -1082,6 +1179,199 @@ async function markSelfPresent() {
     loadSelfCheckin();
   } catch(e) {
     App.toast('Failed to mark attendance', 'error');
+  }
+}
+
+// ── Break Management ──
+var BREAK_TYPES = [
+  { name: 'Tea Break', icon: '☕', cls: 'tea' },
+  { name: 'Lunch Break', icon: '🍽', cls: 'lunch' }
+];
+
+function getPresent() {
+  var list = [];
+  for (var i = 0; i < workers.length; i++) {
+    var w = workers[i];
+    var wId = w.worker.id;
+    var status = changes[wId] || w.status;
+    if (status === 'PRESENT') list.push(w.worker);
+  }
+  return list;
+}
+
+function getBreakState(breakName) {
+  // Returns: 'idle' | 'active' | 'done'
+  var present = getPresent();
+  if (!present.length) return { state: 'idle', onBreak: 0, done: 0, total: present.length };
+  var onBreak = 0, done = 0;
+  for (var i = 0; i < present.length; i++) {
+    var wBreaks = breakStatus[present[i].id];
+    if (!wBreaks) continue;
+    for (var j = 0; j < wBreaks.length; j++) {
+      if (wBreaks[j].name === breakName) {
+        if (wBreaks[j].active) onBreak++;
+        else if (wBreaks[j].durationMins != null) done++;
+      }
+    }
+  }
+  return { state: onBreak > 0 ? 'active' : done > 0 ? 'done' : 'idle', onBreak: onBreak, done: done, total: present.length };
+}
+
+function renderBreakPanel() {
+  var panel = $('breakPanel');
+  if (!advancedMode || !workers.length) {
+    panel.classList.remove('visible');
+    return;
+  }
+
+  var present = getPresent();
+  if (!present.length) {
+    panel.classList.remove('visible');
+    return;
+  }
+
+  panel.classList.add('visible');
+  var html = '';
+  for (var i = 0; i < BREAK_TYPES.length; i++) {
+    var bt = BREAK_TYPES[i];
+    var bs = getBreakState(bt.name);
+
+    html += '<div class="break-row">';
+    html += '<div class="break-icon">' + bt.icon + '</div>';
+    html += '<div class="break-info">';
+    html += '<div class="break-name">' + esc(bt.name) + '</div>';
+
+    if (bs.state === 'active') {
+      html += '<div class="break-meta"><span class="break-timer active" id="breakTimer_' + i + '">⏱ ' + bs.onBreak + ' on break</span></div>';
+    } else if (bs.state === 'done') {
+      html += '<div class="break-meta"><span class="break-done show">✅ Done (' + bs.done + '/' + bs.total + ')</span></div>';
+    } else {
+      html += '<div class="break-meta"><span class="break-count">' + bs.total + ' present workers</span></div>';
+    }
+
+    html += '</div>';
+
+    if (bs.state === 'active') {
+      html += '<button class="break-btn end" onclick="openBreakModal(\'' + bt.name + '\', \'end\')">⏹ End</button>';
+    } else if (bs.state === 'done') {
+      html += '<button class="break-btn" disabled style="background:rgba(16,185,129,.1);color:var(--success)">✓ Done</button>';
+    } else {
+      html += '<button class="break-btn start" onclick="openBreakModal(\'' + bt.name + '\', \'start\')">▶ Start</button>';
+    }
+    html += '</div>';
+  }
+  $('breakRows').innerHTML = html;
+}
+
+function openBreakModal(breakName, action) {
+  pendingBreakAction = { breakName: breakName, action: action };
+  var present = getPresent();
+
+  var title = action === 'start' ? 'Start ' + breakName : 'End ' + breakName;
+  $('breakModalTitle').textContent = title;
+  $('breakModalDesc').textContent = action === 'start'
+    ? 'Select workers to send on ' + breakName.toLowerCase()
+    : 'Select workers to end ' + breakName.toLowerCase() + ' for';
+  $('breakConfirmBtn').textContent = title;
+  $('breakConfirmBtn').className = action === 'start' ? 'btn btn-primary' : 'btn btn-danger';
+  if (action === 'end') $('breakConfirmBtn').style.cssText = 'background:#ef4444;border-color:#ef4444;color:#fff';
+  else $('breakConfirmBtn').style.cssText = '';
+
+  var html = '';
+  var selectedCount = 0;
+  for (var i = 0; i < present.length; i++) {
+    var w = present[i];
+    var wBreaks = breakStatus[w.id] || [];
+    var thisBreak = null;
+    for (var j = 0; j < wBreaks.length; j++) {
+      if (wBreaks[j].name === breakName) { thisBreak = wBreaks[j]; break; }
+    }
+
+    var eligible = false, checked = false, statusText = '';
+    if (action === 'start') {
+      if (thisBreak && thisBreak.active) { statusText = '⏱ On break'; }
+      else if (thisBreak && thisBreak.durationMins != null) { statusText = '✓ Done (' + thisBreak.durationMins + 'm)'; }
+      else { eligible = true; checked = true; }
+    } else {
+      if (thisBreak && thisBreak.active) { eligible = true; checked = true; }
+      else if (thisBreak && thisBreak.durationMins != null) { statusText = '✓ Already ended'; }
+      else { statusText = 'Not on break'; }
+    }
+
+    if (checked) selectedCount++;
+    html += '<label class="brk-worker-row">';
+    html += '<input type="checkbox" name="breakWorker" value="' + w.id + '"' + (checked ? ' checked' : '') + (eligible ? '' : ' disabled') + ' onchange="updateBreakSelCount()">';
+    html += '<span class="brk-worker-name">' + esc(w.name) + '</span>';
+    if (statusText) html += '<span class="brk-worker-id">' + statusText + '</span>';
+    html += '</label>';
+  }
+
+  $('breakWorkerList').innerHTML = html || '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">No present workers</div>';
+  $('breakSelectedCount').textContent = selectedCount + ' selected';
+  App.openModal('breakWorkerModal');
+}
+
+function toggleAllBreakWorkers() {
+  var boxes = $('breakWorkerList').querySelectorAll('input[name=breakWorker]:not(:disabled)');
+  var allChecked = true;
+  for (var i = 0; i < boxes.length; i++) { if (!boxes[i].checked) { allChecked = false; break; } }
+  for (var i = 0; i < boxes.length; i++) boxes[i].checked = !allChecked;
+  updateBreakSelCount();
+}
+
+function updateBreakSelCount() {
+  var boxes = $('breakWorkerList').querySelectorAll('input[name=breakWorker]:checked');
+  $('breakSelectedCount').textContent = boxes.length + ' selected';
+}
+
+async function confirmBreakAction() {
+  if (!pendingBreakAction) return;
+  var boxes = $('breakWorkerList').querySelectorAll('input[name=breakWorker]:checked');
+  var ids = [];
+  for (var i = 0; i < boxes.length; i++) ids.push(boxes[i].value);
+  if (!ids.length) { App.toast('Select at least one worker', 'error'); return; }
+
+  var date = $('dateSelect').value, shift = $('shiftSelect').value;
+  if (!date || !shift) { App.toast('Select date and round', 'error'); return; }
+
+  var btn = $('breakConfirmBtn');
+  btn.disabled = true;
+  btn.textContent = pendingBreakAction.action === 'start' ? 'Starting…' : 'Ending…';
+
+  try {
+    var res = await App.supFetch('/time-punch/break', {
+      method: 'POST',
+      body: JSON.stringify({
+        date: date,
+        shift: shift,
+        breakName: pendingBreakAction.breakName,
+        action: pendingBreakAction.action,
+        workerIds: ids
+      })
+    });
+    if (!res) { App.toast('Network error', 'error'); return; }
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); return; }
+    App.toast(pendingBreakAction.breakName + ' ' + (pendingBreakAction.action === 'start' ? 'started' : 'ended') + ' for ' + data.processed + ' workers', 'success');
+    App.closeModal('breakWorkerModal');
+
+    // Reload break status
+    try {
+      var bRes = await App.supFetch('/time-punch/break-status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+      if (bRes && bRes.ok) {
+        var bData = await bRes.json();
+        breakStatus = bData.workers || {};
+      }
+    } catch (e) {}
+
+    renderBreakPanel();
+    renderWorkers();
+  } catch(e) {
+    App.toast('Failed: ' + (e.message || e), 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = pendingBreakAction.action === 'start' ? 'Start ' + pendingBreakAction.breakName : 'End ' + pendingBreakAction.breakName;
+    pendingBreakAction = null;
   }
 }
 

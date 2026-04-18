@@ -209,7 +209,7 @@
         <input type="date" id="reportTo">
         <select id="reportFloor" onchange="loadReport()"><option value="">All Floors</option></select>
         <select id="reportShift" onchange="loadReport()">
-          <option value="">All Shifts</option>
+          <option value="">All Rounds</option>
           <option value="MORNING">Morning</option>
           <option value="AFTERNOON">Afternoon</option>
           <option value="EVENING">Evening</option>
@@ -256,15 +256,15 @@
     <div class="att-section">
       <div class="att-section-title">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-        Shift Configuration
+        Cleaning Round Configuration
       </div>
       <div style="font-size:.72rem;color:var(--text-muted);margin-bottom:.65rem;line-height:1.5;padding:.5rem .6rem;background:rgba(14,165,164,.04);border-radius:var(--radius);border:1px solid rgba(14,165,164,.1)">
-        <b>Cleaning Shift Timings</b> — These time windows define when each cleaning round happens (Morning, Afternoon, etc.).<br>
+        <b>Cleaning Round Timings</b> — These time windows define when each cleaning round happens (Morning, Afternoon, etc.).<br>
         For <b>work/attendance shifts</b> (e.g., "9 AM – 5 PM" with tea/lunch breaks), use <a href="#" onclick="location.href=App.orgPath('admin-work-shifts');return false" style="color:var(--primary);font-weight:600">Work Shifts ↗</a>
       </div>
       <div class="shift-grid" id="shiftGrid"></div>
       <div style="margin-top:.85rem;display:flex;justify-content:flex-end">
-        <button class="btn btn-sm btn-primary" id="saveShiftsBtn" onclick="saveShiftConfig()">Save Shifts</button>
+        <button class="btn btn-sm btn-primary" id="saveShiftsBtn" onclick="saveShiftConfig()">Save Rounds</button>
       </div>
     </div>
 
@@ -394,7 +394,7 @@ async function loadShifts() {
     if (!res || !res.ok) throw new Error('shift-config fetch failed');
     var configs = await res.json();
     if (!configs || !configs.length) throw new Error('no shifts returned');
-    var html = '<option value="">All Shifts</option>';
+    var html = '<option value="">All Rounds</option>';
     var now = new Date();
     var curMin = now.getHours() * 60 + now.getMinutes();
     var detected = '';
@@ -417,7 +417,7 @@ async function loadShifts() {
     if (detected) $('dailyShift').value = detected;
   } catch(e) {
     console.error('loadShifts error:', e);
-    $('dailyShift').innerHTML = '<option value="">All Shifts</option><option value="MORNING">Morning</option><option value="AFTERNOON">Afternoon</option><option value="EVENING">Evening</option><option value="NIGHT">Night</option><option value="GENERAL">General</option>';
+    $('dailyShift').innerHTML = '<option value="">All Rounds</option><option value="MORNING">Morning</option><option value="AFTERNOON">Afternoon</option><option value="EVENING">Evening</option><option value="NIGHT">Night</option><option value="GENERAL">General</option>';
   }
 }
 
@@ -822,15 +822,6 @@ function minOptions(selVal) {
   return html;
 }
 
-// Build duration <select> for lunch (15 to 120 min, step 5)
-function durationOptions(selVal) {
-  var html = '';
-  for (var d = 15; d <= 120; d += 5) {
-    html += '<option value="' + d + '"' + (d === selVal ? ' selected' : '') + '>' + d + ' min</option>';
-  }
-  return html;
-}
-
 async function loadShiftSettings() {
   var res = await App.apiFetch('/shift-config');
   if (!res) return;
@@ -848,10 +839,6 @@ async function loadShiftSettings() {
     var startM = c ? c.startMin : 0;
     var endH = c ? c.endHour : (sh === 'MORNING' ? 14 : sh === 'AFTERNOON' ? 18 : sh === 'EVENING' ? 22 : sh === 'NIGHT' ? 6 : 18);
     var endM = c ? c.endMin : 0;
-    var lunchH = c && c.lunchStartHour != null ? c.lunchStartHour : 12;
-    var lunchM = c && c.lunchStartMin != null ? c.lunchStartMin : 0;
-    var lunchDur = c && c.lunchDurationMins != null ? c.lunchDurationMins : 30;
-    var hasLunch = c && c.lunchStartHour != null;
 
     html += '<div class="shift-card" id="shiftCard_' + sh + '">';
     html += '<div class="shift-card-head"><h4>' + SHIFT_LABELS[sh] + '</h4>';
@@ -875,36 +862,9 @@ async function loadShiftSettings() {
     html += '<select id="shiftEndM_' + sh + '">' + minOptions(endM) + '</select>';
     html += '</div></div>';
 
-    // Lunch Break section
-    html += '<div class="shift-lunch">';
-    html += '<label style="font-size:.72rem;color:var(--text-muted);margin-bottom:.35rem;display:flex;align-items:center;gap:.3rem"><input type="checkbox" id="shiftLunchOn_' + sh + '"' + (hasLunch ? ' checked' : '') + '> Lunch Break</label>';
-    html += '<div class="shift-lunch-row" id="shiftLunchRow_' + sh + '"' + (hasLunch ? '' : ' style="display:none"') + '>';
-
-    // Lunch Start dropdowns
-    html += '<div><label>Lunch Start</label>';
-    html += '<div class="shift-time-row">';
-    html += '<select id="shiftLunchH_' + sh + '">' + hourOptions(lunchH) + '</select>';
-    html += '<span class="time-sep">:</span>';
-    html += '<select id="shiftLunchM_' + sh + '">' + minOptions(lunchM) + '</select>';
     html += '</div></div>';
-
-    // Lunch Duration dropdown
-    html += '<div><label>Duration</label>';
-    html += '<select id="shiftLunchDur_' + sh + '" style="width:100%;font-size:.82rem;height:34px;padding:0 .3rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);cursor:pointer">' + durationOptions(lunchDur) + '</select>';
-    html += '</div>';
-
-    html += '</div></div></div></div>';
   }
   $('shiftGrid').innerHTML = html;
-
-  // Toggle lunch visibility
-  for (var s = 0; s < SHIFT_NAMES.length; s++) {
-    (function(sh) {
-      $('shiftLunchOn_' + sh).addEventListener('change', function() {
-        $('shiftLunchRow_' + sh).style.display = this.checked ? 'flex' : 'none';
-      });
-    })(SHIFT_NAMES[s]);
-  }
 }
 
 async function saveShiftConfig() {
@@ -919,35 +879,31 @@ async function saveShiftConfig() {
       endHour: parseInt($('shiftEndH_' + sh).value, 10),
       endMin: parseInt($('shiftEndM_' + sh).value, 10)
     };
-    if ($('shiftLunchOn_' + sh).checked) {
-      obj.lunchStartHour = parseInt($('shiftLunchH_' + sh).value, 10);
-      obj.lunchStartMin = parseInt($('shiftLunchM_' + sh).value, 10);
-      obj.lunchDurationMins = parseInt($('shiftLunchDur_' + sh).value, 10) || 30;
-    }
-    // Preserve existing breaks/graceMinutes/autoDeductBreaks from cached configs
+    // Preserve existing lunch/breaks/graceMinutes/autoDeductBreaks from cached configs
     var cached = _shiftConfigMap[sh];
     if (cached) {
+      if (cached.lunchStartHour != null) { obj.lunchStartHour = cached.lunchStartHour; obj.lunchStartMin = cached.lunchStartMin; obj.lunchDurationMins = cached.lunchDurationMins; }
       if (cached.breaks) obj.breaks = cached.breaks;
       if (cached.graceMinutes != null) obj.graceMinutes = cached.graceMinutes;
       if (cached.autoDeductBreaks != null) obj.autoDeductBreaks = cached.autoDeductBreaks;
     }
     shifts.push(obj);
   }
-  if (!shifts.length) { App.toast('At least one shift must be active', 'error'); return; }
+  if (!shifts.length) { App.toast('At least one round must be active', 'error'); return; }
 
   var btn = $('saveShiftsBtn');
   btn.disabled = true; btn.textContent = 'Saving…';
   try {
     var res = await App.apiFetch('/shift-config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shifts: shifts }) });
     if (res && res.ok) {
-      App.toast('Shift configuration saved');
+      App.toast('Round configuration saved');
       await loadShifts(); // refresh shift dropdown too
     } else {
       var err = await res.json().catch(function() { return {}; });
-      App.toast(err.error || 'Failed to save shifts', 'error');
+      App.toast(err.error || 'Failed to save rounds', 'error');
     }
-  } catch (e) { App.toast('Failed to save shifts', 'error'); }
-  btn.disabled = false; btn.textContent = 'Save Shifts';
+  } catch (e) { App.toast('Failed to save rounds', 'error'); }
+  btn.disabled = false; btn.textContent = 'Save Rounds';
 }
 
 // ── Holidays ──

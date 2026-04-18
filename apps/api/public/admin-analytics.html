@@ -252,20 +252,20 @@
       <div id="trendChart"></div>
     </div>
     <div class="an-section">
-      <div class="an-title">By Shift</div>
+      <div class="an-title">By Round</div>
       <div id="shiftChart"></div>
     </div>
   </div>
 
   <!-- Shift Completion Rates -->
   <div class="an-section">
-    <div class="an-title">Shift Completion Rates</div>
+    <div class="an-title">Round Completion Rates</div>
     <div id="shiftCompletion"></div>
   </div>
 
   <!-- Shift Trend (per-shift daily breakdown) -->
   <div class="an-section">
-    <div class="an-title">Shift Trend (Daily Breakdown) <span style="font-size:.68rem;font-weight:400;color:var(--text-muted);margin-left:auto">per-shift daily counts</span></div>
+    <div class="an-title">Round Trend (Daily Breakdown) <span style="font-size:.68rem;font-weight:400;color:var(--text-muted);margin-left:auto">per-round daily counts</span></div>
     <div id="shiftTrendChart"></div>
   </div>
 
@@ -320,7 +320,7 @@
       <span>Cleaning Images <span id="anImgBadge" style="font-size:.68rem;font-weight:400;color:var(--text-muted)"></span></span>
       <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap">
         <select class="form-select" id="anImgShift" style="font-size:.72rem;padding:.25rem .4rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text)">
-          <option value="">All Shifts</option>
+          <option value="">All Rounds</option>
           <option value="MORNING">🌅 Morning</option>
           <option value="AFTERNOON">☀️ Afternoon</option>
           <option value="NIGHT">🌙 Night</option>
@@ -565,7 +565,7 @@ function renderShiftCompletion(sc) {
       '<div class="sc-detail">' + d.done + ' / ' + d.required + ' done</div></div>';
   }
   html += '</div>';
-  if (!hasAny) { $('shiftCompletion').innerHTML = '<div class="an-empty">No scheduled shifts</div>'; return; }
+  if (!hasAny) { $('shiftCompletion').innerHTML = '<div class="an-empty">No scheduled rounds</div>'; return; }
   $('shiftCompletion').innerHTML = html;
 }
 
