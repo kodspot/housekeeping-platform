@@ -175,6 +175,12 @@
 .att-active-badge{font-size:.6rem;font-weight:700;color:#10b981;margin-left:.3rem}
 .worker-active{border-left:3px solid #10b981}
 .break-time-window{font-size:.6rem;font-weight:500;color:var(--text-muted);margin-left:.25rem}
+.att-section-hdr{display:flex;align-items:center;gap:.4rem;padding:.45rem .6rem;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted);margin-top:.1rem}
+.att-section-hdr .att-section-count{font-weight:600;font-size:.6rem;background:var(--bg-secondary);padding:.1rem .35rem;border-radius:var(--radius-sm)}
+.att-section-hdr.active{color:#10b981}
+.att-section-hdr .att-section-line{flex:1;height:1px;background:var(--border)}
+.break-timing-warn{display:flex;align-items:center;gap:.3rem;background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.2);border-radius:var(--radius-sm);padding:.35rem .5rem;margin-bottom:.5rem;font-size:.7rem;color:#b45309}
+.break-shift-warn{display:flex;align-items:center;gap:.3rem;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.2);border-radius:var(--radius-sm);padding:.3rem .5rem;margin-bottom:.4rem;font-size:.65rem;color:#2563eb}
 @keyframes breakPulse{0%,100%{opacity:1}50%{opacity:.5}}
 
 /* Break worker selection modal */
@@ -648,11 +654,27 @@ function renderWorkers() {
     if (aPresent !== bPresent) return aPresent - bPresent;
     return (a.worker.name || '').localeCompare(b.worker.name || '');
   });
-  var html = '';
+  // Count active vs others for section headers
+  var activeCount = 0, othersCount = 0;
+  for (var ci = 0; ci < sorted.length; ci++) {
+    var cs = changes[sorted[ci].worker.id] || sorted[ci].status;
+    if (cs === 'PRESENT') activeCount++; else othersCount++;
+  }
+  var html = '', addedOthersHdr = false;
+  if (activeCount > 0) {
+    html += '<div class="att-section-hdr active"><span>👥 Active Workers</span><span class="att-section-count">' + activeCount + '</span><span class="att-section-line"></span></div>';
+  }
   for (var i = 0; i < sorted.length; i++) {
     var w = sorted[i], wk = w.worker, wId = wk.id;
     var curStatus = changes[wId] || w.status;
     var isPresent = curStatus === 'PRESENT';
+    // Insert "Others" section header at the boundary
+    if (!isPresent && !addedOthersHdr) {
+      addedOthersHdr = true;
+      if (activeCount > 0) {
+        html += '<div class="att-section-hdr"><span>Others</span><span class="att-section-count">' + othersCount + '</span><span class="att-section-line"></span></div>';
+      }
+    }
     html += '<div class="att-worker' + (w.status ? ' marked' : '') + (isPresent ? ' worker-active' : '') + '" id="aw-' + wId + '">';
     html += '<div class="att-worker-top">';
     html += '<div class="att-worker-avatar"' + (isPresent ? ' style="background:rgba(16,185,129,.15);color:#10b981"' : '') + '>' + esc(getInitials(wk.name)) + '</div>';
@@ -1295,11 +1317,12 @@ function renderBreakPanel() {
     html += '</div>';
 
     if (bs.state === 'active') {
-      html += '<div class="break-meta"><span class="break-timer active" id="breakTimer_' + i + '" data-break="' + esc(bt.name) + '">⏱ ' + bs.onBreak + ' on break</span></div>';
+      html += '<div class="break-meta"><span class="break-timer active" id="breakTimer_' + i + '" data-break="' + esc(bt.name) + '">⏱ ' + bs.onBreak + '/' + bs.total + ' on break</span></div>';
     } else if (bs.state === 'done') {
-      html += '<div class="break-meta"><span class="break-done show">✅ Done (' + bs.done + '/' + bs.total + ')</span></div>';
+      var skipped = bs.total - bs.done;
+      html += '<div class="break-meta"><span class="break-done show">✅ ' + bs.done + ' taken' + (skipped > 0 ? ' · ' + skipped + ' skipped' : '') + '</span></div>';
     } else {
-      html += '<div class="break-meta"><span class="break-count">' + bs.total + ' present workers</span></div>';
+      html += '<div class="break-meta"><span class="break-count">0/' + bs.total + ' taken</span></div>';
     }
 
     html += '</div>';
@@ -1342,10 +1365,59 @@ function startBreakTimers() {
       if (earliest) {
         var elapsed = Math.floor((now - earliest) / 60000);
         var bs = getBreakState(bName);
-        timers[t].textContent = '⏱ ' + bs.onBreak + ' on break · ' + elapsed + 'm';
+        timers[t].textContent = '⏱ ' + bs.onBreak + '/' + bs.total + ' on break · ' + elapsed + 'm';
       }
     }
   }, 15000); // update every 15s
+}
+
+function getISTNow() {
+  var n = new Date();
+  return new Date(n.getTime() + 5.5 * 60 * 60 * 1000);
+}
+
+function getBreakTimingWarning(breakName, action) {
+  if (action !== 'start' || !breakConfig || !breakConfig.length) return '';
+  var cfg = null;
+  for (var i = 0; i < breakConfig.length; i++) {
+    if (breakConfig[i].name === breakName) { cfg = breakConfig[i]; break; }
+  }
+  if (!cfg || cfg.startHour == null) return '';
+  var ist = getISTNow();
+  var nowMins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  var startMins = cfg.startHour * 60 + (cfg.startMin || 0);
+  var endMins = startMins + (cfg.durationMins || 30);
+  if (nowMins >= startMins && nowMins <= endMins) return ''; // within window
+  var diff = nowMins < startMins ? startMins - nowMins : nowMins - endMins;
+  var sh = cfg.startHour, sm = cfg.startMin || 0;
+  var label = (sh > 12 ? sh - 12 : sh || 12) + ':' + (sm < 10 ? '0' : '') + sm + (sh >= 12 ? 'pm' : 'am');
+  if (nowMins < startMins) {
+    return '<div class="break-timing-warn">⚠ ' + breakName + ' is scheduled at ' + label + ' (' + diff + ' min from now). Starting early.</div>';
+  } else {
+    return '<div class="break-timing-warn">⚠ ' + breakName + ' was scheduled at ' + label + ' (' + diff + ' min ago). Starting late.</div>';
+  }
+}
+
+function getMixedShiftWarning() {
+  var shiftIds = {}, shiftNames = {};
+  for (var i = 0; i < workers.length; i++) {
+    var w = workers[i];
+    var cs = changes[w.worker.id] || w.status;
+    if (cs !== 'PRESENT') continue;
+    var wsId = (w.worker && w.worker.workShiftId) || (w.workShift && w.workShift.id) || null;
+    if (wsId) {
+      shiftIds[wsId] = true;
+      var wsName = (w.workShift && w.workShift.name) || wsId;
+      shiftNames[wsId] = wsName;
+    }
+  }
+  var keys = Object.keys(shiftIds);
+  if (keys.length > 1) {
+    var names = [];
+    for (var k = 0; k < keys.length; k++) names.push(shiftNames[keys[k]]);
+    return '<div class="break-shift-warn">ℹ Workers on different shifts: ' + names.map(function(n){ return '<b>' + esc(n) + '</b>'; }).join(', ') + '. Break timings may vary.</div>';
+  }
+  return '';
 }
 
 function openBreakModal(breakName, action) {
@@ -1362,7 +1434,7 @@ function openBreakModal(breakName, action) {
   if (action === 'end') $('breakConfirmBtn').style.cssText = 'background:#ef4444;border-color:#ef4444;color:#fff';
   else $('breakConfirmBtn').style.cssText = '';
 
-  var html = '';
+  var html = getBreakTimingWarning(breakName, action) + getMixedShiftWarning();
   var selectedCount = 0;
   for (var i = 0; i < present.length; i++) {
     var w = present[i];
