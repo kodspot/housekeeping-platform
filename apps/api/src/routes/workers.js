@@ -48,13 +48,21 @@ async function workerRoutes(fastify, opts) {
     const take = Math.min(100, Math.max(1, parseInt(limit) || 25));
     const skip = (pageNum - 1) * take;
 
-    const select = {
+    const baseSelect = {
       id: true, employeeId: true, name: true, phone: true, email: true,
       department: true, designation: true, gender: true, dateOfJoin: true,
-      isActive: true, defaultShift: true, workShiftId: true, createdAt: true,
-      workShift: { select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true } },
+      isActive: true, defaultShift: true, createdAt: true,
       _count: { select: { cleaningRecords: true } }
     };
+
+    // Try with workShift relation; fall back if migration not yet applied
+    let select;
+    try {
+      select = { ...baseSelect, workShiftId: true, workShift: { select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true } } };
+      await prisma.worker.findFirst({ where: { orgId }, select: { id: true, workShiftId: true } });
+    } catch {
+      select = baseSelect;
+    }
 
     const [workers, total, activeCount, departments] = await Promise.all([
       prisma.worker.findMany({ where, orderBy, select, skip, take }),

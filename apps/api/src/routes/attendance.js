@@ -133,16 +133,28 @@ async function attendanceRoutes(fastify, opts) {
       where.workerId = { in: rosterWorkerIds };
     }
 
-    // Get existing attendance records
-    const records = await prisma.attendance.findMany({
-      where,
-      include: {
-        worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true, workShiftId: true } },
-        markedBy: { select: { id: true, name: true } },
-        workShift: { select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true } }
-      },
-      orderBy: { worker: { name: 'asc' } }
-    });
+    // Get existing attendance records (gracefully handle missing workShift migration)
+    let records;
+    try {
+      records = await prisma.attendance.findMany({
+        where,
+        include: {
+          worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true, workShiftId: true } },
+          markedBy: { select: { id: true, name: true } },
+          workShift: { select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true } }
+        },
+        orderBy: { worker: { name: 'asc' } }
+      });
+    } catch {
+      records = await prisma.attendance.findMany({
+        where,
+        include: {
+          worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true } },
+          markedBy: { select: { id: true, name: true } }
+        },
+        orderBy: { worker: { name: 'asc' } }
+      });
+    }
 
     // Get all workers that should appear
     let allWorkers;

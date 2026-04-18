@@ -62,10 +62,18 @@ async function timePunchRoutes(fastify, opts) {
     }
 
     // Validate all workers belong to org and are active
-    const workers = await prisma.worker.findMany({
-      where: { id: { in: data.workerIds }, orgId, isActive: true },
-      select: { id: true, workShiftId: true }
-    });
+    let workers;
+    try {
+      workers = await prisma.worker.findMany({
+        where: { id: { in: data.workerIds }, orgId, isActive: true },
+        select: { id: true, workShiftId: true }
+      });
+    } catch {
+      workers = (await prisma.worker.findMany({
+        where: { id: { in: data.workerIds }, orgId, isActive: true },
+        select: { id: true }
+      })).map(w => ({ ...w, workShiftId: null }));
+    }
     const validIds = new Set(workers.map(w => w.id));
     const workerShiftMap = {};
     for (const w of workers) workerShiftMap[w.id] = w.workShiftId;
@@ -95,22 +103,21 @@ async function timePunchRoutes(fastify, opts) {
 
     // Create punches in transaction
     const punches = await prisma.$transaction(
-      data.workerIds.map(workerId =>
-        prisma.timePunch.create({
-          data: {
+      data.workerIds.map(workerId => {
+        const punchData = {
             orgId,
             workerId,
             punchTime,
             punchType: data.punchType,
             date: dateObj,
             shift: data.shift,
-            workShiftId: workerShiftMap[workerId] || null,
             source,
             markedById: request.user.id,
             note: data.note?.trim() || null
-          }
-        })
-      )
+        };
+        if (workerShiftMap[workerId]) punchData.workShiftId = workerShiftMap[workerId];
+        return prisma.timePunch.create({ data: punchData });
+      })
     );
 
     // Auto-recalculate for OUT punches (summary needs both IN and OUT)
@@ -178,9 +185,15 @@ async function timePunchRoutes(fastify, opts) {
     // Validate worker
     const worker = await prisma.worker.findFirst({
       where: { id: data.workerId, orgId, isActive: true },
-      select: { id: true, name: true, employeeId: true, defaultShift: true, workShiftId: true }
+      select: { id: true, name: true, employeeId: true, defaultShift: true }
     });
     if (!worker) return reply.code(404).send({ error: 'Worker not found or inactive' });
+    // Safely resolve workShiftId
+    let workerShiftId = null;
+    try {
+      const ws = await prisma.worker.findUnique({ where: { id: data.workerId }, select: { workShiftId: true } });
+      workerShiftId = ws?.workShiftId || null;
+    } catch { /* migration not applied */ }
 
     // Resolve shift if not provided
     const dateObj = new Date(dateStr + 'T00:00:00Z');
@@ -196,20 +209,20 @@ async function timePunchRoutes(fastify, opts) {
 
     const punchTime = data.punchTime ? new Date(data.punchTime) : new Date();
 
-    const punch = await prisma.timePunch.create({
-      data: {
+    const punchData = {
         orgId,
         workerId: data.workerId,
         punchTime,
         punchType: data.punchType,
         date: dateObj,
         shift,
-        workShiftId: worker.workShiftId || null,
         source: request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin',
         markedById: request.user.id,
         note: data.note?.trim() || null
-      }
-    });
+    };
+    if (workerShiftId) punchData.workShiftId = workerShiftId;
+
+    const punch = await prisma.timePunch.create({ data: punchData });
 
     // Recalculate on OUT punch
     let recalcResult = null;
@@ -464,8 +477,12 @@ async function timePunchRoutes(fastify, opts) {
 
     if (data.workerId) {
       // Resolve worker's work shift for recalculation
-      const w = await prisma.worker.findUnique({ where: { id: data.workerId }, select: { workShiftId: true } });
-      const result = await recalculateAndPersist(orgId, data.workerId, data.date, data.shift, request.user.id, w?.workShiftId || null);
+      let wsId = null;
+      try {
+        const w = await prisma.worker.findUnique({ where: { id: data.workerId }, select: { workShiftId: true } });
+        wsId = w?.workShiftId || null;
+      } catch { /* migration not applied */ }
+      const result = await recalculateAndPersist(orgId, data.workerId, data.date, data.shift, request.user.id, wsId);
       return { success: true, recalculated: result ? 1 : 0 };
     }
 
@@ -477,12 +494,14 @@ async function timePunchRoutes(fastify, opts) {
     });
 
     // Get work shift assignments for all workers
-    const workerShifts = await prisma.worker.findMany({
-      where: { id: { in: workerIds.map(w => w.workerId) } },
-      select: { id: true, workShiftId: true }
-    });
-    const wsMap = {};
-    for (const w of workerShifts) wsMap[w.id] = w.workShiftId;
+    let wsMap = {};
+    try {
+      const workerShifts = await prisma.worker.findMany({
+        where: { id: { in: workerIds.map(w => w.workerId) } },
+        select: { id: true, workShiftId: true }
+      });
+      for (const w of workerShifts) wsMap[w.id] = w.workShiftId;
+    } catch { /* migration not applied */ }
 
     let count = 0;
     for (const { workerId } of workerIds) {

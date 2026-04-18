@@ -39,14 +39,18 @@ async function resolveWorkerShift(orgId, workerId, date) {
  * Returns the full WorkShift record or null if none assigned.
  */
 async function resolveWorkerWorkShift(orgId, workerId) {
-  const worker = await prisma.worker.findUnique({
-    where: { id: workerId },
-    select: {
-      workShiftId: true,
-      workShift: true
-    }
-  });
-  if (worker?.workShift?.isActive) return worker.workShift;
+  try {
+    const worker = await prisma.worker.findUnique({
+      where: { id: workerId },
+      select: {
+        workShiftId: true,
+        workShift: true
+      }
+    });
+    if (worker?.workShift?.isActive) return worker.workShift;
+  } catch {
+    // WorkShift migration not yet applied
+  }
   return null;
 }
 
