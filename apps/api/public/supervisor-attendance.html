@@ -172,6 +172,9 @@
 .att-break-badge.tea{background:rgba(245,158,11,.1);color:#f59e0b}
 .att-break-badge.lunch{background:rgba(59,130,246,.1);color:#3b82f6}
 .att-break-badge.on-break{animation:breakPulse 1.5s ease-in-out infinite}
+.att-active-badge{font-size:.6rem;font-weight:700;color:#10b981;margin-left:.3rem}
+.worker-active{border-left:3px solid #10b981}
+.break-time-window{font-size:.6rem;font-weight:500;color:var(--text-muted);margin-left:.25rem}
 @keyframes breakPulse{0%,100%{opacity:1}50%{opacity:.5}}
 
 /* Break worker selection modal */
@@ -384,6 +387,7 @@ var myWorker = null; // Supervisor's matching worker record
 
 // ── Break Management State ──
 var breakStatus = {}; // workerId → [{ name, startTime, endTime, active, durationMins }]
+var breakConfig = []; // from WorkShift: [{ name, startHour, startMin, durationMins }]
 var pendingBreakAction = null; // { breakName, action }
 var breakTimerInterval = null;
 
@@ -604,12 +608,14 @@ async function loadAttendance() {
 
   // Load break status (semi/advanced mode)
   breakStatus = {};
+  breakConfig = [];
   if (advancedMode) {
     try {
       var bRes = await App.supFetch('/time-punch/break-status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
       if (bRes && bRes.ok) {
         var bData = await bRes.json();
         breakStatus = bData.workers || {};
+        breakConfig = bData.breakConfig || [];
       }
     } catch (e) { console.warn('Failed to load break status:', e); }
   }
@@ -635,14 +641,23 @@ function renderWorkers() {
     return;
   }
   $('quickActions').style.display = 'flex';
+  // Sort workers: PRESENT first, then by name
+  var sorted = workers.slice().sort(function(a, b) {
+    var aPresent = (changes[a.worker.id] || a.status) === 'PRESENT' ? 0 : 1;
+    var bPresent = (changes[b.worker.id] || b.status) === 'PRESENT' ? 0 : 1;
+    if (aPresent !== bPresent) return aPresent - bPresent;
+    return (a.worker.name || '').localeCompare(b.worker.name || '');
+  });
   var html = '';
-  for (var i = 0; i < workers.length; i++) {
-    var w = workers[i], wk = w.worker, wId = wk.id;
-    html += '<div class="att-worker' + (w.status ? ' marked' : '') + '" id="aw-' + wId + '">';
+  for (var i = 0; i < sorted.length; i++) {
+    var w = sorted[i], wk = w.worker, wId = wk.id;
+    var curStatus = changes[wId] || w.status;
+    var isPresent = curStatus === 'PRESENT';
+    html += '<div class="att-worker' + (w.status ? ' marked' : '') + (isPresent ? ' worker-active' : '') + '" id="aw-' + wId + '">';
     html += '<div class="att-worker-top">';
-    html += '<div class="att-worker-avatar">' + esc(getInitials(wk.name)) + '</div>';
+    html += '<div class="att-worker-avatar"' + (isPresent ? ' style="background:rgba(16,185,129,.15);color:#10b981"' : '') + '>' + esc(getInitials(wk.name)) + '</div>';
     html += '<div class="att-worker-info">';
-    html += '<div class="att-worker-name">' + esc(wk.name) + '</div>';
+    html += '<div class="att-worker-name">' + esc(wk.name) + (isPresent ? ' <span class="att-active-badge">● Active</span>' : '') + '</div>';
     html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
     html += '</div></div>';
     html += '<div class="att-options">';
@@ -678,12 +693,17 @@ function renderWorkers() {
       html += '<div class="att-break-badges">';
       for (var bi = 0; bi < breakStatus[wId].length; bi++) {
         var brk = breakStatus[wId][bi];
-        var brkCls = brk.name === 'Tea Break' ? 'tea' : 'lunch';
-        var brkIcon = brk.name === 'Tea Break' ? '☕' : '🍽';
+        var brkCls = brk.name === 'Tea Break' ? 'tea' : (brk.name === 'Lunch Break' ? 'lunch' : 'tea');
+        var brkIcon = brk.name === 'Tea Break' ? '☕' : (brk.name === 'Lunch Break' ? '🍽' : '⏸');
         if (brk.active) {
           html += '<span class="att-break-badge ' + brkCls + ' on-break">' + brkIcon + ' On break</span>';
         } else if (brk.durationMins != null) {
-          html += '<span class="att-break-badge ' + brkCls + '">' + brkIcon + ' ' + brk.durationMins + 'm</span>';
+          var timeInfo = brk.durationMins + 'm';
+          if (brk.startTime && brk.endTime) {
+            var st = new Date(brk.startTime), et = new Date(brk.endTime);
+            timeInfo = formatTime(st) + '–' + formatTime(et) + ' (' + brk.durationMins + 'm)';
+          }
+          html += '<span class="att-break-badge ' + brkCls + '">' + brkIcon + ' ' + timeInfo + '</span>';
         }
       }
       html += '</div>';
@@ -697,6 +717,15 @@ function renderWorkers() {
 function radioOpt(wId, val, label, cls, cur) {
   var nm = 'att_' + wId, id = nm + '_' + val;
   return '<div class="att-opt ' + cls + '"><input type="radio" name="' + nm + '" id="' + id + '" value="' + val + '"' + (cur === val ? ' checked' : '') + ' onchange="onStatusChange(\'' + wId + '\',\'' + val + '\')"><label for="' + id + '">' + esc(label) + '</label></div>';
+}
+
+function formatTime(d) {
+  // IST offset
+  var ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+  var h = ist.getUTCHours(), m = ist.getUTCMinutes();
+  var ampm = h >= 12 ? 'pm' : 'am';
+  h = h > 12 ? h - 12 : (h || 12);
+  return h + ':' + (m < 10 ? '0' : '') + m + ampm;
 }
 
 function getInitials(name) {
@@ -1183,10 +1212,31 @@ async function markSelfPresent() {
 }
 
 // ── Break Management ──
-var BREAK_TYPES = [
+var DEFAULT_BREAK_TYPES = [
   { name: 'Tea Break', icon: '☕', cls: 'tea' },
   { name: 'Lunch Break', icon: '🍽', cls: 'lunch' }
 ];
+
+function getBreakTypes() {
+  // Merge time windows from WorkShift breakConfig into defaults
+  if (!breakConfig || !breakConfig.length) return DEFAULT_BREAK_TYPES;
+  var types = [];
+  for (var i = 0; i < breakConfig.length; i++) {
+    var c = breakConfig[i];
+    var icon = '☕', cls = 'tea';
+    if (c.name && c.name.toLowerCase().indexOf('lunch') >= 0) { icon = '🍽'; cls = 'lunch'; }
+    else if (c.name && c.name.toLowerCase().indexOf('tea') < 0) { icon = '⏸'; cls = 'tea'; }
+    var timeStr = '';
+    if (c.startHour != null) {
+      var sh = c.startHour, sm = c.startMin || 0;
+      var startLabel = (sh > 12 ? sh - 12 : sh || 12) + ':' + (sm < 10 ? '0' : '') + sm + (sh >= 12 ? 'pm' : 'am');
+      timeStr = startLabel;
+      if (c.durationMins) timeStr += ' · ' + c.durationMins + 'min';
+    }
+    types.push({ name: c.name, icon: icon, cls: cls, timeWindow: timeStr, durationMins: c.durationMins || 0 });
+  }
+  return types.length ? types : DEFAULT_BREAK_TYPES;
+}
 
 function getPresent() {
   var list = [];
@@ -1230,19 +1280,22 @@ function renderBreakPanel() {
     return;
   }
 
+  var types = getBreakTypes();
   panel.classList.add('visible');
   var html = '';
-  for (var i = 0; i < BREAK_TYPES.length; i++) {
-    var bt = BREAK_TYPES[i];
+  for (var i = 0; i < types.length; i++) {
+    var bt = types[i];
     var bs = getBreakState(bt.name);
 
     html += '<div class="break-row">';
     html += '<div class="break-icon">' + bt.icon + '</div>';
     html += '<div class="break-info">';
-    html += '<div class="break-name">' + esc(bt.name) + '</div>';
+    html += '<div class="break-name">' + esc(bt.name);
+    if (bt.timeWindow) html += ' <span class="break-time-window">' + esc(bt.timeWindow) + '</span>';
+    html += '</div>';
 
     if (bs.state === 'active') {
-      html += '<div class="break-meta"><span class="break-timer active" id="breakTimer_' + i + '">⏱ ' + bs.onBreak + ' on break</span></div>';
+      html += '<div class="break-meta"><span class="break-timer active" id="breakTimer_' + i + '" data-break="' + esc(bt.name) + '">⏱ ' + bs.onBreak + ' on break</span></div>';
     } else if (bs.state === 'done') {
       html += '<div class="break-meta"><span class="break-done show">✅ Done (' + bs.done + '/' + bs.total + ')</span></div>';
     } else {
@@ -1261,6 +1314,38 @@ function renderBreakPanel() {
     html += '</div>';
   }
   $('breakRows').innerHTML = html;
+  startBreakTimers();
+}
+
+function startBreakTimers() {
+  if (breakTimerInterval) clearInterval(breakTimerInterval);
+  breakTimerInterval = setInterval(function() {
+    var timers = document.querySelectorAll('.break-timer.active');
+    if (!timers.length) { clearInterval(breakTimerInterval); breakTimerInterval = null; return; }
+    var now = Date.now();
+    for (var t = 0; t < timers.length; t++) {
+      var bName = timers[t].getAttribute('data-break');
+      if (!bName) continue;
+      // Find earliest active start time for this break
+      var earliest = null;
+      var present = getPresent();
+      for (var p = 0; p < present.length; p++) {
+        var wBreaks = breakStatus[present[p].id];
+        if (!wBreaks) continue;
+        for (var b = 0; b < wBreaks.length; b++) {
+          if (wBreaks[b].name === bName && wBreaks[b].active && wBreaks[b].startTime) {
+            var st = new Date(wBreaks[b].startTime).getTime();
+            if (!earliest || st < earliest) earliest = st;
+          }
+        }
+      }
+      if (earliest) {
+        var elapsed = Math.floor((now - earliest) / 60000);
+        var bs = getBreakState(bName);
+        timers[t].textContent = '⏱ ' + bs.onBreak + ' on break · ' + elapsed + 'm';
+      }
+    }
+  }, 15000); // update every 15s
 }
 
 function openBreakModal(breakName, action) {
@@ -1361,6 +1446,7 @@ async function confirmBreakAction() {
       if (bRes && bRes.ok) {
         var bData = await bRes.json();
         breakStatus = bData.workers || {};
+        breakConfig = bData.breakConfig || [];
       }
     } catch (e) {}
 

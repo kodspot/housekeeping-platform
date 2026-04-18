@@ -591,7 +591,20 @@ async function timePunchRoutes(fastify, opts) {
       workers[workerId] = Object.values(breaks);
     }
 
-    return { date, shift, workers };
+    // Get break configuration from WorkShift — find the most common one among org workers
+    let breakConfig = [];
+    try {
+      const topShift = await prisma.workShift.findFirst({
+        where: { orgId, isActive: true },
+        orderBy: { workers: { _count: 'desc' } },
+        select: { breaks: true }
+      });
+      if (topShift && topShift.breaks && Array.isArray(topShift.breaks)) {
+        breakConfig = topShift.breaks;
+      }
+    } catch { /* WorkShift migration not applied */ }
+
+    return { date, shift, workers, breakConfig };
   });
 
   // ── Batch start/end break for multiple workers ──
