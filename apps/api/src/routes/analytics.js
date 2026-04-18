@@ -88,8 +88,8 @@ async function analyticsRoutes(fastify, opts) {
     const weeklyAvg = weekRecords > 0 ? Math.round(weekRecords / 7 * 10) / 10 : 0;
 
     // Calculate shift-wise progress
-    const shiftRequired = { MORNING: 0, AFTERNOON: 0, NIGHT: 0, GENERAL: 0 };
-    const shiftDone = { MORNING: 0, AFTERNOON: 0, NIGHT: 0, GENERAL: 0 };
+    const shiftRequired = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
+    const shiftDone = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     const completedSet = new Set();
     for (const rec of todayCleaningShifts) {
       completedSet.add(rec.locationId + '|' + rec.shift);
@@ -111,7 +111,8 @@ async function analyticsRoutes(fastify, opts) {
     // Build shift config with defaults
     const defaultShifts = {
       MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-      AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
+      AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
+      EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
       NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
       GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
     };
@@ -445,7 +446,8 @@ async function analyticsRoutes(fastify, opts) {
     // Fetch org shift config for accurate shift windows
     const OD_DEFAULTS = {
       MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-      AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
+      AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
+      EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
       NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
       GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
     };
@@ -610,7 +612,8 @@ async function analyticsRoutes(fastify, opts) {
     const shiftCfgRows = await prisma.shiftConfig.findMany({ where: { orgId } });
     const OD_DEFAULTS = {
       MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-      AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
+      AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
+      EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
       NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
       GENERAL:   { startHour: 6, startMin: 0, endHour: 23, endMin: 0 }
     };
@@ -718,7 +721,8 @@ async function analyticsRoutes(fastify, opts) {
     // Fetch shift configs to know which shifts have started
     const DEFAULT_SHIFTS = {
       MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-      AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
+      AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
+      EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
       NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
       GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
     };
@@ -957,7 +961,7 @@ async function analyticsRoutes(fastify, opts) {
 
     // ── Shift completion rates (required vs done per shift across period) ──
     // Compute how many location-days each shift was required vs completed
-    const shiftCompletionData = { MORNING: { required: 0, done: 0 }, AFTERNOON: { required: 0, done: 0 }, NIGHT: { required: 0, done: 0 }, GENERAL: { required: 0, done: 0 } };
+    const shiftCompletionData = { MORNING: { required: 0, done: 0 }, AFTERNOON: { required: 0, done: 0 }, EVENING: { required: 0, done: 0 }, NIGHT: { required: 0, done: 0 }, GENERAL: { required: 0, done: 0 } };
 
     // ── Location breakdown ──
     const locRecordMap = new Map();

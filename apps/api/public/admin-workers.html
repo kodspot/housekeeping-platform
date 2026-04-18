@@ -342,7 +342,8 @@ async function loadWorkShifts() {
   try {
     var res = await App.apiFetch('/work-shifts?active=true');
     if (!res || !res.ok) return;
-    _workShifts = await res.json();
+    var data = await res.json();
+    _workShifts = data.shifts || [];
     var html = '<option value="">— No shift —</option>';
     _workShifts.forEach(function(s) {
       var startH = s.startHour % 12 || 12;

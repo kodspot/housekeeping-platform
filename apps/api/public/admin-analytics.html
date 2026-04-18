@@ -111,6 +111,7 @@
 .sc-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
 .sc-card.sc-morning::before{background:#f59e0b}
 .sc-card.sc-afternoon::before{background:#3b82f6}
+.sc-card.sc-evening::before{background:#f97316}
 .sc-card.sc-night::before{background:#8b5cf6}
 .sc-card.sc-general::before{background:#10b981}
 .sc-rate{font-size:1.5rem;font-weight:800;line-height:1.2}
@@ -145,6 +146,7 @@
 .st-bar{width:70%;max-width:32px;min-width:4px;transition:height .3s;min-height:0}
 .st-bar.st-morning{background:#f59e0b;border-radius:0}
 .st-bar.st-afternoon{background:#3b82f6;border-radius:0}
+.st-bar.st-evening{background:#f97316;border-radius:0}
 .st-bar.st-night{background:#8b5cf6;border-radius:0}
 .st-bar.st-general{background:#10b981;border-radius:0}
 .st-bar.st-top{border-radius:4px 4px 0 0}      
@@ -579,10 +581,11 @@ function renderShiftTrend(st, periodDays) {
       var dow = new Date(st[i].date + 'T12:00:00').getDay();
       if (dow === 1 || !bucket) {
         if (bucket) buckets.push(bucket);
-        bucket = { date: st[i].date, MORNING: 0, AFTERNOON: 0, NIGHT: 0, GENERAL: 0 };
+        bucket = { date: st[i].date, MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
       }
       bucket.MORNING += st[i].MORNING;
       bucket.AFTERNOON += st[i].AFTERNOON;
+      bucket.EVENING += (st[i].EVENING || 0);
       bucket.NIGHT += st[i].NIGHT;
       bucket.GENERAL += st[i].GENERAL;
     }
@@ -591,7 +594,7 @@ function renderShiftTrend(st, periodDays) {
   }
   var max = 1;
   for (var j = 0; j < display.length; j++) {
-    var total = display[j].MORNING + display[j].AFTERNOON + display[j].NIGHT + display[j].GENERAL;
+    var total = display[j].MORNING + display[j].AFTERNOON + (display[j].EVENING || 0) + display[j].NIGHT + display[j].GENERAL;
     if (total > max) max = total;
   }
   var labelStep = display.length > 14 ? Math.ceil(display.length / 10) : 1;
@@ -603,13 +606,14 @@ function renderShiftTrend(st, periodDays) {
     if (k % labelStep === 0) {
       label = periodDays > 60 ? 'W' + (k + 1) : dt.toLocaleDateString(undefined, {month:'short',day:'numeric'});
     }
-    var dayTotal = day.MORNING + day.AFTERNOON + day.NIGHT + day.GENERAL;
+    var dayTotal = day.MORNING + day.AFTERNOON + (day.EVENING || 0) + day.NIGHT + day.GENERAL;
     html += '<div class="st-col">';
     if (dayTotal > 0) html += '<div class="st-val">' + dayTotal + '</div>';
-    // Stacked segments top-to-bottom: General, Night, Afternoon, Morning
+    // Stacked segments top-to-bottom: General, Night, Evening, Afternoon, Morning
     var segments = [
       { shift: 'general', count: day.GENERAL },
       { shift: 'night', count: day.NIGHT },
+      { shift: 'evening', count: day.EVENING || 0 },
       { shift: 'afternoon', count: day.AFTERNOON },
       { shift: 'morning', count: day.MORNING }
     ];
@@ -627,6 +631,7 @@ function renderShiftTrend(st, periodDays) {
   html += '<div style="display:flex;gap:.75rem;flex-wrap:wrap;font-size:.65rem;color:var(--text-muted);margin-top:.4rem;justify-content:center">';
   html += '<span style="display:flex;align-items:center;gap:.2rem"><span style="width:8px;height:8px;border-radius:2px;background:#f59e0b;display:inline-block"></span>Morning</span>';
   html += '<span style="display:flex;align-items:center;gap:.2rem"><span style="width:8px;height:8px;border-radius:2px;background:#3b82f6;display:inline-block"></span>Afternoon</span>';
+  html += '<span style="display:flex;align-items:center;gap:.2rem"><span style="width:8px;height:8px;border-radius:2px;background:#f97316;display:inline-block"></span>Evening</span>';
   html += '<span style="display:flex;align-items:center;gap:.2rem"><span style="width:8px;height:8px;border-radius:2px;background:#8b5cf6;display:inline-block"></span>Night</span>';
   html += '<span style="display:flex;align-items:center;gap:.2rem"><span style="width:8px;height:8px;border-radius:2px;background:#10b981;display:inline-block"></span>General</span>';
   html += '</div>';
@@ -998,7 +1003,7 @@ async function loadAnImages() {
   }
 
   _anLbImages = [];
-  var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',NIGHT:'shift-night',GENERAL:'shift-general'};
+  var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',EVENING:'shift-evening',NIGHT:'shift-night',GENERAL:'shift-general'};
   var statusCls = {SUBMITTED:'an-wl-status-submitted',FLAGGED:'an-wl-status-flagged'};
   var html = '';
   for (var i = 0; i < records.length; i++) {

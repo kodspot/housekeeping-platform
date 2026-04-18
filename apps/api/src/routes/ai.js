@@ -494,7 +494,7 @@ async function addMonthlyTokenUsage(orgId, tokens) {
 // it's off-topic → return polite redirect (zero cost)
 // ═══════════════════════════════════════════════════════════════════
 
-const BUSINESS_KEYWORDS = /\b(clean|room|location|worker|staff|employee|supervisor|shift|morning|afternoon|night|general|attendance|present|absent|ticket|issue|complaint|overdue|pending|late|flag|schedule|duty|roster|performance|trend|report|summary|dashboard|status|progress|rate|today|yesterday|week|month|floor|building|block|wing|area|zone|data|info|detail|show|give|list|tell|which|what|how|help|count|total|average|daily|weekly|monthly|assign|inspect|check|washroom|toilet|bathroom|lobby|corridor|hall|stair|lift|elevator|canteen|office|entry|exit|gate|parking|garden|terrace|basement|ground|first|second|third|fourth|fifth)\b/i;
+const BUSINESS_KEYWORDS = /\b(clean|room|location|worker|staff|employee|supervisor|shift|morning|afternoon|evening|night|general|attendance|present|absent|ticket|issue|complaint|overdue|pending|late|flag|schedule|duty|roster|performance|trend|report|summary|dashboard|status|progress|rate|today|yesterday|week|month|floor|building|block|wing|area|zone|data|info|detail|show|give|list|tell|which|what|how|help|count|total|average|daily|weekly|monthly|assign|inspect|check|washroom|toilet|bathroom|lobby|corridor|hall|stair|lift|elevator|canteen|office|entry|exit|gate|parking|garden|terrace|basement|ground|first|second|third|fourth|fifth)\b/i;
 
 function isBusinessRelated(message) {
   // Short messages (≤3 words) are likely operational queries, allow them through
@@ -860,7 +860,7 @@ const SQL_PATTERNS = [
 
   // Shift
   { re: /\b(shift)\b.*(breakdown|performance|status|completion|analysis|compare)/i, handler: 'shift' },
-  { re: /\b(morning|afternoon|night|general)\b.*(shift|status|done|clean|record)/i, handler: 'shift' },
+  { re: /\b(morning|afternoon|evening|night|general)\b.*(shift|status|done|clean|record)/i, handler: 'shift' },
 
   // Attendance (person-specific "attendance of X" routes to person handler first)
   { re: /\b(attendance|present|absent)\b.*(rate|trend|summary|today|week|pattern)/i, handler: 'attendance' },
@@ -1300,7 +1300,8 @@ async function fetchOverdueData(orgId) {
   // Fetch shift time configs for accurate overdue detection (same as dashboard)
   const OD_DEFAULTS = {
     MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-    AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
+    AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
+    EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
     NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
     GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
   };
@@ -2502,7 +2503,7 @@ async function aiRoutes(fastify, opts) {
       'daily-summary': `Provide a comprehensive daily operations summary. Include: overall completion rate, which shifts are performing well, any concerning patterns, and 2-3 actionable items for today. Format with clear headings and bullet points.\n\nDATA:\n${orgDataContext}`,
       'best-performers': `Identify the best performing supervisors and workers. Look at: who has the most cleaned rooms, who is consistently on time (no late submissions), who covers the most shifts. Rank top performers with specific data points. If not enough data, say so.\n\nDATA:\n${orgDataContext}`,
       'underperformers': `Identify areas needing improvement. Look at: supervisors with late submissions, shifts with low completion, locations frequently pending, attendance issues. Be constructive — suggest specific improvements. If data is limited, acknowledge it.\n\nDATA:\n${orgDataContext}`,
-      'shift-analysis': `Analyze shift performance in detail. Compare Morning, Afternoon, Night, and General shifts. Which have best completion rates? Which have most late submissions? Are there coverage gaps? Provide specific scheduling recommendations.\n\nDATA:\n${orgDataContext}`,
+      'shift-analysis': `Analyze shift performance in detail. Compare Morning, Afternoon, Evening, Night, and General shifts. Which have best completion rates? Which have most late submissions? Are there coverage gaps? Provide specific scheduling recommendations.\n\nDATA:\n${orgDataContext}`,
       'attendance-insights': `Analyze workforce attendance patterns. Overall attendance rate? Concerning absence patterns? How does attendance correlate with cleaning completion? Suggest improvements if needed.\n\nDATA:\n${orgDataContext}`,
       'recommendations': `You are analyzing real operational data for a housekeeping organization. Based ONLY on the data below, provide 5-7 actionable operational recommendations to improve efficiency.\n\nConsider: shift optimization, workforce allocation, reducing late submissions, improving completion rates, ticket resolution, attendance improvement.\n\nPrioritize each recommendation as HIGH / MEDIUM / LOW impact. For each recommendation, cite the specific data point that justifies it. If data is insufficient for a recommendation, skip it — do not speculate.\n\nDATA:\n${orgDataContext}`,
       'ticket-analysis': `Analyze open tickets and recent issues. Most common issue types? Which locations have most tickets? Recurring patterns? Suggest preventive measures.\n\nDATA:\n${orgDataContext}`,

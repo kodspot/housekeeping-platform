@@ -92,6 +92,7 @@
 .shift-badge{font-size:.62rem;padding:.12rem .4rem;border-radius:3px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;display:inline-block}
 .shift-morning{background:#fff7ed;color:#ea580c}
 .shift-afternoon{background:#eff6ff;color:#2563eb}
+.shift-evening{background:#fff7ed;color:#f97316}
 .shift-night{background:#f5f3ff;color:#7c3aed}
 .shift-general{background:#f0fdf4;color:#16a34a}
 .shift-badges{display:flex;gap:.3rem;flex-wrap:wrap}
@@ -762,7 +763,7 @@ async function openRoomDetail(locationId) {
   // Recent cleaning records
   if (data.recentRecords.length > 0) {
     html += '<div class="rd-section"><div class="rd-section-title">Recent Cleanings</div>';
-    var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',NIGHT:'shift-night',GENERAL:'shift-general'};
+    var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',EVENING:'shift-evening',NIGHT:'shift-night',GENERAL:'shift-general'};
     for (var j = 0; j < Math.min(data.recentRecords.length, 5); j++) {
       var rec = data.recentRecords[j];
       var time = new Date(rec.cleanedAt).toLocaleString(undefined, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
@@ -840,7 +841,7 @@ async function loadOverdue() {
     if (o.lastCleaningAt && (!grouped[key].lastCleaningAt || o.lastCleaningAt > grouped[key].lastCleaningAt))
       grouped[key].lastCleaningAt = o.lastCleaningAt;
   }
-  var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',NIGHT:'shift-night',GENERAL:'shift-general'};
+  var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',EVENING:'shift-evening',NIGHT:'shift-night',GENERAL:'shift-general'};
   var rooms = order.length;
   var html = '<div style="font-size:.72rem;color:var(--text-muted);margin-bottom:.5rem">' + rooms + ' room' + (rooms > 1 ? 's' : '') + ' with missed shifts</div>';
   html += '<table class="dash-table"><thead><tr><th>Room</th><th>Missed Shifts</th><th class="hide-mobile">Last</th></tr></thead><tbody>';
@@ -1060,7 +1061,7 @@ async function loadImageGallery() {
   }
 
   allLbImages = [];
-  var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',NIGHT:'shift-night',GENERAL:'shift-general'};
+  var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',EVENING:'shift-evening',NIGHT:'shift-night',GENERAL:'shift-general'};
   var statusCls = {SUBMITTED:'wl-status-submitted',FLAGGED:'wl-status-flagged'};
   var html = '';
   for (var i = 0; i < records.length; i++) {

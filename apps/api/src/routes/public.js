@@ -911,7 +911,8 @@ async function publicRoutes(fastify, opts) {
 
   const DEFAULT_SHIFTS = {
     MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-    AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
+    AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
+    EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
     NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
     GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
   };

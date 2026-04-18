@@ -81,6 +81,7 @@
 .sched-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
 .sched-dot.morning{background:#f59e0b}
 .sched-dot.afternoon{background:#3b82f6}
+.sched-dot.evening{background:#f97316}
 .sched-dot.night{background:#6366f1}
 .sched-dot.general{background:#10b981}
 .sched-label{font-size:.6rem;color:var(--text-muted);font-weight:500}
@@ -265,6 +266,7 @@
       <div class="flex gap-sm" style="flex-wrap:wrap;margin:.5rem 0">
         <label class="form-check"><input type="checkbox" id="sMorning" value="MORNING"> Morning</label>
         <label class="form-check"><input type="checkbox" id="sAfternoon" value="AFTERNOON"> Afternoon</label>
+        <label class="form-check"><input type="checkbox" id="sEvening" value="EVENING"> Evening</label>
         <label class="form-check"><input type="checkbox" id="sNight" value="NIGHT"> Night</label>
         <label class="form-check"><input type="checkbox" id="sGeneral" value="GENERAL"> General</label>
       </div>
@@ -645,7 +647,7 @@ $('locForm').addEventListener('submit', async function(e) {
 function openScheduleModal(locId, locName) {
   $('schedLocId').value = locId; $('schedLocName').textContent = locName;
   App.hideError('schedError');
-  $('sMorning').checked = false; $('sAfternoon').checked = false; $('sNight').checked = false; $('sGeneral').checked = false;
+  $('sMorning').checked = false; $('sAfternoon').checked = false; $('sEvening').checked = false; $('sNight').checked = false; $('sGeneral').checked = false;
   App.apiFetch('/locations/' + locId + '/schedule').then(async function(res) {
     if (res && res.ok) {
       var sched = await res.json();
@@ -654,6 +656,7 @@ function openScheduleModal(locId, locName) {
         var s = sched.shifts[i];
         if (s === 'MORNING') $('sMorning').checked = true;
         if (s === 'AFTERNOON') $('sAfternoon').checked = true;
+        if (s === 'EVENING') $('sEvening').checked = true;
         if (s === 'NIGHT') $('sNight').checked = true;
         if (s === 'GENERAL') $('sGeneral').checked = true;
       }
@@ -668,6 +671,7 @@ $('schedForm').addEventListener('submit', async function(e) {
   var shifts = [];
   if ($('sMorning').checked) shifts.push('MORNING');
   if ($('sAfternoon').checked) shifts.push('AFTERNOON');
+  if ($('sEvening').checked) shifts.push('EVENING');
   if ($('sNight').checked) shifts.push('NIGHT');
   if ($('sGeneral').checked) shifts.push('GENERAL');
   if (shifts.length === 0) { App.showError('schedError', 'Select at least one shift'); return; }
