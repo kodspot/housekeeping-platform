@@ -250,6 +250,12 @@
           <div class="form-group"><label class="form-label">Department</label><input class="form-input" type="text" id="wDept" maxlength="100" list="deptSuggestions"></div>
           <div class="form-group"><label class="form-label">Designation</label><input class="form-input" type="text" id="wDesig" maxlength="100"></div>
         </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Work Shift</label>
+            <select class="form-select" id="wWorkShift"><option value="">— No shift —</option></select>
+          </div>
+          <div class="form-group"></div>
+        </div>
         <datalist id="deptSuggestions"></datalist>
       </div>
       <!-- Tab: Personal -->
@@ -329,6 +335,24 @@ App.initNotifications(App.apiFetch);
 var esc = App.esc, $ = App.$;
 var currentPage = 1, totalPages = 1, allDepts = [];
 var searchTimer = null;
+var _workShifts = [];
+
+// Load work shifts for the dropdown
+async function loadWorkShifts() {
+  try {
+    var res = await App.apiFetch('/work-shifts?active=true');
+    if (!res || !res.ok) return;
+    _workShifts = await res.json();
+    var html = '<option value="">— No shift —</option>';
+    _workShifts.forEach(function(s) {
+      var startH = s.startHour % 12 || 12;
+      var endH = s.endHour % 12 || 12;
+      var label = esc(s.name) + ' (' + startH + ':' + String(s.startMin).padStart(2,'0') + (s.startHour < 12 ? ' AM' : ' PM') + ' – ' + endH + ':' + String(s.endMin).padStart(2,'0') + (s.endHour < 12 ? ' AM' : ' PM') + ')';
+      html += '<option value="' + s.id + '">' + label + '</option>';
+    });
+    $('wWorkShift').innerHTML = html;
+  } catch(e) {}
+}
 
 function debounceSearch() {
   clearTimeout(searchTimer);
@@ -462,6 +486,7 @@ function openAdd() {
   $('workerForm').reset();
   $('wId').value = '';
   $('wGender').value = '';
+  $('wWorkShift').value = '';
   App.hideError('modalError');
   switchTab('basic', document.querySelector('.wk-form-tab'));
   App.openModal('modal');
@@ -486,6 +511,7 @@ async function openEdit(id) {
   $('wAddress').value = w.address || '';
   $('wAadhar').value = w.aadharNo || '';
   $('wNotes').value = w.notes || '';
+  $('wWorkShift').value = w.workShiftId || '';
   App.hideError('modalError');
   switchTab('basic', document.querySelector('.wk-form-tab'));
   App.openModal('modal');
@@ -509,6 +535,7 @@ $('workerForm').addEventListener('submit', async function(e) {
   body.address = $('wAddress').value.trim() || '';
   body.aadharNo = $('wAadhar').value.trim() || '';
   body.notes = $('wNotes').value.trim() || '';
+  body.workShiftId = $('wWorkShift').value || null;
 
   // For create, strip empty strings to let backend use defaults
   if (!id) {
@@ -573,6 +600,7 @@ async function viewWorker(id) {
     row('Date of Birth', dob) +
     row('Date of Joining', doj) +
     row('Blood Group', esc(w.bloodGroup)) +
+    row('Work Shift', w.workShift ? esc(w.workShift.name) : null) +
     row('Address', esc(w.address)) +
     row('ID Proof No', esc(w.aadharNo)) +
   '</div>' +
@@ -634,7 +662,7 @@ async function showStats(id, name) {
 
   if (s.shifts && Object.keys(s.shifts).length > 0) {
     html += '<div class="wk-stat-section"><div class="wk-stat-section-title">Shift Breakdown</div>';
-    ['MORNING','AFTERNOON','NIGHT','GENERAL'].forEach(function(sh) {
+    ['MORNING','AFTERNOON','EVENING','NIGHT','GENERAL'].forEach(function(sh) {
       if (s.shifts[sh]) html += '<div class="wk-stat-row"><span>' + sh.charAt(0) + sh.slice(1).toLowerCase() + '</span><span class="wk-stat-row-val">' + s.shifts[sh] + '</span></div>';
     });
     html += '</div>';
@@ -760,6 +788,7 @@ async function saveFloorAssignments() {
   btn.textContent = 'Save';
 }
 
+loadWorkShifts();
 loadWorkers(1);
 </script>
 </body>

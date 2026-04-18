@@ -258,11 +258,8 @@
         Shift Configuration
       </div>
       <div style="font-size:.72rem;color:var(--text-muted);margin-bottom:.65rem;line-height:1.5;padding:.5rem .6rem;background:rgba(14,165,164,.04);border-radius:var(--radius);border:1px solid rgba(14,165,164,.1)">
-        <b>How shifts work:</b><br>
-        • <b>Shift time windows</b> (start &amp; end time) define the hours for each shift — these are shared across attendance and cleaning.<br>
-        • <b>Lunch break</b> settings apply to <b>attendance only</b> — they have no effect on cleaning rounds.<br>
-        • <b>Cleaning uses</b> these same time windows to determine when a cleaning round was done (Morning round, Afternoon round, etc.).<br>
-        • Enable only the shifts your facility uses — e.g. Morning &amp; Afternoon for 2-shift operations, or all three for 3-shift operations.
+        <b>Cleaning Shift Timings</b> — These time windows define when each cleaning round happens (Morning, Afternoon, etc.).<br>
+        For <b>work/attendance shifts</b> (e.g., "9 AM – 5 PM" with tea/lunch breaks), use <a href="#" onclick="location.href=App.orgPath('admin-work-shifts');return false" style="color:var(--primary);font-weight:600">Work Shifts ↗</a>
       </div>
       <div class="shift-grid" id="shiftGrid"></div>
       <div style="margin-top:.85rem;display:flex;justify-content:flex-end">
@@ -419,7 +416,7 @@ async function loadShifts() {
     if (detected) $('dailyShift').value = detected;
   } catch(e) {
     console.error('loadShifts error:', e);
-    $('dailyShift').innerHTML = '<option value="">All Shifts</option><option value="MORNING">Morning</option><option value="AFTERNOON">Afternoon</option><option value="NIGHT">Night</option><option value="GENERAL">General</option>';
+    $('dailyShift').innerHTML = '<option value="">All Shifts</option><option value="MORNING">Morning</option><option value="AFTERNOON">Afternoon</option><option value="EVENING">Evening</option><option value="NIGHT">Night</option><option value="GENERAL">General</option>';
   }
 }
 
@@ -546,6 +543,7 @@ async function loadDaily() {
     html += '<td><span class="att-status ' + statusCls + '">' + statusTxt + '</span></td>';
     if (allShifts) {
       var shiftTxt = r.shift ? r.shift.charAt(0) + r.shift.slice(1).toLowerCase() : '—';
+      if (r.workShift) shiftTxt = esc(r.workShift.name);
       html += '<td style="font-size:.72rem;color:var(--text-muted)">' + shiftTxt + '</td>';
     }
     if (advancedAtt) {
@@ -794,8 +792,8 @@ async function downloadCSV() {
 }
 
 // ── Shift Settings ──
-var SHIFT_NAMES = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
-var SHIFT_LABELS = { MORNING: '🌅 Morning', AFTERNOON: '☀️ Afternoon', NIGHT: '🌙 Night', GENERAL: '📋 General' };
+var SHIFT_NAMES = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
+var SHIFT_LABELS = { MORNING: '🌅 Morning', AFTERNOON: '☀️ Afternoon', EVENING: '🌇 Evening', NIGHT: '🌙 Night', GENERAL: '📋 General' };
 var _shiftConfigMap = {}; // Cached configs for preserving breaks/grace fields
 
 function pad2(n) { return String(n).padStart(2, '0'); }
@@ -844,10 +842,10 @@ async function loadShiftSettings() {
   for (var s = 0; s < SHIFT_NAMES.length; s++) {
     var sh = SHIFT_NAMES[s];
     var c = map[sh] || null;
-    var active = c ? true : (sh === 'MORNING' || sh === 'AFTERNOON' || sh === 'NIGHT');
-    var startH = c ? c.startHour : (sh === 'MORNING' ? 6 : sh === 'AFTERNOON' ? 14 : sh === 'NIGHT' ? 22 : 9);
+    var active = c ? true : (sh === 'MORNING' || sh === 'AFTERNOON' || sh === 'EVENING' || sh === 'NIGHT');
+    var startH = c ? c.startHour : (sh === 'MORNING' ? 6 : sh === 'AFTERNOON' ? 14 : sh === 'EVENING' ? 18 : sh === 'NIGHT' ? 22 : 9);
     var startM = c ? c.startMin : 0;
-    var endH = c ? c.endHour : (sh === 'MORNING' ? 14 : sh === 'AFTERNOON' ? 22 : sh === 'NIGHT' ? 6 : 18);
+    var endH = c ? c.endHour : (sh === 'MORNING' ? 14 : sh === 'AFTERNOON' ? 18 : sh === 'EVENING' ? 22 : sh === 'NIGHT' ? 6 : 18);
     var endM = c ? c.endMin : 0;
     var lunchH = c && c.lunchStartHour != null ? c.lunchStartHour : 12;
     var lunchM = c && c.lunchStartMin != null ? c.lunchStartMin : 0;

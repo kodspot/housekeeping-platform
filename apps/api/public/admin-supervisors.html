@@ -677,7 +677,7 @@ async function showStats(id, name) {
   if (s.shifts && Object.keys(s.shifts).length > 0) {
     html += '<div class="sv-stat-section">' +
       '<div class="sv-stat-section-title">Shift Breakdown</div>';
-    var shiftOrder = ['MORNING','AFTERNOON','NIGHT','GENERAL'];
+    var shiftOrder = ['MORNING','AFTERNOON','EVENING','NIGHT','GENERAL'];
     shiftOrder.forEach(function(sh) {
       if (s.shifts[sh]) {
         html += '<div class="sv-stat-row"><span>' + sh.charAt(0) + sh.slice(1).toLowerCase() + '</span><span class="sv-stat-row-val">' + s.shifts[sh] + '</span></div>';

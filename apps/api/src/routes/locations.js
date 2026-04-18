@@ -416,7 +416,7 @@ async function locationRoutes(fastify, opts) {
 
     const schema = z.object({
       frequency: z.enum(['ONCE_DAILY', 'TWICE_DAILY', 'THRICE_DAILY', 'WEEKLY', 'CUSTOM']),
-      shifts: z.array(z.enum(['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'])).min(1),
+      shifts: z.array(z.enum(['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'])).min(1),
       notes: z.string().max(500).optional(),
       isActive: z.boolean().default(true)
     });

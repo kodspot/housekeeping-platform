@@ -5,7 +5,7 @@ const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { recalculateAndPersist, resolveWorkerShift } = require('../services/attendance-calc');
 
-const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
+const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
 function isValidDateStr(s) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -64,9 +64,11 @@ async function timePunchRoutes(fastify, opts) {
     // Validate all workers belong to org and are active
     const workers = await prisma.worker.findMany({
       where: { id: { in: data.workerIds }, orgId, isActive: true },
-      select: { id: true }
+      select: { id: true, workShiftId: true }
     });
     const validIds = new Set(workers.map(w => w.id));
+    const workerShiftMap = {};
+    for (const w of workers) workerShiftMap[w.id] = w.workShiftId;
     if (validIds.size !== new Set(data.workerIds).size) {
       return reply.code(400).send({ error: 'One or more workers not found or inactive' });
     }
@@ -102,6 +104,7 @@ async function timePunchRoutes(fastify, opts) {
             punchType: data.punchType,
             date: dateObj,
             shift: data.shift,
+            workShiftId: workerShiftMap[workerId] || null,
             source,
             markedById: request.user.id,
             note: data.note?.trim() || null
@@ -114,7 +117,7 @@ async function timePunchRoutes(fastify, opts) {
     const recalcResults = [];
     if (data.punchType === 'OUT') {
       for (const workerId of data.workerIds) {
-        const result = await recalculateAndPersist(orgId, workerId, data.date, data.shift, request.user.id);
+        const result = await recalculateAndPersist(orgId, workerId, data.date, data.shift, request.user.id, workerShiftMap[workerId] || null);
         if (result) recalcResults.push(result.attendance);
       }
     }
@@ -174,7 +177,8 @@ async function timePunchRoutes(fastify, opts) {
 
     // Validate worker
     const worker = await prisma.worker.findFirst({
-      where: { id: data.workerId, orgId, isActive: true }
+      where: { id: data.workerId, orgId, isActive: true },
+      select: { id: true, name: true, employeeId: true, defaultShift: true, workShiftId: true }
     });
     if (!worker) return reply.code(404).send({ error: 'Worker not found or inactive' });
 
@@ -200,6 +204,7 @@ async function timePunchRoutes(fastify, opts) {
         punchType: data.punchType,
         date: dateObj,
         shift,
+        workShiftId: worker.workShiftId || null,
         source: request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin',
         markedById: request.user.id,
         note: data.note?.trim() || null
@@ -209,7 +214,7 @@ async function timePunchRoutes(fastify, opts) {
     // Recalculate on OUT punch
     let recalcResult = null;
     if (data.punchType === 'OUT') {
-      recalcResult = await recalculateAndPersist(orgId, data.workerId, dateStr, shift, request.user.id);
+      recalcResult = await recalculateAndPersist(orgId, data.workerId, dateStr, shift, request.user.id, worker.workShiftId || null);
     }
 
     // Audit log
@@ -366,7 +371,7 @@ async function timePunchRoutes(fastify, opts) {
 
     // Recalculate daily summary after correction
     const dateStr = punch.date.toISOString().split('T')[0];
-    const recalcResult = await recalculateAndPersist(orgId, punch.workerId, dateStr, punch.shift, request.user.id);
+    const recalcResult = await recalculateAndPersist(orgId, punch.workerId, dateStr, punch.shift, request.user.id, punch.workShiftId || null);
 
     // Audit
     prisma.auditLog.create({
@@ -419,7 +424,7 @@ async function timePunchRoutes(fastify, opts) {
     await prisma.timePunch.delete({ where: { id } });
 
     // Recalculate
-    const recalcResult = await recalculateAndPersist(orgId, punch.workerId, dateStr, punch.shift, request.user.id);
+    const recalcResult = await recalculateAndPersist(orgId, punch.workerId, dateStr, punch.shift, request.user.id, punch.workShiftId || null);
 
     // Audit
     prisma.auditLog.create({
@@ -458,7 +463,9 @@ async function timePunchRoutes(fastify, opts) {
     const dateObj = new Date(data.date + 'T00:00:00Z');
 
     if (data.workerId) {
-      const result = await recalculateAndPersist(orgId, data.workerId, data.date, data.shift, request.user.id);
+      // Resolve worker's work shift for recalculation
+      const w = await prisma.worker.findUnique({ where: { id: data.workerId }, select: { workShiftId: true } });
+      const result = await recalculateAndPersist(orgId, data.workerId, data.date, data.shift, request.user.id, w?.workShiftId || null);
       return { success: true, recalculated: result ? 1 : 0 };
     }
 
@@ -469,9 +476,17 @@ async function timePunchRoutes(fastify, opts) {
       distinct: ['workerId']
     });
 
+    // Get work shift assignments for all workers
+    const workerShifts = await prisma.worker.findMany({
+      where: { id: { in: workerIds.map(w => w.workerId) } },
+      select: { id: true, workShiftId: true }
+    });
+    const wsMap = {};
+    for (const w of workerShifts) wsMap[w.id] = w.workShiftId;
+
     let count = 0;
     for (const { workerId } of workerIds) {
-      const result = await recalculateAndPersist(orgId, workerId, data.date, data.shift, request.user.id);
+      const result = await recalculateAndPersist(orgId, workerId, data.date, data.shift, request.user.id, wsMap[workerId] || null);
       if (result) count++;
     }
 

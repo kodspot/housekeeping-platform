@@ -527,8 +527,8 @@ function renderTrend(trend, periodDays) {
 }
 
 function renderShifts(byShift, total) {
-  var shifts = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
-  var cls = { MORNING: 'morning', AFTERNOON: 'afternoon', NIGHT: 'night', GENERAL: 'general' };
+  var shifts = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
+  var cls = { MORNING: 'morning', AFTERNOON: 'afternoon', EVENING: 'evening', NIGHT: 'night', GENERAL: 'general' };
   var max = 1;
   for (var i = 0; i < shifts.length; i++) max = Math.max(max, byShift[shifts[i]] || 0);
   if (total === 0) { $('shiftChart').innerHTML = '<div class="an-empty">No cleaning records</div>'; return; }
@@ -546,8 +546,8 @@ function renderShifts(byShift, total) {
 // ── Shift Completion Cards ──
 function renderShiftCompletion(sc) {
   if (!sc) { $('shiftCompletion').innerHTML = '<div class="an-empty">No data</div>'; return; }
-  var shifts = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
-  var cls = { MORNING: 'sc-morning', AFTERNOON: 'sc-afternoon', NIGHT: 'sc-night', GENERAL: 'sc-general' };
+  var shifts = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
+  var cls = { MORNING: 'sc-morning', AFTERNOON: 'sc-afternoon', EVENING: 'sc-evening', NIGHT: 'sc-night', GENERAL: 'sc-general' };
   var hasAny = false;
   var html = '<div class="sc-grid">';
   for (var i = 0; i < shifts.length; i++) {

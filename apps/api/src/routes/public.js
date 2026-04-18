@@ -919,7 +919,7 @@ async function publicRoutes(fastify, opts) {
   function detectCurrentShift(configs) {
     const now = new Date();
     const nowMins = now.getHours() * 60 + now.getMinutes();
-    for (const shift of ['MORNING', 'AFTERNOON', 'NIGHT']) {
+    for (const shift of ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT']) {
       const c = configs[shift];
       if (!c) continue;
       const start = c.startHour * 60 + c.startMin;

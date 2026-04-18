@@ -56,6 +56,7 @@ model Organization {
   auditLogs         AuditLog[]
   notifications     Notification[]
   shiftConfigs      ShiftConfig[]
+  workShifts        WorkShift[]
   workerAssignments WorkerAssignment[]
   attendance        Attendance[]
   dutyRosters       DutyRoster[]
@@ -144,7 +145,9 @@ model Worker {
   notes        String?
   isActive     Boolean   @default(true)
   type         String    @default("WORKER") // "WORKER" or "SUPERVISOR"
-  defaultShift Shift?    // Normally assigned shift (null = flexible/unassigned)
+  defaultShift Shift?    // Cleaning shift assignment (null = flexible/unassigned)
+  workShiftId  String?   // Work/attendance shift assignment
+  workShift    WorkShift? @relation(fields: [workShiftId], references: [id], onDelete: SetNull)
   linkedUserId String?   @unique // FK → User (for supervisor-linked Worker records)
   linkedUser   User?     @relation("LinkedWorkerProfile", fields: [linkedUserId], references: [id], onDelete: SetNull)
 
@@ -164,6 +167,7 @@ model Worker {
   @@unique([orgId, employeeId])
   @@index([orgId, isActive])
   @@index([linkedUserId])
+  @@index([workShiftId])
 }
 
 model Location {
@@ -391,6 +395,40 @@ model ShiftConfig {
   @@index([orgId])
 }
 
+// ── Work Shifts (configurable attendance/time-tracking shifts) ──
+// Separate from cleaning shifts (Shift enum + ShiftConfig).
+// Example: "9 AM – 5 PM" with tea break 11:00-11:30 and lunch 1:00-2:00
+model WorkShift {
+  id    String       @id @default(uuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  name      String  // "Morning 9-5", "Early 8-4", etc.
+  startHour Int     // 0-23
+  startMin  Int     @default(0) // 0-59
+  endHour   Int     // 0-23
+  endMin    Int     @default(0) // 0-59
+
+  // Multi-break config
+  // Format: [{"name":"Tea Break","startHour":11,"startMin":0,"durationMins":30}, {"name":"Lunch","startHour":13,"startMin":0,"durationMins":60}]
+  breaks Json? @default("[]")
+
+  // Time-tracking rules
+  graceMinutes     Int     @default(10)
+  autoDeductBreaks Boolean @default(true)
+  isActive         Boolean @default(true)
+
+  workers     Worker[]
+  attendances Attendance[]
+  timePunches TimePunch[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([orgId, name])
+  @@index([orgId])
+}
+
 enum UserRole {
   SUPER_ADMIN
   ADMIN
@@ -422,6 +460,7 @@ enum LocationType {
 enum Shift {
   MORNING
   AFTERNOON
+  EVENING
   NIGHT
   GENERAL
 }
@@ -495,6 +534,10 @@ model Attendance {
   shift  Shift
   status AttendanceStatus
 
+  // Work shift reference (null = basic mode / legacy)
+  workShiftId String?
+  workShift   WorkShift? @relation(fields: [workShiftId], references: [id], onDelete: SetNull)
+
   halfDayType String?  // "FIRST_HALF" or "SECOND_HALF" — only when status is HALF_DAY
   note String?
 
@@ -525,6 +568,7 @@ model Attendance {
   @@index([workerId, date])
   @@index([markedById])
   @@index([photoHash])
+  @@index([workShiftId])
 }
 
 model DutyRoster {
@@ -636,6 +680,10 @@ model TimePunch {
   punchType PunchType  // IN or OUT
   date      DateTime   @db.Date // Work date (IST date for grouping)
   shift     Shift
+
+  // Work shift reference (null = legacy / basic)
+  workShiftId String?
+  workShift   WorkShift? @relation(fields: [workShiftId], references: [id], onDelete: SetNull)
 
   // Context
   source     String?   // "supervisor" | "admin" | "self" | "system"

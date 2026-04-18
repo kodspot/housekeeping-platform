@@ -12,7 +12,8 @@ async function cleaningRoutes(fastify, opts) {
   // Default shift windows (used when no org-specific config exists)
   const DEFAULT_SHIFTS = {
     MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-    AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
+    AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
+    EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
     NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
     GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
   };
@@ -42,7 +43,7 @@ async function cleaningRoutes(fastify, opts) {
   function getExpectedShiftFromConfig(configs) {
     const now = new Date();
     const nowMins = timeInMinutes(now.getHours(), now.getMinutes());
-    for (const shift of ['MORNING', 'AFTERNOON', 'NIGHT']) {
+    for (const shift of ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT']) {
       const c = configs[shift];
       const start = timeInMinutes(c.startHour, c.startMin);
       const end = timeInMinutes(c.endHour, c.endMin);
@@ -124,7 +125,7 @@ async function cleaningRoutes(fastify, opts) {
     }
 
     // Validate shift
-    const validShifts = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
+    const validShifts = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
     if (!validShifts.includes(shift)) {
       return reply.code(400).send({ error: 'Invalid shift value' });
     }
@@ -453,7 +454,7 @@ async function cleaningRoutes(fastify, opts) {
         lunchDurationMins: r.lunchDurationMins
       };
     }
-    return ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'].map(shift => ({
+    return ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'].map(shift => ({
       shift,
       startHour: configs[shift].startHour,
       startMin: configs[shift].startMin,

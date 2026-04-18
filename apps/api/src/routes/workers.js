@@ -51,7 +51,8 @@ async function workerRoutes(fastify, opts) {
     const select = {
       id: true, employeeId: true, name: true, phone: true, email: true,
       department: true, designation: true, gender: true, dateOfJoin: true,
-      isActive: true, defaultShift: true, createdAt: true,
+      isActive: true, defaultShift: true, workShiftId: true, createdAt: true,
+      workShift: { select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true } },
       _count: { select: { cleaningRecords: true } }
     };
 
@@ -108,7 +109,8 @@ async function workerRoutes(fastify, opts) {
       bloodGroup: z.string().max(10).optional(),
       aadharNo: z.string().max(20).optional(),
       notes: z.string().max(1000).optional(),
-      defaultShift: z.enum(['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL']).optional().nullable()
+      defaultShift: z.enum(['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL']).optional().nullable(),
+      workShiftId: z.string().uuid().optional().nullable()
     });
 
     const data = schema.parse(request.body);
@@ -138,7 +140,8 @@ async function workerRoutes(fastify, opts) {
         bloodGroup: data.bloodGroup || null,
         aadharNo: data.aadharNo || null,
         notes: data.notes || null,
-        defaultShift: data.defaultShift || null
+        defaultShift: data.defaultShift || null,
+        workShiftId: data.workShiftId || null
     };
     encryptWorkerPII(workerData);
 
@@ -178,7 +181,8 @@ async function workerRoutes(fastify, opts) {
       bloodGroup: z.string().max(10).optional().nullable().or(z.literal('')),
       aadharNo: z.string().max(20).optional().nullable().or(z.literal('')),
       notes: z.string().max(1000).optional().nullable().or(z.literal('')),
-      defaultShift: z.enum(['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL']).optional().nullable(),
+      defaultShift: z.enum(['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL']).optional().nullable(),
+      workShiftId: z.string().uuid().optional().nullable(),
       isActive: z.boolean().optional()
     });
 
@@ -202,7 +206,7 @@ async function workerRoutes(fastify, opts) {
     }
 
     // Normalize empty strings to null for clearable fields
-    const clearableFields = ['employeeId', 'phone', 'email', 'address', 'department', 'designation', 'bloodGroup', 'aadharNo', 'notes', 'gender', 'defaultShift'];
+    const clearableFields = ['employeeId', 'phone', 'email', 'address', 'department', 'designation', 'bloodGroup', 'aadharNo', 'notes', 'gender', 'defaultShift', 'workShiftId'];
     for (const f of clearableFields) {
       if (data[f] === '') data[f] = null;
     }

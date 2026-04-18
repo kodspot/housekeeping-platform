@@ -3,8 +3,9 @@
 const { prisma } = require('../lib/prisma');
 
 /**
- * Resolves which shift a worker should be on for a given date.
+ * Resolves which cleaning shift a worker should be on for a given date.
  * Priority: DutyRoster → Worker.defaultShift → first active ShiftConfig
+ * NOTE: This is for CLEANING shifts only. For work/attendance shifts, use resolveWorkerWorkShift.
  */
 async function resolveWorkerShift(orgId, workerId, date) {
   // 1. Check DutyRoster for this worker on this date
@@ -31,6 +32,39 @@ async function resolveWorkerShift(orgId, workerId, date) {
     orderBy: { createdAt: 'asc' }
   });
   return sc?.shift || 'GENERAL';
+}
+
+/**
+ * Resolves the worker's work shift (for attendance/time-tracking).
+ * Returns the full WorkShift record or null if none assigned.
+ */
+async function resolveWorkerWorkShift(orgId, workerId) {
+  const worker = await prisma.worker.findUnique({
+    where: { id: workerId },
+    select: {
+      workShiftId: true,
+      workShift: true
+    }
+  });
+  if (worker?.workShift?.isActive) return worker.workShift;
+  return null;
+}
+
+/**
+ * Gets configured breaks from a WorkShift record.
+ * Returns the same format as getConfiguredBreaks for compatibility.
+ */
+function getWorkShiftBreaks(workShift) {
+  if (!workShift) return [];
+  if (workShift.breaks && Array.isArray(workShift.breaks) && workShift.breaks.length > 0) {
+    return workShift.breaks.map(b => ({
+      name: b.name || 'Break',
+      startHour: b.startHour,
+      startMin: b.startMin || 0,
+      durationMins: b.durationMins || 30
+    }));
+  }
+  return [];
 }
 
 /**
@@ -106,27 +140,36 @@ function shiftToAbsoluteTimes(shiftConfig, dateStr) {
  * SEMI mode: Only real IN + OUT exist. System auto-deducts configured breaks.
  * ADVANCED mode: Multiple IN/OUT pairs. Gaps between pairs = breaks.
  *
+ * When workShiftId is provided, uses WorkShift for break/time config.
+ * Otherwise falls back to ShiftConfig (backward compat).
+ *
  * Returns the computed fields to write to the Attendance record.
  */
-async function calculateDailySummary(orgId, workerId, dateStr, shift) {
+async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftId) {
   // Fetch punches, shift config, and org thresholds in parallel
   const dateObj = new Date(dateStr + 'T00:00:00Z');
 
-  const [punches, shiftConfig, org] = await Promise.all([
+  const queries = [
     prisma.timePunch.findMany({
       where: { orgId, workerId, date: dateObj, shift, isAutoBreak: false },
       orderBy: { punchTime: 'asc' }
-    }),
-    prisma.shiftConfig.findFirst({
-      where: { orgId, shift, isActive: true }
     }),
     prisma.organization.findUnique({
       where: { id: orgId },
       select: { attendanceMode: true, presentThreshold: true, halfDayThreshold: true }
     })
-  ]);
+  ];
 
-  if (!punches.length || !shiftConfig) {
+  // Fetch WorkShift if provided, otherwise fetch ShiftConfig
+  if (workShiftId) {
+    queries.push(prisma.workShift.findUnique({ where: { id: workShiftId } }));
+  } else {
+    queries.push(prisma.shiftConfig.findFirst({ where: { orgId, shift, isActive: true } }));
+  }
+
+  const [punches, org, shiftOrWorkShift] = await Promise.all(queries);
+
+  if (!punches.length || !shiftOrWorkShift) {
     return null; // Nothing to calculate
   }
 
@@ -135,11 +178,21 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift) {
 
   const presentThreshold = org?.presentThreshold ?? 0.75;
   const halfDayThreshold = org?.halfDayThreshold ?? 0.40;
-  const graceMinutes = shiftConfig.graceMinutes ?? 10;
+  const graceMinutes = shiftOrWorkShift.graceMinutes ?? 10;
 
-  const shiftTimes = shiftToAbsoluteTimes(shiftConfig, dateStr);
-  const configuredBreaks = getConfiguredBreaks(shiftConfig);
+  // Build unified config from WorkShift or ShiftConfig
+  const shiftTimesConfig = {
+    startHour: shiftOrWorkShift.startHour,
+    startMin: shiftOrWorkShift.startMin || 0,
+    endHour: shiftOrWorkShift.endHour,
+    endMin: shiftOrWorkShift.endMin || 0
+  };
+  const shiftTimes = shiftToAbsoluteTimes(shiftTimesConfig, dateStr);
+  const configuredBreaks = workShiftId
+    ? getWorkShiftBreaks(shiftOrWorkShift)
+    : getConfiguredBreaks(shiftOrWorkShift);
   const absoluteBreaks = configuredBreaks.map(b => breakToAbsoluteTimes(b, dateStr));
+  const shouldAutoDeduct = shiftOrWorkShift.autoDeductBreaks !== false;
 
   // Pair punches: [IN, OUT], [IN, OUT], ...
   // Handles edge cases: leading OUTs are skipped, consecutive INs use first IN
@@ -179,7 +232,7 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift) {
     // Calculate overlap of each configured break with the actual work window
     for (const brk of absoluteBreaks) {
       const overlap = overlapMinutes(firstIn, lastOut, brk.start, brk.end);
-      if (overlap > 0 && shiftConfig.autoDeductBreaks !== false) {
+      if (overlap > 0 && shouldAutoDeduct) {
         totalBreakMins += overlap;
       }
     }
@@ -241,10 +294,11 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift) {
  * Recalculates and persists the daily summary for a worker.
  * Creates/updates the Attendance record with computed fields.
  * In semi mode, also generates auto-break TimePunches.
+ * When workShiftId is provided, uses WorkShift for break config.
  */
-async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById) {
+async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById, workShiftId) {
   if (!markedById) throw new Error('recalculateAndPersist requires markedById');
-  const summary = await calculateDailySummary(orgId, workerId, dateStr, shift);
+  const summary = await calculateDailySummary(orgId, workerId, dateStr, shift, workShiftId);
   if (!summary) return null;
 
   const dateObj = new Date(dateStr + 'T00:00:00Z');
@@ -256,13 +310,20 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
   });
 
   if (org?.attendanceMode === 'semi') {
-    // Get shift config for break times
-    const shiftConfig = await prisma.shiftConfig.findFirst({
-      where: { orgId, shift, isActive: true }
-    });
+    // Get break config from WorkShift or ShiftConfig
+    let breakConfig = null;
+    if (workShiftId) {
+      breakConfig = await prisma.workShift.findUnique({ where: { id: workShiftId } });
+    } else {
+      breakConfig = await prisma.shiftConfig.findFirst({
+        where: { orgId, shift, isActive: true }
+      });
+    }
 
-    if (shiftConfig?.autoDeductBreaks !== false) {
-      const configuredBreaks = getConfiguredBreaks(shiftConfig);
+    if (breakConfig?.autoDeductBreaks !== false) {
+      const configuredBreaks = workShiftId
+        ? getWorkShiftBreaks(breakConfig)
+        : getConfiguredBreaks(breakConfig);
       const absoluteBreaks = configuredBreaks.map(b => breakToAbsoluteTimes(b, dateStr));
 
       const autoBreakPunches = [];
@@ -315,10 +376,12 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
       shift,
       status: summary.autoStatus,
       source: 'auto',
+      workShiftId: workShiftId || null,
       ...attendanceData
     },
     update: {
       status: summary.autoStatus,
+      workShiftId: workShiftId || undefined,
       ...attendanceData
     },
     include: {
@@ -331,7 +394,9 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
 
 module.exports = {
   resolveWorkerShift,
+  resolveWorkerWorkShift,
   getConfiguredBreaks,
+  getWorkShiftBreaks,
   calculateDailySummary,
   recalculateAndPersist,
   overlapMinutes,

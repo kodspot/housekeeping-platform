@@ -44,6 +44,7 @@ const holidayRoutes = require('./src/routes/holidays');
 const aiRoutes = require('./src/routes/ai');
 const timePunchRoutes = require('./src/routes/time-punch');
 const leaveRoutes = require('./src/routes/leave');
+const workShiftRoutes = require('./src/routes/work-shifts');
 const pageRoutes = require('./src/routes/pages');
 
 // Services
@@ -90,6 +91,7 @@ async function start() {
       api.register(aiRoutes);
       api.register(timePunchRoutes);
       api.register(leaveRoutes);
+      api.register(workShiftRoutes);
     }, { prefix: '/api' });
 
     // Page-serving routes (org-scoped URLs, short QR, etc.)

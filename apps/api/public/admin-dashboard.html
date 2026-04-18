@@ -600,9 +600,9 @@ function fmtTime(h, m) { var ap = h >= 12 ? 'PM' : 'AM'; var hh = h % 12 || 12; 
 
 function renderShiftProgress(sp, sc) {
   if (!sp) { $('shiftProgressSection').style.display = 'none'; return; }
-  var shifts = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
-  var colors = {MORNING:'sp-morning', AFTERNOON:'sp-afternoon', NIGHT:'sp-night', GENERAL:'sp-general'};
-  var icons = {MORNING:'🌅', AFTERNOON:'☀️', NIGHT:'🌙', GENERAL:'🏠'};
+  var shifts = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
+  var colors = {MORNING:'sp-morning', AFTERNOON:'sp-afternoon', EVENING:'sp-evening', NIGHT:'sp-night', GENERAL:'sp-general'};
+  var icons = {MORNING:'🌅', AFTERNOON:'☀️', EVENING:'🌇', NIGHT:'🌙', GENERAL:'🏠'};
   var hasAny = shifts.some(function(s) { return sp[s] && sp[s].required > 0; });
   if (!hasAny) { $('shiftProgressSection').style.display = 'none'; return; }
   var html = '<div class="sp-grid">';
@@ -1180,8 +1180,8 @@ async function fetchAdminQR(mod, role) {
 }
 
 // ── Shift Config ──
-var _shiftIcons = {MORNING:'🌅', AFTERNOON:'☀️', NIGHT:'🌙', GENERAL:'🏠'};
-var _shiftLabels = {MORNING:'Morning', AFTERNOON:'Afternoon', NIGHT:'Night', GENERAL:'General'};
+var _shiftIcons = {MORNING:'🌅', AFTERNOON:'☀️', EVENING:'🌇', NIGHT:'🌙', GENERAL:'🏠'};
+var _shiftLabels = {MORNING:'Morning', AFTERNOON:'Afternoon', EVENING:'Evening', NIGHT:'Night', GENERAL:'General'};
 var _shiftConfigs = []; // Cached configs for preserving breaks/grace fields on save
 
 async function openShiftConfig() {
@@ -1222,7 +1222,7 @@ async function openShiftConfig() {
 function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 
 async function saveShiftConfig() {
-  var shifts = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
+  var shifts = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
   var configs = [];
   for (var i = 0; i < shifts.length; i++) {
     var s = shifts[i];

@@ -9,7 +9,7 @@ const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 
 const VALID_STATUSES = ['PRESENT', 'ABSENT', 'LEAVE', 'HALF_DAY'];
-const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
+const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
 function isValidDateStr(s) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -137,8 +137,9 @@ async function attendanceRoutes(fastify, opts) {
     const records = await prisma.attendance.findMany({
       where,
       include: {
-        worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true } },
-        markedBy: { select: { id: true, name: true } }
+        worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true, workShiftId: true } },
+        markedBy: { select: { id: true, name: true } },
+        workShift: { select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true } }
       },
       orderBy: { worker: { name: 'asc' } }
     });
@@ -182,6 +183,7 @@ async function attendanceRoutes(fastify, opts) {
           status: r.status,
           halfDayType: r.halfDayType || null,
           shift: r.shift,
+          workShift: r.workShift || null,
           note: r.note,
           markedBy: r.markedBy,
           photoUrl: r.photoUrl || null,
@@ -196,6 +198,7 @@ async function attendanceRoutes(fastify, opts) {
           status: null,
           halfDayType: null,
           shift: shift || null,
+          workShift: null,
           note: null,
           markedBy: null,
           photoUrl: null,
@@ -215,6 +218,7 @@ async function attendanceRoutes(fastify, opts) {
           status: r.status,
           halfDayType: r.halfDayType || null,
           shift: r.shift,
+          workShift: r.workShift || null,
           note: r.note,
           markedBy: r.markedBy,
           photoUrl: r.photoUrl || null,
@@ -1435,7 +1439,7 @@ async function attendanceRoutes(fastify, opts) {
     const orgId = request.user.orgId;
     const schema = z.object({
       shifts: z.array(z.object({
-        shift: z.enum(['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL']),
+        shift: z.enum(['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL']),
         startHour: z.number().int().min(0).max(23),
         startMin: z.number().int().min(0).max(59).default(0),
         endHour: z.number().int().min(0).max(23),
@@ -1452,7 +1456,7 @@ async function attendanceRoutes(fastify, opts) {
         })).max(5).nullable().optional(),
         graceMinutes: z.number().int().min(0).max(60).default(10),
         autoDeductBreaks: z.boolean().default(true)
-      })).min(1).max(4)
+      })).min(1).max(5)
     });
 
     const { shifts } = schema.parse(request.body);

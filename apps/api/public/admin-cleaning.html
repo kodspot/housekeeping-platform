@@ -11,6 +11,15 @@
 <title>Cleaning Records — Kodspot</title>
 <link rel="stylesheet" href="/css/design-system.css?v=16">
 <style>
+/* ── Toggle Switch ── */
+.toggle-switch{position:relative;display:inline-block;width:40px;height:22px;cursor:pointer}
+.toggle-switch input{opacity:0;width:0;height:0}
+.toggle-slider{position:absolute;inset:0;background:#ccc;border-radius:22px;transition:.2s}
+.toggle-slider::before{content:'';position:absolute;width:16px;height:16px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s}
+.toggle-switch input:focus-visible+.toggle-slider{outline:2px solid var(--primary,#0ea5a4);outline-offset:2px}
+.toggle-switch input:checked+.toggle-slider{background:var(--primary,#0ea5a4)}
+.toggle-switch input:checked+.toggle-slider::before{transform:translateX(18px)}
+
 /* ── Summary bar ── */
 .cr-summary{display:flex;gap:1rem;flex-wrap:wrap;padding:.6rem 0 .5rem;border-bottom:1px solid var(--border-light);margin-bottom:.75rem}
 .cr-summary-item{font-size:.78rem;color:var(--text-muted)}
@@ -167,6 +176,7 @@
 <main class="container">
   <div class="toolbar">
     <h2 class="toolbar-title">Cleaning Records</h2>
+    <button class="btn btn-sm btn-outline" onclick="openCleaningSettings()" style="font-size:.72rem">⚙ Cleaning Settings</button>
   </div>
 
   <div id="summaryBar"></div>
@@ -183,6 +193,7 @@
       <option value="">All Shifts</option>
       <option value="MORNING">Morning</option>
       <option value="AFTERNOON">Afternoon</option>
+      <option value="EVENING">Evening</option>
       <option value="NIGHT">Night</option>
       <option value="GENERAL">General</option>
     </select>
@@ -267,6 +278,34 @@
 <div class="cr-lightbox" id="lightbox" onclick="closeLightbox()">
   <button class="cr-lightbox-close" onclick="closeLightbox()">&times;</button>
   <img id="lightboxImg" src="" alt="Photo">
+</div>
+
+<!-- Cleaning Settings Modal -->
+<div class="modal-overlay" id="cleanSettingsModal">
+  <div class="modal" style="max-width:500px">
+    <h2 class="modal-title">⚙ Cleaning Settings</h2>
+    <p style="font-size:.78rem;color:var(--text-muted);margin-bottom:.75rem">Configure cleaning shift timings and rules for your organization.</p>
+
+    <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:.65rem .75rem;margin-bottom:.75rem">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem">
+        <div>
+          <div style="font-size:.82rem;font-weight:600">Allow Duplicate Cleaning</div>
+          <div style="font-size:.7rem;color:var(--text-muted);margin-top:.15rem">When enabled, supervisors can submit multiple cleaning records for the same room and shift in a day.</div>
+        </div>
+        <label class="toggle-switch" style="flex-shrink:0">
+          <input type="checkbox" id="allowDuplicateToggle">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <div style="font-size:.78rem;font-weight:600;margin-bottom:.4rem;color:var(--text-muted)">⏱ Shift Timings</div>
+    <div id="shiftConfigBody" style="display:flex;flex-direction:column;gap:.65rem"></div>
+    <div class="modal-actions" style="margin-top:.75rem">
+      <button type="button" class="btn btn-outline" onclick="App.closeModal('cleanSettingsModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" id="saveCleanSettingsBtn" onclick="saveCleaningSettings()">Save Changes</button>
+    </div>
+  </div>
 </div>
 
 <script src="/js/app.js?v=18"></script>
@@ -549,6 +588,95 @@ async function unflagRecord(id) {
 /* ── Init ── */
 loadFilters();
 loadRecords(1);
+
+/* ── Cleaning Settings ── */
+var _shiftIcons = {MORNING:'🌅', AFTERNOON:'☀️', EVENING:'🌇', NIGHT:'🌙', GENERAL:'🏠'};
+var _shiftLabels = {MORNING:'Morning', AFTERNOON:'Afternoon', EVENING:'Evening', NIGHT:'Night', GENERAL:'General'};
+var _shiftConfigs = [];
+
+function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+async function openCleaningSettings() {
+  $('shiftConfigBody').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">Loading settings…</div>';
+  $('allowDuplicateToggle').checked = false;
+  App.openModal('cleanSettingsModal');
+
+  var [settingsRes, res] = await Promise.all([
+    App.apiFetch('/cleaning-settings'),
+    App.apiFetch('/shift-config')
+  ]);
+
+  if (settingsRes && settingsRes.ok) {
+    var settings = await settingsRes.json();
+    $('allowDuplicateToggle').checked = !!settings.allowDuplicateCleaning;
+  }
+
+  if (!res || !res.ok) { $('shiftConfigBody').innerHTML = '<div style="text-align:center;color:var(--danger-text);font-size:.82rem">Failed to load shift config</div>'; return; }
+  var configs = await res.json();
+  _shiftConfigs = configs;
+  var html = '';
+  for (var i = 0; i < configs.length; i++) {
+    var c = configs[i];
+    if (c.shift === 'GENERAL') continue;
+    html += '<div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:.65rem .75rem">';
+    html += '<div style="font-size:.82rem;font-weight:600;margin-bottom:.4rem">' + (_shiftIcons[c.shift] || '') + ' ' + (_shiftLabels[c.shift] || c.shift) + (c.isDefault ? ' <span style="font-size:.62rem;color:var(--text-muted);font-weight:400">(default)</span>' : '') + '</div>';
+    html += '<div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">';
+    html += '<label style="font-size:.72rem;color:var(--text-muted)">Start</label>';
+    html += '<input type="time" class="form-input" style="font-size:.8rem;padding:.3rem .4rem;width:auto" id="sc-' + c.shift + '-start" value="' + pad2(c.startHour) + ':' + pad2(c.startMin) + '">';
+    html += '<label style="font-size:.72rem;color:var(--text-muted)">End</label>';
+    html += '<input type="time" class="form-input" style="font-size:.8rem;padding:.3rem .4rem;width:auto" id="sc-' + c.shift + '-end" value="' + pad2(c.endHour) + ':' + pad2(c.endMin) + '">';
+    html += '</div></div>';
+  }
+  $('shiftConfigBody').innerHTML = html;
+}
+
+async function saveCleaningSettings() {
+  var shifts = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
+  var configs = [];
+  for (var i = 0; i < shifts.length; i++) {
+    var s = shifts[i];
+    var startEl = $('sc-' + s + '-start');
+    var endEl = $('sc-' + s + '-end');
+    if (!startEl || !endEl) continue;
+    var startParts = startEl.value.split(':');
+    var endParts = endEl.value.split(':');
+    var cfg = {
+      shift: s,
+      startHour: parseInt(startParts[0]),
+      startMin: parseInt(startParts[1] || 0),
+      endHour: parseInt(endParts[0]),
+      endMin: parseInt(endParts[1] || 0)
+    };
+    var existing = _shiftConfigs.find(function(c) { return c.shift === s; });
+    if (existing) {
+      if (existing.breaks) cfg.breaks = existing.breaks;
+      if (existing.graceMinutes != null) cfg.graceMinutes = existing.graceMinutes;
+      if (existing.autoDeductBreaks != null) cfg.autoDeductBreaks = existing.autoDeductBreaks;
+      if (existing.lunchStartHour != null) cfg.lunchStartHour = existing.lunchStartHour;
+      if (existing.lunchStartMin != null) cfg.lunchStartMin = existing.lunchStartMin;
+      if (existing.lunchDurationMins != null) cfg.lunchDurationMins = existing.lunchDurationMins;
+    }
+    configs.push(cfg);
+  }
+  var btn = $('saveCleanSettingsBtn');
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+
+  var [settingsRes, res] = await Promise.all([
+    App.apiFetch('/cleaning-settings', { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ allowDuplicateCleaning: $('allowDuplicateToggle').checked }) }),
+    App.apiFetch('/shift-config', { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ shifts: configs }) })
+  ]);
+
+  btn.disabled = false;
+  btn.textContent = 'Save Changes';
+  if (!res || !res.ok || !settingsRes || !settingsRes.ok) {
+    var d = (res && !res.ok) ? await res.json().catch(function() { return {}; }) : (settingsRes ? await settingsRes.json().catch(function() { return {}; }) : {});
+    App.toast(d.error || 'Failed to save settings', 'error');
+    return;
+  }
+  App.toast('Cleaning settings saved!', 'success');
+  App.closeModal('cleanSettingsModal');
+}
 </script>
 </body>
 </html>

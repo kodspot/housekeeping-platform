@@ -197,7 +197,7 @@ function timeInMinutes(h, m) { return h * 60 + m; }
 function getExpectedShift() {
   var now = new Date();
   var nowMins = timeInMinutes(now.getHours(), now.getMinutes());
-  var checks = ['MORNING', 'AFTERNOON', 'NIGHT'];
+  var checks = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT'];
   for (var i = 0; i < checks.length; i++) {
     var s = checks[i];
     var c = _shiftConfigs[s];
@@ -249,7 +249,8 @@ async function loadShiftConfig() {
   // Fetch org shift timings and room schedule in parallel
   var defaults = {
     MORNING: { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-    AFTERNOON: { startHour: 14, startMin: 0, endHour: 22, endMin: 0 },
+    AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
+    EVENING: { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
     NIGHT: { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
     GENERAL: { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
   };
@@ -283,12 +284,13 @@ async function loadShiftConfig() {
   shiftLabels = {
     MORNING: buildShiftLabel('MORNING'),
     AFTERNOON: buildShiftLabel('AFTERNOON'),
+    EVENING: buildShiftLabel('EVENING'),
     NIGHT: buildShiftLabel('NIGHT'),
     GENERAL: 'General'
   };
 
   // Populate dropdown — only shifts that have started (no future shifts)
-  var allShifts = _roomShifts || ['MORNING', 'AFTERNOON', 'NIGHT', 'GENERAL'];
+  var allShifts = _roomShifts || ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
   var shiftsToShow = allShifts.filter(function(s) { return hasShiftStarted(s); });
   var sel = $('shift');
   sel.innerHTML = '';
