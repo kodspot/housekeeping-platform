@@ -368,6 +368,8 @@
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
 var esc = App.esc, $ = App.$;
+// JS-safe string escape for inline onclick attributes (esc() only handles HTML)
+function escJs(s) { return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"  ).replace(/"/g,'\\"'); }
 
 var currentRoster = null; // { id, locationId, location, workers }
 var workers = [];
@@ -442,7 +444,8 @@ async function loadShifts() {
 
   var sel = $('shiftSelect');
   sel.innerHTML = '';
-  var now = new Date(), curMin = now.getHours()*60 + now.getMinutes(), detected = '';
+  var istNow = getISTNow();
+  var curMin = istNow.getUTCHours()*60 + istNow.getUTCMinutes(), detected = '';
 
   if (workShifts.length > 0) {
     // Show work shifts in dropdown
@@ -800,7 +803,7 @@ function renderWorkers() {
         if (thisBreak && thisBreak.active) {
           var elap = '';
           if (thisBreak.startTime) elap = Math.max(0, Math.floor((Date.now() - new Date(thisBreak.startTime).getTime()) / 60000)) + 'm';
-          html += '<button class="break-toggle active ' + bt.cls + '" onclick="toggleBreak(\'' + wId + '\',\'' + esc(bt.name) + '\')">' + bt.icon + ' ' + elap + ' ⏹</button>';
+          html += '<button class="break-toggle active ' + bt.cls + '" onclick="toggleBreak(\'' + wId + '\',\'' + escJs(bt.name) + '\')">' + bt.icon + ' ' + elap + ' ⏹</button>';
         } else if (thisBreak && thisBreak.durationMins != null) {
           var tInfo = thisBreak.durationMins + 'm';
           if (thisBreak.startTime && thisBreak.endTime) {
@@ -808,12 +811,17 @@ function renderWorkers() {
           }
           html += '<span class="break-toggle done ' + bt.cls + '">' + bt.icon + ' ✓ ' + tInfo + '</span>';
         } else {
-          html += '<button class="break-toggle idle ' + bt.cls + '" onclick="toggleBreak(\'' + wId + '\',\'' + esc(bt.name) + '\')">' + bt.icon + ' ' + esc(bt.name.replace(' Break', '')) + '</button>';
+          html += '<button class="break-toggle idle ' + bt.cls + '" onclick="toggleBreak(\'' + wId + '\',\'' + escJs(bt.name) + '\')">' + bt.icon + ' ' + esc(bt.name.replace(' Break', '')) + '</button>';
         }
       }
       html += '</div>';
     }
     html += '</div>';
+  }
+  // Revoke old object URLs to prevent memory leaks before replacing innerHTML
+  var oldPreviews = el.querySelectorAll('.att-photo-preview img');
+  for (var oi = 0; oi < oldPreviews.length; oi++) {
+    if (oldPreviews[oi].src && oldPreviews[oi].src.startsWith('blob:')) URL.revokeObjectURL(oldPreviews[oi].src);
   }
   el.innerHTML = html;
   updateSubmitBar();
@@ -1424,7 +1432,7 @@ async function loadSelfCheckin() {
           if (thisBreak && thisBreak.active) {
             var elap = '';
             if (thisBreak.startTime) elap = Math.max(0, Math.floor((Date.now() - new Date(thisBreak.startTime).getTime()) / 60000)) + 'm';
-            selfHtml += '<button class="break-toggle active ' + bt.cls + '" onclick="toggleBreak(\'' + myId + '\',\'' + esc(bt.name) + '\')">' + bt.icon + ' ' + elap + ' ⏹</button>';
+            selfHtml += '<button class="break-toggle active ' + bt.cls + '" onclick="toggleBreak(\'' + myId + '\',\'' + escJs(bt.name) + '\')">' + bt.icon + ' ' + elap + ' ⏹</button>';
           } else if (thisBreak && thisBreak.durationMins != null) {
             var tInfo = thisBreak.durationMins + 'm';
             if (thisBreak.startTime && thisBreak.endTime) {
@@ -1432,7 +1440,7 @@ async function loadSelfCheckin() {
             }
             selfHtml += '<span class="break-toggle done ' + bt.cls + '">' + bt.icon + ' ✓ ' + tInfo + '</span>';
           } else {
-            selfHtml += '<button class="break-toggle idle ' + bt.cls + '" onclick="toggleBreak(\'' + myId + '\',\'' + esc(bt.name) + '\')">' + bt.icon + ' ' + esc(bt.name.replace(' Break', '')) + '</button>';
+            selfHtml += '<button class="break-toggle idle ' + bt.cls + '" onclick="toggleBreak(\'' + myId + '\',\'' + escJs(bt.name) + '\')">' + bt.icon + ' ' + esc(bt.name.replace(' Break', '')) + '</button>';
           }
         }
         selfHtml += '</div>';
