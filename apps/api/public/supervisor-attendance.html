@@ -361,27 +361,6 @@
   </div>
 </div>
 
-<!-- Break Worker Selection Modal -->
-<div class="modal-overlay" id="breakWorkerModal">
-  <div class="modal" style="max-width:420px;padding:0">
-    <div style="padding:1rem 1rem .5rem">
-      <h2 class="modal-title" style="margin:0" id="breakModalTitle">Start Break</h2>
-      <p style="font-size:.72rem;color:var(--text-muted);margin:.2rem 0 0" id="breakModalDesc">Select workers to send on break</p>
-    </div>
-    <div style="padding:0 1rem">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.3rem">
-        <span class="brk-worker-id" id="breakSelectedCount">0 selected</span>
-        <button class="btn btn-sm btn-ghost" style="font-size:.68rem;padding:.15rem .35rem" onclick="toggleAllBreakWorkers()">Toggle All</button>
-      </div>
-      <div class="brk-modal-list" id="breakWorkerList"></div>
-    </div>
-    <div class="modal-actions" style="padding:.75rem 1rem;gap:.5rem">
-      <button class="btn btn-outline" onclick="App.closeModal('breakWorkerModal')">Cancel</button>
-      <button class="btn btn-primary" id="breakConfirmBtn" onclick="confirmBreakAction()">Start Break</button>
-    </div>
-  </div>
-</div>
-
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
 <script src="/js/app.js?v=18"></script>
@@ -409,7 +388,6 @@ var myWorker = null; // Supervisor's matching worker record
 // ── Break Management State ──
 var breakStatus = {}; // workerId → [{ name, startTime, endTime, active, durationMins }]
 var breakConfig = []; // from WorkShift: [{ name, startHour, startMin, durationMins }]
-var pendingBreakAction = null; // { breakName, action }
 var breakTimerInterval = null;
 var _actionLock = {}; // prevents concurrent actions on same target
 
@@ -543,11 +521,6 @@ function getSelectedShiftLabel() {
     if (shiftConfigs[i].shift === shift) return formatShiftLabel(shiftConfigs[i]);
   }
   return '—';
-}
-
-function getShiftConfig(shift) {
-  for (var i = 0; i < shiftConfigs.length; i++) if (shiftConfigs[i].shift === shift) return shiftConfigs[i];
-  return null;
 }
 
 // ── View management ──
@@ -1707,12 +1680,6 @@ async function toggleBreak(workerId, breakName) {
     delete _actionLock[lockKey];
   }
 }
-
-// Legacy modal functions (kept for backward compat, no longer primary UI)
-function openBreakModal(breakName, action) { /* legacy — no-op */ }
-function toggleAllBreakWorkers() {}
-function updateBreakSelCount() {}
-async function confirmBreakAction() {}
 
 // Clean up camera on page unload
 window.addEventListener('pagehide', function() {
