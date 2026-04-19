@@ -81,6 +81,8 @@
 .att-opt.absent input:checked + label{background:#ef4444;border-color:#ef4444}
 .att-opt.leave input:checked + label{background:#f59e0b;border-color:#f59e0b}
 .att-opt.half input:checked + label{background:#3b82f6;border-color:#3b82f6}
+.att-leave-sub label{flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s}
+.att-leave-sub label.sel{background:#f59e0b;border-color:#f59e0b;color:#fff}
 
 /* Submit bar */
 .att-submit-bar{position:sticky;bottom:0;background:var(--bg);padding:.75rem 0 .35rem;z-index:5;display:flex;gap:.5rem;align-items:center}
@@ -445,6 +447,8 @@ async function loadShifts() {
   var res = await App.supFetch('/shift-config');
   if (!res || !res.ok) return;
   shiftConfigs = await res.json();
+  // Filter to only active shifts
+  shiftConfigs = shiftConfigs.filter(function(s) { return s.isActive !== false; });
   var sel = $('shiftSelect');
   sel.innerHTML = '';
   var now = new Date(), curMin = now.getHours()*60 + now.getMinutes(), detected = '';
@@ -694,13 +698,21 @@ function renderWorkers() {
     html += '<div class="att-worker-avatar"' + (isPresent ? ' style="background:rgba(16,185,129,.15);color:#10b981"' : '') + '>' + esc(getInitials(wk.name)) + '</div>';
     html += '<div class="att-worker-info">';
     html += '<div class="att-worker-name">' + esc(wk.name) + (isPresent ? ' <span class="att-active-badge">● Active</span>' : '') + (myWorker && wk.id === myWorker.id ? ' <span class="att-you-badge">👤 You</span>' : '') + '</div>';
-    html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
+    var wsLabel = w.workShift ? w.workShift.name : '';
+    html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + (wsLabel ? ' · <span style="color:var(--primary);font-size:.65rem" title="Work Shift">🕐 ' + esc(wsLabel) + '</span>' : '') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
     html += '</div></div>';
     html += '<div class="att-options">';
     html += radioOpt(wId, 'PRESENT', 'Present', 'present', w.status);
     html += radioOpt(wId, 'ABSENT', 'Absent', 'absent', w.status);
     html += radioOpt(wId, 'LEAVE', 'Leave', 'leave', w.status);
     html += radioOpt(wId, 'HALF_DAY', 'Half Day', 'half', w.status);
+    html += '</div>';
+    // Leave type sub-options (regular/paid) — show when LEAVE selected
+    var lvVisible = (curStatus === 'LEAVE') ? 'flex' : 'none';
+    var lvNote = w.note || '';
+    html += '<div class="att-leave-sub" id="leaveSub_' + wId + '" style="display:' + lvVisible + ';gap:.3rem;margin-top:.35rem">';
+    html += '<label class="' + (curStatus === 'LEAVE' && lvNote !== 'PAID_LEAVE' ? 'sel' : '') + '"><input type="radio" name="lv_' + wId + '" value="" style="display:none"' + (lvNote !== 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')">' + 'Regular Leave</label>';
+    html += '<label class="' + (lvNote === 'PAID_LEAVE' ? 'sel' : '') + '"><input type="radio" name="lv_' + wId + '" value="PAID_LEAVE" style="display:none"' + (lvNote === 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')">' + '💰 Paid Leave</label>';
     html += '</div>';
     // Half-day sub-options (first/second half)
     var hdVisible = w.status === 'HALF_DAY' ? 'flex' : 'none';
@@ -785,12 +797,21 @@ function onStatusChange(workerId, status) {
   // Show/hide half-day sub-options
   var halfSub = $('halfSub_' + workerId);
   if (halfSub) halfSub.style.display = status === 'HALF_DAY' ? 'flex' : 'none';
+  // Show/hide leave type sub-options
+  var leaveSub = $('leaveSub_' + workerId);
+  if (leaveSub) leaveSub.style.display = status === 'LEAVE' ? 'flex' : 'none';
   updateSubmitBar();
 }
 
 function onHalfChange(workerId) {
   // Ensure the worker is tracked as changed when half type is selected
   if (!changes[workerId]) changes[workerId] = 'HALF_DAY';
+  updateSubmitBar();
+}
+
+function onLeaveTypeChange(workerId) {
+  // Ensure the worker is tracked as changed when leave type is selected
+  if (!changes[workerId]) changes[workerId] = 'LEAVE';
   updateSubmitBar();
 }
 
@@ -904,6 +925,10 @@ async function submitAttendance() {
       if (r.value === 'HALF_DAY') {
         var hd = document.querySelector('input[name="hd_' + wId + '"]:checked');
         if (hd) rec.halfDayType = hd.value;
+      }
+      if (r.value === 'LEAVE') {
+        var lv = document.querySelector('input[name="lv_' + wId + '"]:checked');
+        if (lv && lv.value) rec.note = lv.value;
       }
       records.push(rec);
     }

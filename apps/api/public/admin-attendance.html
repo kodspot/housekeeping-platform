@@ -520,6 +520,9 @@ async function loadDaily() {
     if (r.status === 'HALF_DAY' && r.halfDayType) {
       statusTxt = r.halfDayType === 'FIRST_HALF' ? 'HALF DAY (1st)' : 'HALF DAY (2nd)';
     }
+    if (r.status === 'LEAVE' && r.note === 'PAID_LEAVE') {
+      statusTxt = '💰 PAID LEAVE';
+    }
     var markedBy = r.markedBy ? esc(r.markedBy.name) : '—';
     var time = r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -834,7 +837,7 @@ async function loadShiftSettings() {
   for (var s = 0; s < SHIFT_NAMES.length; s++) {
     var sh = SHIFT_NAMES[s];
     var c = map[sh] || null;
-    var active = c ? true : (sh === 'MORNING' || sh === 'AFTERNOON' || sh === 'EVENING' || sh === 'NIGHT');
+    var active = c ? (c.isActive !== false) : (sh === 'MORNING' || sh === 'AFTERNOON' || sh === 'EVENING' || sh === 'NIGHT');
     var startH = c ? c.startHour : (sh === 'MORNING' ? 6 : sh === 'AFTERNOON' ? 14 : sh === 'EVENING' ? 18 : sh === 'NIGHT' ? 22 : 9);
     var startM = c ? c.startMin : 0;
     var endH = c ? c.endHour : (sh === 'MORNING' ? 14 : sh === 'AFTERNOON' ? 18 : sh === 'EVENING' ? 22 : sh === 'NIGHT' ? 6 : 18);
@@ -871,13 +874,14 @@ async function saveShiftConfig() {
   var shifts = [];
   for (var s = 0; s < SHIFT_NAMES.length; s++) {
     var sh = SHIFT_NAMES[s];
-    if (!$('shiftActive_' + sh).checked) continue;
+    var isActive = $('shiftActive_' + sh).checked;
     var obj = {
       shift: sh,
       startHour: parseInt($('shiftStartH_' + sh).value, 10),
       startMin: parseInt($('shiftStartM_' + sh).value, 10),
       endHour: parseInt($('shiftEndH_' + sh).value, 10),
-      endMin: parseInt($('shiftEndM_' + sh).value, 10)
+      endMin: parseInt($('shiftEndM_' + sh).value, 10),
+      isActive: isActive
     };
     // Preserve existing lunch/breaks/graceMinutes/autoDeductBreaks from cached configs
     var cached = _shiftConfigMap[sh];
@@ -889,7 +893,7 @@ async function saveShiftConfig() {
     }
     shifts.push(obj);
   }
-  if (!shifts.length) { App.toast('At least one round must be active', 'error'); return; }
+  if (!shifts.filter(function(s) { return s.isActive; }).length) { App.toast('At least one round must be active', 'error'); return; }
 
   var btn = $('saveShiftsBtn');
   btn.disabled = true; btn.textContent = 'Saving…';

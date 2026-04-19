@@ -449,6 +449,8 @@ async function cleaningRoutes(fastify, opts) {
     const orgId = request.user.orgId;
     const rows = await prisma.shiftConfig.findMany({ where: { orgId } });
     const savedShifts = new Set(rows.map(r => r.shift));
+    const savedMap = {};
+    for (const r of rows) savedMap[r.shift] = r;
     const configs = { ...DEFAULT_SHIFTS };
     for (const r of rows) {
       configs[r.shift] = {
@@ -467,7 +469,8 @@ async function cleaningRoutes(fastify, opts) {
       lunchStartHour: configs[shift].lunchStartHour ?? null,
       lunchStartMin: configs[shift].lunchStartMin ?? null,
       lunchDurationMins: configs[shift].lunchDurationMins ?? null,
-      isDefault: !savedShifts.has(shift)
+      isDefault: !savedShifts.has(shift),
+      isActive: savedMap[shift] ? savedMap[shift].isActive : true
     }));
   });
 
