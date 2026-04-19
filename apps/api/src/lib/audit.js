@@ -36,7 +36,7 @@ function audit(opts) {
       deviceType: opts.deviceType || null,
       sessionId: opts.sessionId || null
     }
-  }).catch(() => {});
+  }).catch(err => { console.error('[audit] write failed:', err.message); });
 }
 
 /**

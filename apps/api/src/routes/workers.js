@@ -344,12 +344,12 @@ async function workerRoutes(fastify, opts) {
       return reply.code(400).send({ error: 'Worker must be deactivated before permanent deletion' });
     }
 
-    // Disconnect many-to-many relations and delete dependent records, then delete worker
+    // Disconnect many-to-many relations and delete dependent records, then delete worker — all in one transaction
     await prisma.$transaction([
       prisma.dutyRosterWorker.deleteMany({ where: { workerId: id } }),
       prisma.worker.update({ where: { id }, data: { cleaningRecords: { set: [] }, ticketsResolved: { set: [] } } }),
+      prisma.worker.delete({ where: { id } }),
     ]);
-    await prisma.worker.delete({ where: { id } });
 
     await prisma.auditLog.create({
       data: {

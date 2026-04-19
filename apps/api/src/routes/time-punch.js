@@ -124,8 +124,12 @@ async function timePunchRoutes(fastify, opts) {
     const recalcResults = [];
     if (data.punchType === 'OUT') {
       for (const workerId of data.workerIds) {
-        const result = await recalculateAndPersist(orgId, workerId, data.date, data.shift, request.user.id, workerShiftMap[workerId] || null);
-        if (result) recalcResults.push(result.attendance);
+        try {
+          const result = await recalculateAndPersist(orgId, workerId, data.date, data.shift, request.user.id, workerShiftMap[workerId] || null);
+          if (result) recalcResults.push(result.attendance);
+        } catch (recalcErr) {
+          fastify.log.error({ err: recalcErr, workerId, date: data.date, shift: data.shift }, 'recalculateAndPersist failed');
+        }
       }
     }
 
@@ -209,6 +213,19 @@ async function timePunchRoutes(fastify, opts) {
 
     const punchTime = data.punchTime ? new Date(data.punchTime) : new Date();
 
+    // Guard against duplicate consecutive punches (e.g. from network retry)
+    const lastPunch = await prisma.timePunch.findFirst({
+      where: { orgId, workerId: data.workerId, date: dateObj, shift, isAutoBreak: false },
+      orderBy: { punchTime: 'desc' },
+      select: { punchType: true, punchTime: true }
+    });
+    if (lastPunch && lastPunch.punchType === data.punchType) {
+      const secsSinceLast = (punchTime.getTime() - new Date(lastPunch.punchTime).getTime()) / 1000;
+      if (secsSinceLast < 30) {
+        return reply.code(409).send({ error: 'Duplicate ' + data.punchType + ' punch (already recorded ' + Math.round(secsSinceLast) + 's ago)' });
+      }
+    }
+
     const punchData = {
         orgId,
         workerId: data.workerId,
@@ -227,7 +244,11 @@ async function timePunchRoutes(fastify, opts) {
     // Recalculate on OUT punch
     let recalcResult = null;
     if (data.punchType === 'OUT') {
-      recalcResult = await recalculateAndPersist(orgId, data.workerId, dateStr, shift, request.user.id, workerShiftId);
+      try {
+        recalcResult = await recalculateAndPersist(orgId, data.workerId, dateStr, shift, request.user.id, workerShiftId);
+      } catch (recalcErr) {
+        fastify.log.error({ err: recalcErr, workerId: data.workerId, date: dateStr, shift }, 'recalculateAndPersist failed (single punch)');
+      }
     }
 
     // Audit log
@@ -384,7 +405,12 @@ async function timePunchRoutes(fastify, opts) {
 
     // Recalculate daily summary after correction
     const dateStr = punch.date.toISOString().split('T')[0];
-    const recalcResult = await recalculateAndPersist(orgId, punch.workerId, dateStr, punch.shift, request.user.id, punch.workShiftId || null);
+    let recalcResult = null;
+    try {
+      recalcResult = await recalculateAndPersist(orgId, punch.workerId, dateStr, punch.shift, request.user.id, punch.workShiftId || null);
+    } catch (recalcErr) {
+      fastify.log.error({ err: recalcErr, workerId: punch.workerId, date: dateStr, shift: punch.shift }, 'recalculateAndPersist failed (punch correction)');
+    }
 
     // Audit
     prisma.auditLog.create({
@@ -437,7 +463,12 @@ async function timePunchRoutes(fastify, opts) {
     await prisma.timePunch.delete({ where: { id } });
 
     // Recalculate
-    const recalcResult = await recalculateAndPersist(orgId, punch.workerId, dateStr, punch.shift, request.user.id, punch.workShiftId || null);
+    let recalcResult = null;
+    try {
+      recalcResult = await recalculateAndPersist(orgId, punch.workerId, dateStr, punch.shift, request.user.id, punch.workShiftId || null);
+    } catch (recalcErr) {
+      fastify.log.error({ err: recalcErr, workerId: punch.workerId, date: dateStr, shift: punch.shift }, 'recalculateAndPersist failed (punch delete)');
+    }
 
     // Audit
     prisma.auditLog.create({
@@ -746,7 +777,8 @@ async function timePunchRoutes(fastify, opts) {
           punchTime: now,
           note: data.breakName,
           markedById: request.user.id,
-          isAutoBreak: false
+          isAutoBreak: false,
+          source: request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin'
         };
         // Add workShiftId if available
         try { if (worker?.workShiftId) punchData.workShiftId = worker.workShiftId; } catch {}
@@ -758,7 +790,11 @@ async function timePunchRoutes(fastify, opts) {
     if (data.action === 'end') {
       for (const wId of finalWorkerIds) {
         const worker = workers.find(w => w.id === wId);
-        recalculateAndPersist(orgId, wId, data.date, data.shift, request.user.id, worker?.workShiftId || null).catch(() => {});
+        try {
+          await recalculateAndPersist(orgId, wId, data.date, data.shift, request.user.id, worker?.workShiftId || null);
+        } catch (recalcErr) {
+          fastify.log.error({ err: recalcErr, workerId: wId, date: data.date, shift: data.shift }, 'recalculateAndPersist failed (break end)');
+        }
       }
     }
 

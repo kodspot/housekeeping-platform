@@ -199,7 +199,7 @@ async function dutyRosterRoutes(fastify) {
     }
 
     const schema = z.object({
-      workerIds: z.array(z.string().uuid()).max(200)
+      workerIds: z.array(z.string().uuid()).max(200).transform(ids => [...new Set(ids)])
     });
     const data = schema.parse(request.body);
 

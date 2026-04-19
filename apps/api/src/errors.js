@@ -244,11 +244,11 @@ function registerErrorHandlers(fastify) {
     });
   });
 
-  const fs = require('fs');
+  const fsp = require('fs').promises;
   const path = require('path');
   const publicDir = path.join(__dirname, '..', 'public');
 
-  fastify.setNotFoundHandler((request, reply) => {
+  fastify.setNotFoundHandler(async (request, reply) => {
     // Clean URL support: /admin-login → /admin-login.html
     if (request.method === 'GET') {
       const cleanPath = request.url.split('?')[0].replace(/^\//, '');
@@ -258,9 +258,12 @@ function registerErrorHandlers(fastify) {
         return reply.sendFile('scan.html');
       }
 
-      if (cleanPath && !cleanPath.includes('.') && fs.existsSync(path.join(publicDir, cleanPath + '.html'))) {
-        return reply.sendFile(cleanPath + '.html');
-      }
+      try {
+        if (cleanPath && !cleanPath.includes('.')) {
+          await fsp.access(path.join(publicDir, cleanPath + '.html'));
+          return reply.sendFile(cleanPath + '.html');
+        }
+      } catch (_) { /* file doesn't exist, fall through to 404 */ }
     }
     reply.status(404).send({ error: 'Not found', message: `Route ${request.method} ${request.url} not found` });
   });

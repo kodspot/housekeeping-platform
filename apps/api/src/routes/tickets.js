@@ -500,13 +500,17 @@ async function ticketRoutes(fastify, opts) {
     }
 
     const updated = await prisma.ticket.update({
-      where: { id },
+      where: { id, status: { not: 'CLOSED' } },
       data: updateData,
       include: {
         ...TICKET_INCLUDE,
         resolvedWorkers: { select: { id: true, name: true } }
       }
+    }).catch(err => {
+      if (err.code === 'P2025') return null; // Record not found (status changed)
+      throw err;
     });
+    if (!updated) return reply.code(409).send({ error: 'Ticket status has changed. Please refresh and try again.' });
 
     await prisma.auditLog.create({
       data: {

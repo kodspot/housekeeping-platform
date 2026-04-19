@@ -225,28 +225,56 @@ async function cleaningRoutes(fastify, opts) {
       });
     }
 
-    const record = await prisma.cleaningRecord.create({
-      data: {
-        orgId,
-        locationId,
-        supervisorId: request.user.id,
-        shift,
-        expectedShift: isLate ? expectedShift : null,
-        isLate,
-        lateReason: isLate ? (lateReason || '').trim() : null,
-        notes: notes || null,
-        workers: { connect: workerIdList.map(id => ({ id })) },
-        images: {
-          create: uploadedUrls.map(url => ({ imageUrl: url }))
+    const record = await prisma.$transaction(async (tx) => {
+      // Re-check duplicate inside transaction for atomicity (prevents race between two concurrent submissions)
+      if (!org?.allowDuplicateCleaning) {
+        const nowMs = Date.now();
+        const istDateStr = new Date(nowMs + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
+        const txTodayStart = new Date(istDateStr + 'T00:00:00+05:30');
+        const txTodayEnd = new Date(istDateStr + 'T23:59:59.999+05:30');
+        const dup = await tx.cleaningRecord.findFirst({
+          where: { orgId, locationId, shift, cleanedAt: { gte: txTodayStart, lte: txTodayEnd } },
+          select: { id: true, cleanedAt: true, supervisor: { select: { name: true } } }
+        });
+        if (dup) {
+          const time = dup.cleanedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+          const err = new Error(`This location was already cleaned for ${shift} shift today at ${time} by ${dup.supervisor?.name || 'a supervisor'}.`);
+          err.statusCode = 409;
+          err.code = 'DUPLICATE_CLEANING';
+          err.existingRecordId = dup.id;
+          throw err;
         }
-      },
-      include: {
-        location: { select: { id: true, name: true, type: true } },
-        supervisor: { select: { id: true, name: true } },
-        workers: { select: { id: true, name: true } },
-        images: { select: { id: true, imageUrl: true, createdAt: true } }
       }
+      return tx.cleaningRecord.create({
+        data: {
+          orgId,
+          locationId,
+          supervisorId: request.user.id,
+          shift,
+          expectedShift: isLate ? expectedShift : null,
+          isLate,
+          lateReason: isLate ? (lateReason || '').trim() : null,
+          notes: notes || null,
+          workers: { connect: workerIdList.map(id => ({ id })) },
+          images: {
+            create: uploadedUrls.map(url => ({ imageUrl: url }))
+          }
+        },
+        include: {
+          location: { select: { id: true, name: true, type: true } },
+          supervisor: { select: { id: true, name: true } },
+          workers: { select: { id: true, name: true } },
+          images: { select: { id: true, imageUrl: true, createdAt: true } }
+        }
+      });
+    }).catch(err => {
+      if (err.statusCode === 409) {
+        reply.code(409).send({ error: err.message, code: err.code, existingRecordId: err.existingRecordId });
+        return null;
+      }
+      throw err;
     });
+    if (!record) return;
 
     // If some images failed upload, include a warning (record still saved)
     if (uploadFailures > 0) {

@@ -231,12 +231,16 @@ var activeTab = 'UNASSIGNED';
 
 async function loadTickets() {
   App.showSkeletonCards('ticketList', 3);
-  var res = await App.supFetch('/tickets?limit=100');
-  if (!res || !res.ok) { App.toast('Failed to load tickets', 'error'); return; }
-  var data = await res.json();
-  allTickets = data.tickets || [];
-  updateCounts(data.unassignedCount || 0);
-  renderList();
+  try {
+    var res = await App.supFetch('/tickets?limit=100');
+    if (!res || !res.ok) { App.toast('Failed to load tickets', 'error'); $('ticketList').innerHTML = ''; return; }
+    var data = await res.json();
+    allTickets = data.tickets || [];
+    updateCounts(data.unassignedCount || 0);
+    renderList();
+  } catch(e) {
+    $('ticketList').innerHTML = '<div style="text-align:center;padding:2rem;color:var(--text-muted)">Failed to load tickets. Pull down to refresh.</div>';
+  }
 }
 
 function updateCounts(serverUnassignedCount) {
@@ -350,9 +354,10 @@ async function showDetail(id) {
   $('detailView').classList.add('show');
   $('detailCard').innerHTML = '<div style="padding:2rem;text-align:center;color:var(--text-muted)">Loading…</div>';
 
-  var res = await App.supFetch('/tickets/' + id);
-  if (!res || !res.ok) { showList(); App.toast('Ticket not found', 'error'); return; }
-  var t = await res.json();
+  try {
+    var res = await App.supFetch('/tickets/' + id);
+    if (!res || !res.ok) { showList(); App.toast('Ticket not found', 'error'); return; }
+    var t = await res.json();
 
   var priCls = t.priority.toLowerCase();
   var statCls = t.status === 'OPEN' ? 'badge-danger' : t.status === 'IN_PROGRESS' ? 'badge-warning' : t.status === 'RESOLVED' ? 'badge-success' : 'badge-muted';
@@ -465,6 +470,9 @@ async function showDetail(id) {
 
   // Load workers for resolve form
   if (t.status === 'IN_PROGRESS') loadResolveWorkers();
+  } catch(e) {
+    showList();
+  }
 }
 
 function showList() {
@@ -497,48 +505,60 @@ function previewResolvePhoto() {
 }
 
 async function acceptTicket(id) {
-  if (!confirm('Accept this ticket and start working on it?')) return;
+  if (!(await App.confirmDialog('Accept this ticket and start working on it?'))) return;
   var btns = $('ticketActions').querySelectorAll('button');
   btns.forEach(function(b) { b.disabled = true; });
-  var res = await App.supFetch('/tickets/' + id + '/accept', { method: 'POST' });
-  if (!res) { btns.forEach(function(b) { b.disabled = false; }); return; }
-  if (!res.ok) {
-    var d = await res.json();
-    App.toast(d.error || 'Failed to accept', 'error');
+  try {
+    var res = await App.supFetch('/tickets/' + id + '/accept', { method: 'POST' });
+    if (!res) { btns.forEach(function(b) { b.disabled = false; }); return; }
+    if (!res.ok) {
+      var d = await res.json();
+      App.toast(d.error || 'Failed to accept', 'error');
+      btns.forEach(function(b) { b.disabled = false; });
+      return;
+    }
+    App.toast('Ticket accepted — get to work!', 'success');
+    showDetail(id);
+  } catch(e) {
     btns.forEach(function(b) { b.disabled = false; });
-    return;
   }
-  App.toast('Ticket accepted — get to work!', 'success');
-  showDetail(id);
 }
 
 async function pickupTicket(id) {
-  if (!confirm('Pick up this ticket from the pool? It will be assigned to you.')) return;
+  if (!(await App.confirmDialog('Pick up this ticket from the pool? It will be assigned to you.'))) return;
   var btns = $('ticketActions').querySelectorAll('button');
   btns.forEach(function(b) { b.disabled = true; });
-  var res = await App.supFetch('/tickets/' + id + '/pickup', { method: 'POST' });
-  if (!res) { btns.forEach(function(b) { b.disabled = false; }); return; }
-  if (!res.ok) {
-    var d = await res.json();
-    App.toast(d.error || 'Failed to pick up', 'error');
+  try {
+    var res = await App.supFetch('/tickets/' + id + '/pickup', { method: 'POST' });
+    if (!res) { btns.forEach(function(b) { b.disabled = false; }); return; }
+    if (!res.ok) {
+      var d = await res.json();
+      App.toast(d.error || 'Failed to pick up', 'error');
+      btns.forEach(function(b) { b.disabled = false; });
+      return;
+    }
+    App.toast('Ticket picked up — assigned to you!', 'success');
+    showDetail(id);
+  } catch(e) {
     btns.forEach(function(b) { b.disabled = false; });
-    return;
   }
-  App.toast('Ticket picked up — assigned to you!', 'success');
-  showDetail(id);
 }
 
 async function loadResolveWorkers() {
   var el = $('resolveWorkerList');
   if (!el) return;
-  var res = await App.supFetch('/workers?limit=100&active=true');
-  if (!res) { el.innerHTML = '<span style="font-size:.78rem;color:var(--text-muted)">Failed to load</span>'; return; }
-  var data = await res.json();
+  try {
+    var res = await App.supFetch('/workers?limit=100&active=true');
+    if (!res) { el.innerHTML = '<span style="font-size:.78rem;color:var(--text-muted)">Failed to load</span>'; return; }
+    var data = await res.json();
   var workers = (data.workers || []).filter(function(w) { return w.isActive !== false; });
   if (!workers.length) { el.innerHTML = '<span style="font-size:.78rem;color:var(--text-muted)">No workers</span>'; return; }
   el.innerHTML = workers.map(function(w) {
     return '<label style="display:flex;align-items:center;gap:.4rem;padding:.2rem 0;font-size:.8rem;cursor:pointer"><input type="checkbox" name="resolveWorkers" value="' + w.id + '"><span>' + esc(w.name) + '</span>' + (w.employeeId ? '<span style="font-size:.65rem;color:var(--text-muted)">' + esc(w.employeeId) + '</span>' : '') + '</label>';
   }).join('');
+  } catch(e) {
+    el.innerHTML = '<span style="font-size:.78rem;color:var(--text-muted)">Failed to load</span>';
+  }
 }
 
 async function resolveTicket(id) {
@@ -547,7 +567,7 @@ async function resolveTicket(id) {
     App.toast('Please take a proof photo first', 'error');
     return;
   }
-  if (!confirm('Mark this ticket as resolved?')) return;
+  if (!(await App.confirmDialog('Mark this ticket as resolved?'))) return;
   var btn = $('resolveBtn');
   btn.disabled = true;
   btn.textContent = 'Resolving…';
@@ -563,25 +583,30 @@ async function resolveTicket(id) {
   for (var i = 0; i < checks.length; i++) workerIds.push(checks[i].value);
   if (workerIds.length > 0) fd.append('workerIds', JSON.stringify(workerIds));
 
-  var res = await App.supFetch('/tickets/' + id + '/resolve', { method: 'POST', body: fd });
-  if (!res) { btn.disabled = false; btn.innerHTML = _resolveLabel; return; }
-  if (!res.ok) {
-    var d = await res.json();
-    App.toast(d.error || 'Failed to resolve', 'error');
+  try {
+    var res = await App.supFetch('/tickets/' + id + '/resolve', { method: 'POST', body: fd });
+    if (!res) { btn.disabled = false; btn.innerHTML = _resolveLabel; return; }
+    if (!res.ok) {
+      var d = await res.json();
+      App.toast(d.error || 'Failed to resolve', 'error');
+      btn.disabled = false;
+      btn.innerHTML = _resolveLabel;
+      return;
+    }
+    var result = await res.json();
+    App.toast('Ticket resolved!', 'success');
+
+    // If PUBLIC ticket, copy review link and show toast (no disruptive alert())
+    if (result.reviewUrl) {
+      var reviewLink = window.location.origin + result.reviewUrl;
+      try { await navigator.clipboard.writeText(reviewLink); App.toast('Review link copied to clipboard', 'info'); } catch(e) {}
+    }
+
+    showDetail(id);
+  } catch(e) {
     btn.disabled = false;
     btn.innerHTML = _resolveLabel;
-    return;
   }
-  var result = await res.json();
-  App.toast('Ticket resolved!', 'success');
-
-  // If PUBLIC ticket, copy review link and show toast (no disruptive alert())
-  if (result.reviewUrl) {
-    var reviewLink = window.location.origin + result.reviewUrl;
-    try { await navigator.clipboard.writeText(reviewLink); App.toast('Review link copied to clipboard', 'info'); } catch(e) {}
-  }
-
-  showDetail(id);
 }
 
 function openLightbox(src, e) {

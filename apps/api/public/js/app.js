@@ -104,11 +104,13 @@ window.App = (function () {
   }
 
   async function apiFetch(path, opts) {
-    opts = opts || {};
-    const headers = { ...adminHeaders(!(opts.body instanceof FormData)), ...(opts.headers || {}) };
-    if (opts.body instanceof FormData) delete headers['Content-Type'];
-    const fetchOpts = { ...opts, headers };
-    return _doFetch(path, fetchOpts, _adminLoginRedirect());
+    try {
+      opts = opts || {};
+      const headers = { ...adminHeaders(!(opts.body instanceof FormData)), ...(opts.headers || {}) };
+      if (opts.body instanceof FormData) delete headers['Content-Type'];
+      const fetchOpts = { ...opts, headers };
+      return await _doFetch(path, fetchOpts, _adminLoginRedirect());
+    } catch(e) { return null; }
   }
 
   async function supFetch(path, opts) {
@@ -122,7 +124,11 @@ window.App = (function () {
 
   async function _doFetch(path, fetchOpts, loginRedirect) {
     var lastErr;
-    for (var i = 0; i < 3; i++) {
+    var method = (fetchOpts.method || 'GET').toUpperCase();
+    var isSafeMethod = method === 'GET' || method === 'HEAD';
+    var maxAttempts = isSafeMethod ? 3 : 1;
+    var rateLimitRetried = false;
+    for (var i = 0; i < maxAttempts; i++) {
       try {
         var res = await fetch(API + path, fetchOpts);
         if (res.status === 401) {
@@ -132,20 +138,22 @@ window.App = (function () {
           location.href = loginRedirect;
           return null;
         }
-        // Rate limited — wait and retry once
-        if (res.status === 429 && i < 2) {
+        // Rate limited — wait and retry once (safe for all methods since server rejected)
+        if (res.status === 429 && !rateLimitRetried) {
+          rateLimitRetried = true;
           var retryData = null;
           try { retryData = await res.clone().json(); } catch(e) {}
           var retrySec = (retryData && retryData.retryAfter) ? parseInt(retryData.retryAfter) : 5;
           if (retrySec > 30) retrySec = 30; // cap wait at 30s
           toast('Rate limit hit. Retrying in ' + retrySec + 's…', 'warning', retrySec * 1000);
           await _wait(retrySec * 1000);
+          maxAttempts = Math.max(maxAttempts, i + 2);
           continue;
         }
         return res;
       } catch (err) {
         lastErr = err;
-        if (i < 2) await _wait(1000 * (i + 1));
+        if (i < maxAttempts - 1) await _wait(1000 * (i + 1));
       }
     }
     toast('Network error. Please check your connection.', 'error');
@@ -155,19 +163,25 @@ window.App = (function () {
   function _wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   // JSON convenience — checks Content-Type before parsing
+  // Returns null on any failure (network, auth redirect, bad JSON) so callers
+  // can rely on a simple `if (!data)` guard without individual try/catch.
   async function apiFetchJson(path, opts) {
-    var res = await apiFetch(path, opts);
-    if (!res) return null;
-    var ct = (res.headers.get('content-type') || '');
-    if (!ct.includes('application/json')) return null;
-    return res.json();
+    try {
+      var res = await apiFetch(path, opts);
+      if (!res) return null;
+      var ct = (res.headers.get('content-type') || '');
+      if (!ct.includes('application/json')) return null;
+      return await res.json();
+    } catch(e) { return null; }
   }
   async function supFetchJson(path, opts) {
-    var res = await supFetch(path, opts);
-    if (!res) return null;
-    var ct = (res.headers.get('content-type') || '');
-    if (!ct.includes('application/json')) return null;
-    return res.json();
+    try {
+      var res = await supFetch(path, opts);
+      if (!res) return null;
+      var ct = (res.headers.get('content-type') || '');
+      if (!ct.includes('application/json')) return null;
+      return await res.json();
+    } catch(e) { return null; }
   }
 
   // ─── Logout ───
@@ -234,7 +248,7 @@ window.App = (function () {
       overlay.innerHTML =
         '<div class="modal" style="max-width:380px;text-align:center;animation:modalSlideIn .25s ease">' +
         '<div style="font-size:2rem;margin-bottom:.75rem">⚠️</div>' +
-        '<p style="margin-bottom:1.25rem;font-size:.95rem;line-height:1.5;color:var(--text)">' + esc(msg) + '</p>' +
+        '<p style="margin-bottom:1.25rem;font-size:.95rem;line-height:1.5;color:var(--text);white-space:pre-line">' + esc(msg) + '</p>' +
         '<div class="modal-actions" style="justify-content:center;border-top:none;padding-top:0">' +
         '<button class="btn btn-outline" id="_cfmNo">Cancel</button>' +
         '<button class="btn btn-danger" id="_cfmYes">Confirm</button>' +
@@ -243,6 +257,29 @@ window.App = (function () {
       overlay.querySelector('#_cfmYes').onclick = function () { overlay.remove(); resolve(true); };
       overlay.querySelector('#_cfmNo').onclick = function () { overlay.remove(); resolve(false); };
       overlay.addEventListener('click', function (e) { if (e.target === overlay) { overlay.remove(); resolve(false); } });
+    });
+  }
+
+  function promptDialog(msg, placeholder) {
+    return new Promise(function (resolve) {
+      var overlay = document.createElement('div');
+      overlay.className = 'modal-overlay show';
+      overlay.style.zIndex = '150';
+      overlay.innerHTML =
+        '<div class="modal" style="max-width:380px;animation:modalSlideIn .25s ease">' +
+        '<p style="margin-bottom:1rem;font-size:.95rem;line-height:1.5;color:var(--text);white-space:pre-line">' + esc(msg) + '</p>' +
+        '<input type="text" id="_prmInput" class="form-control" placeholder="' + esc(placeholder || '') + '" style="margin-bottom:1rem;width:100%">' +
+        '<div class="modal-actions" style="justify-content:center;border-top:none;padding-top:0">' +
+        '<button class="btn btn-outline" id="_prmNo">Cancel</button>' +
+        '<button class="btn btn-primary" id="_prmYes">OK</button>' +
+        '</div></div>';
+      document.body.appendChild(overlay);
+      var inp = overlay.querySelector('#_prmInput');
+      setTimeout(function () { inp.focus(); }, 100);
+      overlay.querySelector('#_prmYes').onclick = function () { overlay.remove(); resolve(inp.value); };
+      overlay.querySelector('#_prmNo').onclick = function () { overlay.remove(); resolve(null); };
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { overlay.remove(); resolve(inp.value); } });
+      overlay.addEventListener('click', function (e) { if (e.target === overlay) { overlay.remove(); resolve(null); } });
     });
   }
 
@@ -1213,7 +1250,7 @@ window.App = (function () {
     apiFetch: apiFetch, apiFetchJson: apiFetchJson,
     supFetch: supFetch, supFetchJson: supFetchJson,
     logout: logout, logoutSA: logoutSA, logoutSup: logoutSup,
-    toast: toast, confirmDialog: confirmDialog,
+    toast: toast, confirmDialog: confirmDialog, promptDialog: promptDialog,
     initAdmin: initAdmin, initSupervisor: initSupervisor,
     initModulePWA: initModulePWA,
     buildUserMenu: _buildUserMenu,

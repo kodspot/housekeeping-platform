@@ -290,6 +290,9 @@ async function attendanceRoutes(fastify, opts) {
       if (dateObj < yesterday) {
         return reply.code(400).send({ error: 'Supervisors can only mark attendance for today or yesterday' });
       }
+      if (dateObj > today) {
+        return reply.code(400).send({ error: 'Cannot mark attendance for future dates' });
+      }
     }
 
     // Validate all workers belong to org and are active
@@ -334,7 +337,7 @@ async function attendanceRoutes(fastify, opts) {
       }))
     );
 
-    await prisma.auditLog.create({
+    prisma.auditLog.create({
       data: {
         orgId,
         actorType: request.user.role === 'ADMIN' ? 'admin' : 'supervisor',
@@ -347,10 +350,10 @@ async function attendanceRoutes(fastify, opts) {
           date: data.date,
           shift: data.shift,
           count: data.records.length,
-          records: data.records.map(r => ({ workerId: r.workerId, status: r.status, halfDayType: r.halfDayType || null }))
+          records: data.records.map(r => ({ workerId: r.workerId, status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
         }
       }
-    });
+    }).catch(() => {});
 
     return { success: true, count: results.length };
   });

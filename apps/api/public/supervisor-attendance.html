@@ -544,20 +544,24 @@ async function checkRoster() {
   if (!date || !shift) return;
   showView('none');
 
-  var res = await App.supFetch('/duty-roster/mine?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
-  if (!res || !res.ok) { showSetup(); return; }
+  try {
+    var res = await App.supFetch('/duty-roster/mine?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+    if (!res || !res.ok) { showSetup(); return; }
 
-  var data = await res.json();
-  if (data && data.id) {
-    currentRoster = data;
-    if (!data.workers || !data.workers.length) {
-      showAttendView();
-      openWorkerModal();
+    var data = await res.json();
+    if (data && data.id) {
+      currentRoster = data;
+      if (!data.workers || !data.workers.length) {
+        showAttendView();
+        openWorkerModal();
+      } else {
+        await loadAttendance();
+      }
     } else {
-      await loadAttendance();
+      currentRoster = null;
+      showSetup();
     }
-  } else {
-    currentRoster = null;
+  } catch(e) {
     showSetup();
   }
 }
@@ -569,10 +573,14 @@ async function showSetup() {
   $('startRosterBtn').disabled = true;
   $('locationList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Loading…</div>';
 
-  var res = await App.supFetch('/locations?tree=true');
-  if (!res) return;
-  var tree = await res.json();
-  renderLocationTree(tree);
+  try {
+    var res = await App.supFetch('/locations?tree=true');
+    if (!res) return;
+    var tree = await res.json();
+    renderLocationTree(tree);
+  } catch(e) {
+    $('locationList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Failed to load locations. Please refresh.</div>';
+  }
 }
 
 function renderLocationTree(tree) {
@@ -620,28 +628,33 @@ async function createRoster() {
   var btn = $('startRosterBtn');
   btn.disabled = true; btn.textContent = 'Creating…';
 
-  var res;
-  if (currentRoster) {
-    res = await App.supFetch('/duty-roster/' + encodeURIComponent(currentRoster.id), {
-      method: 'PATCH', body: JSON.stringify({ locationId: selectedLocId })
-    });
-  } else {
-    res = await App.supFetch('/duty-roster', {
-      method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: selectedLocId })
-    });
-  }
+  try {
+    var res;
+    if (currentRoster) {
+      res = await App.supFetch('/duty-roster/' + encodeURIComponent(currentRoster.id), {
+        method: 'PATCH', body: JSON.stringify({ locationId: selectedLocId })
+      });
+    } else {
+      res = await App.supFetch('/duty-roster', {
+        method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: selectedLocId })
+      });
+    }
 
-  btn.disabled = false; btn.textContent = 'Start Roster';
-  if (!res) return;
-  var data = await res.json();
-  if (data.error) { App.toast(data.error, 'error'); return; }
+    btn.disabled = false; btn.textContent = 'Start Roster';
+    if (!res) return;
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); return; }
 
-  currentRoster = data;
-  if (!data.workers || !data.workers.length) {
-    showAttendView();
-    openWorkerModal();
-  } else {
-    await loadAttendance();
+    currentRoster = data;
+    if (!data.workers || !data.workers.length) {
+      showAttendView();
+      openWorkerModal();
+    } else {
+      await loadAttendance();
+    }
+  } catch(e) {
+    btn.disabled = false; btn.textContent = 'Start Roster';
+    App.toast('Failed to create roster', 'error');
   }
 }
 
@@ -664,12 +677,18 @@ async function loadAttendance() {
   changes = {};
   punchStatus = {};
 
-  var url = '/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id);
-  var res = await App.supFetch(url);
-  if (!res) return;
-  var data = await res.json();
-  workers = data.records || [];
-  updateStats(data.summary || {});
+  try {
+    var url = '/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id);
+    var res = await App.supFetch(url);
+    if (!res) { renderWorkers(); return; }
+    var data = await res.json();
+    workers = data.records || [];
+    updateStats(data.summary || {});
+  } catch(e) {
+    workers = [];
+    $('workerList').innerHTML = '<div style="text-align:center;padding:2rem;color:var(--text-muted)">Failed to load attendance. Pull down to refresh.</div>';
+    return;
+  }
 
   // Load time-punch status for semi/advanced mode
   if (advancedMode) {
@@ -853,8 +872,9 @@ function getInitials(name) {
 
 function onStatusChange(workerId, status) {
   var orig = null;
+  var origHalf = null;
   for (var i = 0; i < workers.length; i++) {
-    if (workers[i].worker.id === workerId) { orig = workers[i].status; break; }
+    if (workers[i].worker.id === workerId) { orig = workers[i].status; origHalf = workers[i].halfDayType; break; }
   }
   if (status === orig) delete changes[workerId]; else changes[workerId] = status;
   // Show/hide half-day sub-options
@@ -867,14 +887,34 @@ function onStatusChange(workerId, status) {
 }
 
 function onHalfChange(workerId) {
-  // Ensure the worker is tracked as changed when half type is selected
-  if (!changes[workerId]) changes[workerId] = 'HALF_DAY';
+  // Check if the selected half-day type differs from DB
+  var origHalf = null, origStatus = null;
+  for (var i = 0; i < workers.length; i++) {
+    if (workers[i].worker.id === workerId) { origStatus = workers[i].status; origHalf = workers[i].halfDayType; break; }
+  }
+  var hd = document.querySelector('input[name="hd_' + workerId + '"]:checked');
+  var curHalf = hd ? hd.value : null;
+  if (origStatus === 'HALF_DAY' && curHalf === origHalf) {
+    delete changes[workerId];
+  } else {
+    changes[workerId] = 'HALF_DAY';
+  }
   updateSubmitBar();
 }
 
 function onLeaveTypeChange(workerId) {
-  // Ensure the worker is tracked as changed when leave type is selected
-  if (!changes[workerId]) changes[workerId] = 'LEAVE';
+  // Check if the selected leave type differs from DB
+  var origNote = null, origStatus = null;
+  for (var i = 0; i < workers.length; i++) {
+    if (workers[i].worker.id === workerId) { origStatus = workers[i].status; origNote = workers[i].note; break; }
+  }
+  var lv = document.querySelector('input[name="lv_' + workerId + '"]:checked');
+  var curNote = lv && lv.value ? lv.value : null;
+  if (origStatus === 'LEAVE' && curNote === origNote) {
+    delete changes[workerId];
+  } else {
+    changes[workerId] = 'LEAVE';
+  }
   updateSubmitBar();
 }
 
@@ -916,7 +956,7 @@ async function punchWorker(workerId, punchType) {
       }
     }
     if (isEarly) {
-      var reason = prompt('This is an early Punch ' + punchType + ' for ' + (workerName || 'worker') + ' (shift ' + (punchType === 'IN' ? 'starts' : 'ends') + ' later).\n\nPlease enter a reason:');
+      var reason = await App.promptDialog('This is an early Punch ' + punchType + ' for ' + (workerName || 'worker') + ' (shift ' + (punchType === 'IN' ? 'starts' : 'ends') + ' later).\n\nPlease enter a reason:', 'Reason for early punch');
       if (!reason || !reason.trim()) {
         App.toast('Reason is required for early punch', 'error');
         return;
@@ -929,7 +969,7 @@ async function punchWorker(workerId, punchType) {
   var confirmMsg = punchType === 'OUT'
     ? 'Punch OUT ' + (workerName || 'this worker') + '?\n\nThis will clock them out for the day.'
     : 'Punch IN ' + (workerName || 'this worker') + '?';
-  if (!confirm(confirmMsg)) return;
+  if (!(await App.confirmDialog(confirmMsg))) return;
 
   _actionLock[lockKey] = true;
   try {
@@ -956,9 +996,9 @@ async function punchWorker(workerId, punchType) {
   }
 }
 
-function markAll(status) {
+async function markAll(status) {
   var label = status === 'PRESENT' ? 'PRESENT' : status === 'ABSENT' ? 'ABSENT' : status;
-  if (!confirm('Mark ALL ' + workers.length + ' workers as ' + label + '?')) return;
+  if (!(await App.confirmDialog('Mark ALL ' + workers.length + ' workers as ' + label + '?'))) return;
   for (var i = 0; i < workers.length; i++) {
     var wId = workers[i].worker.id;
     var r = document.getElementById('att_' + wId + '_' + status);
@@ -974,6 +1014,26 @@ function clearAll() {
     if (workers[i].status) {
       var o = document.getElementById('att_' + wId + '_' + workers[i].status);
       if (o) o.checked = true;
+    }
+    // Restore sub-option visibility based on original status
+    var halfSub = $('halfSub_' + wId);
+    if (halfSub) halfSub.style.display = workers[i].status === 'HALF_DAY' ? 'flex' : 'none';
+    var leaveSub = $('leaveSub_' + wId);
+    if (leaveSub) leaveSub.style.display = workers[i].status === 'LEAVE' ? 'flex' : 'none';
+    // Restore half-day sub-option to original value
+    if (workers[i].status === 'HALF_DAY' && workers[i].halfDayType) {
+      var hdRadios = document.querySelectorAll('input[name="hd_' + wId + '"]');
+      for (var k = 0; k < hdRadios.length; k++) {
+        hdRadios[k].checked = hdRadios[k].value === workers[i].halfDayType;
+      }
+    }
+    // Restore leave type sub-option to original value
+    if (workers[i].status === 'LEAVE') {
+      var lvRadios = document.querySelectorAll('input[name="lv_' + wId + '"]');
+      var origNote = workers[i].note || '';
+      for (var k = 0; k < lvRadios.length; k++) {
+        lvRadios[k].checked = lvRadios[k].value === origNote;
+      }
     }
   }
   changes = {};
@@ -1010,6 +1070,18 @@ async function submitAttendance() {
   }
   if (!records.length) { App.toast('No attendance to save', 'error'); return; }
 
+  // Validate HALF_DAY records have a halfDayType selected
+  for (var vi = 0; vi < records.length; vi++) {
+    if (records[vi].status === 'HALF_DAY' && !records[vi].halfDayType) {
+      var wName = '';
+      for (var wi = 0; wi < workers.length; wi++) {
+        if (workers[wi].worker.id === records[vi].workerId) { wName = workers[wi].worker.name; break; }
+      }
+      App.toast('Select First Half or Second Half for ' + (wName || 'worker'), 'error');
+      return;
+    }
+  }
+
   // Count status summary for confirmation
   var pCnt = 0, aCnt = 0, lCnt = 0, hCnt = 0;
   for (var ri = 0; ri < records.length; ri++) {
@@ -1023,7 +1095,7 @@ async function submitAttendance() {
   if (aCnt) summary += '❌ Absent: ' + aCnt + '\n';
   if (lCnt) summary += '📋 Leave: ' + lCnt + '\n';
   if (hCnt) summary += '½ Half Day: ' + hCnt + '\n';
-  if (!confirm(summary)) return;
+  if (!(await App.confirmDialog(summary))) return;
 
   var btn = $('submitBtn');
   btn.disabled = true; btn.textContent = 'Saving…';
@@ -1052,22 +1124,37 @@ async function submitAttendance() {
           }
         }
         if (photoUploads.length) {
+          var photoWorkerIds = [];
+          for (var pw = 0; pw < attRecords.length; pw++) {
+            if (attRecords[pw].attendanceId && workerPhotos[attRecords[pw].worker.id]) photoWorkerIds.push(attRecords[pw].worker.id);
+          }
           var results = await Promise.allSettled(photoUploads);
-          var uploaded = results.filter(function(r) { return r.status === 'fulfilled' && r.value && r.value.ok; }).length;
-          var failed = photoUploads.length - uploaded;
-          if (uploaded > 0) App.toast(uploaded + ' photo(s) uploaded' + (failed > 0 ? ', ' + failed + ' failed' : ''), uploaded > 0 && failed === 0 ? 'success' : 'warning');
-          else if (failed > 0) App.toast(failed + ' photo upload(s) failed', 'error');
+          var uploaded = 0, failed = 0;
+          for (var pr = 0; pr < results.length; pr++) {
+            if (results[pr].status === 'fulfilled' && results[pr].value && results[pr].value.ok) {
+              uploaded++;
+              if (photoWorkerIds[pr]) delete workerPhotos[photoWorkerIds[pr]];
+            } else { failed++; }
+          }
+          if (uploaded > 0) App.toast(uploaded + ' photo(s) uploaded' + (failed > 0 ? ', ' + failed + ' failed — retry by saving again' : ''), uploaded > 0 && failed === 0 ? 'success' : 'warning');
+          else if (failed > 0) App.toast(failed + ' photo upload(s) failed — retry by saving again', 'error');
         } else if (Object.keys(workerPhotos).length > 0) {
           App.toast('Could not match photos to attendance records', 'warning');
         }
       } else {
         App.toast('Could not fetch attendance records for photo upload', 'error');
       }
-      workerPhotos = {};
+      if (Object.keys(workerPhotos).length === 0) workerPhotos = {};
     }
 
-    showView('success');
-    $('successMsg').textContent = 'Marked attendance for ' + records.length + ' worker' + (records.length !== 1 ? 's' : '');
+    if (Object.keys(workerPhotos).length > 0) {
+      // Some photos failed — stay on attendance view so supervisor can retry
+      changes = {};
+      await loadAttendance();
+    } else {
+      showView('success');
+      $('successMsg').textContent = 'Marked attendance for ' + records.length + ' worker' + (records.length !== 1 ? 's' : '');
+    }
   } catch (e) { App.toast('Failed to save', 'error'); }
   btn.disabled = false; btn.textContent = 'Save Attendance';
 }
@@ -1114,7 +1201,11 @@ function supCamCapture() {
     var btn = $('photoBtn_' + supCamTarget);
     if (btn) { btn.classList.add('has-photo'); btn.textContent = '✓ Photo taken'; }
     var prev = $('photoPreview_' + supCamTarget);
-    if (prev) { prev.style.display = 'block'; prev.querySelector('img').src = URL.createObjectURL(blob); }
+    if (prev) {
+      var oldImg = prev.querySelector('img');
+      if (oldImg && oldImg.src.startsWith('blob:')) URL.revokeObjectURL(oldImg.src);
+      prev.style.display = 'block'; oldImg.src = URL.createObjectURL(blob);
+    }
     else {
       var card = $('aw-' + supCamTarget);
       if (card && btn) {
@@ -1141,11 +1232,16 @@ function supCamClose() {
 
 function resetAfterSave() { changes = {}; workerPhotos = {}; checkRoster(); }
 function refreshAll() { currentRoster ? loadAttendance() : checkRoster(); }
-function changeFloor() {
-  if (Object.keys(changes).length > 0) {
-    if (!confirm('You have unsaved attendance changes. Switch floor anyway?')) return;
+async function changeFloor() {
+  var hasChanges = Object.keys(changes).length > 0;
+  var hasPhotos = Object.keys(workerPhotos).length > 0;
+  if (hasChanges || hasPhotos) {
+    var msg = 'You have unsaved ' + (hasChanges && hasPhotos ? 'attendance changes and photos' : hasChanges ? 'attendance changes' : 'photos') + '. Switch floor anyway?';
+    if (!(await App.confirmDialog(msg))) return;
     changes = {};
+    workerPhotos = {};
   }
+  if (breakTimerInterval) { clearInterval(breakTimerInterval); breakTimerInterval = null; }
   showSetup();
 }
 
@@ -1156,10 +1252,11 @@ async function openWorkerModal() {
   $('wsList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Loading…</div>';
   if (!currentRoster) return;
 
-  var res = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(currentRoster.locationId));
-  if (!res) return;
-  var data = await res.json();
-  allWorkersCache = data.allWorkers || [];
+  try {
+    var res = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(currentRoster.locationId));
+    if (!res) { $('wsList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Failed to load workers</div>'; return; }
+    var data = await res.json();
+    allWorkersCache = data.allWorkers || [];
 
   // Build set of already-rostered worker IDs
   var rosterIds = {};
@@ -1179,6 +1276,9 @@ async function openWorkerModal() {
 
   renderWorkerModal(rosterIds, sugIds);
   updateWsCount();
+  } catch(e) {
+    $('wsList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Failed to load workers</div>';
+  }
 }
 
 function renderWorkerModal(rosterIds, sugIds) {
@@ -1218,18 +1318,23 @@ async function saveWorkers() {
   var btn = $('wsSaveBtn');
   btn.disabled = true; btn.textContent = 'Saving…';
 
-  var res = await App.supFetch('/duty-roster/' + encodeURIComponent(currentRoster.id) + '/workers', {
-    method: 'PUT', body: JSON.stringify({ workerIds: ids })
-  });
-  btn.disabled = false; btn.textContent = 'Save Workers';
-  if (!res) return;
-  var data = await res.json();
-  if (data.error) { App.toast(data.error, 'error'); return; }
+  try {
+    var res = await App.supFetch('/duty-roster/' + encodeURIComponent(currentRoster.id) + '/workers', {
+      method: 'PUT', body: JSON.stringify({ workerIds: ids })
+    });
+    btn.disabled = false; btn.textContent = 'Save Workers';
+    if (!res) return;
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); return; }
 
-  currentRoster = data;
-  closeWorkerModal();
-  App.toast('Workers updated', 'success');
-  await loadAttendance();
+    currentRoster = data;
+    closeWorkerModal();
+    App.toast('Workers updated', 'success');
+    await loadAttendance();
+  } catch(e) {
+    btn.disabled = false; btn.textContent = 'Save Workers';
+    App.toast('Failed to save workers', 'error');
+  }
 }
 
 // ── QR Scanner for attendance QR codes ──
@@ -1647,7 +1752,7 @@ async function toggleBreak(workerId, breakName) {
   var confirmMsg = action === 'start'
     ? 'Start ' + breakName + ' for ' + (workerName || 'this worker') + '?'
     : 'End ' + breakName + ' for ' + (workerName || 'this worker') + '?';
-  if (!confirm(confirmMsg)) return;
+  if (!(await App.confirmDialog(confirmMsg))) return;
 
   // Soft timing warning (toast, not blocking)
   if (action === 'start') {
@@ -1681,6 +1786,19 @@ async function toggleBreak(workerId, breakName) {
       var bData = await bRes.json();
       breakStatus = bData.workers || {};
       breakConfig = bData.breakConfig || [];
+    } else {
+      // Optimistic local update so UI stays in sync when refetch fails
+      var wbArr = breakStatus[workerId] || [];
+      if (action === 'start') {
+        wbArr = wbArr.filter(function(b) { return b.name !== breakName; });
+        wbArr.push({ name: breakName, active: true, startTime: new Date().toISOString(), durationMins: null });
+      } else {
+        wbArr = wbArr.map(function(b) {
+          if (b.name === breakName && b.active) return { name: b.name, active: false, startTime: b.startTime, durationMins: Math.max(1, Math.floor((Date.now() - new Date(b.startTime).getTime()) / 60000)) };
+          return b;
+        });
+      }
+      breakStatus[workerId] = wbArr;
     }
     renderWorkers();
     renderBreakPanel();
@@ -1695,7 +1813,14 @@ async function toggleBreak(workerId, breakName) {
 }
 
 // Clean up camera on page unload
+window.addEventListener('beforeunload', function(e) {
+  if (Object.keys(changes).length > 0 || Object.keys(workerPhotos).length > 0) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
 window.addEventListener('pagehide', function() {
+  if (breakTimerInterval) { clearInterval(breakTimerInterval); breakTimerInterval = null; }
   if (supCamStream) {
     supCamStream.getTracks().forEach(function(t) { t.stop(); });
     supCamStream = null;

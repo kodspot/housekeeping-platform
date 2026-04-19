@@ -26,9 +26,7 @@ async function generateUniqueQrCode(maxAttempts = 10) {
 // One-time startup: fix any existing QR codes that contain _ or - (from old base64url generation)
 async function migrateSpecialCharQrCodes() {
   try {
-    const bad = await prisma.$queryRawUnsafe(
-      `SELECT id, "qrCode", name FROM "Location" WHERE "qrCode" ~ '[^A-Z0-9]'`
-    );
+    const bad = await prisma.$queryRaw`SELECT id, "qrCode", name FROM "Location" WHERE "qrCode" ~ '[^A-Z0-9]'`;
     if (!bad.length) return;
     console.log(`[QR-migration] Found ${bad.length} QR code(s) with special characters — regenerating...`);
     for (const loc of bad) {

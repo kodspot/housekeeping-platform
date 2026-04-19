@@ -321,10 +321,18 @@ async function loadWorkers() {
   // Fetch all active workers and today's present workers in parallel
   var today = new Date();
   var dateStr = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
-  var [wRes, pRes] = await Promise.all([
-    App.supFetch('/workers?limit=500&active=true'),
-    App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr))
-  ]);
+  var wRes, pRes;
+  try {
+    var results = await Promise.allSettled([
+      App.supFetch('/workers?limit=500&active=true'),
+      App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr))
+    ]);
+    wRes = results[0].status === 'fulfilled' ? results[0].value : null;
+    pRes = results[1].status === 'fulfilled' ? results[1].value : null;
+  } catch(e) {
+    $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>';
+    return;
+  }
 
   if (!wRes || !wRes.ok) { $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>'; return; }
   var data = await wRes.json();
@@ -418,7 +426,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
   }
 
   // Confirmation before submit
-  if (!confirm('Submit cleaning record?\n\n📍 ' + (decodeURIComponent(locName) || 'Location') + '\n📸 ' + photos.length + ' photo(s)\n👷 ' + workerIds.length + ' worker(s)')) return;
+  if (!(await App.confirmDialog('Submit cleaning record?\n\n📍 ' + (decodeURIComponent(locName) || 'Location') + '\n📸 ' + photos.length + ' photo(s)\n👷 ' + workerIds.length + ' worker(s)'))) return;
 
   var fd = new FormData();
   fd.append('locationId', locationId);
