@@ -467,6 +467,11 @@ async function loadShifts() {
     }
     if (detected) sel.value = detected;
   }
+
+  if (sel.options.length === 0) {
+    sel.innerHTML = '<option value="">No shifts configured</option>';
+    App.toast('No shifts configured for your organization. Contact admin.', 'error');
+  }
 }
 
 function fmtTime(h, m) {
@@ -803,7 +808,7 @@ function renderWorkers() {
         if (thisBreak && thisBreak.active) {
           var elap = '';
           if (thisBreak.startTime) elap = Math.max(0, Math.floor((Date.now() - new Date(thisBreak.startTime).getTime()) / 60000)) + 'm';
-          html += '<button class="break-toggle active ' + bt.cls + '" onclick="toggleBreak(\'' + wId + '\',\'' + escJs(bt.name) + '\')">' + bt.icon + ' ' + elap + ' ⏹</button>';
+          html += '<button class="break-toggle active ' + bt.cls + '" onclick="toggleBreak(\'' + wId + '\',\'' + esc(escJs(bt.name)) + '\')">' + bt.icon + ' ' + elap + ' ⏹</button>';
         } else if (thisBreak && thisBreak.durationMins != null) {
           var tInfo = thisBreak.durationMins + 'm';
           if (thisBreak.startTime && thisBreak.endTime) {
@@ -811,7 +816,7 @@ function renderWorkers() {
           }
           html += '<span class="break-toggle done ' + bt.cls + '">' + bt.icon + ' ✓ ' + tInfo + '</span>';
         } else {
-          html += '<button class="break-toggle idle ' + bt.cls + '" onclick="toggleBreak(\'' + wId + '\',\'' + escJs(bt.name) + '\')">' + bt.icon + ' ' + esc(bt.name.replace(' Break', '')) + '</button>';
+          html += '<button class="break-toggle idle ' + bt.cls + '" onclick="toggleBreak(\'' + wId + '\',\'' + esc(escJs(bt.name)) + '\')">' + bt.icon + ' ' + esc(bt.name.replace(' Break', '')) + '</button>';
         }
       }
       html += '</div>';
@@ -1432,7 +1437,7 @@ async function loadSelfCheckin() {
           if (thisBreak && thisBreak.active) {
             var elap = '';
             if (thisBreak.startTime) elap = Math.max(0, Math.floor((Date.now() - new Date(thisBreak.startTime).getTime()) / 60000)) + 'm';
-            selfHtml += '<button class="break-toggle active ' + bt.cls + '" onclick="toggleBreak(\'' + myId + '\',\'' + escJs(bt.name) + '\')">' + bt.icon + ' ' + elap + ' ⏹</button>';
+            selfHtml += '<button class="break-toggle active ' + bt.cls + '" onclick="toggleBreak(\'' + myId + '\',\'' + esc(escJs(bt.name)) + '\')">' + bt.icon + ' ' + elap + ' ⏹</button>';
           } else if (thisBreak && thisBreak.durationMins != null) {
             var tInfo = thisBreak.durationMins + 'm';
             if (thisBreak.startTime && thisBreak.endTime) {
@@ -1440,7 +1445,7 @@ async function loadSelfCheckin() {
             }
             selfHtml += '<span class="break-toggle done ' + bt.cls + '">' + bt.icon + ' ✓ ' + tInfo + '</span>';
           } else {
-            selfHtml += '<button class="break-toggle idle ' + bt.cls + '" onclick="toggleBreak(\'' + myId + '\',\'' + escJs(bt.name) + '\')">' + bt.icon + ' ' + esc(bt.name.replace(' Break', '')) + '</button>';
+            selfHtml += '<button class="break-toggle idle ' + bt.cls + '" onclick="toggleBreak(\'' + myId + '\',\'' + esc(escJs(bt.name)) + '\')">' + bt.icon + ' ' + esc(bt.name.replace(' Break', '')) + '</button>';
           }
         }
         selfHtml += '</div>';
