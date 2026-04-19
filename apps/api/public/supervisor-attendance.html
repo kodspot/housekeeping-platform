@@ -800,11 +800,50 @@ async function punchWorker(workerId, punchType) {
   var date = $('dateSelect').value, shift = $('shiftSelect').value;
   if (!date || !shift) { App.toast('Select date and shift first', 'error'); return; }
 
+  // Check if punching early (before shift start) — ask for reason
+  var note = null;
+  var sc = getShiftConfig(shift);
+  if (sc) {
+    var now = new Date();
+    var nowIST = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+    var nowMins = nowIST.getUTCHours() * 60 + nowIST.getUTCMinutes();
+    var shiftStartMins = sc.startHour * 60 + sc.startMin;
+    var shiftEndMins = sc.endHour * 60 + sc.endMin;
+    var isEarly = false;
+    if (punchType === 'IN') {
+      // Early if punching IN more than 15 minutes before shift start
+      if (shiftEndMins > shiftStartMins) {
+        isEarly = nowMins < (shiftStartMins - 15);
+      } else {
+        // Overnight shift
+        isEarly = nowMins < (shiftStartMins - 15) && nowMins > shiftEndMins;
+      }
+    } else if (punchType === 'OUT') {
+      // Early if punching OUT more than 15 minutes before shift end
+      if (shiftEndMins > shiftStartMins) {
+        isEarly = nowMins < (shiftEndMins - 15);
+      } else {
+        // Overnight shift: early OUT if before end time (next day portion)
+        isEarly = nowMins > shiftStartMins ? true : nowMins < (shiftEndMins - 15);
+      }
+    }
+    if (isEarly) {
+      var reason = prompt('This is an early Punch ' + punchType + ' (shift ' + (punchType === 'IN' ? 'starts' : 'ends') + ' later). Please enter a reason:');
+      if (!reason || !reason.trim()) {
+        App.toast('Reason is required for early punch', 'error');
+        return;
+      }
+      note = 'Early ' + punchType + ': ' + reason.trim();
+    }
+  }
+
   _actionLock[lockKey] = true;
   try {
+    var body = { workerId: workerId, date: date, shift: shift, punchType: punchType };
+    if (note) body.note = note;
     var res = await App.supFetch('/time-punch', {
       method: 'POST',
-      body: JSON.stringify({ workerId: workerId, date: date, shift: shift, punchType: punchType })
+      body: JSON.stringify(body)
     });
     if (!res) { return; }
     var data = await res.json();
@@ -815,6 +854,7 @@ async function punchWorker(workerId, punchType) {
     punchStatus[workerId] = { lastPunchType: punchType, lastPunchTime: new Date().toISOString(), punchCount: (prev && prev.punchCount || 0) + 1 };
     App.toast(punchType === 'IN' ? 'Punched IN' : 'Punched OUT', 'success');
     renderWorkers();
+    loadSelfCheckin();
   } catch (ex) {
     App.toast('Punch failed', 'error');
   } finally {
@@ -898,9 +938,15 @@ async function submitAttendance() {
         }
         if (photoUploads.length) {
           var results = await Promise.allSettled(photoUploads);
-          var uploaded = results.filter(function(r) { return r.status === 'fulfilled'; }).length;
-          if (uploaded > 0) App.toast(uploaded + ' photo(s) uploaded');
+          var uploaded = results.filter(function(r) { return r.status === 'fulfilled' && r.value && r.value.ok; }).length;
+          var failed = photoUploads.length - uploaded;
+          if (uploaded > 0) App.toast(uploaded + ' photo(s) uploaded' + (failed > 0 ? ', ' + failed + ' failed' : ''), uploaded > 0 && failed === 0 ? 'success' : 'warning');
+          else if (failed > 0) App.toast(failed + ' photo upload(s) failed', 'error');
+        } else if (Object.keys(workerPhotos).length > 0) {
+          App.toast('Could not match photos to attendance records', 'warning');
         }
+      } else {
+        App.toast('Could not fetch attendance records for photo upload', 'error');
       }
       workerPhotos = {};
     }
@@ -912,9 +958,16 @@ async function submitAttendance() {
 }
 
 async function uploadAttPhoto(attendanceId, blob) {
+  if (!attendanceId || !blob) return null;
   var form = new FormData();
   form.append('photo', blob, 'attendance.jpg');
-  return App.supFetch('/attendance/' + attendanceId + '/photo', { method: 'POST', body: form });
+  var res = await App.supFetch('/attendance/' + attendanceId + '/photo', { method: 'POST', body: form });
+  if (res && !res.ok) {
+    var errData = null;
+    try { errData = await res.clone().json(); } catch(e) {}
+    App.toast('Photo upload failed: ' + (errData && errData.error || res.status), 'error');
+  }
+  return res;
 }
 
 // ── Supervisor Camera ──
@@ -1239,11 +1292,51 @@ async function loadSelfCheckin() {
     var initials = getInitials(myWorker.name);
     if (att && att.status) {
       var statusLabel = att.status === 'HALF_DAY' ? 'Half Day' : att.status.charAt(0) + att.status.slice(1).toLowerCase();
-      card.innerHTML = '<div class="self-checkin">' +
+      var selfHtml = '<div class="self-checkin">' +
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
         '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.68rem;color:var(--text-muted)">(You)</span></div>' +
         '<div class="self-checkin-status">✓ Marked ' + esc(statusLabel) + '</div></div>' +
         '<span class="self-checkin-btn done">✓ Done</span></div>';
+
+      // Add punch and break controls for supervisor's own worker when PRESENT in semi/advanced mode
+      if (advancedMode && att.status === 'PRESENT') {
+        var myId = myWorker.id;
+        var pState = punchStatus[myId];
+        var nextPunch = pState ? (pState.lastPunchType === 'IN' ? 'OUT' : 'IN') : 'IN';
+        var punchInfo = pState ? (pState.lastPunchType === 'IN' ? '<span style="color:#10b981;font-size:.7rem;font-weight:600">● Clocked In</span>' : '<span style="color:#94a3b8;font-size:.7rem">Clocked Out</span>') : '';
+        selfHtml += '<div style="display:flex;gap:.3rem;margin-top:.4rem;align-items:center;padding:0 .5rem">';
+        if (punchInfo) selfHtml += '<div style="flex:1">' + punchInfo + '</div>';
+        selfHtml += '<button class="att-punch-btn' + (nextPunch === 'IN' ? ' punch-in' : ' punch-out') + '" onclick="punchWorker(\'' + myId + '\',\'' + nextPunch + '\')">' + (nextPunch === 'IN' ? '🔵 Punch IN' : '🔴 Punch OUT') + '</button>';
+        selfHtml += '</div>';
+
+        // Break toggles
+        var types = getBreakTypes();
+        selfHtml += '<div class="att-break-toggles" style="padding:0 .5rem .4rem">';
+        for (var bi = 0; bi < types.length; bi++) {
+          var bt = types[bi];
+          var wBreaks = breakStatus[myId] || [];
+          var thisBreak = null;
+          for (var bj = 0; bj < wBreaks.length; bj++) {
+            if (wBreaks[bj].name === bt.name) { thisBreak = wBreaks[bj]; break; }
+          }
+          if (thisBreak && thisBreak.active) {
+            var elap = '';
+            if (thisBreak.startTime) elap = Math.max(0, Math.floor((Date.now() - new Date(thisBreak.startTime).getTime()) / 60000)) + 'm';
+            selfHtml += '<button class="break-toggle active ' + bt.cls + '" onclick="toggleBreak(\'' + myId + '\',\'' + esc(bt.name) + '\')">' + bt.icon + ' ' + elap + ' ⏹</button>';
+          } else if (thisBreak && thisBreak.durationMins != null) {
+            var tInfo = thisBreak.durationMins + 'm';
+            if (thisBreak.startTime && thisBreak.endTime) {
+              tInfo = formatTime(new Date(thisBreak.startTime)) + '–' + formatTime(new Date(thisBreak.endTime));
+            }
+            selfHtml += '<span class="break-toggle done ' + bt.cls + '">' + bt.icon + ' ✓ ' + tInfo + '</span>';
+          } else {
+            selfHtml += '<button class="break-toggle idle ' + bt.cls + '" onclick="toggleBreak(\'' + myId + '\',\'' + esc(bt.name) + '\')">' + bt.icon + ' ' + esc(bt.name.replace(' Break', '')) + '</button>';
+          }
+        }
+        selfHtml += '</div>';
+      }
+
+      card.innerHTML = selfHtml;
     } else {
       card.innerHTML = '<div class="self-checkin">' +
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
@@ -1428,6 +1521,19 @@ async function toggleBreak(workerId, breakName) {
   else if (thisBreak && thisBreak.durationMins != null) { return; }
   else { action = 'start'; }
 
+  // Find worker name for confirmation
+  var workerName = '';
+  for (var wi = 0; wi < workers.length; wi++) {
+    if (workers[wi].worker.id === workerId) { workerName = workers[wi].worker.name; break; }
+  }
+  if (!workerName && myWorker && myWorker.id === workerId) workerName = myWorker.name;
+
+  // Confirmation dialog to prevent accidental clicks
+  var confirmMsg = action === 'start'
+    ? 'Start ' + breakName + ' for ' + (workerName || 'this worker') + '?'
+    : 'End ' + breakName + ' for ' + (workerName || 'this worker') + '?';
+  if (!confirm(confirmMsg)) return;
+
   // Soft timing warning (toast, not blocking)
   if (action === 'start') {
     var warn = getBreakTimingToast(breakName);
@@ -1464,6 +1570,7 @@ async function toggleBreak(workerId, breakName) {
     renderWorkers();
     renderBreakPanel();
     startBreakTimers();
+    loadSelfCheckin();
   } catch(e) {
     App.toast('Break action failed', 'error');
     renderWorkers();
