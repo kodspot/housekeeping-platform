@@ -1509,6 +1509,46 @@ async function attendanceRoutes(fastify, opts) {
 
     return results;
   });
+
+  // ── Get active work shifts (supervisor-accessible) ──
+  fastify.get('/attendance/work-shifts', async (request) => {
+    const orgId = request.user.orgId;
+    const shifts = await prisma.workShift.findMany({
+      where: { orgId, isActive: true },
+      select: {
+        id: true, name: true, startHour: true, startMin: true,
+        endHour: true, endMin: true, breaks: true, graceMinutes: true
+      },
+      orderBy: [{ startHour: 'asc' }, { startMin: 'asc' }]
+    });
+    return { shifts };
+  });
+
+  // ── Get present workers for a date (supervisor-accessible, for cleaning flow) ──
+  fastify.get('/attendance/present-workers', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { date } = request.query;
+    if (!date || !isValidDateStr(date)) {
+      return reply.code(400).send({ error: 'Valid date parameter required (YYYY-MM-DD)' });
+    }
+    const dateObj = new Date(date + 'T00:00:00Z');
+    const records = await prisma.attendance.findMany({
+      where: { orgId, date: dateObj, status: 'PRESENT' },
+      select: {
+        worker: { select: { id: true, name: true, employeeId: true } }
+      }
+    });
+    // Deduplicate by worker ID
+    const seen = new Set();
+    const workers = [];
+    for (const r of records) {
+      if (!seen.has(r.worker.id)) {
+        seen.add(r.worker.id);
+        workers.push(r.worker);
+      }
+    }
+    return { workers };
+  });
 }
 
 module.exports = attendanceRoutes;

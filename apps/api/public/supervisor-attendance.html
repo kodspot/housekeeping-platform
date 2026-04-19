@@ -395,6 +395,7 @@ var workers = [];
 var changes = {};
 var punchStatus = {}; // workerId → { lastPunchType, lastPunchTime, punchCount }
 var shiftConfigs = [];
+var workShifts = []; // WorkShift objects from /attendance/work-shifts
 var selectedLocId = '';
 var allWorkersCache = [];
 var advancedMode = false;
@@ -444,27 +445,104 @@ function onDateShiftChange() {
 
 // ── Load shifts ──
 async function loadShifts() {
-  var res = await App.supFetch('/shift-config');
-  if (!res || !res.ok) return;
-  shiftConfigs = await res.json();
-  // Filter to only active shifts
-  shiftConfigs = shiftConfigs.filter(function(s) { return s.isActive !== false; });
+  // Try work shifts first (attendance/work shifts)
+  try {
+    var wsRes = await App.supFetch('/attendance/work-shifts');
+    if (wsRes && wsRes.ok) {
+      var wsData = await wsRes.json();
+      workShifts = wsData.shifts || [];
+    }
+  } catch(e) { workShifts = []; }
+
+  // Also load shift configs (cleaning shifts) as fallback
+  try {
+    var scRes = await App.supFetch('/shift-config');
+    if (scRes && scRes.ok) {
+      shiftConfigs = (await scRes.json()).filter(function(s) { return s.isActive !== false; });
+    }
+  } catch(e) {}
+
   var sel = $('shiftSelect');
   sel.innerHTML = '';
   var now = new Date(), curMin = now.getHours()*60 + now.getMinutes(), detected = '';
-  for (var i = 0; i < shiftConfigs.length; i++) {
-    var s = shiftConfigs[i];
-    sel.innerHTML += '<option value="' + s.shift + '">' + formatShiftLabel(s) + '</option>';
-    var sM = s.startHour*60+s.startMin, eM = s.endHour*60+s.endMin;
-    if (eM > sM ? (curMin >= sM && curMin < eM) : (curMin >= sM || curMin < eM)) detected = s.shift;
+
+  if (workShifts.length > 0) {
+    // Show work shifts in dropdown
+    for (var i = 0; i < workShifts.length; i++) {
+      var ws = workShifts[i];
+      var label = ws.name + ' (' + fmtTime(ws.startHour, ws.startMin) + ' – ' + fmtTime(ws.endHour, ws.endMin) + ')';
+      sel.innerHTML += '<option value="ws_' + ws.id + '">' + esc(label) + '</option>';
+      var sM = ws.startHour*60 + ws.startMin, eM = ws.endHour*60 + ws.endMin;
+      if (eM > sM ? (curMin >= sM && curMin < eM) : (curMin >= sM || curMin < eM)) detected = 'ws_' + ws.id;
+    }
+    if (detected) sel.value = detected;
+  } else {
+    // Fallback to cleaning shift configs
+    for (var i = 0; i < shiftConfigs.length; i++) {
+      var s = shiftConfigs[i];
+      sel.innerHTML += '<option value="' + s.shift + '">' + formatShiftLabel(s) + '</option>';
+      var sM = s.startHour*60 + s.startMin, eM = s.endHour*60 + s.endMin;
+      if (eM > sM ? (curMin >= sM && curMin < eM) : (curMin >= sM || curMin < eM)) detected = s.shift;
+    }
+    if (detected) sel.value = detected;
   }
-  if (detected) sel.value = detected;
+}
+
+function fmtTime(h, m) {
+  var ap = h < 12 ? 'AM' : 'PM';
+  return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + ' ' + ap;
 }
 
 function formatShiftLabel(s) {
-  if (!s || !s.shift) return '—';
-  var fmtT = function(h,m){ var ap=h<12?'AM':'PM'; return (h%12||12)+':'+String(m).padStart(2,'0')+' '+ap; };
-  return s.shift.charAt(0)+s.shift.slice(1).toLowerCase()+' ('+fmtT(s.startHour,s.startMin)+' – '+fmtT(s.endHour,s.endMin)+')';
+  if (!s) return '—';
+  if (s.name) return s.name + ' (' + fmtTime(s.startHour, s.startMin) + ' – ' + fmtTime(s.endHour, s.endMin) + ')';
+  if (!s.shift) return '—';
+  return s.shift.charAt(0) + s.shift.slice(1).toLowerCase() + ' (' + fmtTime(s.startHour, s.startMin) + ' – ' + fmtTime(s.endHour, s.endMin) + ')';
+}
+
+// Get the Shift enum value for API calls (GENERAL if work shift selected)
+function getShiftEnum() {
+  var v = $('shiftSelect').value;
+  if (!v) return '';
+  if (v.startsWith('ws_')) return 'GENERAL';
+  return v; // Already a Shift enum
+}
+
+// Get the selected WorkShift object (if work shifts are in use)
+function getSelectedWorkShift() {
+  var v = $('shiftSelect').value;
+  if (v && v.startsWith('ws_')) {
+    var wsId = v.substring(3);
+    for (var i = 0; i < workShifts.length; i++) {
+      if (workShifts[i].id === wsId) return workShifts[i];
+    }
+  }
+  return null;
+}
+
+// Get shift timing for early punch detection (work shift preferred, fall back to cleaning shift)
+function getShiftTiming() {
+  var ws = getSelectedWorkShift();
+  if (ws) return { startHour: ws.startHour, startMin: ws.startMin, endHour: ws.endHour, endMin: ws.endMin, graceMinutes: ws.graceMinutes || 10 };
+  var shift = getShiftEnum();
+  for (var i = 0; i < shiftConfigs.length; i++) {
+    if (shiftConfigs[i].shift === shift) {
+      var sc = shiftConfigs[i];
+      return { startHour: sc.startHour, startMin: sc.startMin, endHour: sc.endHour, endMin: sc.endMin, graceMinutes: 15 };
+    }
+  }
+  return null;
+}
+
+// Get the display label for currently selected shift
+function getSelectedShiftLabel() {
+  var ws = getSelectedWorkShift();
+  if (ws) return formatShiftLabel(ws);
+  var shift = getShiftEnum();
+  for (var i = 0; i < shiftConfigs.length; i++) {
+    if (shiftConfigs[i].shift === shift) return formatShiftLabel(shiftConfigs[i]);
+  }
+  return '—';
 }
 
 function getShiftConfig(shift) {
@@ -481,7 +559,7 @@ function showView(v) {
 
 // ── Check for existing roster ──
 async function checkRoster() {
-  var date = $('dateSelect').value, shift = $('shiftSelect').value;
+  var date = $('dateSelect').value, shift = getShiftEnum();
   if (!date || !shift) return;
   showView('none');
 
@@ -555,7 +633,7 @@ function selectLocation(el, locId) {
 // ── Create / update roster ──
 async function createRoster() {
   if (!selectedLocId) return;
-  var date = $('dateSelect').value, shift = $('shiftSelect').value;
+  var date = $('dateSelect').value, shift = getShiftEnum();
   if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
 
   var btn = $('startRosterBtn');
@@ -593,15 +671,14 @@ function showAttendView() {
   var loc = currentRoster.location;
   $('rosterLoc').textContent = loc && loc.parent ? loc.parent.name + ' → ' + loc.name : (loc ? loc.name : '—');
   var wc = (currentRoster.workers || []).length;
-  var sc = getShiftConfig($('shiftSelect').value);
-  $('rosterMeta').textContent = wc + ' worker' + (wc !== 1 ? 's' : '') + ' · ' + formatShiftLabel(sc);
+  $('rosterMeta').textContent = wc + ' worker' + (wc !== 1 ? 's' : '') + ' · ' + getSelectedShiftLabel();
   loadSelfCheckin();
 }
 
 async function loadAttendance() {
   if (!currentRoster) return;
   showAttendView();
-  var date = $('dateSelect').value, shift = $('shiftSelect').value;
+  var date = $('dateSelect').value, shift = getShiftEnum();
   App.showSkeletonCards('workerList', 4);
   changes = {};
   punchStatus = {};
@@ -818,38 +895,42 @@ function onLeaveTypeChange(workerId) {
 async function punchWorker(workerId, punchType) {
   var lockKey = 'punch_' + workerId;
   if (_actionLock[lockKey]) return;
-  var date = $('dateSelect').value, shift = $('shiftSelect').value;
+  var date = $('dateSelect').value, shift = getShiftEnum();
   if (!date || !shift) { App.toast('Select date and shift first', 'error'); return; }
 
-  // Check if punching early (before shift start) — ask for reason
+  // Find worker name for confirmation
+  var workerName = '';
+  for (var wi = 0; wi < workers.length; wi++) {
+    if (workers[wi].worker.id === workerId) { workerName = workers[wi].worker.name; break; }
+  }
+  if (!workerName && myWorker && myWorker.id === workerId) workerName = myWorker.name;
+
+  // Check if punching early (before shift start/end) — ask for reason
   var note = null;
-  var sc = getShiftConfig(shift);
+  var sc = getShiftTiming();
   if (sc) {
     var now = new Date();
     var nowIST = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
     var nowMins = nowIST.getUTCHours() * 60 + nowIST.getUTCMinutes();
     var shiftStartMins = sc.startHour * 60 + sc.startMin;
     var shiftEndMins = sc.endHour * 60 + sc.endMin;
+    var grace = sc.graceMinutes || 15;
     var isEarly = false;
     if (punchType === 'IN') {
-      // Early if punching IN more than 15 minutes before shift start
       if (shiftEndMins > shiftStartMins) {
-        isEarly = nowMins < (shiftStartMins - 15);
+        isEarly = nowMins < (shiftStartMins - grace);
       } else {
-        // Overnight shift
-        isEarly = nowMins < (shiftStartMins - 15) && nowMins > shiftEndMins;
+        isEarly = nowMins < (shiftStartMins - grace) && nowMins > shiftEndMins;
       }
     } else if (punchType === 'OUT') {
-      // Early if punching OUT more than 15 minutes before shift end
       if (shiftEndMins > shiftStartMins) {
-        isEarly = nowMins < (shiftEndMins - 15);
+        isEarly = nowMins < (shiftEndMins - grace);
       } else {
-        // Overnight shift: early OUT if before end time (next day portion)
-        isEarly = nowMins > shiftStartMins ? true : nowMins < (shiftEndMins - 15);
+        isEarly = nowMins > shiftStartMins ? true : nowMins < (shiftEndMins - grace);
       }
     }
     if (isEarly) {
-      var reason = prompt('This is an early Punch ' + punchType + ' (shift ' + (punchType === 'IN' ? 'starts' : 'ends') + ' later). Please enter a reason:');
+      var reason = prompt('This is an early Punch ' + punchType + ' for ' + (workerName || 'worker') + ' (shift ' + (punchType === 'IN' ? 'starts' : 'ends') + ' later).\n\nPlease enter a reason:');
       if (!reason || !reason.trim()) {
         App.toast('Reason is required for early punch', 'error');
         return;
@@ -857,6 +938,12 @@ async function punchWorker(workerId, punchType) {
       note = 'Early ' + punchType + ': ' + reason.trim();
     }
   }
+
+  // Confirmation dialog for all punches (especially important for OUT)
+  var confirmMsg = punchType === 'OUT'
+    ? 'Punch OUT ' + (workerName || 'this worker') + '?\n\nThis will clock them out for the day.'
+    : 'Punch IN ' + (workerName || 'this worker') + '?';
+  if (!confirm(confirmMsg)) return;
 
   _actionLock[lockKey] = true;
   try {
@@ -884,6 +971,8 @@ async function punchWorker(workerId, punchType) {
 }
 
 function markAll(status) {
+  var label = status === 'PRESENT' ? 'PRESENT' : status === 'ABSENT' ? 'ABSENT' : status;
+  if (!confirm('Mark ALL ' + workers.length + ' workers as ' + label + '?')) return;
   for (var i = 0; i < workers.length; i++) {
     var wId = workers[i].worker.id;
     var r = document.getElementById('att_' + wId + '_' + status);
@@ -913,7 +1002,7 @@ function updateSubmitBar() {
 
 // ── Submit attendance ──
 async function submitAttendance() {
-  var date = $('dateSelect').value, shift = $('shiftSelect').value;
+  var date = $('dateSelect').value, shift = getShiftEnum();
   if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
 
   var records = [];
@@ -934,6 +1023,21 @@ async function submitAttendance() {
     }
   }
   if (!records.length) { App.toast('No attendance to save', 'error'); return; }
+
+  // Count status summary for confirmation
+  var pCnt = 0, aCnt = 0, lCnt = 0, hCnt = 0;
+  for (var ri = 0; ri < records.length; ri++) {
+    if (records[ri].status === 'PRESENT') pCnt++;
+    else if (records[ri].status === 'ABSENT') aCnt++;
+    else if (records[ri].status === 'LEAVE') lCnt++;
+    else if (records[ri].status === 'HALF_DAY') hCnt++;
+  }
+  var summary = 'Save attendance for ' + records.length + ' worker' + (records.length !== 1 ? 's' : '') + '?\n\n';
+  if (pCnt) summary += '✅ Present: ' + pCnt + '\n';
+  if (aCnt) summary += '❌ Absent: ' + aCnt + '\n';
+  if (lCnt) summary += '📋 Leave: ' + lCnt + '\n';
+  if (hCnt) summary += '½ Half Day: ' + hCnt + '\n';
+  if (!confirm(summary)) return;
 
   var btn = $('submitBtn');
   btn.disabled = true; btn.textContent = 'Saving…';
@@ -1239,7 +1343,7 @@ async function resolveQrAndStart(code) {
     App.toast('📍 ' + loc.name + ' — loading attendance', 'success');
 
     // Try to find or create roster for this location
-    var date = $('dateSelect').value, shift = $('shiftSelect').value;
+    var date = $('dateSelect').value, shift = getShiftEnum();
     if (!date || !shift) { await checkRoster(); return; }
 
     // Check existing roster for this supervisor at this date/shift
@@ -1377,7 +1481,7 @@ async function loadSelfCheckin() {
 
 async function markSelfPresent() {
   if (!myWorker) return;
-  var date = $('dateSelect').value, shift = $('shiftSelect').value;
+  var date = $('dateSelect').value, shift = getShiftEnum();
   if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
   try {
     var res = await App.supFetch('/attendance/bulk', {
@@ -1565,7 +1669,7 @@ async function toggleBreak(workerId, breakName) {
     if (warn) App.toast(warn, 'warning');
   }
 
-  var date = $('dateSelect').value, shift = $('shiftSelect').value;
+  var date = $('dateSelect').value, shift = getShiftEnum();
   if (!date || !shift) return;
 
   _actionLock[lockKey] = true;

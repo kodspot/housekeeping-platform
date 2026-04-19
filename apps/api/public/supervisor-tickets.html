@@ -497,6 +497,7 @@ function previewResolvePhoto() {
 }
 
 async function acceptTicket(id) {
+  if (!confirm('Accept this ticket and start working on it?')) return;
   var btns = $('ticketActions').querySelectorAll('button');
   btns.forEach(function(b) { b.disabled = true; });
   var res = await App.supFetch('/tickets/' + id + '/accept', { method: 'POST' });
@@ -512,6 +513,7 @@ async function acceptTicket(id) {
 }
 
 async function pickupTicket(id) {
+  if (!confirm('Pick up this ticket from the pool? It will be assigned to you.')) return;
   var btns = $('ticketActions').querySelectorAll('button');
   btns.forEach(function(b) { b.disabled = true; });
   var res = await App.supFetch('/tickets/' + id + '/pickup', { method: 'POST' });
@@ -545,6 +547,7 @@ async function resolveTicket(id) {
     App.toast('Please take a proof photo first', 'error');
     return;
   }
+  if (!confirm('Mark this ticket as resolved?')) return;
   var btn = $('resolveBtn');
   btn.disabled = true;
   btn.textContent = 'Resolving…';

@@ -43,6 +43,7 @@
 .worker-item-name{flex:1}
 .worker-item-id{font-size:.68rem;color:var(--text-muted)}
 .worker-count{font-size:.68rem;color:var(--text-muted);margin-top:.35rem}
+.worker-item.worker-present{background:color-mix(in srgb, var(--success) 10%, var(--bg));border-color:color-mix(in srgb, var(--success) 30%, var(--border))}
 
 /* Submit button */
 .submit-section{position:sticky;bottom:0;background:var(--bg);padding:.75rem 0 .25rem;z-index:5}
@@ -313,17 +314,45 @@ async function loadShiftConfig() {
 }
 loadShiftConfig();
 
-// Load workers
+// Load workers — pre-select those marked PRESENT today
 async function loadWorkers() {
   $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Loading workers…</div>';
-  var res = await App.supFetch('/workers?limit=100&active=true');
-  if (!res || !res.ok) { $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>'; return; }
-  var data = await res.json();
+
+  // Fetch all active workers and today's present workers in parallel
+  var today = new Date();
+  var dateStr = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
+  var [wRes, pRes] = await Promise.all([
+    App.supFetch('/workers?limit=500&active=true'),
+    App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr))
+  ]);
+
+  if (!wRes || !wRes.ok) { $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>'; return; }
+  var data = await wRes.json();
   var workers = data.workers || [];
   if (!workers.length) { $('workerList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">No workers available</div>'; return; }
-  $('workerList').innerHTML = workers.filter(function(w) { return w.isActive !== false; }).map(function(w) {
-    return '<label class="worker-item"><input type="checkbox" name="workers" value="' + w.id + '" onchange="updateWorkerCount()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + '</label>';
+
+  // Build set of present worker IDs
+  var presentIds = new Set();
+  if (pRes && pRes.ok) {
+    var pData = await pRes.json();
+    (pData.workers || []).forEach(function(w) { presentIds.add(w.id); });
+  }
+
+  // Sort: present workers first, then alphabetically
+  var activeWorkers = workers.filter(function(w) { return w.isActive !== false; });
+  activeWorkers.sort(function(a, b) {
+    var aP = presentIds.has(a.id) ? 0 : 1;
+    var bP = presentIds.has(b.id) ? 0 : 1;
+    if (aP !== bP) return aP - bP;
+    return (a.name || '').localeCompare(b.name || '');
+  });
+
+  $('workerList').innerHTML = activeWorkers.map(function(w) {
+    var isPresent = presentIds.has(w.id);
+    var badge = isPresent ? '<span style="font-size:.62rem;background:var(--success);color:#fff;padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">Present</span>' : '';
+    return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + w.id + '"' + (isPresent ? ' checked' : '') + ' onchange="updateWorkerCount()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
   }).join('');
+  updateWorkerCount();
 }
 loadWorkers();
 
@@ -387,6 +416,9 @@ $('cleanForm').addEventListener('submit', async function(e) {
     App.showError('formError', 'Please select at least one worker.');
     return;
   }
+
+  // Confirmation before submit
+  if (!confirm('Submit cleaning record?\n\n📍 ' + (decodeURIComponent(locName) || 'Location') + '\n📸 ' + photos.length + ' photo(s)\n👷 ' + workerIds.length + ' worker(s)')) return;
 
   var fd = new FormData();
   fd.append('locationId', locationId);
