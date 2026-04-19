@@ -1,4 +1,6 @@
-const path = require('path');\nconst { appendFile, mkdir, stat, truncate } = require('fs/promises');\nconst { isProduction } = require('./config/env');
+const path = require('path');
+const { appendFile, mkdir, stat, truncate } = require('fs/promises');
+const { isProduction } = require('./config/env');
 
 // Lazy-loaded audit helper (avoids circular deps at module load time)
 let _audit;
