@@ -699,7 +699,7 @@ async function loadAttendance() {
   noSelfieReasons = {};
 
   try {
-    var url = '/attendance?date=' + encodeURIComponent(date) + '&rosterId=' + encodeURIComponent(currentRoster.id);
+    var url = '/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id);
     var res = await App.supFetch(url);
     if (!res) { renderWorkers(); return; }
     var data = await res.json();
@@ -1539,6 +1539,10 @@ async function resolveQrAndStart(code) {
     }
 
     $('qrStatus').style.display = 'none';
+
+    if (currentRoster) {
+      await maybeAutoSelfCheckinAndPunch();
+    }
 
     if (currentRoster && currentRoster.workers && currentRoster.workers.length) {
       await loadAttendance();
