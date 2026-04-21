@@ -1,6 +1,7 @@
 const path = require('path');
 const { appendFile, mkdir, stat, truncate } = require('fs/promises');
 const { isProduction } = require('./config/env');
+const { MAX_IMAGE_UPLOAD_MB } = require('./lib/upload-limits');
 
 // Lazy-loaded audit helper (avoids circular deps at module load time)
 let _audit;
@@ -200,6 +201,13 @@ function registerErrorHandlers(fastify) {
     // Fire-and-forget audit log for every API error
     const { audit, auditCtx } = getAudit();
     audit({ ...auditCtx(request), action: 'api_error', newValue: { url: request.url, method: request.method, error: error.message || String(error), code: error.code || error.statusCode, statusCode: reply.statusCode } });
+
+    if (error.code === 'FST_REQ_FILE_TOO_LARGE' || error.code === 'FST_FILES_LIMIT' || error.code === 'FST_PARTS_LIMIT') {
+      return reply.status(413).send({
+        error: 'Uploaded file is too large',
+        message: 'Please upload an image up to ' + MAX_IMAGE_UPLOAD_MB + 'MB'
+      });
+    }
 
     if (error.statusCode === 429) {
       const raw = reply.getHeader('retry-after') || error.retryAfter || '60';

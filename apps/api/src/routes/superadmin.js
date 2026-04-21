@@ -9,6 +9,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII, encryptField, decryptField } = require('../lib/crypto');
 const { uploadToR2, deleteFromR2, bulkDeleteByPrefix } = require('../lib/r2');
 const { APP_URL } = require('../config/env');
+const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 
 async function superadminRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
@@ -171,7 +172,7 @@ async function superadminRoutes(fastify, opts) {
     if (!allowed.includes(file.mimetype)) return reply.code(400).send({ error: 'Only JPEG, PNG, WebP, GIF or SVG allowed' });
 
     const buffer = await file.toBuffer();
-    if (buffer.length > 5 * 1024 * 1024) return reply.code(400).send({ error: 'File too large (5 MB max)' });
+    if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) return reply.code(400).send({ error: 'File too large (' + MAX_IMAGE_UPLOAD_MB + ' MB max)' });
 
     // Delete old logo if exists
     if (org.logoUrl) {

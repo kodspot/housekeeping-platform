@@ -1,0 +1,10 @@
+'use strict';
+
+const MB = 1024 * 1024;
+const MAX_IMAGE_UPLOAD_MB = 20;
+const MAX_IMAGE_UPLOAD_BYTES = MAX_IMAGE_UPLOAD_MB * MB;
+
+module.exports = {
+  MAX_IMAGE_UPLOAD_MB,
+  MAX_IMAGE_UPLOAD_BYTES
+};

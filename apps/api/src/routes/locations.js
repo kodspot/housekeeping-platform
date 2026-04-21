@@ -7,6 +7,7 @@ const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { uploadToR2, deleteFromR2 } = require('../lib/r2');
 const { APP_URL } = require('../config/env');
+const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 
 const LOCATION_TYPES = ['BUILDING', 'FLOOR', 'ROOM', 'CORRIDOR', 'WASHROOM', 'ICU', 'LOBBY', 'KITCHEN', 'WARD', 'MEETING_ROOM', 'NURSE_STATION', 'OFFICE', 'OTHER'];
 const CONTAINER_TYPES = ['BUILDING', 'FLOOR'];
@@ -496,7 +497,7 @@ async function locationRoutes(fastify, opts) {
     if (!allowed.includes(file.mimetype)) return reply.code(400).send({ error: 'Only JPEG, PNG, WebP, GIF or SVG allowed' });
 
     const buffer = await file.toBuffer();
-    if (buffer.length > 5 * 1024 * 1024) return reply.code(400).send({ error: 'File too large (5 MB max)' });
+    if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) return reply.code(400).send({ error: 'File too large (' + MAX_IMAGE_UPLOAD_MB + ' MB max)' });
 
     // Reject SVG with embedded scripts (XSS prevention)
     if (file.mimetype === 'image/svg+xml') {

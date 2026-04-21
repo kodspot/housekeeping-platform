@@ -233,7 +233,9 @@ body{background:var(--bg);min-height:100dvh}
       rejectImgInput.addEventListener('change', function() {
         if (rejectImgInput.files && rejectImgInput.files[0]) {
           var file = rejectImgInput.files[0];
-          if (file.size > 5 * 1024 * 1024) { rejectImgPreview.innerHTML = '<span style="color:var(--danger);font-size:.72rem">Too large (max 5MB)</span>'; rejectImgInput.value = ''; return; }
+          var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
+          var maxLabel = App.getImageUploadLimitLabel ? App.getImageUploadLimitLabel() : '20MB';
+          if (file.size > maxBytes) { rejectImgPreview.innerHTML = '<span style="color:var(--danger);font-size:.72rem">Too large (max ' + maxLabel + ')</span>'; rejectImgInput.value = ''; return; }
           rejectImgPreview.innerHTML = '<img src="' + URL.createObjectURL(file) + '" style="width:64px;height:64px;border-radius:6px;object-fit:cover;border:1px solid var(--border)">';
         }
       });

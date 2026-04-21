@@ -490,8 +490,10 @@ function previewResolvePhoto() {
   var btn = $('resolveBtn');
   if (input.files && input.files[0]) {
     var file = input.files[0];
-    if (file.size > 5 * 1024 * 1024) {
-      App.toast('Photo too large (max 5MB)', 'error');
+    var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
+    var maxLabel = App.getImageUploadLimitLabel ? App.getImageUploadLimitLabel() : '20MB';
+    if (file.size > maxBytes) {
+      App.toast('Photo too large (max ' + maxLabel + ')', 'error');
       input.value = '';
       return;
     }

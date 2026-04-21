@@ -7,6 +7,7 @@ const { validateImageBuffer } = require('../errors');
 const { notifyAdmins, notifySupervisors, createNotification } = require('./notifications');
 const { emailAdmins, escHtml } = require('../lib/email');
 const crypto = require('crypto');
+const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 
 const ISSUE_TYPES = ['NOT_CLEAN', 'BAD_SMELL', 'BROKEN_EQUIPMENT', 'WATER_ISSUE', 'PEST', 'LINEN', 'WASTE', 'OTHER'];
 const NURSING_ISSUE_TYPES = ['DIRTY_ROOM', 'BIOHAZARD', 'LINEN_SOILED', 'SPILL', 'BATHROOM_DIRTY', 'EQUIPMENT_DIRTY', 'WASTE_OVERFLOW', 'OTHER'];
@@ -114,8 +115,8 @@ async function publicRoutes(fastify, opts) {
             return reply.code(400).send({ error: 'Invalid image type. Use JPEG, PNG or WebP.' });
           }
           const buffer = await file.toBuffer();
-          if (buffer.length > 5 * 1024 * 1024) {
-            return reply.code(400).send({ error: 'Each image must be under 5MB.' });
+          if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) {
+            return reply.code(400).send({ error: 'Each image must be under ' + MAX_IMAGE_UPLOAD_MB + 'MB.' });
           }
           if (!validateImageBuffer(buffer, file.mimetype)) {
             return reply.code(400).send({ error: 'Invalid image file' });
@@ -477,7 +478,7 @@ async function publicRoutes(fastify, opts) {
         const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
         if (allowedTypes.includes(file.mimetype)) {
           const buffer = await file.toBuffer();
-          if (buffer.length <= 5 * 1024 * 1024 && validateImageBuffer(buffer, file.mimetype)) {
+          if (buffer.length <= MAX_IMAGE_UPLOAD_BYTES && validateImageBuffer(buffer, file.mimetype)) {
             reviewImageBuffer = buffer;
             reviewImageMime = file.mimetype;
           }
@@ -741,8 +742,8 @@ async function publicRoutes(fastify, opts) {
             return reply.code(400).send({ error: 'Invalid image type. Use JPEG, PNG or WebP.' });
           }
           const buffer = await file.toBuffer();
-          if (buffer.length > 5 * 1024 * 1024) {
-            return reply.code(400).send({ error: 'Each image must be under 5MB.' });
+          if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) {
+            return reply.code(400).send({ error: 'Each image must be under ' + MAX_IMAGE_UPLOAD_MB + 'MB.' });
           }
           if (!validateImageBuffer(buffer, file.mimetype)) {
             return reply.code(400).send({ error: 'Invalid image file' });
@@ -1124,8 +1125,8 @@ async function publicRoutes(fastify, opts) {
         return reply.code(400).send({ error: 'Invalid image type. Use JPEG, PNG or WebP.' });
       }
       const buffer = await file.toBuffer();
-      if (buffer.length > 5 * 1024 * 1024) {
-        return reply.code(400).send({ error: 'Photo must be under 5MB' });
+      if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) {
+        return reply.code(400).send({ error: 'Photo must be under ' + MAX_IMAGE_UPLOAD_MB + 'MB' });
       }
       if (!validateImageBuffer(buffer, file.mimetype)) {
         return reply.code(400).send({ error: 'Invalid image file' });

@@ -6,6 +6,7 @@ const { uploadToR2 } = require('../lib/r2');
 const { audit, auditCtx } = require('../lib/audit');
 const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 
 async function cleaningRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
@@ -191,8 +192,8 @@ async function cleaningRoutes(fastify, opts) {
       }
 
       const buffer = await file.toBuffer();
-      if (buffer.length > 5 * 1024 * 1024) {
-        return reply.code(400).send({ error: 'Image too large. Max 5MB per file.' });
+      if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) {
+        return reply.code(400).send({ error: 'Image too large. Max ' + MAX_IMAGE_UPLOAD_MB + 'MB per file.' });
       }
 
       if (!validateImageBuffer(buffer, file.mimetype)) {

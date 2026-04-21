@@ -8,6 +8,7 @@ const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { createNotification, notifyAdmins } = require('./notifications');
 const { sendEmail, emailAdmins, escHtml } = require('../lib/email');
+const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 
 const TICKET_INCLUDE = {
   location: { select: { id: true, name: true, type: true } },
@@ -51,7 +52,7 @@ async function processImage(request, orgId) {
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
   if (!allowedTypes.includes(file.mimetype)) throw new Error('Invalid image type. Use JPEG, PNG or WebP.');
   const buffer = await file.toBuffer();
-  if (buffer.length > 5 * 1024 * 1024) throw new Error('Image too large. Max 5MB.');
+  if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) throw new Error('Image too large. Max ' + MAX_IMAGE_UPLOAD_MB + 'MB.');
   if (!validateImageBuffer(buffer, file.mimetype)) throw new Error('Invalid image file');
   return uploadToR2(buffer, file.mimetype, orgId);
 }

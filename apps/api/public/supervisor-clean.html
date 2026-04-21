@@ -373,9 +373,11 @@ function updateWorkerCount() {
 var _allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
 $('photoInput').addEventListener('change', function(e) {
   var files = Array.from(e.target.files);
+  var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
+  var maxLabel = App.getImageUploadLimitLabel ? App.getImageUploadLimitLabel() : '20MB';
   for (var i = 0; i < files.length && photos.length < 5; i++) {
     if (_allowedTypes.indexOf(files[i].type) === -1) { App.toast('Only JPEG, PNG and WebP photos are allowed', 'error'); continue; }
-    if (files[i].size > 5 * 1024 * 1024) { App.toast('Photo too large (max 5MB)', 'error'); continue; }
+    if (files[i].size > maxBytes) { App.toast('Photo too large (max ' + maxLabel + ')', 'error'); continue; }
     photos.push(files[i]);
   }
   renderPhotos();

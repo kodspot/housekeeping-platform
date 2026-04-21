@@ -8,6 +8,7 @@ const { uploadToR2, getFromR2 } = require('../lib/r2');
 const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { audit, auditCtx } = require('../lib/audit');
+const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 
 const VALID_STATUSES = ['PRESENT', 'ABSENT', 'LEAVE', 'HALF_DAY'];
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
@@ -421,8 +422,8 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     const buffer = await file.toBuffer();
-    if (buffer.length > 5 * 1024 * 1024) {
-      return reply.code(400).send({ error: 'Photo must be under 5MB' });
+    if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) {
+      return reply.code(400).send({ error: 'Photo must be under ' + MAX_IMAGE_UPLOAD_MB + 'MB' });
     }
     if (!validateImageBuffer(buffer, file.mimetype)) {
       return reply.code(400).send({ error: 'Invalid image file' });

@@ -340,11 +340,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       if (!photoInput.files || !photoInput.files.length) return;
       var newFiles = Array.from(photoInput.files);
       var skipped = 0;
+      var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
       // Validate each file
       for (var i = 0; i < newFiles.length; i++) {
         if (selectedFiles.length >= 5) { skipped += (newFiles.length - i); break; }
         var file = newFiles[i];
-        if (file.size > 5 * 1024 * 1024) { skipped++; continue; }
+        if (file.size > maxBytes) { skipped++; continue; }
         selectedFiles.push(file);
       }
       renderPhotoGrid();
@@ -542,9 +543,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       if (!nursingPhotoInput.files || !nursingPhotoInput.files.length) return;
       var newFiles = Array.from(nursingPhotoInput.files);
       var skipped = 0;
+      var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
       for (var i = 0; i < newFiles.length; i++) {
         if (nursingFiles.length >= 5) { skipped += (newFiles.length - i); break; }
-        if (newFiles[i].size > 5 * 1024 * 1024) { skipped++; continue; }
+        if (newFiles[i].size > maxBytes) { skipped++; continue; }
         nursingFiles.push(newFiles[i]);
       }
       renderNursingPhotoGrid();

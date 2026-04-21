@@ -6,6 +6,7 @@
 'use strict';
 window.App = (function () {
   const API = '/api';
+  const MAX_IMAGE_UPLOAD_BYTES = 20 * 1024 * 1024;
 
   // ─── Valid Module Codes ───
   var VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints', 'nursing'];
@@ -69,6 +70,14 @@ window.App = (function () {
   function fmtDateShort(s) {
     if (!s) return '—';
     return new Date(s).toLocaleDateString();
+  }
+
+  function getImageUploadLimitBytes() {
+    return MAX_IMAGE_UPLOAD_BYTES;
+  }
+
+  function getImageUploadLimitLabel() {
+    return String(Math.round(MAX_IMAGE_UPLOAD_BYTES / (1024 * 1024))) + 'MB';
   }
 
   // ─── Token Management ───
@@ -1259,6 +1268,8 @@ window.App = (function () {
     showError: showError, hideError: hideError,
     openModal: openModal, closeModal: closeModal,
     enqueueRetry: enqueueRetry,
+    getImageUploadLimitBytes: getImageUploadLimitBytes,
+    getImageUploadLimitLabel: getImageUploadLimitLabel,
     imgUrl: imgUrl,
     playNotifChime: playNotifChime,
     getOrgModules: getOrgModules, hasModule: hasModule,

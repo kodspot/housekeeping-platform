@@ -544,7 +544,9 @@ function openCreate() {
 $('cPhoto').addEventListener('change', function() {
   if (this.files && this.files[0]) {
     var f = this.files[0];
-    if (f.size > 5 * 1024 * 1024) { App.toast('Image too large (max 5MB)', 'error'); this.value = ''; return; }
+    var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
+    var maxLabel = App.getImageUploadLimitLabel ? App.getImageUploadLimitLabel() : '20MB';
+    if (f.size > maxBytes) { App.toast('Image too large (max ' + maxLabel + ')', 'error'); this.value = ''; return; }
     $('cPhotoPreview').src = URL.createObjectURL(f);
     $('cPhotoPreview').style.display = 'block';
     $('cPhotoName').textContent = f.name;
