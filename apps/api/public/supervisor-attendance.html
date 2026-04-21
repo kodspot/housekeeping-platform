@@ -807,14 +807,16 @@ function renderWorkers() {
       } else if (w.photoUrl) {
         html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img src="' + esc(App.imgUrl(w.photoUrl)) + '"></div>';
       }
-      // Time-punch IN/OUT buttons
-      var pState = punchStatus[wId];
-      var nextPunch = pState ? (pState.lastPunchType === 'IN' ? 'OUT' : 'IN') : 'IN';
-      var punchInfo = pState ? (pState.lastPunchType === 'IN' ? '<span style="color:#10b981;font-size:.65rem;font-weight:600">● Clocked In</span>' : '<span style="color:#94a3b8;font-size:.65rem">Clocked Out</span>') : '';
-      html += '<div style="display:flex;gap:.3rem;margin-top:.35rem;align-items:center">';
-      if (punchInfo) html += '<div style="flex:1">' + punchInfo + '</div>';
-      html += '<button class="att-punch-btn' + (nextPunch === 'IN' ? ' punch-in' : ' punch-out') + '" onclick="punchWorker(\'' + wId + '\',\'' + nextPunch + '\')">' + (nextPunch === 'IN' ? '🔵 Punch IN' : '🔴 Punch OUT') + '</button>';
-      html += '</div>';
+      // Time-punch IN/OUT buttons — only for PRESENT workers
+      if (isPresent) {
+        var pState = punchStatus[wId];
+        var nextPunch = pState ? (pState.lastPunchType === 'IN' ? 'OUT' : 'IN') : 'IN';
+        var punchInfo = pState ? (pState.lastPunchType === 'IN' ? '<span style="color:#10b981;font-size:.65rem;font-weight:600">● Clocked In</span>' : '<span style="color:#94a3b8;font-size:.65rem">Clocked Out</span>') : '';
+        html += '<div style="display:flex;gap:.3rem;margin-top:.35rem;align-items:center">';
+        if (punchInfo) html += '<div style="flex:1">' + punchInfo + '</div>';
+        html += '<button class="att-punch-btn' + (nextPunch === 'IN' ? ' punch-in' : ' punch-out') + '" onclick="punchWorker(\'' + wId + '\',\'' + nextPunch + '\')">' + (nextPunch === 'IN' ? '🔵 Punch IN' : '🔴 Punch OUT') + '</button>';
+        html += '</div>';
+      }
     }
     // Inline break toggles (show for PRESENT workers in semi/advanced mode)
     if (advancedMode && isPresent) {
