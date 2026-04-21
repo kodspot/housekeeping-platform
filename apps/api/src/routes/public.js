@@ -917,6 +917,7 @@ async function publicRoutes(fastify, opts) {
     NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
     GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
   };
+  const VALID_ATT_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
   function detectCurrentShift(configs) {
     const now = new Date();
@@ -937,8 +938,12 @@ async function publicRoutes(fastify, opts) {
     config: { rateLimit: { max: 30, timeWindow: 60000, keyGenerator: (req) => req.ip } }
   }, async (request, reply) => {
     const code = (request.query.locationCode || '').toUpperCase().trim();
+    const requestedShift = (request.query.shift || '').toUpperCase().trim();
     if (!code || code.length < 4 || code.length > 20) {
       return reply.code(400).send({ error: 'Invalid location code' });
+    }
+    if (requestedShift && !VALID_ATT_SHIFTS.includes(requestedShift)) {
+      return reply.code(400).send({ error: 'Invalid shift' });
     }
 
     const location = await prisma.location.findUnique({
@@ -964,7 +969,8 @@ async function publicRoutes(fastify, opts) {
     for (const r of shiftRows) {
       configs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
     }
-    const shift = detectCurrentShift(configs);
+    const shift = requestedShift || detectCurrentShift(configs);
+    const availableShifts = VALID_ATT_SHIFTS.filter((s) => !!configs[s]);
 
     // Get today's date
     const today = new Date();
@@ -1029,6 +1035,7 @@ async function publicRoutes(fastify, opts) {
       location: { id: location.id, name: location.name, parentName: location.parent?.name || null },
       orgName: location.org.name,
       shift,
+      availableShifts,
       date: dateStr,
       rosterSource,
       workers: workers.map(w => ({
@@ -1057,6 +1064,7 @@ async function publicRoutes(fastify, opts) {
     const locationCode = (fieldValue(request.body.locationCode) || '').toUpperCase().trim();
     const workerId = fieldValue(request.body.workerId);
     const status = fieldValue(request.body.status) || 'PRESENT';
+    const requestedShift = (fieldValue(request.body.shift) || '').toUpperCase().trim();
     const clientRequestId = fieldValue(request.body.clientRequestId);
 
     if (!locationCode || !workerId) {
@@ -1066,6 +1074,9 @@ async function publicRoutes(fastify, opts) {
     const VALID_STATUSES = ['PRESENT', 'HALF_DAY'];
     if (!VALID_STATUSES.includes(status)) {
       return reply.code(400).send({ error: 'Status must be PRESENT or HALF_DAY' });
+    }
+    if (requestedShift && !VALID_ATT_SHIFTS.includes(requestedShift)) {
+      return reply.code(400).send({ error: 'Invalid shift' });
     }
 
     // Lookup location
@@ -1097,7 +1108,7 @@ async function publicRoutes(fastify, opts) {
     // Verify worker belongs to this org
     const worker = await prisma.worker.findFirst({
       where: { id: workerId, orgId, isActive: true },
-      select: { id: true, name: true }
+      select: { id: true, name: true, workShiftId: true }
     });
     if (!worker) {
       return reply.code(404).send({ error: 'Worker not found' });
@@ -1109,7 +1120,7 @@ async function publicRoutes(fastify, opts) {
     for (const r of shiftRows) {
       configs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
     }
-    const shift = detectCurrentShift(configs);
+    const shift = requestedShift || detectCurrentShift(configs);
 
     const today = new Date();
     const dateStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
@@ -1212,6 +1223,34 @@ async function publicRoutes(fastify, opts) {
           note
         }
       });
+
+      // Auto punch-in for self QR attendance when status is PRESENT.
+      // Guarded so repeated QR submissions don't create duplicate IN punches.
+      if (status === 'PRESENT') {
+        const lastPunch = await prisma.timePunch.findFirst({
+          where: { orgId, workerId: worker.id, date: dateObj, shift, isAutoBreak: false },
+          orderBy: { punchTime: 'desc' },
+          select: { punchType: true }
+        });
+        if (!lastPunch || lastPunch.punchType === 'OUT') {
+          const punchData = {
+            orgId,
+            workerId: worker.id,
+            punchTime: new Date(),
+            punchType: 'IN',
+            date: dateObj,
+            shift,
+            source: 'self',
+            markedById: adminUser.id,
+            locationId: location.id,
+            photoUrl: photoUrl || null,
+            photoHash: photoHash || null,
+            note: clientRequestId ? ('Self QR punch-in|' + clientRequestId) : 'Self QR punch-in'
+          };
+          if (worker.workShiftId) punchData.workShiftId = worker.workShiftId;
+          await prisma.timePunch.create({ data: punchData });
+        }
+      }
 
       // Log to audit with IP
       await prisma.auditLog.create({

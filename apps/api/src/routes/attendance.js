@@ -278,6 +278,7 @@ async function attendanceRoutes(fastify, opts) {
       shift: z.enum(VALID_SHIFTS),
       records: z.array(z.object({
         workerId: z.string().uuid(),
+        shift: z.enum(VALID_SHIFTS).optional(),
         status: z.enum(VALID_STATUSES),
         note: z.string().max(500).optional().nullable(),
         halfDayType: z.enum(['FIRST_HALF', 'SECOND_HALF']).optional().nullable()
@@ -319,12 +320,14 @@ async function attendanceRoutes(fastify, opts) {
     // Upsert all records in a transaction for atomicity
     const source = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
     const results = await prisma.$transaction(
-      data.records.map(rec => prisma.attendance.upsert({
+      data.records.map(rec => {
+        const recShift = rec.shift || data.shift;
+        return prisma.attendance.upsert({
         where: {
           workerId_date_shift: {
             workerId: rec.workerId,
             date: dateObj,
-            shift: data.shift
+            shift: recShift
           }
         },
         create: {
@@ -332,7 +335,7 @@ async function attendanceRoutes(fastify, opts) {
           workerId: rec.workerId,
           markedById: request.user.id,
           date: dateObj,
-          shift: data.shift,
+          shift: recShift,
           status: rec.status,
           halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
           note: rec.note?.trim() || null,
@@ -345,7 +348,8 @@ async function attendanceRoutes(fastify, opts) {
           markedById: request.user.id,
           source
         }
-      }))
+      });
+      })
     );
 
     prisma.auditLog.create({
@@ -361,7 +365,7 @@ async function attendanceRoutes(fastify, opts) {
           date: data.date,
           shift: data.shift,
           count: data.records.length,
-          records: data.records.map(r => ({ workerId: r.workerId, status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
+          records: data.records.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
         }
       }
     }).catch(() => {});
