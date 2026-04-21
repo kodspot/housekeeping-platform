@@ -379,6 +379,7 @@ var shiftConfigs = [];
 var workShifts = []; // WorkShift objects from /attendance/work-shifts
 var selectedLocId = '';
 var allWorkersCache = [];
+var modalWorkerSelection = {}; // workerId -> true while worker modal is open
 var advancedMode = false;
 var workerPhotos = {}; // workerId → Blob
 var supCamStream = null;
@@ -779,10 +780,10 @@ function renderWorkers() {
     html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + (wsLabel ? ' · <span style="color:var(--primary);font-size:.65rem" title="Work Shift">🕐 ' + esc(wsLabel) + '</span>' : '') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
     html += '</div></div>';
     html += '<div class="att-options">';
-    html += radioOpt(wId, 'PRESENT', 'Present', 'present', w.status);
-    html += radioOpt(wId, 'ABSENT', 'Absent', 'absent', w.status);
-    html += radioOpt(wId, 'LEAVE', 'Leave', 'leave', w.status);
-    html += radioOpt(wId, 'HALF_DAY', 'Half Day', 'half', w.status);
+    html += radioOpt(wId, 'PRESENT', 'Present', 'present', curStatus);
+    html += radioOpt(wId, 'ABSENT', 'Absent', 'absent', curStatus);
+    html += radioOpt(wId, 'LEAVE', 'Leave', 'leave', curStatus);
+    html += radioOpt(wId, 'HALF_DAY', 'Half Day', 'half', curStatus);
     html += '</div>';
     // Leave type sub-options (regular/paid) — show when LEAVE selected
     var lvVisible = (curStatus === 'LEAVE') ? 'flex' : 'none';
@@ -792,7 +793,7 @@ function renderWorkers() {
     html += '<label class="' + (lvNote === 'PAID_LEAVE' ? 'sel' : '') + '"><input type="radio" name="lv_' + wId + '" value="PAID_LEAVE" style="display:none"' + (lvNote === 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')">' + '💰 Paid Leave</label>';
     html += '</div>';
     // Half-day sub-options (first/second half)
-    var hdVisible = w.status === 'HALF_DAY' ? 'flex' : 'none';
+    var hdVisible = curStatus === 'HALF_DAY' ? 'flex' : 'none';
     var hdType = w.halfDayType || '';
     html += '<div class="att-half-sub" id="halfSub_' + wId + '" style="display:' + hdVisible + ';gap:.3rem;margin-top:.35rem">';
     html += '<label style="flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s' + (hdType === 'FIRST_HALF' ? ';background:#3b82f6;border-color:#3b82f6;color:#fff' : '') + '"><input type="radio" name="hd_' + wId + '" value="FIRST_HALF" style="display:none"' + (hdType === 'FIRST_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')">1st Half</label>';
@@ -803,6 +804,8 @@ function renderWorkers() {
       html += '<button class="att-photo-btn' + (hasPhoto ? ' has-photo' : '') + '" id="photoBtn_' + wId + '" data-wid="' + wId + '" onclick="openSupCam(\'' + wId + '\')" style="display:inline-flex">' + (hasPhoto ? '✓ Photo taken' : '📷 Take Photo') + '</button>';
       if (hasPhoto && workerPhotos[wId]) {
         html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img src="' + URL.createObjectURL(workerPhotos[wId]) + '"></div>';
+      } else if (w.photoUrl) {
+        html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img src="' + esc(App.imgUrl(w.photoUrl)) + '"></div>';
       }
       // Time-punch IN/OUT buttons
       var pState = punchStatus[wId];
@@ -1274,21 +1277,24 @@ async function openWorkerModal() {
     for (var i = 0; i < sug.length; i++) sugIds[sug[i].id] = true;
   }
 
-  renderWorkerModal(rosterIds, sugIds);
+  modalWorkerSelection = {};
+  for (var rid in rosterIds) if (rosterIds[rid]) modalWorkerSelection[rid] = true;
+  for (var sid in sugIds) if (sugIds[sid]) modalWorkerSelection[sid] = true;
+  renderWorkerModal();
   updateWsCount();
   } catch(e) {
     $('wsList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Failed to load workers</div>';
   }
 }
 
-function renderWorkerModal(rosterIds, sugIds) {
+function renderWorkerModal() {
   var search = ($('wsSearch').value || '').toLowerCase();
   var html = '';
   for (var i = 0; i < allWorkersCache.length; i++) {
     var w = allWorkersCache[i];
     if (search && w.name.toLowerCase().indexOf(search) === -1 && (w.employeeId || '').toLowerCase().indexOf(search) === -1) continue;
-    var chk = rosterIds[w.id] || sugIds[w.id] || false;
-    html += '<label class="ws-item"><input type="checkbox" value="' + esc(w.id) + '"' + (chk ? ' checked' : '') + ' onchange="updateWsCount()">'
+    var chk = !!modalWorkerSelection[w.id];
+    html += '<label class="ws-item"><input type="checkbox" value="' + esc(w.id) + '"' + (chk ? ' checked' : '') + ' onchange="toggleWorkerSelection(\'' + escJs(w.id) + '\', this.checked)">'
       + '<div class="att-worker-avatar" style="width:32px;height:32px;font-size:.7rem">' + esc(getInitials(w.name)) + '</div>'
       + '<div><div style="font-weight:600;font-size:.82rem">' + esc(w.name) + '</div>'
       + '<div style="font-size:.72rem;color:var(--text-muted)">' + esc(w.employeeId || '—') + '</div></div></label>';
@@ -1296,16 +1302,22 @@ function renderWorkerModal(rosterIds, sugIds) {
   $('wsList').innerHTML = html || '<div style="text-align:center;padding:1rem;color:var(--text-muted)">No workers found</div>';
 }
 
+function toggleWorkerSelection(workerId, checked) {
+  if (checked) modalWorkerSelection[workerId] = true;
+  else delete modalWorkerSelection[workerId];
+  updateWsCount();
+}
+
 function filterWorkerList() {
   if (!allWorkersCache.length) return;
-  var ids = getModalCheckedIds(), r = {};
-  for (var i = 0; i < ids.length; i++) r[ids[i]] = true;
-  renderWorkerModal(r, {});
+  renderWorkerModal();
 }
 
 function getModalCheckedIds() {
-  var ids = [], boxes = document.querySelectorAll('#wsList input[type="checkbox"]');
-  for (var i = 0; i < boxes.length; i++) if (boxes[i].checked) ids.push(boxes[i].value);
+  var ids = [];
+  for (var workerId in modalWorkerSelection) {
+    if (modalWorkerSelection[workerId]) ids.push(workerId);
+  }
   return ids;
 }
 
@@ -1511,6 +1523,9 @@ async function loadSelfCheckin() {
     var att = data.attendance;
     var initials = getInitials(myWorker.name);
     if (att && att.status) {
+      if (advancedMode && att.status === 'PRESENT' && !punchStatus[myWorker.id]) {
+        await loadPunchStateForWorker(myWorker.id);
+      }
       var statusLabel = att.status === 'HALF_DAY' ? 'Half Day' : att.status.charAt(0) + att.status.slice(1).toLowerCase();
       var selfHtml = '<div class="self-checkin">' +
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
@@ -1568,6 +1583,25 @@ async function loadSelfCheckin() {
   } catch(e) {
     card.style.display = 'none';
   }
+}
+
+async function loadPunchStateForWorker(workerId) {
+  var date = $('dateSelect').value;
+  var shift = getShiftEnum();
+  if (!workerId || !date || !shift) return;
+  try {
+    var res = await App.supFetch('/time-punch?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&workerId=' + encodeURIComponent(workerId));
+    if (!res || !res.ok) return;
+    var data = await res.json();
+    var punches = data.punches || [];
+    if (!punches.length) return;
+    var lastPunch = punches[punches.length - 1];
+    punchStatus[workerId] = {
+      lastPunchType: lastPunch.punchType,
+      lastPunchTime: lastPunch.punchTime,
+      punchCount: punches.length
+    };
+  } catch(e) {}
 }
 
 async function markSelfPresent() {

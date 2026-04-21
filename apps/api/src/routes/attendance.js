@@ -96,8 +96,17 @@ async function attendanceRoutes(fastify, opts) {
 
     // Determine which workers to show
     let rosterWorkerIds = null;
+    let rosterLocationId = null;
 
     if (rosterId) {
+      const roster = await prisma.dutyRoster.findFirst({
+        where: { id: rosterId, orgId },
+        select: { id: true, locationId: true }
+      });
+      if (!roster) {
+        return reply.code(404).send({ error: 'Roster not found' });
+      }
+      rosterLocationId = roster.locationId || null;
       // Get workers from specific roster
       const rosterWorkers = await prisma.dutyRosterWorker.findMany({
         where: { rosterId, roster: { orgId } },
@@ -132,7 +141,8 @@ async function attendanceRoutes(fastify, opts) {
 
     // Filter attendance by roster workers if available
     if (rosterWorkerIds && rosterWorkerIds.length > 0) {
-      where.workerId = { in: rosterWorkerIds };
+      where.OR = [{ workerId: { in: rosterWorkerIds } }];
+      if (rosterLocationId) where.OR.push({ locationId: rosterLocationId });
     }
 
     // Get existing attendance records (gracefully handle missing workShift migration)
