@@ -982,9 +982,9 @@ async function publicRoutes(fastify, opts) {
     if (rosters.length > 0) {
       const rosterWorkerRows = await prisma.dutyRosterWorker.findMany({
         where: { rosterId: { in: rosters.map(r => r.id) } },
-        select: { workerId: true, worker: { select: { id: true, name: true, employeeId: true, isActive: true } } }
+        select: { workerId: true, worker: { select: { id: true, name: true, employeeId: true, isActive: true, type: true } } }
       });
-      workers = rosterWorkerRows.filter(rw => rw.worker.isActive).map(rw => rw.worker);
+      workers = rosterWorkerRows.filter(rw => rw.worker.isActive && rw.worker.type !== 'SUPERVISOR').map(rw => rw.worker);
     }
 
     // Fallback 1: No roster for this shift → try any shift for this location/date
@@ -996,9 +996,9 @@ async function publicRoutes(fastify, opts) {
       if (anyShiftRosters.length > 0) {
         const rw = await prisma.dutyRosterWorker.findMany({
           where: { rosterId: { in: anyShiftRosters.map(r => r.id) } },
-          select: { workerId: true, worker: { select: { id: true, name: true, employeeId: true, isActive: true } } }
+          select: { workerId: true, worker: { select: { id: true, name: true, employeeId: true, isActive: true, type: true } } }
         });
-        workers = rw.filter(r => r.worker.isActive).map(r => r.worker);
+        workers = rw.filter(r => r.worker.isActive && r.worker.type !== 'SUPERVISOR').map(r => r.worker);
         rosterSource = 'roster_any_shift';
       }
     }
@@ -1006,7 +1006,7 @@ async function publicRoutes(fastify, opts) {
     // Fallback 2: No rosters at all → show all active workers in org
     if (workers.length === 0) {
       workers = await prisma.worker.findMany({
-        where: { orgId, isActive: true },
+        where: { orgId, isActive: true, type: 'WORKER' },
         select: { id: true, name: true, employeeId: true },
         orderBy: { name: 'asc' }
       });

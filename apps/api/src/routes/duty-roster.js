@@ -256,16 +256,16 @@ async function dutyRosterRoutes(fastify) {
     const assigned = await prisma.workerAssignment.findMany({
       where: { locationId, orgId },
       include: {
-        worker: { select: { id: true, name: true, employeeId: true, isActive: true } }
+        worker: { select: { id: true, name: true, employeeId: true, isActive: true, type: true } }
       }
     });
     const suggested = assigned
-      .filter(a => a.worker.isActive)
+      .filter(a => a.worker.isActive && a.worker.type !== 'SUPERVISOR')
       .map(a => a.worker);
 
     // Also get ALL active workers for the "add more" list
     const allWorkers = await prisma.worker.findMany({
-      where: { orgId, isActive: true },
+      where: { orgId, isActive: true, type: 'WORKER' },
       select: { id: true, name: true, employeeId: true },
       orderBy: { name: 'asc' }
     });

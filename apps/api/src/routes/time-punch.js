@@ -311,7 +311,8 @@ async function timePunchRoutes(fastify, opts) {
 
     const schema = z.object({
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-      shift: z.enum(VALID_SHIFTS)
+      shift: z.enum(VALID_SHIFTS),
+      rosterId: z.string().uuid().optional()
     });
 
     const data = schema.parse(request.query);
@@ -337,9 +338,9 @@ async function timePunchRoutes(fastify, opts) {
 
     // Get all active workers on this shift's roster
     const rosterWorkers = await prisma.dutyRosterWorker.findMany({
-      where: {
-        roster: { orgId, date: dateObj, shift: data.shift }
-      },
+      where: data.rosterId
+        ? { rosterId: data.rosterId, roster: { orgId, date: dateObj, shift: data.shift } }
+        : { roster: { orgId, date: dateObj, shift: data.shift } },
       select: {
         worker: { select: { id: true, name: true, employeeId: true, type: true, defaultShift: true } }
       }
@@ -562,6 +563,7 @@ async function timePunchRoutes(fastify, opts) {
     const orgId = request.user.orgId;
     const date = request.query.date || getISTDateStr();
     const shift = request.query.shift;
+    const rosterId = request.query.rosterId;
 
     if (!shift || !VALID_SHIFTS.includes(shift)) {
       return reply.code(400).send({ error: 'shift query parameter is required' });
@@ -569,8 +571,20 @@ async function timePunchRoutes(fastify, opts) {
     if (!isValidDateStr(date)) {
       return reply.code(400).send({ error: 'Invalid date' });
     }
+    if (rosterId && !/^[0-9a-fA-F-]{36}$/.test(String(rosterId))) {
+      return reply.code(400).send({ error: 'Invalid rosterId' });
+    }
 
     const dateObj = new Date(date + 'T00:00:00Z');
+
+    let rosterWorkerSet = null;
+    if (rosterId) {
+      const rosterWorkers = await prisma.dutyRosterWorker.findMany({
+        where: { rosterId, roster: { orgId, date: dateObj, shift } },
+        select: { workerId: true }
+      });
+      rosterWorkerSet = new Set(rosterWorkers.map(rw => rw.workerId));
+    }
 
     // Get all punches with break notes for this date/shift
     const punches = await prisma.timePunch.findMany({
@@ -591,7 +605,7 @@ async function timePunchRoutes(fastify, opts) {
     });
 
     // Filter to only break-related punches (note starts with "Tea Break" or "Lunch Break")
-    const breakPunches = punches.filter(p => p.note && (p.note.startsWith('Tea Break') || p.note.startsWith('Lunch Break')));
+    const breakPunches = punches.filter(p => p.note && (p.note.startsWith('Tea Break') || p.note.startsWith('Lunch Break')) && (!rosterWorkerSet || rosterWorkerSet.has(p.workerId)));
 
     // Group by worker
     const workerMap = {};

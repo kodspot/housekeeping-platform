@@ -694,7 +694,7 @@ async function loadAttendance() {
   // Load time-punch status for semi/advanced mode
   if (advancedMode) {
     try {
-      var pRes = await App.supFetch('/time-punch/status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+      var pRes = await App.supFetch('/time-punch/status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id));
       if (pRes && pRes.ok) {
         var pData = await pRes.json();
         if (pData.workers) {
@@ -712,7 +712,7 @@ async function loadAttendance() {
   breakConfig = [];
   if (advancedMode) {
     try {
-      var bRes = await App.supFetch('/time-punch/break-status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+      var bRes = await App.supFetch('/time-punch/break-status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id));
       if (bRes && bRes.ok) {
         var bData = await bRes.json();
         breakStatus = bData.workers || {};
