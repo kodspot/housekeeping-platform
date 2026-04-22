@@ -80,6 +80,16 @@ async function attendanceRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('ADMIN', 'SUPERVISOR'));
 
+  function auditFailure(request, action, entityType, details, entityId) {
+    audit({
+      ...auditCtx(request),
+      action,
+      entityType: entityType || null,
+      entityId: entityId || null,
+      newValue: details || null
+    });
+  }
+
   // ── Get attendance for a date/shift/location ──
   // Workers come from DutyRoster (if rosterId or locationId provided)
   fastify.get('/attendance', async (request, reply) => {
@@ -285,9 +295,19 @@ async function attendanceRoutes(fastify, opts) {
       })).min(1).max(200)
     });
 
-    const data = schema.parse(request.body);
+    let data;
+    try {
+      data = schema.parse(request.body);
+    } catch (err) {
+      auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', {
+        reason: 'schema_validation_failed',
+        issues: err && err.issues ? err.issues.map(i => ({ path: i.path, message: i.message })) : undefined
+      });
+      throw err;
+    }
 
     if (!isValidDateStr(data.date)) {
+      auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', { reason: 'invalid_date', date: data.date, shift: data.shift });
       return reply.code(400).send({ error: 'Invalid date' });
     }
 
@@ -300,9 +320,11 @@ async function attendanceRoutes(fastify, opts) {
 
     if (request.user.role !== 'ADMIN') {
       if (dateObj < yesterday) {
+        auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', { reason: 'date_before_allowed_window', date: data.date, shift: data.shift });
         return reply.code(400).send({ error: 'Supervisors can only mark attendance for today or yesterday' });
       }
       if (dateObj > today) {
+        auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', { reason: 'future_date_not_allowed', date: data.date, shift: data.shift });
         return reply.code(400).send({ error: 'Cannot mark attendance for future dates' });
       }
     }
@@ -314,6 +336,12 @@ async function attendanceRoutes(fastify, opts) {
       select: { id: true, workShiftId: true }
     });
     if (workers.length !== new Set(workerIds).size) {
+      auditFailure(request, 'attendance_mark_failed_workers', 'Attendance', {
+        reason: 'worker_not_found_or_inactive',
+        date: data.date,
+        shift: data.shift,
+        requestedWorkerIds: workerIds
+      });
       return reply.code(400).send({ error: 'One or more workers not found or inactive' });
     }
     const workerShiftMap = {};
@@ -321,41 +349,53 @@ async function attendanceRoutes(fastify, opts) {
 
     // Upsert all records in a transaction for atomicity
     const source = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
-    const results = await prisma.$transaction(
-      data.records.map(rec => {
-        const recShift = rec.shift || data.shift;
-        const recWorkShiftId = workerShiftMap[rec.workerId] || null;
-        return prisma.attendance.upsert({
-        where: {
-          workerId_date_shift: {
+    let results;
+    try {
+      results = await prisma.$transaction(
+        data.records.map(rec => {
+          const recShift = rec.shift || data.shift;
+          const recWorkShiftId = workerShiftMap[rec.workerId] || null;
+          return prisma.attendance.upsert({
+          where: {
+            workerId_date_shift: {
+              workerId: rec.workerId,
+              date: dateObj,
+              shift: recShift
+            }
+          },
+          create: {
+            orgId,
             workerId: rec.workerId,
+            markedById: request.user.id,
             date: dateObj,
-            shift: recShift
+            shift: recShift,
+            status: rec.status,
+            workShiftId: recWorkShiftId,
+            halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
+            note: rec.note?.trim() || null,
+            source
+          },
+          update: {
+            status: rec.status,
+            workShiftId: recWorkShiftId,
+            halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
+            note: rec.note?.trim() || null,
+            markedById: request.user.id,
+            source
           }
-        },
-        create: {
-          orgId,
-          workerId: rec.workerId,
-          markedById: request.user.id,
-          date: dateObj,
-          shift: recShift,
-          status: rec.status,
-          workShiftId: recWorkShiftId,
-          halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
-          note: rec.note?.trim() || null,
-          source
-        },
-        update: {
-          status: rec.status,
-          workShiftId: recWorkShiftId,
-          halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
-          note: rec.note?.trim() || null,
-          markedById: request.user.id,
-          source
-        }
+        });
+        })
+      );
+    } catch (err) {
+      auditFailure(request, 'attendance_mark_failed_system', 'Attendance', {
+        reason: 'transaction_failed',
+        date: data.date,
+        shift: data.shift,
+        recordCount: data.records.length,
+        message: err && err.message ? err.message : 'Unknown error'
       });
-      })
-    );
+      throw err;
+    }
 
     prisma.auditLog.create({
       data: {
@@ -423,28 +463,36 @@ async function attendanceRoutes(fastify, opts) {
     const orgId = request.user.orgId;
 
     if (!request.isMultipart()) {
+      auditFailure(request, 'attendance_photo_upload_failed', 'Attendance', { reason: 'multipart_required', attendanceId: id }, id);
       return reply.code(400).send({ error: 'Multipart form data required' });
     }
 
     const record = await prisma.attendance.findFirst({ where: { id, orgId } });
-    if (!record) return reply.code(404).send({ error: 'Attendance record not found' });
+    if (!record) {
+      auditFailure(request, 'attendance_photo_upload_failed', 'Attendance', { reason: 'attendance_not_found', attendanceId: id }, id);
+      return reply.code(404).send({ error: 'Attendance record not found' });
+    }
 
     const photoFile = request.body.photo;
     if (!photoFile || !photoFile.mimetype) {
+      auditFailure(request, 'attendance_photo_upload_failed', 'Attendance', { reason: 'photo_missing', attendanceId: id, workerId: record.workerId }, id);
       return reply.code(400).send({ error: 'Photo is required' });
     }
 
     const file = Array.isArray(photoFile) ? photoFile[0] : photoFile;
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
     if (!allowedTypes.includes(file.mimetype)) {
+      auditFailure(request, 'attendance_photo_upload_failed', 'Attendance', { reason: 'invalid_image_type', attendanceId: id, workerId: record.workerId, mimeType: file.mimetype }, id);
       return reply.code(400).send({ error: 'Invalid image type' });
     }
 
     const buffer = await file.toBuffer();
     if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) {
+      auditFailure(request, 'attendance_photo_upload_failed', 'Attendance', { reason: 'image_too_large', attendanceId: id, workerId: record.workerId, size: buffer.length }, id);
       return reply.code(400).send({ error: 'Photo must be under ' + MAX_IMAGE_UPLOAD_MB + 'MB' });
     }
     if (!validateImageBuffer(buffer, file.mimetype)) {
+      auditFailure(request, 'attendance_photo_upload_failed', 'Attendance', { reason: 'invalid_image_buffer', attendanceId: id, workerId: record.workerId }, id);
       return reply.code(400).send({ error: 'Invalid image file' });
     }
 
@@ -461,7 +509,18 @@ async function attendanceRoutes(fastify, opts) {
       select: { id: true, worker: { select: { name: true } }, date: true }
     });
 
-    const photoUrl = await uploadToR2(buffer, file.mimetype, orgId);
+    let photoUrl;
+    try {
+      photoUrl = await uploadToR2(buffer, file.mimetype, orgId);
+    } catch (err) {
+      auditFailure(request, 'attendance_photo_upload_failed', 'Attendance', {
+        reason: 'r2_upload_failed',
+        attendanceId: id,
+        workerId: record.workerId,
+        message: err && err.message ? err.message : 'Upload failed'
+      }, id);
+      throw err;
+    }
 
     const updateData = { photoUrl, photoHash };
     if (duplicatePhoto) {
@@ -484,23 +543,34 @@ async function attendanceRoutes(fastify, opts) {
         select: { punchType: true }
       });
       if (!lastPunch || lastPunch.punchType === 'OUT') {
-        await prisma.timePunch.create({
-          data: {
-            orgId,
+        try {
+          await prisma.timePunch.create({
+            data: {
+              orgId,
+              workerId: record.workerId,
+              punchTime: new Date(),
+              punchType: 'IN',
+              date: record.date,
+              shift: record.shift,
+              source: request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin',
+              markedById: request.user.id,
+              locationId: record.locationId || null,
+              photoUrl,
+              photoHash,
+              workShiftId: record.workShiftId || null,
+              note: 'Auto punch-in from attendance photo'
+            }
+          });
+        } catch (err) {
+          auditFailure(request, 'attendance_photo_auto_punch_failed', 'Attendance', {
+            reason: 'time_punch_create_failed',
+            attendanceId: id,
             workerId: record.workerId,
-            punchTime: new Date(),
-            punchType: 'IN',
-            date: record.date,
             shift: record.shift,
-            source: request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin',
-            markedById: request.user.id,
-            locationId: record.locationId || null,
-            photoUrl,
-            photoHash,
-            workShiftId: record.workShiftId || null,
-            note: 'Auto punch-in from attendance photo'
-          }
-        });
+            message: err && err.message ? err.message : 'Auto punch failed'
+          }, id);
+          throw err;
+        }
       }
     }
 
@@ -1589,8 +1659,18 @@ async function attendanceRoutes(fastify, opts) {
       workerId: z.string().uuid(),
       workShiftId: z.string().uuid().nullable().optional()
     });
-    const data = schema.parse(request.body);
+    let data;
+    try {
+      data = schema.parse(request.body);
+    } catch (err) {
+      auditFailure(request, 'attendance_worker_shift_update_failed', 'Worker', {
+        reason: 'schema_validation_failed',
+        issues: err && err.issues ? err.issues.map(i => ({ path: i.path, message: i.message })) : undefined
+      });
+      throw err;
+    }
     if (!isValidDateStr(data.date)) {
+      auditFailure(request, 'attendance_worker_shift_update_failed', 'Worker', { reason: 'invalid_date', workerId: data.workerId, date: data.date, shift: data.shift }, data.workerId);
       return reply.code(400).send({ error: 'Invalid date' });
     }
 
@@ -1599,8 +1679,12 @@ async function attendanceRoutes(fastify, opts) {
       where: { id: data.rosterId, orgId, date: dateObj, shift: data.shift },
       select: { id: true, supervisorId: true }
     });
-    if (!roster) return reply.code(404).send({ error: 'Roster not found' });
+    if (!roster) {
+      auditFailure(request, 'attendance_worker_shift_update_failed', 'Worker', { reason: 'roster_not_found', rosterId: data.rosterId, workerId: data.workerId }, data.workerId);
+      return reply.code(404).send({ error: 'Roster not found' });
+    }
     if (request.user.role === 'SUPERVISOR' && roster.supervisorId !== request.user.id) {
+      auditFailure(request, 'attendance_worker_shift_update_failed', 'Worker', { reason: 'forbidden_roster_access', rosterId: data.rosterId, workerId: data.workerId }, data.workerId);
       return reply.code(403).send({ error: 'Not your roster' });
     }
 
@@ -1608,7 +1692,10 @@ async function attendanceRoutes(fastify, opts) {
       where: { rosterId: data.rosterId, workerId: data.workerId },
       select: { id: true }
     });
-    if (!rosterWorker) return reply.code(400).send({ error: 'Worker is not in this roster' });
+    if (!rosterWorker) {
+      auditFailure(request, 'attendance_worker_shift_update_failed', 'Worker', { reason: 'worker_not_in_roster', rosterId: data.rosterId, workerId: data.workerId }, data.workerId);
+      return reply.code(400).send({ error: 'Worker is not in this roster' });
+    }
 
     const worker = await prisma.worker.findFirst({
       where: { id: data.workerId, orgId, isActive: true },
@@ -1619,7 +1706,10 @@ async function attendanceRoutes(fastify, opts) {
         workShift: { select: { id: true, name: true } }
       }
     });
-    if (!worker) return reply.code(404).send({ error: 'Worker not found or inactive' });
+    if (!worker) {
+      auditFailure(request, 'attendance_worker_shift_update_failed', 'Worker', { reason: 'worker_not_found', rosterId: data.rosterId, workerId: data.workerId }, data.workerId);
+      return reply.code(404).send({ error: 'Worker not found or inactive' });
+    }
 
     const existingAtt = await prisma.attendance.findFirst({
       where: { orgId, workerId: data.workerId, date: dateObj, shift: data.shift },
@@ -1632,7 +1722,10 @@ async function attendanceRoutes(fastify, opts) {
         where: { id: data.workShiftId, orgId, isActive: true },
         select: { id: true, name: true }
       });
-      if (!ws) return reply.code(404).send({ error: 'Work shift not found' });
+      if (!ws) {
+        auditFailure(request, 'attendance_worker_shift_update_failed', 'Worker', { reason: 'work_shift_not_found', rosterId: data.rosterId, workerId: data.workerId, workShiftId: data.workShiftId }, data.workerId);
+        return reply.code(404).send({ error: 'Work shift not found' });
+      }
     }
 
     await prisma.worker.update({
@@ -1681,16 +1774,28 @@ async function attendanceRoutes(fastify, opts) {
       toWorkerId: z.string().uuid(),
       reason: z.string().min(3).max(300)
     });
-    const data = schema.parse(request.body);
+    let data;
+    try {
+      data = schema.parse(request.body);
+    } catch (err) {
+      auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', {
+        reason: 'schema_validation_failed',
+        issues: err && err.issues ? err.issues.map(i => ({ path: i.path, message: i.message })) : undefined
+      });
+      throw err;
+    }
     if (data.fromWorkerId === data.toWorkerId) {
+      auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', { reason: 'same_source_target_worker', fromWorkerId: data.fromWorkerId, toWorkerId: data.toWorkerId, date: data.date, shift: data.shift });
       return reply.code(400).send({ error: 'Source and target worker cannot be same' });
     }
     if (!isValidDateStr(data.date)) {
+      auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', { reason: 'invalid_date', date: data.date, shift: data.shift, fromWorkerId: data.fromWorkerId, toWorkerId: data.toWorkerId });
       return reply.code(400).send({ error: 'Invalid date' });
     }
 
     const dateObj = new Date(data.date + 'T00:00:00Z');
     if (request.user.role === 'SUPERVISOR' && !data.rosterId) {
+      auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', { reason: 'missing_roster_for_supervisor', date: data.date, shift: data.shift, fromWorkerId: data.fromWorkerId, toWorkerId: data.toWorkerId });
       return reply.code(400).send({ error: 'rosterId is required for supervisor correction' });
     }
     if (data.rosterId) {
@@ -1698,8 +1803,12 @@ async function attendanceRoutes(fastify, opts) {
         where: { id: data.rosterId, orgId, date: dateObj, shift: data.shift },
         select: { id: true, supervisorId: true }
       });
-      if (!roster) return reply.code(404).send({ error: 'Roster not found' });
+      if (!roster) {
+        auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', { reason: 'roster_not_found', rosterId: data.rosterId, date: data.date, shift: data.shift, fromWorkerId: data.fromWorkerId, toWorkerId: data.toWorkerId });
+        return reply.code(404).send({ error: 'Roster not found' });
+      }
       if (request.user.role === 'SUPERVISOR' && roster.supervisorId !== request.user.id) {
+        auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', { reason: 'forbidden_roster_access', rosterId: data.rosterId, date: data.date, shift: data.shift, fromWorkerId: data.fromWorkerId, toWorkerId: data.toWorkerId });
         return reply.code(403).send({ error: 'Not your roster' });
       }
 
@@ -1709,6 +1818,7 @@ async function attendanceRoutes(fastify, opts) {
       });
       const inSet = new Set(inRoster.map(r => r.workerId));
       if (!inSet.has(data.fromWorkerId) || !inSet.has(data.toWorkerId)) {
+        auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', { reason: 'workers_not_in_roster', rosterId: data.rosterId, date: data.date, shift: data.shift, fromWorkerId: data.fromWorkerId, toWorkerId: data.toWorkerId });
         return reply.code(400).send({ error: 'Both workers must belong to selected roster' });
       }
     }
@@ -1718,6 +1828,7 @@ async function attendanceRoutes(fastify, opts) {
       prisma.worker.findFirst({ where: { id: data.toWorkerId, orgId, isActive: true }, select: { id: true, name: true } })
     ]);
     if (!fromWorker || !toWorker) {
+      auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', { reason: 'worker_not_found_or_inactive', date: data.date, shift: data.shift, fromWorkerId: data.fromWorkerId, toWorkerId: data.toWorkerId });
       return reply.code(404).send({ error: 'Worker not found or inactive' });
     }
 
@@ -1729,13 +1840,17 @@ async function attendanceRoutes(fastify, opts) {
         createdAt: true, updatedAt: true
       }
     });
-    if (!sourceAtt) return reply.code(404).send({ error: 'Source attendance not found' });
+    if (!sourceAtt) {
+      auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', { reason: 'source_attendance_not_found', date: data.date, shift: data.shift, fromWorkerId: data.fromWorkerId, toWorkerId: data.toWorkerId });
+      return reply.code(404).send({ error: 'Source attendance not found' });
+    }
 
     const targetAtt = await prisma.attendance.findFirst({
       where: { orgId, workerId: data.toWorkerId, date: dateObj, shift: data.shift },
       select: { id: true, status: true }
     });
     if (targetAtt) {
+      auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', { reason: 'target_attendance_exists', date: data.date, shift: data.shift, fromWorkerId: data.fromWorkerId, toWorkerId: data.toWorkerId, targetAttendanceId: targetAtt.id });
       return reply.code(409).send({ error: 'Target worker already has attendance for this date/shift' });
     }
 
@@ -1796,8 +1911,10 @@ async function attendanceRoutes(fastify, opts) {
       });
     } catch (err) {
       if (err && err.code === 'TARGET_PUNCH_EXISTS') {
+        auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', { reason: 'target_punch_exists', date: data.date, shift: data.shift, fromWorkerId: data.fromWorkerId, toWorkerId: data.toWorkerId });
         return reply.code(409).send({ error: 'Target worker already has punch records for this date/shift' });
       }
+      auditFailure(request, 'attendance_worker_correction_failed', 'Attendance', { reason: 'transaction_failed', date: data.date, shift: data.shift, fromWorkerId: data.fromWorkerId, toWorkerId: data.toWorkerId, message: err && err.message ? err.message : 'Unknown error' });
       throw err;
     }
 

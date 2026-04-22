@@ -85,8 +85,15 @@
 .audit-dot.worker { background: #D97706; }
 .audit-body { flex: 1; min-width: 0; }
 .audit-action { font-weight: 600; color: var(--text); }
+.audit-action.error { color: #b91c1c; }
+.audit-action.success { color: #15803d; }
 .audit-meta { font-size: .72rem; color: var(--text-muted); margin-top: .15rem; }
 .audit-details { font-size: .72rem; color: var(--text-light); margin-top: .2rem; background: var(--bg); padding: .3rem .5rem; border-radius: var(--radius-sm); word-break: break-all; }
+.audit-details-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .35rem .6rem; margin-top: .3rem; }
+.audit-detail-chip { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .32rem .45rem; font-size: .7rem; color: var(--text-light); }
+.audit-detail-chip b { color: var(--text); font-weight: 600; }
+.audit-meta-row { display: flex; flex-wrap: wrap; gap: .35rem .6rem; margin-top: .3rem; }
+.audit-meta-pill { font-size: .68rem; color: var(--text-light); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: .16rem .45rem; }
 .audit-pagination { display: flex; align-items: center; gap: .5rem; margin-top: .75rem; justify-content: center; }
 .audit-pagination .btn { font-size: .75rem; }
 
@@ -1321,29 +1328,25 @@ async function loadAuditLogs(reset) {
     else if (log.action.indexOf('worker') !== -1) dotClass += ' worker';
 
     var actionLabel = formatAction(log.action);
-    var details = '';
-    if (log.newValue) {
-      try {
-        var nv = typeof log.newValue === 'string' ? JSON.parse(log.newValue) : log.newValue;
-        var parts = [];
-        for (var k in nv) {
-          if (nv.hasOwnProperty(k) && k !== 'passwordHash') parts.push(k + ': ' + nv[k]);
-        }
-        if (parts.length) details = parts.join(' · ');
-      } catch(e) {}
-    }
+    var actionClass = log.action.indexOf('failed') !== -1 || log.action.indexOf('error') !== -1 ? 'error' : (log.action.indexOf('created') !== -1 || log.action.indexOf('updated') !== -1 || log.action.indexOf('uploaded') !== -1 ? 'success' : '');
+    var details = buildAuditDetailHtml(log);
+    var metaPills = [];
+    if (log.entityType) metaPills.push('<span class="audit-meta-pill">Entity: ' + esc(log.entityType) + '</span>');
+    if (log.deviceType) metaPills.push('<span class="audit-meta-pill">Device: ' + esc(log.deviceType) + '</span>');
+    if (log.ipAddress) metaPills.push('<span class="audit-meta-pill">IP: ' + esc(log.ipAddress) + '</span>');
 
     return '<div class="audit-item">' +
       '<div class="' + dotClass + '"></div>' +
       '<div class="audit-body">' +
-        '<div class="audit-action">' + esc(actionLabel) + '</div>' +
+        '<div class="audit-action ' + actionClass + '">' + esc(actionLabel) + '</div>' +
         '<div class="audit-meta">' +
           'By <b>' + esc(log.actorName || 'System') + '</b>' +
           (log.actorRole ? ' (' + log.actorRole + ')' : '') +
           (log.orgName ? ' · ' + esc(log.orgName) : '') +
           ' · ' + fmtDate(log.createdAt) +
         '</div>' +
-        (details ? '<div class="audit-details">' + esc(details) + '</div>' : '') +
+        (metaPills.length ? '<div class="audit-meta-row">' + metaPills.join('') + '</div>' : '') +
+        (details ? '<div class="audit-details">' + details + '</div>' : '') +
       '</div></div>';
   }).join('');
 
@@ -1377,9 +1380,90 @@ function formatAction(action) {
     'ticket_accepted': 'Ticket Accepted',
     'ticket_resolved': 'Ticket Resolved',
     'cleaning_completed': 'Cleaning Completed',
-    'org_data_reset': 'Organization Data Reset'
+    'org_data_reset': 'Organization Data Reset',
+    'attendance_marked': 'Attendance Marked',
+    'attendance_mark_failed_validation': 'Attendance Mark Failed',
+    'attendance_mark_failed_workers': 'Attendance Mark Rejected',
+    'attendance_mark_failed_system': 'Attendance Mark System Failure',
+    'attendance_photo_uploaded': 'Attendance Photo Uploaded',
+    'attendance_photo_upload_failed': 'Attendance Photo Upload Failed',
+    'attendance_photo_auto_punch_failed': 'Attendance Photo Auto Punch Failed',
+    'attendance_worker_shift_updated_by_supervisor': 'Worker Shift Updated By Supervisor',
+    'attendance_worker_shift_update_failed': 'Worker Shift Update Failed',
+    'attendance_worker_corrected': 'Attendance Worker Corrected',
+    'attendance_worker_correction_failed': 'Attendance Worker Correction Failed',
+    'public_attendance_workers_failed': 'Public Attendance Worker Lookup Failed',
+    'public_attendance_mark_failed': 'Public Attendance Mark Failed'
   };
   return labels[action] || action.replace(/_/g, ' ').replace(/\b\w/g, function(c) { return c.toUpperCase(); });
+}
+
+function buildAuditDetailHtml(log) {
+  var parts = [];
+  var summary = extractAuditSummary(log.newValue || log.oldValue);
+  if (summary.length) parts.push('<div>' + summary.map(function(item) { return '<span class="audit-detail-chip"><b>' + esc(item.label) + ':</b> ' + esc(item.value) + '</span>'; }).join('') + '</div>');
+
+  if (log.oldValue && log.newValue && typeof log.oldValue === 'object' && typeof log.newValue === 'object') {
+    var changes = extractAuditChanges(log.oldValue, log.newValue);
+    if (changes.length) {
+      parts.push('<div class="audit-details-grid">' + changes.map(function(item) {
+        return '<div class="audit-detail-chip"><b>' + esc(item.label) + ':</b> ' + esc(item.before) + ' -> ' + esc(item.after) + '</div>';
+      }).join('') + '</div>');
+    }
+  }
+
+  return parts.join('');
+}
+
+function extractAuditSummary(value) {
+  if (!value || typeof value !== 'object') return [];
+  var keys = ['reason', 'message', 'workerId', 'fromWorkerId', 'toWorkerId', 'workShiftId', 'requestedShift', 'date', 'shift', 'mimeType', 'size', 'count', 'recordCount'];
+  var out = [];
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i];
+    if (value[key] === undefined || value[key] === null || value[key] === '') continue;
+    out.push({ label: friendlyAuditLabel(key), value: formatAuditValue(value[key]) });
+  }
+  return out;
+}
+
+function extractAuditChanges(oldValue, newValue) {
+  var keys = {};
+  var out = [];
+  var key;
+  for (key in oldValue) if (oldValue.hasOwnProperty(key)) keys[key] = true;
+  for (key in newValue) if (newValue.hasOwnProperty(key)) keys[key] = true;
+  for (key in keys) {
+    if (!keys.hasOwnProperty(key) || key === 'passwordHash') continue;
+    var before = formatAuditValue(oldValue[key]);
+    var after = formatAuditValue(newValue[key]);
+    if (before === after) continue;
+    out.push({ label: friendlyAuditLabel(key), before: before, after: after });
+  }
+  return out.slice(0, 8);
+}
+
+function friendlyAuditLabel(key) {
+  var map = {
+    workerId: 'Worker',
+    fromWorkerId: 'From Worker',
+    toWorkerId: 'To Worker',
+    workShiftId: 'Work Shift',
+    requestedShift: 'Requested Shift',
+    mimeType: 'Image Type',
+    recordCount: 'Record Count'
+  };
+  return map[key] || key.replace(/([A-Z])/g, ' $1').replace(/^./, function(c) { return c.toUpperCase(); }).replace(/_/g, ' ');
+}
+
+function formatAuditValue(value) {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'object') {
+    if (Array.isArray(value)) return value.join(', ');
+    return JSON.stringify(value);
+  }
+  return String(value);
 }
 
 // ─── Login QR Codes ───

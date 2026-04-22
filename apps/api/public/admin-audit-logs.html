@@ -217,6 +217,22 @@ function debounceSearch() { clearTimeout(searchTimer); searchTimer = setTimeout(
 
 function formatAction(a) {
   if (!a) return '—';
+  var labels = {
+    attendance_marked: 'Attendance Marked',
+    attendance_mark_failed_validation: 'Attendance Mark Failed',
+    attendance_mark_failed_workers: 'Attendance Mark Rejected',
+    attendance_mark_failed_system: 'Attendance Mark System Failure',
+    attendance_photo_uploaded: 'Attendance Photo Uploaded',
+    attendance_photo_upload_failed: 'Attendance Photo Upload Failed',
+    attendance_photo_auto_punch_failed: 'Attendance Photo Auto Punch Failed',
+    attendance_worker_shift_updated_by_supervisor: 'Worker Shift Updated By Supervisor',
+    attendance_worker_shift_update_failed: 'Worker Shift Update Failed',
+    attendance_worker_corrected: 'Attendance Worker Corrected',
+    attendance_worker_correction_failed: 'Attendance Worker Correction Failed',
+    public_attendance_workers_failed: 'Public Attendance Worker Lookup Failed',
+    public_attendance_mark_failed: 'Public Attendance Mark Failed'
+  };
+  if (labels[a]) return labels[a];
   return a.replace(/_/g, ' ').replace(/\b\w/g, function(c) { return c.toUpperCase(); });
 }
 
@@ -322,6 +338,7 @@ async function loadLogs(page) {
 
 function getActionColor(action) {
   if (!action) return 'inherit';
+  if (action.indexOf('failed') !== -1 || action.indexOf('error') !== -1) return 'var(--danger-text)';
   if (action === 'login') return 'var(--success-text)';
   if (action === 'logout') return '#6366f1';
   if (action === 'login_failed') return 'var(--danger-text)';
@@ -439,7 +456,13 @@ var LABEL_MAP = {
   address: 'Address', aadharNo: 'Aadhar No', designation: 'Designation',
   resolvedNote: 'Resolution Note', reason: 'Reason', qrCode: 'QR Code',
   method: 'Login Method', orgName: 'Organization', deviceType: 'Device',
-  ipAddress: 'IP Address', userAgent: 'Browser'
+  ipAddress: 'IP Address', userAgent: 'Browser', reason: 'Reason',
+  issues: 'Validation Issues', workerId: 'Worker', workShiftId: 'Work Shift',
+  requestedWorkerIds: 'Requested Workers', requestedShift: 'Requested Shift',
+  mimeType: 'Image Type', size: 'File Size', count: 'Count',
+  recordCount: 'Record Count', message: 'Message', duplicateWorker: 'Duplicate Worker',
+  targetAttendanceId: 'Target Attendance', fromWorkerId: 'From Worker', toWorkerId: 'To Worker',
+  rosterId: 'Roster', attendanceId: 'Attendance', hasDuplicate: 'Duplicate Detected'
 };
 
 function friendlyLabel(key) {

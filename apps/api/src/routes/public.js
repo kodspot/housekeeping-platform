@@ -4,6 +4,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { uploadToR2, getFromR2 } = require('../lib/r2');
 const { validateImageBuffer } = require('../errors');
+const { audit } = require('../lib/audit');
 const { notifyAdmins, notifySupervisors, createNotification } = require('./notifications');
 const { emailAdmins, escHtml } = require('../lib/email');
 const crypto = require('crypto');
@@ -25,6 +26,20 @@ const NURSING_PRIORITY_MAP = {
 };
 
 async function publicRoutes(fastify, opts) {
+
+  function auditPublicAttendance(orgId, action, details, entityType, entityId, request) {
+    audit({
+      orgId: orgId || null,
+      actorType: 'public',
+      actorId: null,
+      action,
+      entityType: entityType || null,
+      entityId: entityId || null,
+      newValue: details || null,
+      ipAddress: request?.ip || null,
+      userAgent: request?.headers?.['user-agent'] || null
+    });
+  }
 
   // ── Public: Get location info by QR code (no auth required) ──
   // Returns minimal location info for the complaint form
@@ -940,9 +955,11 @@ async function publicRoutes(fastify, opts) {
     const code = (request.query.locationCode || '').toUpperCase().trim();
     const requestedShift = (request.query.shift || '').toUpperCase().trim();
     if (!code || code.length < 4 || code.length > 20) {
+      auditPublicAttendance(null, 'public_attendance_workers_failed', { reason: 'invalid_location_code', locationCode: code || null }, 'Attendance', null, request);
       return reply.code(400).send({ error: 'Invalid location code' });
     }
     if (requestedShift && !VALID_ATT_SHIFTS.includes(requestedShift)) {
+      auditPublicAttendance(null, 'public_attendance_workers_failed', { reason: 'invalid_shift', locationCode: code, requestedShift }, 'Attendance', null, request);
       return reply.code(400).send({ error: 'Invalid shift' });
     }
 
@@ -955,9 +972,11 @@ async function publicRoutes(fastify, opts) {
     });
 
     if (!location || !location.isActive || location.org.status !== 'ACTIVE') {
+      auditPublicAttendance(location?.orgId || null, 'public_attendance_workers_failed', { reason: 'location_not_found_or_inactive', locationCode: code }, 'Attendance', null, request);
       return reply.code(404).send({ error: 'Location not found' });
     }
     if (location.org.attendanceMode !== 'advanced') {
+      auditPublicAttendance(location.orgId, 'public_attendance_workers_failed', { reason: 'attendance_mode_not_advanced', locationCode: code, attendanceMode: location.org.attendanceMode }, 'Attendance', null, request);
       return reply.code(403).send({ error: 'Self-service attendance is not enabled for this facility' });
     }
 
@@ -1052,6 +1071,7 @@ async function publicRoutes(fastify, opts) {
     config: { rateLimit: { max: 20, timeWindow: 60000, keyGenerator: (req) => req.ip } }
   }, async (request, reply) => {
     if (!request.isMultipart()) {
+      auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'multipart_required' }, 'Attendance', null, request);
       return reply.code(400).send({ error: 'Multipart form data required' });
     }
 
@@ -1068,14 +1088,17 @@ async function publicRoutes(fastify, opts) {
     const clientRequestId = fieldValue(request.body.clientRequestId);
 
     if (!locationCode || !workerId) {
+      auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'location_or_worker_missing', locationCode: locationCode || null, workerId: workerId || null }, 'Attendance', null, request);
       return reply.code(400).send({ error: 'locationCode and workerId are required' });
     }
 
     const VALID_STATUSES = ['PRESENT', 'HALF_DAY'];
     if (!VALID_STATUSES.includes(status)) {
+      auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'invalid_status', locationCode, workerId, status }, 'Attendance', null, request);
       return reply.code(400).send({ error: 'Status must be PRESENT or HALF_DAY' });
     }
     if (requestedShift && !VALID_ATT_SHIFTS.includes(requestedShift)) {
+      auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'invalid_shift', locationCode, workerId, requestedShift }, 'Attendance', null, request);
       return reply.code(400).send({ error: 'Invalid shift' });
     }
 
@@ -1088,9 +1111,11 @@ async function publicRoutes(fastify, opts) {
     });
 
     if (!location || !location.isActive || location.org.status !== 'ACTIVE') {
+      auditPublicAttendance(location?.orgId || null, 'public_attendance_mark_failed', { reason: 'location_not_found_or_inactive', locationCode, workerId }, 'Attendance', null, request);
       return reply.code(404).send({ error: 'Location not found' });
     }
     if (location.org.attendanceMode !== 'advanced') {
+      auditPublicAttendance(location.orgId, 'public_attendance_mark_failed', { reason: 'attendance_mode_not_advanced', locationCode, workerId, attendanceMode: location.org.attendanceMode }, 'Attendance', null, request);
       return reply.code(403).send({ error: 'Self-service attendance is not enabled' });
     }
 
@@ -1111,6 +1136,7 @@ async function publicRoutes(fastify, opts) {
       select: { id: true, name: true, workShiftId: true }
     });
     if (!worker) {
+      auditPublicAttendance(orgId, 'public_attendance_mark_failed', { reason: 'worker_not_found', locationCode, workerId }, 'Attendance', null, request);
       return reply.code(404).send({ error: 'Worker not found' });
     }
 
@@ -1133,17 +1159,30 @@ async function publicRoutes(fastify, opts) {
       const file = Array.isArray(photoFile) ? photoFile[0] : photoFile;
       const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
       if (!allowedTypes.includes(file.mimetype)) {
+        auditPublicAttendance(orgId, 'public_attendance_mark_failed', { reason: 'invalid_image_type', workerId, locationCode, mimeType: file.mimetype }, 'Attendance', null, request);
         return reply.code(400).send({ error: 'Invalid image type. Use JPEG, PNG or WebP.' });
       }
       const buffer = await file.toBuffer();
       if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) {
+        auditPublicAttendance(orgId, 'public_attendance_mark_failed', { reason: 'image_too_large', workerId, locationCode, size: buffer.length }, 'Attendance', null, request);
         return reply.code(400).send({ error: 'Photo must be under ' + MAX_IMAGE_UPLOAD_MB + 'MB' });
       }
       if (!validateImageBuffer(buffer, file.mimetype)) {
+        auditPublicAttendance(orgId, 'public_attendance_mark_failed', { reason: 'invalid_image_buffer', workerId, locationCode }, 'Attendance', null, request);
         return reply.code(400).send({ error: 'Invalid image file' });
       }
       photoHash = crypto.createHash('md5').update(buffer).digest('hex');
-      photoUrl = await uploadToR2(buffer, file.mimetype, orgId);
+      try {
+        photoUrl = await uploadToR2(buffer, file.mimetype, orgId);
+      } catch (err) {
+        auditPublicAttendance(orgId, 'public_attendance_mark_failed', {
+          reason: 'photo_upload_failed',
+          workerId,
+          locationCode,
+          message: err && err.message ? err.message : 'Upload failed'
+        }, 'Attendance', null, request);
+        throw err;
+      }
     }
 
     // ── Fraud detection flags ──
@@ -1190,6 +1229,7 @@ async function publicRoutes(fastify, opts) {
       select: { id: true }
     });
     if (!adminUser) {
+      auditPublicAttendance(orgId, 'public_attendance_mark_failed', { reason: 'org_configuration_error_no_admin', workerId, locationCode }, 'Attendance', null, request);
       return reply.code(500).send({ error: 'Organization configuration error' });
     }
 
@@ -1285,6 +1325,13 @@ async function publicRoutes(fastify, opts) {
       if (err.code === 'P2002') {
         return { success: true, duplicate: true, message: 'Attendance already marked' };
       }
+      auditPublicAttendance(orgId, 'public_attendance_mark_failed', {
+        reason: 'system_error',
+        workerId,
+        locationCode,
+        requestedShift: requestedShift || null,
+        message: err && err.message ? err.message : 'Unknown error'
+      }, 'Attendance', null, request);
       throw err;
     }
   });
