@@ -1610,6 +1610,22 @@ async function attendanceRoutes(fastify, opts) {
     });
     if (!rosterWorker) return reply.code(400).send({ error: 'Worker is not in this roster' });
 
+    const worker = await prisma.worker.findFirst({
+      where: { id: data.workerId, orgId, isActive: true },
+      select: {
+        id: true,
+        name: true,
+        workShiftId: true,
+        workShift: { select: { id: true, name: true } }
+      }
+    });
+    if (!worker) return reply.code(404).send({ error: 'Worker not found or inactive' });
+
+    const existingAtt = await prisma.attendance.findFirst({
+      where: { orgId, workerId: data.workerId, date: dateObj, shift: data.shift },
+      select: { id: true, markedById: true, source: true, workShiftId: true }
+    });
+
     let ws = null;
     if (data.workShiftId) {
       ws = await prisma.workShift.findFirst({
@@ -1624,17 +1640,30 @@ async function attendanceRoutes(fastify, opts) {
       data: { workShiftId: data.workShiftId || null }
     });
 
+    const crossActorUpdate = !!(existingAtt && existingAtt.markedById && existingAtt.markedById !== request.user.id);
+
     audit({
       ...auditCtx(request),
       action: 'worker_work_shift_updated_by_supervisor',
       entityType: 'Worker',
       entityId: data.workerId,
+      oldValue: {
+        rosterId: data.rosterId,
+        date: data.date,
+        shift: data.shift,
+        workShiftId: worker.workShiftId || null,
+        workShiftName: worker.workShift?.name || null,
+        existingAttendanceId: existingAtt?.id || null,
+        existingAttendanceSource: existingAtt?.source || null,
+        existingAttendanceMarkedById: existingAtt?.markedById || null
+      },
       newValue: {
         rosterId: data.rosterId,
         date: data.date,
         shift: data.shift,
         workShiftId: data.workShiftId || null,
-        workShiftName: ws?.name || null
+        workShiftName: ws?.name || null,
+        crossActorUpdate
       }
     });
 
@@ -1696,7 +1725,8 @@ async function attendanceRoutes(fastify, opts) {
       where: { orgId, workerId: data.fromWorkerId, date: dateObj, shift: data.shift },
       select: {
         id: true, status: true, halfDayType: true, note: true, photoUrl: true, photoHash: true,
-        source: true, locationId: true, fraudFlags: true, workShiftId: true
+        source: true, locationId: true, fraudFlags: true, workShiftId: true, markedById: true,
+        createdAt: true, updatedAt: true
       }
     });
     if (!sourceAtt) return reply.code(404).send({ error: 'Source attendance not found' });
@@ -1709,55 +1739,104 @@ async function attendanceRoutes(fastify, opts) {
       return reply.code(409).send({ error: 'Target worker already has attendance for this date/shift' });
     }
 
-    const moved = await prisma.$transaction(async (tx) => {
-      const correctedNote = [
-        sourceAtt.note || '',
-        'Correction: moved from ' + fromWorker.name + ' to ' + toWorker.name + ' by supervisor. Reason: ' + data.reason
-      ].filter(Boolean).join(' | ');
-
-      const newAtt = await tx.attendance.create({
-        data: {
-          orgId,
-          workerId: data.toWorkerId,
-          markedById: request.user.id,
-          date: dateObj,
-          shift: data.shift,
-          status: sourceAtt.status,
-          halfDayType: sourceAtt.halfDayType || null,
-          note: correctedNote,
-          photoUrl: sourceAtt.photoUrl || null,
-          photoHash: sourceAtt.photoHash || null,
-          source: 'supervisor',
-          locationId: sourceAtt.locationId || null,
-          fraudFlags: sourceAtt.fraudFlags || [],
-          workShiftId: sourceAtt.workShiftId || null
+    let moved;
+    try {
+      moved = await prisma.$transaction(async (tx) => {
+        const sourcePunches = await tx.timePunch.findMany({
+          where: { orgId, workerId: data.fromWorkerId, date: dateObj, shift: data.shift },
+          select: { id: true, note: true, photoUrl: true, photoHash: true, punchType: true, markedById: true }
+        });
+        const targetPunches = await tx.timePunch.findMany({
+          where: { orgId, workerId: data.toWorkerId, date: dateObj, shift: data.shift },
+          select: { id: true }
+        });
+        if (targetPunches.length) {
+          throw Object.assign(new Error('Target worker already has punch records for this date/shift'), { code: 'TARGET_PUNCH_EXISTS' });
         }
-      });
 
-      await tx.timePunch.updateMany({
-        where: { orgId, workerId: data.fromWorkerId, date: dateObj, shift: data.shift },
-        data: { workerId: data.toWorkerId, markedById: request.user.id }
-      });
+        const correctedNote = [
+          sourceAtt.note || '',
+          'Correction: moved from ' + fromWorker.name + ' to ' + toWorker.name + ' by supervisor. Reason: ' + data.reason
+        ].filter(Boolean).join(' | ');
 
-      await tx.attendance.delete({ where: { id: sourceAtt.id } });
-      return newAtt;
-    });
+        const movedAtt = await tx.attendance.update({
+          where: { id: sourceAtt.id },
+          data: {
+            workerId: data.toWorkerId,
+            markedById: request.user.id,
+            note: correctedNote,
+            workShiftId: sourceAtt.workShiftId || null
+          },
+          select: { id: true }
+        });
+
+        for (const punch of sourcePunches) {
+          const punchNote = [
+            punch.note || '',
+            'Correction moved from ' + fromWorker.name + ' to ' + toWorker.name + '. Reason: ' + data.reason
+          ].filter(Boolean).join(' | ');
+          await tx.timePunch.update({
+            where: { id: punch.id },
+            data: {
+              workerId: data.toWorkerId,
+              markedById: request.user.id,
+              note: punchNote
+            }
+          });
+        }
+
+        return {
+          attendanceId: movedAtt.id,
+          movedPunchIds: sourcePunches.map(p => p.id),
+          movedPunchCount: sourcePunches.length,
+          movedPunchTypes: sourcePunches.map(p => p.punchType),
+          hadPunchPhotos: sourcePunches.some(p => !!p.photoUrl),
+          hadAttendancePhoto: !!sourceAtt.photoUrl
+        };
+      });
+    } catch (err) {
+      if (err && err.code === 'TARGET_PUNCH_EXISTS') {
+        return reply.code(409).send({ error: 'Target worker already has punch records for this date/shift' });
+      }
+      throw err;
+    }
 
     audit({
       ...auditCtx(request),
       action: 'attendance_worker_corrected',
       entityType: 'Attendance',
-      entityId: moved.id,
+      entityId: moved.attendanceId,
+      oldValue: {
+        attendanceId: sourceAtt.id,
+        workerId: data.fromWorkerId,
+        workerName: fromWorker.name,
+        status: sourceAtt.status,
+        source: sourceAtt.source,
+        markedById: sourceAtt.markedById || null,
+        workShiftId: sourceAtt.workShiftId || null,
+        hadAttendancePhoto: !!sourceAtt.photoUrl,
+        createdAt: sourceAtt.createdAt,
+        updatedAt: sourceAtt.updatedAt
+      },
       newValue: {
+        attendanceId: moved.attendanceId,
         date: data.date,
         shift: data.shift,
         fromWorkerId: data.fromWorkerId,
+        fromWorkerName: fromWorker.name,
         toWorkerId: data.toWorkerId,
-        reason: data.reason
+        toWorkerName: toWorker.name,
+        reason: data.reason,
+        movedPunchCount: moved.movedPunchCount,
+        movedPunchIds: moved.movedPunchIds,
+        movedPunchTypes: moved.movedPunchTypes,
+        hadPunchPhotos: moved.hadPunchPhotos,
+        hadAttendancePhoto: moved.hadAttendancePhoto,
+        crossActorCorrection: !!(sourceAtt.markedById && sourceAtt.markedById !== request.user.id)
       }
     });
 
-    return { success: true, attendanceId: moved.id };
+    return { success: true, attendanceId: moved.attendanceId, movedPunchCount: moved.movedPunchCount };
   });
 
   // ── Get present workers for a date (supervisor-accessible, for cleaning flow) ──
