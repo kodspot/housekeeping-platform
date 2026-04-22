@@ -429,8 +429,17 @@ function onDateShiftChange() {
 
 // ── Load shifts ──
 async function loadShifts() {
-  // Load org-level attendance shift configs for supervisor attendance.
-  // This avoids showing per-worker/room work-shift names in the top selector.
+  // Prefer attendance work shifts for supervisor view (e.g., 9-5, 8-4).
+  // Fall back to enum shift config only when no work shifts are configured.
+  try {
+    var wsRes = await App.supFetch('/attendance/work-shifts');
+    if (wsRes && wsRes.ok) {
+      var wsData = await wsRes.json();
+      workShifts = wsData.shifts || [];
+    }
+  } catch(e) { workShifts = []; }
+
+  // Enum shift config fallback
   try {
     var scRes = await App.supFetch('/shift-config');
     if (scRes && scRes.ok) {
@@ -443,13 +452,24 @@ async function loadShifts() {
   var istNow = getISTNow();
   var curMin = istNow.getUTCHours()*60 + istNow.getUTCMinutes(), detected = '';
 
-  for (var i = 0; i < shiftConfigs.length; i++) {
-    var s = shiftConfigs[i];
-    sel.innerHTML += '<option value="' + s.shift + '">' + formatShiftLabel(s) + '</option>';
-    var sM = s.startHour*60 + s.startMin, eM = s.endHour*60 + s.endMin;
-    if (eM > sM ? (curMin >= sM && curMin < eM) : (curMin >= sM || curMin < eM)) detected = s.shift;
+  if (workShifts.length > 0) {
+    for (var i = 0; i < workShifts.length; i++) {
+      var ws = workShifts[i];
+      var label = ws.name + ' (' + fmtTime(ws.startHour, ws.startMin) + ' – ' + fmtTime(ws.endHour, ws.endMin) + ')';
+      sel.innerHTML += '<option value="ws_' + ws.id + '">' + esc(label) + '</option>';
+      var sM = ws.startHour*60 + ws.startMin, eM = ws.endHour*60 + ws.endMin;
+      if (eM > sM ? (curMin >= sM && curMin < eM) : (curMin >= sM || curMin < eM)) detected = 'ws_' + ws.id;
+    }
+    if (detected) sel.value = detected;
+  } else {
+    for (var j = 0; j < shiftConfigs.length; j++) {
+      var s = shiftConfigs[j];
+      sel.innerHTML += '<option value="' + s.shift + '">' + formatShiftLabel(s) + '</option>';
+      var ssM = s.startHour*60 + s.startMin, seM = s.endHour*60 + s.endMin;
+      if (seM > ssM ? (curMin >= ssM && curMin < seM) : (curMin >= ssM || curMin < seM)) detected = s.shift;
+    }
+    if (detected) sel.value = detected;
   }
-  if (detected) sel.value = detected;
 
   if (sel.options.length === 0) {
     sel.innerHTML = '<option value="">No shifts configured</option>';
@@ -473,11 +493,19 @@ function formatShiftLabel(s) {
 function getShiftEnum() {
   var v = $('shiftSelect').value;
   if (!v) return '';
+  if (v.startsWith('ws_')) return 'GENERAL';
   return v; // Already a Shift enum
 }
 
 // Get the selected WorkShift object (if work shifts are in use)
 function getSelectedWorkShift() {
+  var v = $('shiftSelect').value;
+  if (v && v.startsWith('ws_')) {
+    var wsId = v.substring(3);
+    for (var i = 0; i < workShifts.length; i++) {
+      if (workShifts[i].id === wsId) return workShifts[i];
+    }
+  }
   return null;
 }
 
@@ -497,6 +525,8 @@ function getShiftTiming() {
 
 // Get the display label for currently selected shift
 function getSelectedShiftLabel() {
+  var ws = getSelectedWorkShift();
+  if (ws) return formatShiftLabel(ws);
   var shift = getShiftEnum();
   for (var i = 0; i < shiftConfigs.length; i++) {
     if (shiftConfigs[i].shift === shift) return formatShiftLabel(shiftConfigs[i]);
@@ -506,9 +536,6 @@ function getSelectedShiftLabel() {
 
 function shiftLabelFromEnum(shift) {
   if (!shift) return '—';
-  for (var i = 0; i < shiftConfigs.length; i++) {
-    if (shiftConfigs[i].shift === shift) return formatShiftLabel(shiftConfigs[i]);
-  }
   return shift.charAt(0) + shift.slice(1).toLowerCase();
 }
 
@@ -1205,15 +1232,17 @@ async function uploadAttPhoto(attendanceId, blob) {
 
 // ── Supervisor Camera ──
 function openSupCam(workerId) {
-  openSupCamWithCallback(workerId, null);
+  // Worker attendance capture should use back camera.
+  openSupCamWithCallback(workerId, null, 'environment');
 }
 
-function openSupCamWithCallback(workerId, doneCb) {
+function openSupCamWithCallback(workerId, doneCb, facingMode) {
   supCamTarget = workerId;
   supCamDone = typeof doneCb === 'function' ? doneCb : null;
   App.openModal('cameraModal');
   var video = $('supCamVideo');
-  navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+  var camFacing = facingMode === 'user' ? 'user' : 'environment';
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: camFacing }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
     .then(function(stream) {
       supCamStream = stream;
       video.srcObject = stream;
@@ -1670,7 +1699,7 @@ async function markSelfPresent() {
         var captured = await new Promise(function(resolve) {
           openSupCamWithCallback(myWorker.id, function(ok, blob) {
             resolve(ok ? (blob || workerPhotos[myWorker.id] || null) : null);
-          });
+          }, 'user');
         });
         if (!captured) {
           App.toast('Selfie is mandatory for supervisor attendance', 'error');
@@ -1735,7 +1764,7 @@ async function maybeAutoSelfCheckinAndPunch() {
       selfieBlob = await new Promise(function(resolve) {
         openSupCamWithCallback(myWorker.id, function(ok, blob) {
           resolve(ok ? (blob || workerPhotos[myWorker.id] || null) : null);
-        });
+        }, 'user');
       });
       if (!selfieBlob) {
         App.toast('Selfie is mandatory to start your shift', 'error');
