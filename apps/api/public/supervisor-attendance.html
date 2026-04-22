@@ -70,6 +70,9 @@
 .att-worker-id{font-size:.68rem;color:var(--text-muted)}
 .att-worker-saved{font-size:.62rem;color:var(--success);display:none}
 .att-worker.marked .att-worker-saved{display:inline}
+.att-chip-btn{margin-top:.12rem;display:inline-flex;align-items:center;padding:.2rem .45rem;border:1px solid var(--border);border-radius:999px;font-size:.68rem;color:var(--text);background:var(--bg-secondary);cursor:pointer}
+.att-chip-btn:active{opacity:.85}
+.att-correct-link{margin-top:.28rem;display:inline-flex;align-items:center;gap:.2rem;font-size:.64rem;color:var(--primary);cursor:pointer;font-weight:600}
 
 /* Radio row */
 .att-options{display:flex;gap:.3rem}
@@ -361,6 +364,35 @@
   </div>
 </div>
 
+<!-- Worker Shift Assign Modal -->
+<div class="modal-overlay" id="workerShiftModal">
+  <div class="modal" style="max-width:420px">
+    <h2 class="modal-title" style="margin:0 0 .65rem">Assign Work Shift</h2>
+    <div id="workerShiftTitle" style="font-size:.85rem;font-weight:600;margin-bottom:.5rem"></div>
+    <select id="workerShiftSelect" style="width:100%;padding:.5rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.82rem;background:var(--surface);color:var(--text)"></select>
+    <div class="modal-actions" style="margin-top:.75rem">
+      <button class="btn btn-outline" onclick="closeWorkerShiftModal()">Cancel</button>
+      <button class="btn btn-primary" id="workerShiftSaveBtn" onclick="saveWorkerShift()">Save Shift</button>
+    </div>
+  </div>
+</div>
+
+<!-- Attendance Correction Modal -->
+<div class="modal-overlay" id="attCorrectionModal">
+  <div class="modal" style="max-width:460px">
+    <h2 class="modal-title" style="margin:0 0 .65rem">Correct Wrong Worker</h2>
+    <div id="attCorrectionFrom" style="font-size:.82rem;color:var(--text-muted);margin-bottom:.55rem"></div>
+    <label style="font-size:.7rem;font-weight:600;color:var(--text-muted)">Correct Worker</label>
+    <select id="attCorrectionTarget" style="width:100%;padding:.5rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.82rem;background:var(--surface);color:var(--text);margin:.22rem 0 .5rem"></select>
+    <label style="font-size:.7rem;font-weight:600;color:var(--text-muted)">Reason</label>
+    <textarea id="attCorrectionReason" rows="3" maxlength="300" placeholder="Example: wrong person selected on QR screen" style="width:100%;padding:.5rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.8rem;background:var(--surface);color:var(--text);resize:vertical"></textarea>
+    <div class="modal-actions" style="margin-top:.75rem">
+      <button class="btn btn-outline" onclick="closeCorrectionModal()">Cancel</button>
+      <button class="btn btn-primary" id="attCorrectionSaveBtn" onclick="saveAttendanceCorrection()">Apply Correction</button>
+    </div>
+  </div>
+</div>
+
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
 <script src="/js/app.js?v=19"></script>
@@ -389,6 +421,8 @@ var supCamDone = null; // optional callback(captured, blob) for mandatory captur
 var qrStream = null; // QR scanner camera stream
 var qrScanning = false;
 var myWorker = null; // Supervisor's matching worker record
+var shiftAssignWorkerId = null;
+var correctionFromWorkerId = null;
 
 // ── Break Management State ──
 var breakStatus = {}; // workerId → [{ name, startTime, endTime, active, durationMins }]
@@ -542,6 +576,13 @@ function getWorkShiftNameForWorker(row) {
     if (workShifts[i].id === wsId) return workShifts[i].name;
   }
   return 'Assigned';
+}
+
+function getWorkShiftIdForWorker(row) {
+  if (!row) return '';
+  if (row.workShift && row.workShift.id) return row.workShift.id;
+  if (row.worker && row.worker.workShiftId) return row.worker.workShiftId;
+  return '';
 }
 
 // ── View management ──
@@ -794,7 +835,10 @@ function renderWorkers() {
     html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
     var workerShiftName = getWorkShiftNameForWorker(w);
     html += '<div style="margin-top:.28rem"><label style="font-size:.62rem;color:var(--text-muted);font-weight:600">Work Shift</label>' +
-      '<div style="margin-top:.12rem;display:inline-flex;align-items:center;padding:.2rem .45rem;border:1px solid var(--border);border-radius:999px;font-size:.68rem;color:var(--text);background:var(--bg-secondary)">🕐 ' + esc(workerShiftName) + '</div></div>';
+      '<button class="att-chip-btn" onclick="openWorkerShiftModal(\'' + wId + '\')" title="Assign work shift">🕐 ' + esc(workerShiftName) + '</button></div>';
+    if (w.status) {
+      html += '<div><span class="att-correct-link" onclick="openCorrectionModal(\'' + wId + '\')">✎ Correct wrong worker</span></div>';
+    }
     html += '</div></div>';
     html += '<div class="att-options">';
     html += radioOpt(wId, 'PRESENT', 'Present', 'present', curStatus);
@@ -1077,8 +1121,9 @@ async function submitAttendance() {
   if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
 
   var records = [];
-  for (var i = 0; i < workers.length; i++) {
-    var wId = workers[i].worker.id;
+  var changedIds = Object.keys(changes);
+  for (var ci = 0; ci < changedIds.length; ci++) {
+    var wId = changedIds[ci];
     var r = document.querySelector('input[name="att_' + wId + '"]:checked');
     if (r) {
       var rec = { workerId: wId, shift: shift, status: r.value };
@@ -1295,6 +1340,139 @@ function supCamClose(skipDoneCallback) {
   }
   supCamTarget = null;
   App.closeModal('cameraModal');
+}
+
+function findWorkerRowById(workerId) {
+  for (var i = 0; i < workers.length; i++) {
+    if (workers[i].worker && workers[i].worker.id === workerId) return workers[i];
+  }
+  return null;
+}
+
+function openWorkerShiftModal(workerId) {
+  if (!currentRoster) return;
+  var row = findWorkerRowById(workerId);
+  if (!row) return;
+  shiftAssignWorkerId = workerId;
+  $('workerShiftTitle').textContent = row.worker.name + ' (' + (row.worker.employeeId || '—') + ')';
+  var opts = '<option value="">Unassigned</option>';
+  for (var i = 0; i < workShifts.length; i++) {
+    var ws = workShifts[i];
+    opts += '<option value="' + esc(ws.id) + '">' + esc(ws.name) + ' (' + esc(fmtTime(ws.startHour, ws.startMin) + ' – ' + fmtTime(ws.endHour, ws.endMin)) + ')</option>';
+  }
+  $('workerShiftSelect').innerHTML = opts;
+  var cur = getWorkShiftIdForWorker(row);
+  $('workerShiftSelect').value = cur || '';
+  App.openModal('workerShiftModal');
+}
+
+function closeWorkerShiftModal() {
+  shiftAssignWorkerId = null;
+  App.closeModal('workerShiftModal');
+}
+
+async function saveWorkerShift() {
+  if (!currentRoster || !shiftAssignWorkerId) return;
+  var date = $('dateSelect').value;
+  var shift = getShiftEnum();
+  var workShiftId = $('workerShiftSelect').value || null;
+  var btn = $('workerShiftSaveBtn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    var res = await App.supFetch('/attendance/worker-shift', {
+      method: 'POST',
+      body: JSON.stringify({
+        rosterId: currentRoster.id,
+        date: date,
+        shift: shift,
+        workerId: shiftAssignWorkerId,
+        workShiftId: workShiftId
+      })
+    });
+    btn.disabled = false; btn.textContent = 'Save Shift';
+    if (!res) return;
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); return; }
+
+    var row = findWorkerRowById(shiftAssignWorkerId);
+    if (row) {
+      row.worker.workShiftId = workShiftId || null;
+      if (workShiftId) {
+        for (var i = 0; i < workShifts.length; i++) {
+          if (workShifts[i].id === workShiftId) {
+            row.workShift = { id: workShifts[i].id, name: workShifts[i].name, startHour: workShifts[i].startHour, startMin: workShifts[i].startMin, endHour: workShifts[i].endHour, endMin: workShifts[i].endMin };
+            break;
+          }
+        }
+      } else {
+        row.workShift = null;
+      }
+    }
+    closeWorkerShiftModal();
+    renderWorkers();
+    App.toast('Work shift updated', 'success');
+  } catch (e) {
+    btn.disabled = false; btn.textContent = 'Save Shift';
+    App.toast('Failed to update work shift', 'error');
+  }
+}
+
+function openCorrectionModal(fromWorkerId) {
+  if (!currentRoster) return;
+  var fromRow = findWorkerRowById(fromWorkerId);
+  if (!fromRow) return;
+  correctionFromWorkerId = fromWorkerId;
+  $('attCorrectionFrom').textContent = 'Selected attendance: ' + fromRow.worker.name + ' (' + (fromRow.worker.employeeId || '—') + ')';
+  var opts = '<option value="">Select correct worker</option>';
+  for (var i = 0; i < workers.length; i++) {
+    var w = workers[i].worker;
+    if (w.id === fromWorkerId) continue;
+    opts += '<option value="' + esc(w.id) + '">' + esc(w.name + ' (' + (w.employeeId || '—') + ')') + '</option>';
+  }
+  $('attCorrectionTarget').innerHTML = opts;
+  $('attCorrectionReason').value = '';
+  App.openModal('attCorrectionModal');
+}
+
+function closeCorrectionModal() {
+  correctionFromWorkerId = null;
+  App.closeModal('attCorrectionModal');
+}
+
+async function saveAttendanceCorrection() {
+  if (!currentRoster || !correctionFromWorkerId) return;
+  var toWorkerId = $('attCorrectionTarget').value;
+  var reason = ($('attCorrectionReason').value || '').trim();
+  var date = $('dateSelect').value;
+  var shift = getShiftEnum();
+  if (!toWorkerId) { App.toast('Select correct worker', 'error'); return; }
+  if (reason.length < 3) { App.toast('Reason is required', 'error'); return; }
+
+  var btn = $('attCorrectionSaveBtn');
+  btn.disabled = true; btn.textContent = 'Applying…';
+  try {
+    var res = await App.supFetch('/attendance/correct-worker', {
+      method: 'POST',
+      body: JSON.stringify({
+        date: date,
+        shift: shift,
+        rosterId: currentRoster.id,
+        fromWorkerId: correctionFromWorkerId,
+        toWorkerId: toWorkerId,
+        reason: reason
+      })
+    });
+    btn.disabled = false; btn.textContent = 'Apply Correction';
+    if (!res) return;
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); return; }
+    closeCorrectionModal();
+    App.toast('Attendance corrected', 'success');
+    await loadAttendance();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = 'Apply Correction';
+    App.toast('Failed to correct attendance', 'error');
+  }
 }
 
 function resetAfterSave() { changes = {}; workerPhotos = {}; checkRoster(); }

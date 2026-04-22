@@ -475,6 +475,35 @@ async function attendanceRoutes(fastify, opts) {
       data: updateData
     });
 
+    // Auto punch-in when supervisor/admin uploads photo for PRESENT attendance.
+    // This keeps supervisor photo-mark flow consistent with QR self-mark flow.
+    if (record.status === 'PRESENT') {
+      const lastPunch = await prisma.timePunch.findFirst({
+        where: { orgId, workerId: record.workerId, date: record.date, shift: record.shift, isAutoBreak: false },
+        orderBy: { punchTime: 'desc' },
+        select: { punchType: true }
+      });
+      if (!lastPunch || lastPunch.punchType === 'OUT') {
+        await prisma.timePunch.create({
+          data: {
+            orgId,
+            workerId: record.workerId,
+            punchTime: new Date(),
+            punchType: 'IN',
+            date: record.date,
+            shift: record.shift,
+            source: request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin',
+            markedById: request.user.id,
+            locationId: record.locationId || null,
+            photoUrl,
+            photoHash,
+            workShiftId: record.workShiftId || null,
+            note: 'Auto punch-in from attendance photo'
+          }
+        });
+      }
+    }
+
     audit({ ...auditCtx(request), action: 'attendance_photo_uploaded', entityType: 'Attendance', entityId: id, newValue: { workerId: record.workerId, date: record.date, shift: record.shift, hasDuplicate: !!duplicatePhoto, duplicateWorker: duplicatePhoto?.worker?.name || null } });
 
     return {
@@ -1548,6 +1577,175 @@ async function attendanceRoutes(fastify, opts) {
       orderBy: [{ startHour: 'asc' }, { startMin: 'asc' }]
     });
     return { shifts };
+  });
+
+  // ── Assign/clear a worker's WorkShift from supervisor attendance context ──
+  fastify.post('/attendance/worker-shift', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const schema = z.object({
+      rosterId: z.string().uuid(),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      shift: z.enum(VALID_SHIFTS),
+      workerId: z.string().uuid(),
+      workShiftId: z.string().uuid().nullable().optional()
+    });
+    const data = schema.parse(request.body);
+    if (!isValidDateStr(data.date)) {
+      return reply.code(400).send({ error: 'Invalid date' });
+    }
+
+    const dateObj = new Date(data.date + 'T00:00:00Z');
+    const roster = await prisma.dutyRoster.findFirst({
+      where: { id: data.rosterId, orgId, date: dateObj, shift: data.shift },
+      select: { id: true, supervisorId: true }
+    });
+    if (!roster) return reply.code(404).send({ error: 'Roster not found' });
+    if (request.user.role === 'SUPERVISOR' && roster.supervisorId !== request.user.id) {
+      return reply.code(403).send({ error: 'Not your roster' });
+    }
+
+    const rosterWorker = await prisma.dutyRosterWorker.findFirst({
+      where: { rosterId: data.rosterId, workerId: data.workerId },
+      select: { id: true }
+    });
+    if (!rosterWorker) return reply.code(400).send({ error: 'Worker is not in this roster' });
+
+    let ws = null;
+    if (data.workShiftId) {
+      ws = await prisma.workShift.findFirst({
+        where: { id: data.workShiftId, orgId, isActive: true },
+        select: { id: true, name: true }
+      });
+      if (!ws) return reply.code(404).send({ error: 'Work shift not found' });
+    }
+
+    await prisma.worker.update({
+      where: { id: data.workerId },
+      data: { workShiftId: data.workShiftId || null }
+    });
+
+    audit({
+      ...auditCtx(request),
+      action: 'worker_work_shift_updated_by_supervisor',
+      entityType: 'Worker',
+      entityId: data.workerId,
+      newValue: {
+        rosterId: data.rosterId,
+        date: data.date,
+        shift: data.shift,
+        workShiftId: data.workShiftId || null,
+        workShiftName: ws?.name || null
+      }
+    });
+
+    return { success: true, workerId: data.workerId, workShiftId: data.workShiftId || null, workShiftName: ws?.name || null };
+  });
+
+  // ── Correct wrong worker selection by moving attendance to another worker ──
+  fastify.post('/attendance/correct-worker', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const schema = z.object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      shift: z.enum(VALID_SHIFTS),
+      rosterId: z.string().uuid().optional(),
+      fromWorkerId: z.string().uuid(),
+      toWorkerId: z.string().uuid(),
+      reason: z.string().min(3).max(300)
+    });
+    const data = schema.parse(request.body);
+    if (data.fromWorkerId === data.toWorkerId) {
+      return reply.code(400).send({ error: 'Source and target worker cannot be same' });
+    }
+    if (!isValidDateStr(data.date)) {
+      return reply.code(400).send({ error: 'Invalid date' });
+    }
+
+    const dateObj = new Date(data.date + 'T00:00:00Z');
+    if (data.rosterId) {
+      const roster = await prisma.dutyRoster.findFirst({
+        where: { id: data.rosterId, orgId, date: dateObj, shift: data.shift },
+        select: { id: true, supervisorId: true }
+      });
+      if (!roster) return reply.code(404).send({ error: 'Roster not found' });
+      if (request.user.role === 'SUPERVISOR' && roster.supervisorId !== request.user.id) {
+        return reply.code(403).send({ error: 'Not your roster' });
+      }
+    }
+
+    const [fromWorker, toWorker] = await Promise.all([
+      prisma.worker.findFirst({ where: { id: data.fromWorkerId, orgId, isActive: true }, select: { id: true, name: true } }),
+      prisma.worker.findFirst({ where: { id: data.toWorkerId, orgId, isActive: true }, select: { id: true, name: true } })
+    ]);
+    if (!fromWorker || !toWorker) {
+      return reply.code(404).send({ error: 'Worker not found or inactive' });
+    }
+
+    const sourceAtt = await prisma.attendance.findFirst({
+      where: { orgId, workerId: data.fromWorkerId, date: dateObj, shift: data.shift },
+      select: {
+        id: true, status: true, halfDayType: true, note: true, photoUrl: true, photoHash: true,
+        source: true, locationId: true, fraudFlags: true, workShiftId: true
+      }
+    });
+    if (!sourceAtt) return reply.code(404).send({ error: 'Source attendance not found' });
+
+    const targetAtt = await prisma.attendance.findFirst({
+      where: { orgId, workerId: data.toWorkerId, date: dateObj, shift: data.shift },
+      select: { id: true, status: true }
+    });
+    if (targetAtt) {
+      return reply.code(409).send({ error: 'Target worker already has attendance for this date/shift' });
+    }
+
+    const moved = await prisma.$transaction(async (tx) => {
+      const correctedNote = [
+        sourceAtt.note || '',
+        'Correction: moved from ' + fromWorker.name + ' to ' + toWorker.name + ' by supervisor. Reason: ' + data.reason
+      ].filter(Boolean).join(' | ');
+
+      const newAtt = await tx.attendance.create({
+        data: {
+          orgId,
+          workerId: data.toWorkerId,
+          markedById: request.user.id,
+          date: dateObj,
+          shift: data.shift,
+          status: sourceAtt.status,
+          halfDayType: sourceAtt.halfDayType || null,
+          note: correctedNote,
+          photoUrl: sourceAtt.photoUrl || null,
+          photoHash: sourceAtt.photoHash || null,
+          source: 'supervisor',
+          locationId: sourceAtt.locationId || null,
+          fraudFlags: sourceAtt.fraudFlags || [],
+          workShiftId: sourceAtt.workShiftId || null
+        }
+      });
+
+      await tx.timePunch.updateMany({
+        where: { orgId, workerId: data.fromWorkerId, date: dateObj, shift: data.shift },
+        data: { workerId: data.toWorkerId, markedById: request.user.id }
+      });
+
+      await tx.attendance.delete({ where: { id: sourceAtt.id } });
+      return newAtt;
+    });
+
+    audit({
+      ...auditCtx(request),
+      action: 'attendance_worker_corrected',
+      entityType: 'Attendance',
+      entityId: moved.id,
+      newValue: {
+        date: data.date,
+        shift: data.shift,
+        fromWorkerId: data.fromWorkerId,
+        toWorkerId: data.toWorkerId,
+        reason: data.reason
+      }
+    });
+
+    return { success: true, attendanceId: moved.id };
   });
 
   // ── Get present workers for a date (supervisor-accessible, for cleaning flow) ──
