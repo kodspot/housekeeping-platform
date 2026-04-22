@@ -1661,6 +1661,9 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     const dateObj = new Date(data.date + 'T00:00:00Z');
+    if (request.user.role === 'SUPERVISOR' && !data.rosterId) {
+      return reply.code(400).send({ error: 'rosterId is required for supervisor correction' });
+    }
     if (data.rosterId) {
       const roster = await prisma.dutyRoster.findFirst({
         where: { id: data.rosterId, orgId, date: dateObj, shift: data.shift },
@@ -1669,6 +1672,15 @@ async function attendanceRoutes(fastify, opts) {
       if (!roster) return reply.code(404).send({ error: 'Roster not found' });
       if (request.user.role === 'SUPERVISOR' && roster.supervisorId !== request.user.id) {
         return reply.code(403).send({ error: 'Not your roster' });
+      }
+
+      const inRoster = await prisma.dutyRosterWorker.findMany({
+        where: { rosterId: data.rosterId, workerId: { in: [data.fromWorkerId, data.toWorkerId] } },
+        select: { workerId: true }
+      });
+      const inSet = new Set(inRoster.map(r => r.workerId));
+      if (!inSet.has(data.fromWorkerId) || !inSet.has(data.toWorkerId)) {
+        return reply.code(400).send({ error: 'Both workers must belong to selected roster' });
       }
     }
 
