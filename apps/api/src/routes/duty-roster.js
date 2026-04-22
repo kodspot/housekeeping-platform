@@ -13,6 +13,10 @@ function isValidDateStr(s) {
   return !isNaN(d.getTime()) && d.toISOString().startsWith(s);
 }
 
+function isUniqueConstraintError(err) {
+  return !!(err && err.code === 'P2002');
+}
+
 async function dutyRosterRoutes(fastify) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('ADMIN', 'SUPERVISOR'));
@@ -43,10 +47,43 @@ async function dutyRosterRoutes(fastify) {
           },
           orderBy: { worker: { name: 'asc' } }
         }
-      }
+      },
+      orderBy: { createdAt: 'asc' }
     });
 
     return roster;
+  });
+
+  // ── Get all my rosters for a date/shift (Supervisor) ──
+  fastify.get('/duty-roster/mine-all', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { date, shift } = request.query;
+
+    if (!date || !isValidDateStr(date)) {
+      return reply.code(400).send({ error: 'Valid date required (YYYY-MM-DD)' });
+    }
+    if (!shift || !VALID_SHIFTS.includes(shift)) {
+      return reply.code(400).send({ error: 'Valid shift required' });
+    }
+
+    const dateObj = new Date(date + 'T00:00:00Z');
+    const rosters = await prisma.dutyRoster.findMany({
+      where: { orgId, date: dateObj, shift, supervisorId: request.user.id },
+      include: {
+        location: {
+          select: { id: true, name: true, type: true, parent: { select: { id: true, name: true } } }
+        },
+        workers: {
+          include: {
+            worker: { select: { id: true, name: true, employeeId: true, isActive: true } }
+          },
+          orderBy: { worker: { name: 'asc' } }
+        }
+      },
+      orderBy: { createdAt: 'asc' }
+    });
+
+    return { rosters };
   });
 
   // ── List rosters for a date (Admin: all, Supervisor: own) ──
@@ -102,8 +139,13 @@ async function dutyRosterRoutes(fastify) {
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
 
-    if (request.user.role !== 'ADMIN' && dateObj < yesterday) {
-      return reply.code(400).send({ error: 'Can only create rosters for today or yesterday' });
+    if (request.user.role !== 'ADMIN') {
+      if (dateObj < yesterday) {
+        return reply.code(400).send({ error: 'Can only create rosters for today or yesterday' });
+      }
+      if (dateObj > today) {
+        return reply.code(400).send({ error: 'Cannot create rosters for future dates' });
+      }
     }
 
     // Validate location belongs to org
@@ -114,36 +156,209 @@ async function dutyRosterRoutes(fastify) {
       return reply.code(404).send({ error: 'Location not found' });
     }
 
-    // Check if supervisor already has a roster for this date/shift
+    // Idempotency guard: if exact roster already exists, return it.
     const existing = await prisma.dutyRoster.findFirst({
-      where: { orgId, date: dateObj, shift: data.shift, supervisorId: request.user.id }
-    });
-    if (existing) {
-      return reply.code(409).send({
-        error: 'You already have a roster for this shift. Use the change option instead.',
-        rosterId: existing.id
-      });
-    }
-
-    const roster = await prisma.dutyRoster.create({
-      data: {
+      where: {
         orgId,
         date: dateObj,
         shift: data.shift,
-        locationId: data.locationId,
-        supervisorId: request.user.id
+        supervisorId: request.user.id,
+        locationId: data.locationId
       },
       include: {
         location: {
           select: { id: true, name: true, type: true, parent: { select: { id: true, name: true } } }
         },
-        workers: true
+        workers: {
+          include: { worker: { select: { id: true, name: true, employeeId: true, isActive: true } } },
+          orderBy: { worker: { name: 'asc' } }
+        }
       }
     });
+    if (existing) {
+      return existing;
+    }
+
+    let roster;
+    try {
+      roster = await prisma.dutyRoster.create({
+        data: {
+          orgId,
+          date: dateObj,
+          shift: data.shift,
+          locationId: data.locationId,
+          supervisorId: request.user.id
+        },
+        include: {
+          location: {
+            select: { id: true, name: true, type: true, parent: { select: { id: true, name: true } } }
+          },
+          workers: true
+        }
+      });
+    } catch (err) {
+      // Race-safe idempotency: concurrent requests for same roster should return the same row.
+      if (!isUniqueConstraintError(err)) throw err;
+      const raced = await prisma.dutyRoster.findFirst({
+        where: {
+          orgId,
+          date: dateObj,
+          shift: data.shift,
+          supervisorId: request.user.id,
+          locationId: data.locationId
+        },
+        include: {
+          location: {
+            select: { id: true, name: true, type: true, parent: { select: { id: true, name: true } } }
+          },
+          workers: true
+        }
+      });
+      if (!raced) throw err;
+      return raced;
+    }
 
     audit({ ...auditCtx(request), action: 'duty_roster_created', entityType: 'DutyRoster', entityId: roster.id, newValue: { date: data.date, shift: data.shift, locationName: roster.location?.name } });
 
     return roster;
+  });
+
+  // ── Atomic bulk create/get rosters for multiple floors ──
+  fastify.post('/duty-roster/bulk', async (request, reply) => {
+    const orgId = request.user.orgId;
+
+    const schema = z.object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      shift: z.enum(VALID_SHIFTS),
+      locationIds: z.array(z.string().uuid()).min(1).max(50).transform(ids => [...new Set(ids)])
+    });
+
+    const data = schema.parse(request.body);
+    if (!isValidDateStr(data.date)) {
+      return reply.code(400).send({ error: 'Invalid date' });
+    }
+
+    const dateObj = new Date(data.date + 'T00:00:00Z');
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+
+    if (request.user.role !== 'ADMIN') {
+      if (dateObj < yesterday) {
+        return reply.code(400).send({ error: 'Can only create rosters for today or yesterday' });
+      }
+      if (dateObj > today) {
+        return reply.code(400).send({ error: 'Cannot create rosters for future dates' });
+      }
+    }
+
+    const locations = await prisma.location.findMany({
+      where: { id: { in: data.locationIds }, orgId, isActive: true },
+      select: { id: true }
+    });
+    if (locations.length !== data.locationIds.length) {
+      return reply.code(400).send({ error: 'One or more locations not found or inactive' });
+    }
+
+    let txResult;
+    try {
+      txResult = await prisma.$transaction(async (tx) => {
+        let createdCount = 0;
+        const rosterIds = [];
+
+        for (const locationId of data.locationIds) {
+          let roster = await tx.dutyRoster.findFirst({
+            where: {
+              orgId,
+              date: dateObj,
+              shift: data.shift,
+              supervisorId: request.user.id,
+              locationId
+            },
+            select: { id: true }
+          });
+
+          if (!roster) {
+            roster = await tx.dutyRoster.create({
+              data: {
+                orgId,
+                date: dateObj,
+                shift: data.shift,
+                locationId,
+                supervisorId: request.user.id
+              },
+              select: { id: true }
+            });
+            createdCount++;
+          }
+
+          rosterIds.push(roster.id);
+        }
+
+        return { rosterIds, createdCount };
+      });
+    } catch (err) {
+      if (!isUniqueConstraintError(err)) throw err;
+
+      // Concurrent request created one/all rosters first. Return the now-existing set.
+      const raced = await prisma.dutyRoster.findMany({
+        where: {
+          orgId,
+          date: dateObj,
+          shift: data.shift,
+          supervisorId: request.user.id,
+          locationId: { in: data.locationIds }
+        },
+        select: { id: true, locationId: true }
+      });
+
+      if (raced.length !== data.locationIds.length) {
+        throw err;
+      }
+
+      const byLocation = new Map(raced.map(r => [r.locationId, r.id]));
+      txResult = {
+        rosterIds: data.locationIds.map(locationId => byLocation.get(locationId)).filter(Boolean),
+        createdCount: 0
+      };
+    }
+
+    const rosters = await prisma.dutyRoster.findMany({
+      where: { id: { in: txResult.rosterIds }, orgId },
+      include: {
+        location: {
+          select: { id: true, name: true, type: true, parent: { select: { id: true, name: true } } }
+        },
+        workers: {
+          include: { worker: { select: { id: true, name: true, employeeId: true, isActive: true } } },
+          orderBy: { worker: { name: 'asc' } }
+        }
+      }
+    });
+
+    const byId = new Map(rosters.map(r => [r.id, r]));
+    const orderedRosters = txResult.rosterIds.map(id => byId.get(id)).filter(Boolean);
+
+    audit({
+      ...auditCtx(request),
+      action: 'duty_roster_bulk_create',
+      entityType: 'DutyRoster',
+      newValue: {
+        date: data.date,
+        shift: data.shift,
+        locationCount: data.locationIds.length,
+        createdCount: txResult.createdCount,
+        existingCount: data.locationIds.length - txResult.createdCount,
+        rosterIds: txResult.rosterIds
+      }
+    });
+
+    return {
+      rosters: orderedRosters,
+      createdCount: txResult.createdCount,
+      existingCount: data.locationIds.length - txResult.createdCount
+    };
   });
 
   // ── Update roster location (change floor) ──

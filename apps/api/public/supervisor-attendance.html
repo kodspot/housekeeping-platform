@@ -15,22 +15,44 @@
 .sv-shell{max-width:640px;margin:0 auto;padding:1rem .75rem;min-height:calc(100dvh - 56px)}
 
 /* Filter bar */
-.att-filters{display:flex;gap:.4rem;margin-bottom:.85rem;flex-wrap:wrap}
-.att-filters select,.att-filters input[type=date]{flex:1;min-width:0;font-size:.82rem;padding:.5rem .6rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);min-height:var(--touch-min)}
+.att-filters{display:flex;gap:.4rem;margin-bottom:.85rem;flex-wrap:wrap;align-items:center}
+.att-filters input[type=date]{flex:1;min-width:0;font-size:.82rem;padding:.5rem .6rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);min-height:var(--touch-min)}
+
+/* Styled Select/Dropdown */
+.shift-select-wrapper{flex:1;min-width:0;position:relative}
+.shift-select-styled{width:100%;font-size:.82rem;padding:.5rem .6rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);min-height:var(--touch-min);cursor:pointer;appearance:none;-webkit-appearance:none;-moz-appearance:none;padding-right:2rem}
+.shift-select-wrapper::after{content:'▼';position:absolute;right:.6rem;top:50%;transform:translateY(-50%);pointer-events:none;font-size:.65rem;color:var(--text-muted)}
+
+/* Floor badges */
+.floor-badges{display:flex;gap:.35rem;flex-wrap:wrap;padding:.35rem .6rem;background:rgba(14,165,164,.04);border:1px solid rgba(14,165,164,.15);border-radius:var(--radius);margin-bottom:.75rem;align-items:center}
+.floor-badges.hidden{display:none}
+.floor-badges-label{font-size:.62rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-right:.3rem}
+.floor-badge{display:inline-flex;align-items:center;gap:.3rem;padding:.25rem .5rem;background:var(--surface);border:1px solid var(--primary);border-radius:999px;font-size:.72rem;font-weight:600;color:var(--primary)}
+.floor-badge-remove{background:none;border:none;color:var(--primary);cursor:pointer;font-size:.8rem;padding:0;line-height:1;opacity:.6}
+.floor-badge-remove:hover{opacity:1}
+.floor-badge-add{background:none;border:none;color:var(--primary);cursor:pointer;font-size:.75rem;font-weight:600;padding:.2rem .4rem;margin-left:.2rem}
+.floor-badge-add:hover{text-decoration:underline}
 
 /* Setup card */
 .setup-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.5rem 1rem;text-align:center}
 .setup-card h3{font-size:1rem;font-weight:700;margin:0 0 .25rem}
 .setup-card p{font-size:.8rem;color:var(--text-muted);margin:0 0 1rem}
+
+/* Multi-floor selection */
+.setup-action-bar{display:flex;gap:.5rem;margin-bottom:.85rem;align-items:center}
+.setup-action-count{font-size:.72rem;color:var(--text-muted);font-weight:600;flex:1}
+.setup-action-btn{padding:.4rem .75rem;font-size:.75rem;font-weight:600;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface);color:var(--text-muted);cursor:pointer;transition:all .15s;min-height:var(--touch-min)}
+.setup-action-btn:active{transform:scale(.96)}
+.setup-action-btn.primary{background:var(--primary);color:#fff;border-color:var(--primary)}
+.setup-action-btn.primary:disabled{opacity:.5;cursor:not-allowed}
+
 .setup-loc-list{text-align:left;max-height:320px;overflow-y:auto;margin-bottom:1rem}
 .setup-loc-group{margin-bottom:.3rem}
 .setup-loc-hdr{font-size:.68rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;padding:.35rem .4rem .2rem;display:flex;align-items:center;gap:.35rem}
 .setup-loc-item{display:flex;align-items:center;gap:.5rem;padding:.55rem .7rem;border-radius:var(--radius);cursor:pointer;transition:all .12s;border:1.5px solid transparent;margin:.15rem 0}
 .setup-loc-item:hover{background:rgba(14,165,164,.06);border-color:var(--border)}
 .setup-loc-item.selected{background:rgba(14,165,164,.1);border-color:var(--primary)}
-.setup-loc-item .loc-radio{width:18px;height:18px;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all .12s}
-.setup-loc-item.selected .loc-radio{border-color:var(--primary);background:var(--primary)}
-.setup-loc-item.selected .loc-radio::after{content:'';width:8px;height:8px;border-radius:50%;background:#fff}
+.setup-loc-item .loc-checkbox{width:18px;height:18px;accent-color:var(--primary);flex-shrink:0;cursor:pointer}
 .setup-loc-name{font-size:.85rem;font-weight:500;color:var(--text)}
 .setup-loc-type{font-size:.6rem;color:var(--text-muted);background:var(--bg);padding:.1rem .3rem;border-radius:var(--radius-sm);text-transform:uppercase}
 .setup-loc-indent{padding-left:1.2rem}
@@ -235,15 +257,20 @@
 
   <div class="att-filters">
     <input type="date" id="dateSelect" onchange="onDateShiftChange()">
-    <select id="shiftSelect" onchange="onDateShiftChange()"><option value="">Loading…</option></select>
+    <div class="shift-select-wrapper">
+      <select id="shiftSelect" class="shift-select-styled" onchange="onDateShiftChange()"><option value="">Loading…</option></select>
+    </div>
   </div>
 
-  <!-- Phase 1: Setup — Select Floor -->
+  <!-- Floor badges display -->
+  <div class="floor-badges hidden" id="floorBadges"></div>
+
+  <!-- Phase 1: Setup — Select Floors -->
   <div id="setupView" style="display:none">
     <div class="setup-card">
       <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--primary);margin-bottom:.5rem"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
-      <h3>Select Your Floor</h3>
-      <p>Choose the floor or area you're supervising today, or scan an attendance QR</p>
+      <h3>Select Your Floors</h3>
+      <p>Choose one or more floors/areas you're supervising today</p>
 
       <!-- QR Scanner Section -->
       <div id="qrScanSection" style="margin-bottom:1rem">
@@ -269,7 +296,12 @@
       </div>
 
       <div class="setup-loc-list" id="locationList">Loading locations…</div>
-      <button class="btn btn-primary" id="startRosterBtn" onclick="createRoster()" disabled style="width:100%">Start Roster</button>
+
+      <div class="setup-action-bar">
+        <div class="setup-action-count" id="setupActionCount">0 selected</div>
+        <button class="setup-action-btn" onclick="clearFloorSelection()" id="clearFloorsBtn" style="display:none">Clear</button>
+        <button class="setup-action-btn primary" id="startRosterBtn" onclick="createRosters()" disabled style="flex:2">Start Roster</button>
+      </div>
     </div>
   </div>
 
@@ -348,18 +380,19 @@
 
 <!-- Worker Selection Modal -->
 <div class="modal-overlay" id="workerModal">
-  <div class="modal" style="max-width:480px;padding:0">
-    <div style="padding:1rem 1rem .5rem;display:flex;justify-content:space-between;align-items:center">
+  <div class="modal" style="max-width:480px;padding:0;display:flex;flex-direction:column;max-height:80dvh">
+    <div style="padding:1rem 1rem .5rem;display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
       <h2 class="modal-title" style="margin:0">Manage Workers</h2>
+      <button class="btn btn-sm btn-ghost" onclick="closeWorkerModal()" style="margin:0">✕</button>
     </div>
-    <div style="padding:0 1rem .75rem">
-      <input type="text" class="ws-search" id="wsSearch" placeholder="Search workers…" oninput="filterWorkerList()">
-      <div class="ws-count" id="wsCount">0 selected</div>
-      <div class="ws-list" id="wsList">Loading…</div>
+    <div style="padding:0 1rem .5rem;flex-shrink:0">
+      <input type="text" class="ws-search" id="wsSearch" placeholder="Search workers by name or ID…" oninput="filterWorkerList()" autofocus>
+      <div class="setup-action-count" id="wsCount" style="margin-top:.35rem">0 selected</div>
     </div>
-    <div class="modal-actions" style="padding:.75rem 1rem;gap:.5rem">
-      <button class="btn btn-outline" onclick="closeWorkerModal()">Cancel</button>
-      <button class="btn btn-primary" id="wsSaveBtn" onclick="saveWorkers()">Save Workers</button>
+    <div class="ws-list" id="wsList" style="flex:1;overflow-y:auto;padding:0 1rem;margin-bottom:.5rem">Loading…</div>
+    <div class="modal-actions" style="padding:1rem;gap:.5rem;flex-shrink:0;border-top:1px solid var(--border)">
+      <button type="button" class="btn btn-outline" onclick="closeWorkerModal()">Cancel</button>
+      <button type="button" class="btn btn-primary" id="wsSaveBtn" onclick="saveWorkers()">Save Workers</button>
     </div>
   </div>
 </div>
@@ -368,11 +401,12 @@
 <div class="modal-overlay" id="workerShiftModal">
   <div class="modal" style="max-width:420px">
     <h2 class="modal-title" style="margin:0 0 .65rem">Assign Work Shift</h2>
-    <div id="workerShiftTitle" style="font-size:.85rem;font-weight:600;margin-bottom:.5rem"></div>
-    <select id="workerShiftSelect" style="width:100%;padding:.5rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.82rem;background:var(--surface);color:var(--text)"></select>
-    <div class="modal-actions" style="margin-top:.75rem">
-      <button class="btn btn-outline" onclick="closeWorkerShiftModal()">Cancel</button>
-      <button class="btn btn-primary" id="workerShiftSaveBtn" onclick="saveWorkerShift()">Save Shift</button>
+    <div id="workerShiftTitle" style="font-size:.85rem;font-weight:600;margin-bottom:.75rem;padding:.5rem .75rem;background:rgba(14,165,164,.08);border-radius:var(--radius);color:var(--text)"></div>
+    <label style="display:block;font-size:.72rem;font-weight:600;color:var(--text-muted);margin-bottom:.35rem;text-transform:uppercase;letter-spacing:.02em">Work Shift</label>
+    <select id="workerShiftSelect" style="width:100%;padding:.5rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.82rem;background:var(--surface);color:var(--text);margin-bottom:.75rem;appearance:none;-webkit-appearance:none;-moz-appearance:none;background-image:url('data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><polyline points=\"6 9 12 15 18 9\"></polyline></svg>');background-repeat:no-repeat;background-position:right .5rem center;background-size:1.2em;padding-right:2rem"></select>
+    <div class="modal-actions" style="gap:.5rem">
+      <button type="button" class="btn btn-outline" onclick="closeWorkerShiftModal()">Cancel</button>
+      <button type="button" class="btn btn-primary" id="workerShiftSaveBtn" onclick="saveWorkerShift()">Save Shift</button>
     </div>
   </div>
 </div>
@@ -380,15 +414,15 @@
 <!-- Attendance Correction Modal -->
 <div class="modal-overlay" id="attCorrectionModal">
   <div class="modal" style="max-width:460px">
-    <h2 class="modal-title" style="margin:0 0 .65rem">Correct Wrong Worker</h2>
-    <div id="attCorrectionFrom" style="font-size:.82rem;color:var(--text-muted);margin-bottom:.55rem"></div>
-    <label style="font-size:.7rem;font-weight:600;color:var(--text-muted)">Correct Worker</label>
-    <select id="attCorrectionTarget" style="width:100%;padding:.5rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.82rem;background:var(--surface);color:var(--text);margin:.22rem 0 .5rem"></select>
-    <label style="font-size:.7rem;font-weight:600;color:var(--text-muted)">Reason</label>
-    <textarea id="attCorrectionReason" rows="3" maxlength="300" placeholder="Example: wrong person selected on QR screen" style="width:100%;padding:.5rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.8rem;background:var(--surface);color:var(--text);resize:vertical"></textarea>
-    <div class="modal-actions" style="margin-top:.75rem">
-      <button class="btn btn-outline" onclick="closeCorrectionModal()">Cancel</button>
-      <button class="btn btn-primary" id="attCorrectionSaveBtn" onclick="saveAttendanceCorrection()">Apply Correction</button>
+    <h2 class="modal-title" style="margin:0 0 .75rem">Correct Wrong Worker</h2>
+    <div id="attCorrectionFrom" style="font-size:.82rem;color:var(--text-muted);background:rgba(245,158,11,.08);padding:.5rem .75rem;border-radius:var(--radius);margin-bottom:.75rem;border-left:3px solid #f59e0b"></div>
+    <label style="display:block;font-size:.72rem;font-weight:600;color:var(--text-muted);margin-bottom:.35rem;text-transform:uppercase;letter-spacing:.02em">Correct Worker</label>
+    <select id="attCorrectionTarget" style="width:100%;padding:.5rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.82rem;background:var(--surface);color:var(--text);margin-bottom:.75rem;appearance:none;-webkit-appearance:none;-moz-appearance:none;background-image:url('data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><polyline points=\"6 9 12 15 18 9\"></polyline></svg>');background-repeat:no-repeat;background-position:right .5rem center;background-size:1.2em;padding-right:2rem"></select>
+    <label style="display:block;font-size:.72rem;font-weight:600;color:var(--text-muted);margin-bottom:.35rem;text-transform:uppercase;letter-spacing:.02em">Reason</label>
+    <textarea id="attCorrectionReason" rows="3" maxlength="300" placeholder="Example: wrong person selected on QR screen" style="width:100%;padding:.5rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.8rem;background:var(--surface);color:var(--text);resize:vertical;margin-bottom:.75rem;font-family:inherit"></textarea>
+    <div class="modal-actions" style="gap:.5rem">
+      <button type="button" class="btn btn-outline" onclick="closeCorrectionModal()">Cancel</button>
+      <button type="button" class="btn btn-primary" id="attCorrectionSaveBtn" onclick="saveAttendanceCorrection()">Apply Correction</button>
     </div>
   </div>
 </div>
@@ -404,12 +438,13 @@ var esc = App.esc, $ = App.$;
 function escJs(s) { return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"  ).replace(/"/g,'\\"'); }
 
 var currentRoster = null; // { id, locationId, location, workers }
+var currentRosterList = []; // Multiple rosters for multi-floor support
 var workers = [];
 var changes = {};
 var punchStatus = {}; // workerId → { lastPunchType, lastPunchTime, punchCount }
 var shiftConfigs = [];
 var workShifts = []; // WorkShift objects from /attendance/work-shifts
-var selectedLocId = '';
+var selectedLocIds = {}; // locId -> true for multi-floor selection
 var allWorkersCache = [];
 var modalWorkerSelection = {}; // workerId -> true while worker modal is open
 var advancedMode = false;
@@ -599,13 +634,16 @@ async function checkRoster() {
   showView('none');
 
   try {
-    var res = await App.supFetch('/duty-roster/mine?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+    var res = await App.supFetch('/duty-roster/mine-all?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
     if (!res || !res.ok) { showSetup(); return; }
 
     var data = await res.json();
-    if (data && data.id) {
-      currentRoster = data;
-      if (!data.workers || !data.workers.length) {
+    var rosters = (data && data.rosters) ? data.rosters : [];
+    if (rosters && rosters.length) {
+      currentRosterList = rosters;
+      currentRoster = rosters[0];
+      updateFloorBadges();
+      if (!currentRoster.workers || !currentRoster.workers.length) {
         showAttendView();
         openWorkerModal();
       } else {
@@ -613,6 +651,8 @@ async function checkRoster() {
       }
     } else {
       currentRoster = null;
+      currentRosterList = [];
+      $('floorBadges').classList.add('hidden');
       showSetup();
     }
   } catch(e) {
@@ -620,11 +660,11 @@ async function checkRoster() {
   }
 }
 
-// ── Setup View — pick a floor ──
+// ── Setup View — pick floors (multi-select) ──
 async function showSetup() {
   showView('setup');
-  selectedLocId = '';
-  $('startRosterBtn').disabled = true;
+  selectedLocIds = {};
+  updateSetupActionBar();
   $('locationList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Loading…</div>';
 
   try {
@@ -651,31 +691,59 @@ function renderLocationTree(tree) {
     if (bldg.children && bldg.children.length) {
       for (var j = 0; j < bldg.children.length; j++) {
         var floor = bldg.children[j];
-        html += '<div class="setup-loc-item" onclick="selectLocation(this,\'' + esc(floor.id) + '\')">'
-          + '<span>' + esc(floor.name) + '</span>'
-          + (floor.children && floor.children.length ? '<span style="font-size:.7rem;color:var(--text-muted)">' + floor.children.length + ' rooms</span>' : '')
+        var isSelected = selectedLocIds[floor.id];
+        html += '<div class="setup-loc-item' + (isSelected ? ' selected' : '') + '" onclick="toggleFloorSelection(\'' + esc(escJs(floor.id)) + '\', this)">'
+          + '<input type="checkbox" class="loc-checkbox" ' + (isSelected ? 'checked' : '') + '>'
+          + '<span class="setup-loc-name">' + esc(floor.name) + '</span>'
+          + (floor.children && floor.children.length ? '<span class="setup-loc-type">' + floor.children.length + ' rooms</span>' : '')
           + '</div>';
       }
     } else {
-      html += '<div class="setup-loc-item" onclick="selectLocation(this,\'' + esc(bldg.id) + '\')">'
-        + '<span>' + esc(bldg.name) + '</span></div>';
+      var isSelected = selectedLocIds[bldg.id];
+      html += '<div class="setup-loc-item' + (isSelected ? ' selected' : '') + '" onclick="toggleFloorSelection(\'' + esc(escJs(bldg.id)) + '\', this)">'
+        + '<input type="checkbox" class="loc-checkbox" ' + (isSelected ? 'checked' : '') + '>'
+        + '<span class="setup-loc-name">' + esc(bldg.name) + '</span></div>';
     }
     html += '</div>';
   }
   el.innerHTML = html;
 }
 
-function selectLocation(el, locId) {
-  var items = document.querySelectorAll('.setup-loc-item');
-  for (var i = 0; i < items.length; i++) items[i].classList.remove('selected');
-  el.classList.add('selected');
-  selectedLocId = locId;
-  $('startRosterBtn').disabled = false;
+function toggleFloorSelection(locId, el) {
+  if (selectedLocIds[locId]) {
+    delete selectedLocIds[locId];
+    el.classList.remove('selected');
+    el.querySelector('.loc-checkbox').checked = false;
+  } else {
+    selectedLocIds[locId] = true;
+    el.classList.add('selected');
+    el.querySelector('.loc-checkbox').checked = true;
+  }
+  updateSetupActionBar();
 }
 
-// ── Create / update roster ──
-async function createRoster() {
-  if (!selectedLocId) return;
+function clearFloorSelection() {
+  selectedLocIds = {};
+  var items = document.querySelectorAll('.setup-loc-item');
+  for (var i = 0; i < items.length; i++) {
+    items[i].classList.remove('selected');
+    var cb = items[i].querySelector('.loc-checkbox');
+    if (cb) cb.checked = false;
+  }
+  updateSetupActionBar();
+}
+
+function updateSetupActionBar() {
+  var count = Object.keys(selectedLocIds).length;
+  $('setupActionCount').textContent = count + ' floor' + (count !== 1 ? 's' : '') + ' selected';
+  $('startRosterBtn').disabled = count === 0;
+  $('clearFloorsBtn').style.display = count > 0 ? 'block' : 'none';
+}
+
+// ── Create rosters for multiple floors ──
+async function createRosters() {
+  var locIds = Object.keys(selectedLocIds);
+  if (!locIds || !locIds.length) return;
   var date = $('dateSelect').value, shift = getShiftEnum();
   if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
 
@@ -683,26 +751,33 @@ async function createRoster() {
   btn.disabled = true; btn.textContent = 'Creating…';
 
   try {
-    var res;
-    if (currentRoster) {
-      res = await App.supFetch('/duty-roster/' + encodeURIComponent(currentRoster.id), {
-        method: 'PATCH', body: JSON.stringify({ locationId: selectedLocId })
-      });
-    } else {
-      res = await App.supFetch('/duty-roster', {
-        method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: selectedLocId })
-      });
-    }
+    // Atomic bulk create/get to avoid partial multi-floor state.
+    var res = await App.supFetch('/duty-roster/bulk', {
+      method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationIds: locIds })
+    });
+    var payload = res ? await res.json() : null;
+    var createdRosters = payload && payload.rosters ? payload.rosters : [];
 
     btn.disabled = false; btn.textContent = 'Start Roster';
-    if (!res) return;
-    var data = await res.json();
-    if (data.error) { App.toast(data.error, 'error'); return; }
+    if (createdRosters.length === 0) {
+      App.toast('Failed to create rosters', 'error');
+      return;
+    }
 
-    currentRoster = data;
-    // Optional one-step helper: mark supervisor PRESENT + punch IN after floor/shift selection.
-    await maybeAutoSelfCheckinAndPunch();
-    if (!data.workers || !data.workers.length) {
+    // Load the first roster and display floor switcher
+    currentRoster = createdRosters[0];
+    currentRosterList = createdRosters;
+    
+    // Update floor badges to show active floors
+    updateFloorBadges();
+
+    // Auto self check-in if only one floor
+    if (createdRosters.length === 1) {
+      await maybeAutoSelfCheckinAndPunch();
+    }
+
+    // Load attendance for first roster
+    if (!currentRoster.workers || !currentRoster.workers.length) {
       showAttendView();
       openWorkerModal();
     } else {
@@ -710,7 +785,48 @@ async function createRoster() {
     }
   } catch(e) {
     btn.disabled = false; btn.textContent = 'Start Roster';
-    App.toast('Failed to create roster', 'error');
+    App.toast('Failed to create rosters', 'error');
+  }
+}
+
+// Update floor badges display
+function updateFloorBadges() {
+  if (!currentRosterList || currentRosterList.length <= 1) {
+    $('floorBadges').classList.add('hidden');
+    return;
+  }
+  
+  var html = '<span class="floor-badges-label">📍 Floors:</span>';
+  for (var i = 0; i < currentRosterList.length; i++) {
+    var r = currentRosterList[i];
+    var locName = r.location ? r.location.name : 'Unknown';
+    var isActive = currentRoster && currentRoster.id === r.id;
+    html += '<div class="floor-badge" style="' + (isActive ? 'background:var(--primary);color:#fff;border-color:var(--primary)' : '') + '" onclick="switchFloor(\'' + esc(escJs(r.id)) + '\')">';
+    html += (isActive ? '✓ ' : '') + esc(locName);
+    html += '</div>';
+  }
+  
+  $('floorBadges').innerHTML = html;
+  $('floorBadges').classList.remove('hidden');
+}
+
+// Switch to another floor's roster
+async function switchFloor(rosterId) {
+  if (!currentRosterList) return;
+  for (var i = 0; i < currentRosterList.length; i++) {
+    if (currentRosterList[i].id === rosterId) {
+      var hasChanges = Object.keys(changes).length > 0;
+      var hasPhotos = Object.keys(workerPhotos).length > 0;
+      if (hasChanges || hasPhotos) {
+        if (!(await App.confirmDialog('You have unsaved changes. Switch floor anyway?'))) return;
+        changes = {};
+        workerPhotos = {};
+      }
+      currentRoster = currentRosterList[i];
+      updateFloorBadges();
+      await loadAttendance();
+      return;
+    }
   }
 }
 
@@ -1481,12 +1597,14 @@ async function changeFloor() {
   var hasChanges = Object.keys(changes).length > 0;
   var hasPhotos = Object.keys(workerPhotos).length > 0;
   if (hasChanges || hasPhotos) {
-    var msg = 'You have unsaved ' + (hasChanges && hasPhotos ? 'attendance changes and photos' : hasChanges ? 'attendance changes' : 'photos') + '. Switch floor anyway?';
+    var msg = 'You have unsaved ' + (hasChanges && hasPhotos ? 'attendance changes and photos' : hasChanges ? 'attendance changes' : 'photos') + '. Switch floors anyway?';
     if (!(await App.confirmDialog(msg))) return;
     changes = {};
     workerPhotos = {};
   }
   if (breakTimerInterval) { clearInterval(breakTimerInterval); breakTimerInterval = null; }
+  currentRosterList = [];
+  $('floorBadges').classList.add('hidden');
   showSetup();
 }
 
@@ -1691,32 +1809,27 @@ async function resolveQrAndStart(code) {
     var date = $('dateSelect').value, shift = getShiftEnum();
     if (!date || !shift) { await checkRoster(); return; }
 
-    // Check existing roster for this supervisor at this date/shift
-    var rosterRes = await App.supFetch('/duty-roster/mine?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
-    var rosterData = rosterRes ? await rosterRes.json() : null;
+    // Create/get a roster for this floor idempotently.
+    var createRes = await App.supFetch('/duty-roster', {
+      method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: loc.id })
+    });
+    if (createRes && createRes.ok) {
+      var createData = await createRes.json();
+      if (!createData.error) currentRoster = createData;
+    }
 
-    if (rosterData && rosterData.id && rosterData.locationId === loc.id) {
-      // Roster already exists for this location
-      currentRoster = rosterData;
-    } else if (rosterData && rosterData.id && rosterData.locationId !== loc.id) {
-      // Roster exists but for different location — update the location
-      var updateRes = await App.supFetch('/duty-roster/' + encodeURIComponent(rosterData.id), {
-        method: 'PATCH', body: JSON.stringify({ locationId: loc.id })
-      });
-      if (updateRes) {
-        var updateData = await updateRes.json();
-        if (!updateData.error) currentRoster = updateData;
-        else { currentRoster = rosterData; }
+    // Refresh full roster list for this date/shift so badges are always accurate.
+    var allRes = await App.supFetch('/duty-roster/mine-all?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+    if (allRes && allRes.ok) {
+      var allData = await allRes.json();
+      currentRosterList = allData && allData.rosters ? allData.rosters : [];
+      for (var ri = 0; ri < currentRosterList.length; ri++) {
+        if (currentRoster && currentRosterList[ri].id === currentRoster.id) {
+          currentRoster = currentRosterList[ri];
+          break;
+        }
       }
-    } else {
-      // No roster — create one
-      var createRes = await App.supFetch('/duty-roster', {
-        method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: loc.id })
-      });
-      if (createRes) {
-        var createData = await createRes.json();
-        if (!createData.error) currentRoster = createData;
-      }
+      updateFloorBadges();
     }
 
     // Clear qr param from URL to avoid re-trigger on refresh
