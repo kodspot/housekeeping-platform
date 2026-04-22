@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script>document.documentElement.setAttribute('data-theme',localStorage.getItem('ks-theme')||'dark')</script>
+<script>document.documentElement.setAttribute('data-theme',localStorage.getItem('ks-theme')||'light')</script>
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
@@ -385,6 +385,7 @@ var workerPhotos = {}; // workerId → Blob
 var noSelfieReasons = {}; // workerId -> reason text when attendance is marked without selfie
 var supCamStream = null;
 var supCamTarget = null; // workerId currently capturing for
+var supCamDone = null; // optional callback(captured, blob) for mandatory capture flows
 var qrStream = null; // QR scanner camera stream
 var qrScanning = false;
 var myWorker = null; // Supervisor's matching worker record
@@ -428,16 +429,8 @@ function onDateShiftChange() {
 
 // ── Load shifts ──
 async function loadShifts() {
-  // Try work shifts first (attendance/work shifts)
-  try {
-    var wsRes = await App.supFetch('/attendance/work-shifts');
-    if (wsRes && wsRes.ok) {
-      var wsData = await wsRes.json();
-      workShifts = wsData.shifts || [];
-    }
-  } catch(e) { workShifts = []; }
-
-  // Also load shift configs (cleaning shifts) as fallback
+  // Load org-level attendance shift configs for supervisor attendance.
+  // This avoids showing per-worker/room work-shift names in the top selector.
   try {
     var scRes = await App.supFetch('/shift-config');
     if (scRes && scRes.ok) {
@@ -450,26 +443,13 @@ async function loadShifts() {
   var istNow = getISTNow();
   var curMin = istNow.getUTCHours()*60 + istNow.getUTCMinutes(), detected = '';
 
-  if (workShifts.length > 0) {
-    // Show work shifts in dropdown
-    for (var i = 0; i < workShifts.length; i++) {
-      var ws = workShifts[i];
-      var label = ws.name + ' (' + fmtTime(ws.startHour, ws.startMin) + ' – ' + fmtTime(ws.endHour, ws.endMin) + ')';
-      sel.innerHTML += '<option value="ws_' + ws.id + '">' + esc(label) + '</option>';
-      var sM = ws.startHour*60 + ws.startMin, eM = ws.endHour*60 + ws.endMin;
-      if (eM > sM ? (curMin >= sM && curMin < eM) : (curMin >= sM || curMin < eM)) detected = 'ws_' + ws.id;
-    }
-    if (detected) sel.value = detected;
-  } else {
-    // Fallback to cleaning shift configs
-    for (var i = 0; i < shiftConfigs.length; i++) {
-      var s = shiftConfigs[i];
-      sel.innerHTML += '<option value="' + s.shift + '">' + formatShiftLabel(s) + '</option>';
-      var sM = s.startHour*60 + s.startMin, eM = s.endHour*60 + s.endMin;
-      if (eM > sM ? (curMin >= sM && curMin < eM) : (curMin >= sM || curMin < eM)) detected = s.shift;
-    }
-    if (detected) sel.value = detected;
+  for (var i = 0; i < shiftConfigs.length; i++) {
+    var s = shiftConfigs[i];
+    sel.innerHTML += '<option value="' + s.shift + '">' + formatShiftLabel(s) + '</option>';
+    var sM = s.startHour*60 + s.startMin, eM = s.endHour*60 + s.endMin;
+    if (eM > sM ? (curMin >= sM && curMin < eM) : (curMin >= sM || curMin < eM)) detected = s.shift;
   }
+  if (detected) sel.value = detected;
 
   if (sel.options.length === 0) {
     sel.innerHTML = '<option value="">No shifts configured</option>';
@@ -493,19 +473,11 @@ function formatShiftLabel(s) {
 function getShiftEnum() {
   var v = $('shiftSelect').value;
   if (!v) return '';
-  if (v.startsWith('ws_')) return 'GENERAL';
   return v; // Already a Shift enum
 }
 
 // Get the selected WorkShift object (if work shifts are in use)
 function getSelectedWorkShift() {
-  var v = $('shiftSelect').value;
-  if (v && v.startsWith('ws_')) {
-    var wsId = v.substring(3);
-    for (var i = 0; i < workShifts.length; i++) {
-      if (workShifts[i].id === wsId) return workShifts[i];
-    }
-  }
   return null;
 }
 
@@ -525,8 +497,6 @@ function getShiftTiming() {
 
 // Get the display label for currently selected shift
 function getSelectedShiftLabel() {
-  var ws = getSelectedWorkShift();
-  if (ws) return formatShiftLabel(ws);
   var shift = getShiftEnum();
   for (var i = 0; i < shiftConfigs.length; i++) {
     if (shiftConfigs[i].shift === shift) return formatShiftLabel(shiftConfigs[i]);
@@ -536,6 +506,9 @@ function getSelectedShiftLabel() {
 
 function shiftLabelFromEnum(shift) {
   if (!shift) return '—';
+  for (var i = 0; i < shiftConfigs.length; i++) {
+    if (shiftConfigs[i].shift === shift) return formatShiftLabel(shiftConfigs[i]);
+  }
   return shift.charAt(0) + shift.slice(1).toLowerCase();
 }
 
@@ -796,8 +769,7 @@ function renderWorkers() {
     html += '<div class="att-worker-avatar"' + (isPresent ? ' style="background:rgba(16,185,129,.15);color:#10b981"' : '') + '>' + esc(getInitials(wk.name)) + '</div>';
     html += '<div class="att-worker-info">';
     html += '<div class="att-worker-name">' + esc(wk.name) + (isPresent ? ' <span class="att-active-badge">● Active</span>' : '') + (myWorker && wk.id === myWorker.id ? ' <span class="att-you-badge">👤 You</span>' : '') + '</div>';
-    var wsLabel = w.workShift ? w.workShift.name : '';
-    html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + (wsLabel ? ' · <span style="color:var(--primary);font-size:.65rem" title="Work Shift">🕐 ' + esc(wsLabel) + '</span>' : '') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
+    html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
     var workerShiftVal = (w.shift || getShiftEnum() || 'GENERAL');
     html += '<div style="margin-top:.28rem"><label style="font-size:.62rem;color:var(--text-muted);font-weight:600">Attendance Shift</label>' +
       '<select id="attShift_' + wId + '" style="display:block;margin-top:.12rem;width:100%;max-width:150px;padding:.2rem .3rem;border:1px solid var(--border);border-radius:6px;font-size:.68rem;background:#fff">' + renderPerWorkerShiftOptions(workerShiftVal) + '</select></div>';
@@ -1233,7 +1205,12 @@ async function uploadAttPhoto(attendanceId, blob) {
 
 // ── Supervisor Camera ──
 function openSupCam(workerId) {
+  openSupCamWithCallback(workerId, null);
+}
+
+function openSupCamWithCallback(workerId, doneCb) {
   supCamTarget = workerId;
+  supCamDone = typeof doneCb === 'function' ? doneCb : null;
   App.openModal('cameraModal');
   var video = $('supCamVideo');
   navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
@@ -1255,7 +1232,9 @@ function supCamCapture() {
   c.getContext('2d').drawImage(video, 0, 0);
   c.toBlob(function(blob) {
     workerPhotos[supCamTarget] = blob;
-    supCamClose();
+    var done = supCamDone;
+    supCamDone = null;
+    supCamClose(true);
     // Update UI
     var btn = $('photoBtn_' + supCamTarget);
     if (btn) { btn.classList.add('has-photo'); btn.textContent = '✓ Photo taken'; }
@@ -1277,10 +1256,16 @@ function supCamCapture() {
       }
     }
     updateSubmitBar();
+    if (done) done(true, blob);
   }, 'image/jpeg', 0.85);
 }
 
-function supCamClose() {
+function supCamClose(skipDoneCallback) {
+  if (!skipDoneCallback && supCamDone) {
+    var done = supCamDone;
+    supCamDone = null;
+    done(false, null);
+  }
   if (supCamStream) {
     supCamStream.getTracks().forEach(function(t) { t.stop(); });
     supCamStream = null;
@@ -1564,7 +1549,12 @@ async function loadSelfCheckin() {
   var card = $('selfCheckinCard');
   if (!card) return;
   try {
-    var res = await App.supFetch('/attendance/my-worker');
+    var date = $('dateSelect').value;
+    var shift = getShiftEnum();
+    var myUrl = '/attendance/my-worker';
+    if (date) myUrl += '?date=' + encodeURIComponent(date);
+    if (shift) myUrl += (myUrl.indexOf('?') >= 0 ? '&' : '?') + 'shift=' + encodeURIComponent(shift);
+    var res = await App.supFetch(myUrl);
     if (!res) { card.style.display = 'none'; return; }
     var data = await res.json();
     if (!data.worker) { card.style.display = 'none'; return; }
@@ -1590,7 +1580,9 @@ async function loadSelfCheckin() {
       var selfHtml = '<div class="self-checkin">' +
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
         '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.68rem;color:var(--text-muted)">(You)</span></div>' +
-        '<div class="self-checkin-status">✓ Marked ' + esc(statusLabel) + '</div></div>' +
+        '<div class="self-checkin-status">✓ Marked ' + esc(statusLabel) + '</div>' +
+        (att.photoUrl ? '<div class="att-photo-preview" style="display:block;margin-top:.35rem"><img src="' + esc(App.imgUrl(att.photoUrl)) + '" alt="Selfie"></div>' : '') +
+        '</div>' +
         '<span class="self-checkin-btn done">✓ Done</span></div>';
 
       // Add punch and break controls for supervisor's own worker when PRESENT in semi/advanced mode
@@ -1636,8 +1628,8 @@ async function loadSelfCheckin() {
       card.innerHTML = '<div class="self-checkin">' +
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
         '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.68rem;color:var(--text-muted)">(You)</span></div>' +
-        '<div class="self-checkin-sub">Mark your own attendance</div></div>' +
-        '<button class="self-checkin-btn" onclick="markSelfPresent()">✓ Present</button></div>';
+        '<div class="self-checkin-sub">Mark your own attendance (selfie required)</div></div>' +
+        '<button class="self-checkin-btn" onclick="markSelfPresent()">📷 Present</button></div>';
     }
     card.style.display = 'block';
   } catch(e) {
@@ -1669,6 +1661,25 @@ async function markSelfPresent() {
   var date = $('dateSelect').value, shift = getShiftEnum();
   if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
   try {
+    var selfBlob = null;
+    if (advancedMode) {
+      var selfNow = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+      var selfData = selfNow ? await selfNow.json() : null;
+      var alreadyPhoto = !!(selfData && selfData.attendance && selfData.attendance.photoUrl);
+      if (!alreadyPhoto) {
+        var captured = await new Promise(function(resolve) {
+          openSupCamWithCallback(myWorker.id, function(ok, blob) {
+            resolve(ok ? (blob || workerPhotos[myWorker.id] || null) : null);
+          });
+        });
+        if (!captured) {
+          App.toast('Selfie is mandatory for supervisor attendance', 'error');
+          return;
+        }
+        selfBlob = captured;
+      }
+    }
+
     var res = await App.supFetch('/attendance/bulk', {
       method: 'POST',
       body: JSON.stringify({ date: date, shift: shift, records: [{ workerId: myWorker.id, status: 'PRESENT' }] })
@@ -1676,8 +1687,23 @@ async function markSelfPresent() {
     if (!res) return;
     var data = await res.json();
     if (data.error) { App.toast(data.error, 'error'); return; }
+
+    if (advancedMode && selfBlob) {
+      var myAfter = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+      var afterData = myAfter ? await myAfter.json() : null;
+      var attId = afterData && afterData.attendance && afterData.attendance.id;
+      if (attId) {
+        var upRes = await uploadAttPhoto(attId, selfBlob);
+        if (!upRes || !upRes.ok) {
+          App.toast('Attendance marked but selfie upload failed. Please retry.', 'warning');
+        } else {
+          delete workerPhotos[myWorker.id];
+        }
+      }
+    }
+
     App.toast('Your attendance marked ✓', 'success');
-    loadSelfCheckin();
+    await loadSelfCheckin();
   } catch(e) {
     App.toast('Failed to mark attendance', 'error');
   }
@@ -1689,7 +1715,7 @@ async function maybeAutoSelfCheckinAndPunch() {
   if (!date || !shift) return;
 
   try {
-    var res = await App.supFetch('/attendance/my-worker');
+    var res = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
     if (!res || !res.ok) return;
     var data = await res.json();
     if (!data || !data.worker) return;
@@ -1704,6 +1730,19 @@ async function maybeAutoSelfCheckinAndPunch() {
     var confirmMsg = 'Start your shift now?\n\nThis will mark your attendance as PRESENT and Punch IN for ' + shiftLabel + '.';
     if (!(await App.confirmDialog(confirmMsg))) return;
 
+    var selfieBlob = null;
+    if (!(data.attendance && data.attendance.photoUrl)) {
+      selfieBlob = await new Promise(function(resolve) {
+        openSupCamWithCallback(myWorker.id, function(ok, blob) {
+          resolve(ok ? (blob || workerPhotos[myWorker.id] || null) : null);
+        });
+      });
+      if (!selfieBlob) {
+        App.toast('Selfie is mandatory to start your shift', 'error');
+        return;
+      }
+    }
+
     if (!alreadyPresent) {
       var markRes = await App.supFetch('/attendance/bulk', {
         method: 'POST',
@@ -1714,10 +1753,27 @@ async function maybeAutoSelfCheckinAndPunch() {
       if (markData.error) { App.toast(markData.error, 'error'); return; }
     }
 
+    if (selfieBlob) {
+      var myAfter = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+      var afterData = myAfter ? await myAfter.json() : null;
+      var attId = afterData && afterData.attendance && afterData.attendance.id;
+      if (!attId) {
+        App.toast('Could not find attendance record for selfie upload', 'error');
+        return;
+      }
+      var upRes = await uploadAttPhoto(attId, selfieBlob);
+      if (!upRes || !upRes.ok) {
+        App.toast('Selfie upload failed. Shift start cancelled.', 'error');
+        return;
+      }
+      delete workerPhotos[myWorker.id];
+    }
+
     await loadPunchStateForWorker(myWorker.id);
     if (!punchStatus[myWorker.id] || punchStatus[myWorker.id].lastPunchType !== 'IN') {
       await punchWorker(myWorker.id, 'IN', { skipConfirm: true });
     }
+    await loadSelfCheckin();
   } catch (e) {
     // Keep this non-blocking so roster creation never fails due to helper flow.
   }

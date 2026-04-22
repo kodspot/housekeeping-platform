@@ -1263,6 +1263,7 @@ async function attendanceRoutes(fastify, opts) {
   fastify.get('/attendance/my-worker', async (request) => {
     const orgId = request.user.orgId;
     const userId = request.user.id;
+    const { date, shift } = request.query || {};
 
     // Fetch full user details
     const user = await prisma.user.findUnique({
@@ -1311,12 +1312,14 @@ async function attendanceRoutes(fastify, opts) {
       });
     }
 
-    // Check if already marked today (IST)
-    const dateStr = getISTDateStr();
+    // Check if already marked for selected day/shift (defaults to today in IST)
+    const dateStr = (typeof date === 'string' && isValidDateStr(date)) ? date : getISTDateStr();
     const dateObj = new Date(dateStr + 'T00:00:00Z');
+    const where = { orgId, workerId: worker.id, date: dateObj };
+    if (shift && VALID_SHIFTS.includes(shift)) where.shift = shift;
 
     const existing = await prisma.attendance.findFirst({
-      where: { orgId, workerId: worker.id, date: dateObj },
+      where,
       select: { id: true, status: true, shift: true, photoUrl: true }
     });
 
