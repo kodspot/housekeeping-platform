@@ -311,17 +311,20 @@ async function attendanceRoutes(fastify, opts) {
     const workerIds = data.records.map(r => r.workerId);
     const workers = await prisma.worker.findMany({
       where: { id: { in: workerIds }, orgId, isActive: true },
-      select: { id: true }
+      select: { id: true, workShiftId: true }
     });
     if (workers.length !== new Set(workerIds).size) {
       return reply.code(400).send({ error: 'One or more workers not found or inactive' });
     }
+    const workerShiftMap = {};
+    for (const w of workers) workerShiftMap[w.id] = w.workShiftId || null;
 
     // Upsert all records in a transaction for atomicity
     const source = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
     const results = await prisma.$transaction(
       data.records.map(rec => {
         const recShift = rec.shift || data.shift;
+        const recWorkShiftId = workerShiftMap[rec.workerId] || null;
         return prisma.attendance.upsert({
         where: {
           workerId_date_shift: {
@@ -337,12 +340,14 @@ async function attendanceRoutes(fastify, opts) {
           date: dateObj,
           shift: recShift,
           status: rec.status,
+          workShiftId: recWorkShiftId,
           halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
           note: rec.note?.trim() || null,
           source
         },
         update: {
           status: rec.status,
+          workShiftId: recWorkShiftId,
           halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
           note: rec.note?.trim() || null,
           markedById: request.user.id,
@@ -365,7 +370,7 @@ async function attendanceRoutes(fastify, opts) {
           date: data.date,
           shift: data.shift,
           count: data.records.length,
-          records: data.records.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
+          records: data.records.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, workShiftId: workerShiftMap[r.workerId] || null, status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
         }
       }
     }).catch(() => {});

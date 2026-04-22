@@ -1201,6 +1201,7 @@ async function publicRoutes(fastify, opts) {
         where: { workerId_date_shift: { workerId: worker.id, date: dateObj, shift } },
         update: {
           status,
+          workShiftId: worker.workShiftId || null,
           photoUrl: photoUrl || undefined,
           photoHash: photoHash || undefined,
           source: 'self',
@@ -1215,6 +1216,7 @@ async function publicRoutes(fastify, opts) {
           date: dateObj,
           shift,
           status,
+          workShiftId: worker.workShiftId || null,
           photoUrl,
           photoHash,
           source: 'self',
