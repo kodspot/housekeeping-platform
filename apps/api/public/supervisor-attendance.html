@@ -534,19 +534,14 @@ function getSelectedShiftLabel() {
   return '—';
 }
 
-function shiftLabelFromEnum(shift) {
-  if (!shift) return '—';
-  return shift.charAt(0) + shift.slice(1).toLowerCase();
-}
-
-function renderPerWorkerShiftOptions(selectedShift) {
-  var valid = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
-  var html = '';
-  for (var i = 0; i < valid.length; i++) {
-    var s = valid[i];
-    html += '<option value="' + s + '"' + (selectedShift === s ? ' selected' : '') + '>' + shiftLabelFromEnum(s) + '</option>';
+function getWorkShiftNameForWorker(row) {
+  if (row && row.workShift && row.workShift.name) return row.workShift.name;
+  var wsId = row && row.worker && row.worker.workShiftId;
+  if (!wsId) return 'Unassigned';
+  for (var i = 0; i < workShifts.length; i++) {
+    if (workShifts[i].id === wsId) return workShifts[i].name;
   }
-  return html;
+  return 'Assigned';
 }
 
 // ── View management ──
@@ -797,9 +792,9 @@ function renderWorkers() {
     html += '<div class="att-worker-info">';
     html += '<div class="att-worker-name">' + esc(wk.name) + (isPresent ? ' <span class="att-active-badge">● Active</span>' : '') + (myWorker && wk.id === myWorker.id ? ' <span class="att-you-badge">👤 You</span>' : '') + '</div>';
     html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
-    var workerShiftVal = (w.shift || getShiftEnum() || 'GENERAL');
-    html += '<div style="margin-top:.28rem"><label style="font-size:.62rem;color:var(--text-muted);font-weight:600">Attendance Shift</label>' +
-      '<select id="attShift_' + wId + '" style="display:block;margin-top:.12rem;width:100%;max-width:150px;padding:.2rem .3rem;border:1px solid var(--border);border-radius:6px;font-size:.68rem;background:#fff">' + renderPerWorkerShiftOptions(workerShiftVal) + '</select></div>';
+    var workerShiftName = getWorkShiftNameForWorker(w);
+    html += '<div style="margin-top:.28rem"><label style="font-size:.62rem;color:var(--text-muted);font-weight:600">Work Shift</label>' +
+      '<div style="margin-top:.12rem;display:inline-flex;align-items:center;padding:.2rem .45rem;border:1px solid var(--border);border-radius:999px;font-size:.68rem;color:var(--text);background:var(--bg-secondary)">🕐 ' + esc(workerShiftName) + '</div></div>';
     html += '</div></div>';
     html += '<div class="att-options">';
     html += radioOpt(wId, 'PRESENT', 'Present', 'present', curStatus);
@@ -1086,8 +1081,7 @@ async function submitAttendance() {
     var wId = workers[i].worker.id;
     var r = document.querySelector('input[name="att_' + wId + '"]:checked');
     if (r) {
-      var shiftEl = document.getElementById('attShift_' + wId);
-      var rec = { workerId: wId, shift: (shiftEl && shiftEl.value) || shift, status: r.value };
+      var rec = { workerId: wId, shift: shift, status: r.value };
       if (r.value === 'HALF_DAY') {
         var hd = document.querySelector('input[name="hd_' + wId + '"]:checked');
         if (hd) rec.halfDayType = hd.value;
