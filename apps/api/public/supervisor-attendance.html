@@ -464,6 +464,7 @@ var correctionFromWorkerId = null;
 var breakStatus = {}; // workerId → [{ name, startTime, endTime, active, durationMins }]
 var breakConfig = []; // from WorkShift: [{ name, startHour, startMin, durationMins }]
 var workerFloorMap = {}; // workerId → [{locationId, name, parentName}] — all floors across all supervisors
+var workerFloorReqSeq = 0; // race guard for async floor-map fetches
 var breakTimerInterval = null;
 var _actionLock = {}; // prevents concurrent actions on same target
 
@@ -970,9 +971,16 @@ async function loadAttendance() {
   if (workers && workers.length) {
     var workerIdList = workers.map(function(w) { return w.worker ? w.worker.id : null; }).filter(Boolean);
     if (workerIdList.length) {
+      var reqSeq = ++workerFloorReqSeq;
+      var rosterIdAtRequest = currentRoster ? currentRoster.id : null;
+      var dateAtRequest = date;
       App.supFetch('/duty-roster/worker-floors?date=' + encodeURIComponent(date) + '&workerIds=' + encodeURIComponent(workerIdList.join(','))).then(function(fRes) {
         if (!fRes || !fRes.ok) return;
         fRes.json().then(function(fData) {
+          // Ignore stale responses from previous floor/date loads.
+          if (reqSeq !== workerFloorReqSeq) return;
+          if (!currentRoster || currentRoster.id !== rosterIdAtRequest) return;
+          if ($('dateSelect') && $('dateSelect').value !== dateAtRequest) return;
           if (fData && fData.floors) {
             workerFloorMap = fData.floors;
             renderWorkers(); // re-render now that we have complete floor data

@@ -584,10 +584,11 @@ async function dutyRosterRoutes(fastify) {
   // Pre-flags isPresent so the cleaning page can pre-select present workers.
   fastify.get('/duty-roster/floor-workers', async (request, reply) => {
     const orgId = request.user.orgId;
-    const { locationId, date } = request.query;
+    const { locationId, date, shift } = request.query;
 
     if (!locationId) return reply.code(400).send({ error: 'locationId required' });
     if (!date || !isValidDateStr(date)) return reply.code(400).send({ error: 'Valid date required (YYYY-MM-DD)' });
+    if (shift && !VALID_SHIFTS.includes(shift)) return reply.code(400).send({ error: 'Invalid shift' });
 
     const location = await prisma.location.findFirst({
       where: { id: locationId, orgId, isActive: true },
@@ -599,7 +600,12 @@ async function dutyRosterRoutes(fastify) {
 
     // All rosters for this location today (any shift, any supervisor in the org)
     const rosters = await prisma.dutyRoster.findMany({
-      where: { orgId, locationId, date: dateObj },
+      where: {
+        orgId,
+        locationId,
+        date: dateObj,
+        ...(shift ? { shift } : {})
+      },
       select: {
         workers: {
           select: {

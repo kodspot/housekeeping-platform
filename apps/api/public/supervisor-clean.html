@@ -92,7 +92,7 @@
     <!-- Cleaning Round -->
     <div class="form-section">
       <div class="form-section-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Cleaning Round</div>
-      <select class="form-select" id="shift" required onchange="checkShiftMismatch()">
+      <select class="form-select" id="shift" required onchange="checkShiftMismatch(); loadWorkers()">
         <option value="">Loading rounds…</option>
       </select>
       <div id="shiftWarning" style="display:none;margin-top:.5rem;padding:.55rem .7rem;background:var(--warning-bg);border:1px solid var(--warning);border-radius:var(--radius-sm);font-size:.78rem;color:var(--warning-text)">
@@ -328,6 +328,7 @@ async function loadShiftConfig() {
     sel.value = shiftsToShow[0];
   }
   checkShiftMismatch();
+  loadWorkers();
 }
 loadShiftConfig();
 
@@ -339,10 +340,13 @@ async function loadWorkers() {
 
   var today = new Date();
   var dateStr = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
+  var selectedShift = $('shift') && $('shift').value ? $('shift').value : '';
 
   // Try to get workers rostered to this specific floor today
   try {
-    var floorRes = await App.supFetch('/duty-roster/floor-workers?locationId=' + encodeURIComponent(locationId) + '&date=' + encodeURIComponent(dateStr));
+    var floorUrl = '/duty-roster/floor-workers?locationId=' + encodeURIComponent(locationId) + '&date=' + encodeURIComponent(dateStr);
+    if (selectedShift) floorUrl += '&shift=' + encodeURIComponent(selectedShift);
+    var floorRes = await App.supFetch(floorUrl);
     if (floorRes && floorRes.ok) {
       var floorData = await floorRes.json();
       if (floorData.hasRoster) {
