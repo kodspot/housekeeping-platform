@@ -463,6 +463,7 @@ var correctionFromWorkerId = null;
 // ── Break Management State ──
 var breakStatus = {}; // workerId → [{ name, startTime, endTime, active, durationMins }]
 var breakConfig = []; // from WorkShift: [{ name, startHour, startMin, durationMins }]
+var workerFloorMap = {}; // workerId → [{locationId, name, parentName}] — all floors across all supervisors
 var breakTimerInterval = null;
 var _actionLock = {}; // prevents concurrent actions on same target
 
@@ -824,6 +825,7 @@ async function switchFloor(rosterId) {
         workerPhotos = {};
       }
       currentRoster = currentRosterList[i];
+       workerFloorMap = {}; // reset — loadAttendance will re-fetch for this floor's workers
       updateFloorBadges();
       await loadAttendance();
       return;
@@ -860,7 +862,21 @@ function getUniqueRosterWorkerCount() {
 }
 
 function getWorkerFloorAssignments(workerId) {
-  if (!currentRosterList || !currentRosterList.length || !workerId) return [];
+  if (!workerId) return [];
+  // Prefer workerFloorMap (all org rosters for this date, across all supervisors)
+  if (workerFloorMap && workerFloorMap[workerId] && workerFloorMap[workerId].length) {
+    var currentLocId = currentRoster && currentRoster.location ? currentRoster.location.id : null;
+    return workerFloorMap[workerId].map(function(f) {
+      return {
+        locationId: f.locationId,
+        name: f.name,
+        parentName: f.parentName,
+        active: !!(currentLocId && currentLocId === f.locationId)
+      };
+    });
+  }
+  // Fallback: scan currentRosterList (supervisor's own rosters only)
+  if (!currentRosterList || !currentRosterList.length) return [];
   var assignments = [];
   for (var i = 0; i < currentRosterList.length; i++) {
     var roster = currentRosterList[i];
@@ -868,7 +884,7 @@ function getWorkerFloorAssignments(workerId) {
     for (var j = 0; j < rosterWorkers.length; j++) {
       if (rosterWorkers[j].worker && rosterWorkers[j].worker.id === workerId) {
         assignments.push({
-          rosterId: roster.id,
+          locationId: roster.location ? roster.location.id : null,
           name: roster.location ? roster.location.name : 'Unknown',
           parentName: roster.location && roster.location.parent ? roster.location.parent.name : null,
           active: !!(currentRoster && currentRoster.id === roster.id)
@@ -948,6 +964,23 @@ async function loadAttendance() {
   renderWorkers();
   renderBreakPanel();
   startBreakTimers();
+
+  // Fetch all floor assignments for the workers in this roster across all supervisors.
+  // This populates workerFloorMap so each worker card can show ALL their floors for the day.
+  if (workers && workers.length) {
+    var workerIdList = workers.map(function(w) { return w.worker ? w.worker.id : null; }).filter(Boolean);
+    if (workerIdList.length) {
+      App.supFetch('/duty-roster/worker-floors?date=' + encodeURIComponent(date) + '&workerIds=' + encodeURIComponent(workerIdList.join(','))).then(function(fRes) {
+        if (!fRes || !fRes.ok) return;
+        fRes.json().then(function(fData) {
+          if (fData && fData.floors) {
+            workerFloorMap = fData.floors;
+            renderWorkers(); // re-render now that we have complete floor data
+          }
+        }).catch(function() {});
+      }).catch(function() {});
+    }
+  }
 }
 
 function updateStats(s) {
@@ -1944,6 +1977,27 @@ async function resolveQrAndStart(code) {
 }
 
 // ── Supervisor Self Check-in ──
+
+// Build floor pill HTML for the supervisor based on their roster assignments today.
+// currentRoster location is highlighted; other floors (if multi-floor) shown dimmed.
+function buildSupervisorFloorPills() {
+  if (!currentRosterList || !currentRosterList.length) return '';
+  var html = '<div style="display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.3rem">';
+  var currentLocId = currentRoster && currentRoster.location ? currentRoster.location.id : null;
+  for (var i = 0; i < currentRosterList.length; i++) {
+    var r = currentRosterList[i];
+    if (!r.location) continue;
+    var label = r.location.parent ? r.location.parent.name + ' \u2192 ' + r.location.name : r.location.name;
+    var isActive = !!(currentLocId && r.location.id === currentLocId);
+    html += '<span style="font-size:.62rem;font-weight:700;padding:.14rem .42rem;border-radius:999px;border:1px solid ' +
+      (isActive ? 'var(--primary)' : 'var(--border)') + ';background:' +
+      (isActive ? 'rgba(14,165,164,.12)' : 'var(--surface)') + ';color:' +
+      (isActive ? 'var(--primary)' : 'var(--text-muted)') + '">' + esc(label) + '</span>';
+  }
+  html += '</div>';
+  return html;
+}
+
 async function loadSelfCheckin() {
   var card = $('selfCheckinCard');
   if (!card) return;
@@ -1979,6 +2033,7 @@ async function loadSelfCheckin() {
       var selfHtml = '<div class="self-checkin">' +
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
         '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.68rem;color:var(--text-muted)">(You)</span></div>' +
+        buildSupervisorFloorPills() +
         '<div class="self-checkin-status">✓ Marked ' + esc(statusLabel) + '</div>' +
         (att.photoUrl ? '<div class="att-photo-preview" style="display:block;margin-top:.35rem"><img src="' + esc(App.imgUrl(att.photoUrl)) + '" alt="Selfie"></div>' : '') +
         '</div>' +
@@ -2027,6 +2082,7 @@ async function loadSelfCheckin() {
       card.innerHTML = '<div class="self-checkin">' +
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
         '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.68rem;color:var(--text-muted)">(You)</span></div>' +
+        buildSupervisorFloorPills() +
         '<div class="self-checkin-sub">Mark your own attendance (selfie required)</div></div>' +
         '<button class="self-checkin-btn" onclick="markSelfPresent()">📷 Present</button></div>';
     }

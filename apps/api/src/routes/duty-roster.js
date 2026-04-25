@@ -579,6 +579,127 @@ async function dutyRosterRoutes(fastify) {
     };
   });
 
+  // ── Get workers assigned to a floor for today (for cleaning record page) ──
+  // Returns workers from all rosters for this location+date (any shift, any supervisor).
+  // Pre-flags isPresent so the cleaning page can pre-select present workers.
+  fastify.get('/duty-roster/floor-workers', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { locationId, date } = request.query;
+
+    if (!locationId) return reply.code(400).send({ error: 'locationId required' });
+    if (!date || !isValidDateStr(date)) return reply.code(400).send({ error: 'Valid date required (YYYY-MM-DD)' });
+
+    const location = await prisma.location.findFirst({
+      where: { id: locationId, orgId, isActive: true },
+      select: { id: true }
+    });
+    if (!location) return reply.code(404).send({ error: 'Location not found' });
+
+    const dateObj = new Date(date + 'T00:00:00Z');
+
+    // All rosters for this location today (any shift, any supervisor in the org)
+    const rosters = await prisma.dutyRoster.findMany({
+      where: { orgId, locationId, date: dateObj },
+      select: {
+        workers: {
+          select: {
+            worker: { select: { id: true, name: true, employeeId: true, isActive: true } }
+          }
+        }
+      }
+    });
+
+    if (!rosters.length) {
+      return { workers: [], hasRoster: false };
+    }
+
+    // Deduplicate workers across shifts/rosters
+    const workerMap = new Map();
+    for (const roster of rosters) {
+      for (const rw of roster.workers) {
+        if (rw.worker.isActive && !workerMap.has(rw.worker.id)) {
+          workerMap.set(rw.worker.id, { id: rw.worker.id, name: rw.worker.name, employeeId: rw.worker.employeeId, isPresent: false });
+        }
+      }
+    }
+
+    if (workerMap.size === 0) {
+      return { workers: [], hasRoster: true };
+    }
+
+    // Flag which workers are PRESENT today (any location/shift — reflects morning attendance)
+    const presentRecords = await prisma.attendance.findMany({
+      where: { orgId, date: dateObj, status: 'PRESENT', workerId: { in: [...workerMap.keys()] } },
+      select: { workerId: true }
+    });
+    for (const rec of presentRecords) {
+      if (workerMap.has(rec.workerId)) workerMap.get(rec.workerId).isPresent = true;
+    }
+
+    const workers = [...workerMap.values()].sort((a, b) => {
+      if (a.isPresent !== b.isPresent) return a.isPresent ? -1 : 1;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+
+    return { workers, hasRoster: true };
+  });
+
+  // ── Get all floor assignments for specific workers on a date ──
+  // Returns every floor a worker is rostered to on the given date across ALL supervisors.
+  // Used by supervisor-attendance to show complete multi-floor assignment info per worker.
+  fastify.get('/duty-roster/worker-floors', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { date, workerIds } = request.query;
+
+    if (!date || !isValidDateStr(date)) return reply.code(400).send({ error: 'Valid date required (YYYY-MM-DD)' });
+
+    // Accept workerIds as comma-separated string or repeated query params
+    const rawIds = workerIds
+      ? (Array.isArray(workerIds) ? workerIds : workerIds.split(',').map(s => s.trim()).filter(Boolean))
+      : [];
+    if (!rawIds.length) return { floors: {} };
+
+    // Clamp to 200 IDs to avoid oversized queries
+    const ids = rawIds.slice(0, 200);
+    const dateObj = new Date(date + 'T00:00:00Z');
+
+    // Fetch all roster-worker rows for this org+date where workerId is in our list
+    const rosterWorkers = await prisma.dutyRosterWorker.findMany({
+      where: {
+        workerId: { in: ids },
+        roster: { orgId, date: dateObj }
+      },
+      select: {
+        workerId: true,
+        roster: {
+          select: {
+            location: {
+              select: { id: true, name: true, parent: { select: { name: true } } }
+            }
+          }
+        }
+      }
+    });
+
+    // Build workerId → unique floor list
+    const floors = {};
+    for (const rw of rosterWorkers) {
+      const loc = rw.roster.location;
+      if (!loc) continue;
+      if (!floors[rw.workerId]) floors[rw.workerId] = [];
+      const already = floors[rw.workerId].some(f => f.locationId === loc.id);
+      if (!already) {
+        floors[rw.workerId].push({
+          locationId: loc.id,
+          name: loc.name,
+          parentName: loc.parent ? loc.parent.name : null
+        });
+      }
+    }
+
+    return { floors };
+  });
+
   // ── Delete roster (admin only, or supervisor own) ──
   fastify.delete('/duty-roster/:id', async (request, reply) => {
     const { id } = request.params;

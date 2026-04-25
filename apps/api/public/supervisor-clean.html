@@ -196,19 +196,36 @@ function buildShiftLabel(shift) {
 function timeInMinutes(h, m) { return h * 60 + m; }
 
 function getExpectedShift() {
+  // Pick the cleaning round that is currently active AND started most recently.
+  // This prevents an overlapping/misconfigured earlier round (e.g. Morning 8AM-11PM)
+  // from overriding the correct current round (e.g. Afternoon 11AM-2PM) at 1PM.
   var now = new Date();
   var nowMins = timeInMinutes(now.getHours(), now.getMinutes());
   var checks = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT'];
+  var best = null;
+  var bestElapsed = Infinity;
   for (var i = 0; i < checks.length; i++) {
     var s = checks[i];
     var c = _shiftConfigs[s];
     if (!c) continue;
     var start = timeInMinutes(c.startHour, c.startMin);
     var end = timeInMinutes(c.endHour, c.endMin);
-    if (end > start) { if (nowMins >= start && nowMins < end) return s; }
-    else if (end < start) { if (nowMins >= start || nowMins < end) return s; }
+    var inWindow = false;
+    if (end > start) {
+      inWindow = (nowMins >= start && nowMins < end);
+    } else if (end < start) {
+      inWindow = (nowMins >= start || nowMins < end);
+    }
+    if (inWindow) {
+      // Elapsed minutes since this round started (handles overnight)
+      var elapsed = (end > start)
+        ? (nowMins - start)
+        : (nowMins >= start ? (nowMins - start) : (1440 - start + nowMins));
+      // Prefer the round that started most recently (smallest elapsed)
+      if (elapsed < bestElapsed) { best = s; bestElapsed = elapsed; }
+    }
   }
-  return 'GENERAL';
+  return best || 'GENERAL';
 }
 
 // Check if a shift's time window has already started (blocks future shift selection)
@@ -314,13 +331,29 @@ async function loadShiftConfig() {
 }
 loadShiftConfig();
 
-// Load workers — pre-select those marked PRESENT today
+// Load workers for this floor.
+// Priority: workers rostered to this floor today (pre-select present ones).
+// Fallback: all active org workers when no roster exists for this floor.
 async function loadWorkers() {
   $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Loading workers…</div>';
 
-  // Fetch all active workers and today's present workers in parallel
   var today = new Date();
   var dateStr = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
+
+  // Try to get workers rostered to this specific floor today
+  try {
+    var floorRes = await App.supFetch('/duty-roster/floor-workers?locationId=' + encodeURIComponent(locationId) + '&date=' + encodeURIComponent(dateStr));
+    if (floorRes && floorRes.ok) {
+      var floorData = await floorRes.json();
+      if (floorData.hasRoster) {
+        // Render only workers assigned to this floor
+        renderWorkerItems(floorData.workers, true);
+        return;
+      }
+    }
+  } catch(e) { /* fall through to full list */ }
+
+  // Fallback: no roster for this floor — fetch all active workers + present status
   var wRes, pRes;
   try {
     var results = await Promise.allSettled([
@@ -334,31 +367,40 @@ async function loadWorkers() {
     return;
   }
 
-  if (!wRes || !wRes.ok) { $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>'; return; }
+  if (!wRes || !wRes.ok) {
+    $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>';
+    return;
+  }
   var data = await wRes.json();
-  var workers = data.workers || [];
-  if (!workers.length) { $('workerList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">No workers available</div>'; return; }
+  var allWorkers = (data.workers || []).filter(function(w) { return w.isActive !== false; });
 
-  // Build set of present worker IDs
   var presentIds = new Set();
   if (pRes && pRes.ok) {
     var pData = await pRes.json();
     (pData.workers || []).forEach(function(w) { presentIds.add(w.id); });
   }
 
-  // Sort: present workers first, then alphabetically
-  var activeWorkers = workers.filter(function(w) { return w.isActive !== false; });
-  activeWorkers.sort(function(a, b) {
-    var aP = presentIds.has(a.id) ? 0 : 1;
-    var bP = presentIds.has(b.id) ? 0 : 1;
-    if (aP !== bP) return aP - bP;
+  var mapped = allWorkers.map(function(w) { return { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: presentIds.has(w.id) }; });
+  mapped.sort(function(a, b) {
+    if (a.isPresent !== b.isPresent) return a.isPresent ? -1 : 1;
     return (a.name || '').localeCompare(b.name || '');
   });
+  renderWorkerItems(mapped, false);
+}
 
-  $('workerList').innerHTML = activeWorkers.map(function(w) {
-    var isPresent = presentIds.has(w.id);
-    var badge = isPresent ? '<span style="font-size:.62rem;background:var(--success);color:#fff;padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">Present</span>' : '';
-    return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + w.id + '"' + (isPresent ? ' checked' : '') + ' onchange="updateWorkerCount()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
+// Render worker checkboxes. workerList items: [{id, name, employeeId, isPresent}]
+// rosterMode=true adds a "Rostered" badge to distinguish roster vs fallback
+function renderWorkerItems(workerList, rosterMode) {
+  if (!workerList.length) {
+    $('workerList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">No workers' + (rosterMode ? ' rostered to this floor' : ' available') + '</div>';
+    return;
+  }
+  $('workerList').innerHTML = workerList.map(function(w) {
+    var isPresent = w.isPresent;
+    var badge = isPresent
+      ? '<span style="font-size:.62rem;background:var(--success);color:#fff;padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">✓ Present</span>'
+      : (rosterMode ? '<span style="font-size:.62rem;background:var(--bg);color:var(--text-muted);border:1px solid var(--border);padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">Rostered</span>' : '');
+    return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + esc(w.id) + '"' + (isPresent ? ' checked' : '') + ' onchange="updateWorkerCount()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
   }).join('');
   updateWorkerCount();
 }
