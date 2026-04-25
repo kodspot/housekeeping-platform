@@ -345,6 +345,45 @@ async function loadWorkers() {
   var dateStr = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
   var selectedShift = $('shift') && $('shift').value ? $('shift').value : '';
 
+  // Source-of-truth present workers for this floor (used to pin present workers at top).
+  var presentMap = {};
+  try {
+    var pResFloor = await App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr) + '&locationId=' + encodeURIComponent(locationId));
+    if (pResFloor && pResFloor.ok) {
+      var pDataFloor = await pResFloor.json();
+      (pDataFloor.workers || []).forEach(function(w) {
+        if (w && w.id) presentMap[w.id] = { id: w.id, name: w.name, employeeId: w.employeeId };
+      });
+    }
+  } catch(e) {}
+
+  function withPresentPriority(list, includeMissingPresent) {
+    var byId = {};
+    (list || []).forEach(function(w) {
+      if (!w || !w.id) return;
+      byId[w.id] = {
+        id: w.id,
+        name: w.name,
+        employeeId: w.employeeId,
+        isPresent: !!w.isPresent || !!presentMap[w.id]
+      };
+    });
+    if (includeMissingPresent) {
+      Object.keys(presentMap).forEach(function(id) {
+        if (!byId[id]) {
+          var pw = presentMap[id];
+          byId[id] = { id: pw.id, name: pw.name, employeeId: pw.employeeId, isPresent: true };
+        }
+      });
+    }
+    var merged = Object.keys(byId).map(function(id) { return byId[id]; });
+    merged.sort(function(a, b) {
+      if (a.isPresent !== b.isPresent) return a.isPresent ? -1 : 1;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+    return merged;
+  }
+
   // Step 1: selected round floor workers
   try {
     var floorUrl = '/duty-roster/floor-workers?locationId=' + encodeURIComponent(locationId) + '&date=' + encodeURIComponent(dateStr);
@@ -353,8 +392,8 @@ async function loadWorkers() {
     if (floorRes && floorRes.ok) {
       var floorData = await floorRes.json();
       if ((floorData.workers || []).length) {
-        // Render only workers assigned/present on this floor
-        renderWorkerItems(floorData.workers, true);
+        // Render floor workers with present-attendance reconciliation.
+        renderWorkerItems(withPresentPriority(floorData.workers, true), true);
         return;
       }
     }
@@ -366,21 +405,16 @@ async function loadWorkers() {
     if (floorAllRes && floorAllRes.ok) {
       var floorAllData = await floorAllRes.json();
       if ((floorAllData.workers || []).length) {
-        renderWorkerItems(floorAllData.workers, true);
+        renderWorkerItems(withPresentPriority(floorAllData.workers, true), true);
         return;
       }
     }
   } catch(e) { /* continue */ }
 
   // Step 3: location defaults (suggested workers)
-  var sRes, pRes;
+  var sRes;
   try {
-    var results = await Promise.allSettled([
-      App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(locationId)),
-      App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr) + '&locationId=' + encodeURIComponent(locationId))
-    ]);
-    sRes = results[0].status === 'fulfilled' ? results[0].value : null;
-    pRes = results[1].status === 'fulfilled' ? results[1].value : null;
+    sRes = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(locationId));
   } catch(e) {
     $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>';
     return;
@@ -393,17 +427,7 @@ async function loadWorkers() {
   var sData = await sRes.json();
   var suggestedWorkers = (sData.suggested || []).filter(function(w) { return w.isActive !== false; });
 
-  var presentIds = new Set();
-  if (pRes && pRes.ok) {
-    var pData = await pRes.json();
-    (pData.workers || []).forEach(function(w) { presentIds.add(w.id); });
-  }
-
-  var mapped = suggestedWorkers.map(function(w) { return { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: presentIds.has(w.id) }; });
-  mapped.sort(function(a, b) {
-    if (a.isPresent !== b.isPresent) return a.isPresent ? -1 : 1;
-    return (a.name || '').localeCompare(b.name || '');
-  });
+  var mapped = withPresentPriority(suggestedWorkers.map(function(w) { return { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: false }; }), true);
   if (mapped.length) {
     renderWorkerItems(mapped, true);
     return;
@@ -415,11 +439,7 @@ async function loadWorkers() {
     if (fullRes && fullRes.ok) {
       var fullData = await fullRes.json();
       var allWorkers = (fullData.workers || []).filter(function(w) { return w.isActive !== false; });
-      var allMapped = allWorkers.map(function(w) { return { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: presentIds.has(w.id) }; });
-      allMapped.sort(function(a, b) {
-        if (a.isPresent !== b.isPresent) return a.isPresent ? -1 : 1;
-        return (a.name || '').localeCompare(b.name || '');
-      });
+      var allMapped = withPresentPriority(allWorkers.map(function(w) { return { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: false }; }), true);
       renderWorkerItems(allMapped, false);
       return;
     }
