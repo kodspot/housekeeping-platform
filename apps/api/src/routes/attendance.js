@@ -286,6 +286,7 @@ async function attendanceRoutes(fastify, opts) {
     const schema = z.object({
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       shift: z.enum(VALID_SHIFTS),
+      rosterId: z.string().uuid().optional(),
       records: z.array(z.object({
         workerId: z.string().uuid(),
         shift: z.enum(VALID_SHIFTS).optional(),
@@ -347,6 +348,33 @@ async function attendanceRoutes(fastify, opts) {
     const workerShiftMap = {};
     for (const w of workers) workerShiftMap[w.id] = w.workShiftId || null;
 
+    let rosterLocationId = null;
+    if (data.rosterId) {
+      const roster = await prisma.dutyRoster.findFirst({
+        where: { id: data.rosterId, orgId },
+        select: { id: true, locationId: true, supervisorId: true }
+      });
+      if (!roster) {
+        auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', {
+          reason: 'roster_not_found',
+          rosterId: data.rosterId,
+          date: data.date,
+          shift: data.shift
+        });
+        return reply.code(404).send({ error: 'Roster not found' });
+      }
+      if (request.user.role === 'SUPERVISOR' && roster.supervisorId !== request.user.id) {
+        auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', {
+          reason: 'roster_not_owned_by_supervisor',
+          rosterId: data.rosterId,
+          date: data.date,
+          shift: data.shift
+        });
+        return reply.code(403).send({ error: 'Not your roster' });
+      }
+      rosterLocationId = roster.locationId || null;
+    }
+
     // Upsert all records in a transaction for atomicity
     const source = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
     let results;
@@ -355,15 +383,7 @@ async function attendanceRoutes(fastify, opts) {
         data.records.map(rec => {
           const recShift = rec.shift || data.shift;
           const recWorkShiftId = workerShiftMap[rec.workerId] || null;
-          return prisma.attendance.upsert({
-          where: {
-            workerId_date_shift: {
-              workerId: rec.workerId,
-              date: dateObj,
-              shift: recShift
-            }
-          },
-          create: {
+          const createData = {
             orgId,
             workerId: rec.workerId,
             markedById: request.user.id,
@@ -374,15 +394,29 @@ async function attendanceRoutes(fastify, opts) {
             halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
             note: rec.note?.trim() || null,
             source
-          },
-          update: {
+          };
+          if (rosterLocationId) createData.locationId = rosterLocationId;
+
+          const updateData = {
             status: rec.status,
             workShiftId: recWorkShiftId,
             halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
             note: rec.note?.trim() || null,
             markedById: request.user.id,
             source
-          }
+          };
+          if (rosterLocationId) updateData.locationId = rosterLocationId;
+
+          return prisma.attendance.upsert({
+          where: {
+            workerId_date_shift: {
+              workerId: rec.workerId,
+              date: dateObj,
+              shift: recShift
+            }
+          },
+          create: createData,
+          update: updateData
         });
         })
       );
@@ -1959,13 +1993,44 @@ async function attendanceRoutes(fastify, opts) {
   // ── Get present workers for a date (supervisor-accessible, for cleaning flow) ──
   fastify.get('/attendance/present-workers', async (request, reply) => {
     const orgId = request.user.orgId;
-    const { date } = request.query;
+    const { date, locationId } = request.query;
     if (!date || !isValidDateStr(date)) {
       return reply.code(400).send({ error: 'Valid date parameter required (YYYY-MM-DD)' });
     }
+
+    if (locationId) {
+      const location = await prisma.location.findFirst({
+        where: { id: locationId, orgId, isActive: true },
+        select: { id: true }
+      });
+      if (!location) {
+        return reply.code(404).send({ error: 'Location not found' });
+      }
+    }
+
     const dateObj = new Date(date + 'T00:00:00Z');
+    const where = { orgId, date: dateObj, status: 'PRESENT' };
+
+    if (locationId) {
+      const rosters = await prisma.dutyRoster.findMany({
+        where: { orgId, date: dateObj, locationId },
+        select: { workers: { select: { workerId: true } } }
+      });
+      const rosterWorkerIds = [];
+      for (const r of rosters) {
+        for (const rw of r.workers) rosterWorkerIds.push(rw.workerId);
+      }
+      const uniqueRosterWorkerIds = [...new Set(rosterWorkerIds)];
+
+      where.OR = [{ locationId }];
+      if (uniqueRosterWorkerIds.length > 0) {
+        // Backward-compat fallback for older rows that missed locationId storage.
+        where.OR.push({ locationId: null, workerId: { in: uniqueRosterWorkerIds } });
+      }
+    }
+
     const records = await prisma.attendance.findMany({
-      where: { orgId, date: dateObj, status: 'PRESENT' },
+      where,
       select: {
         worker: { select: { id: true, name: true, employeeId: true } }
       }

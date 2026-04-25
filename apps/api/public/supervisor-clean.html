@@ -325,7 +325,7 @@ async function loadWorkers() {
   try {
     var results = await Promise.allSettled([
       App.supFetch('/workers?limit=500&active=true'),
-      App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr))
+      App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr) + '&locationId=' + encodeURIComponent(locationId))
     ]);
     wRes = results[0].status === 'fulfilled' ? results[0].value : null;
     pRes = results[1].status === 'fulfilled' ? results[1].value : null;

@@ -1315,8 +1315,10 @@ async function submitAttendance() {
   btn.disabled = true; btn.textContent = 'Saving…';
 
   try {
+    var bulkPayload = { date: date, shift: shift, records: records };
+    if (currentRoster && currentRoster.id) bulkPayload.rosterId = currentRoster.id;
     var res = await App.supFetch('/attendance/bulk', {
-      method: 'POST', body: JSON.stringify({ date: date, shift: shift, records: records })
+      method: 'POST', body: JSON.stringify(bulkPayload)
     });
     if (!res) { btn.disabled = false; btn.textContent = 'Save Attendance'; return; }
     var data = await res.json();
@@ -2025,9 +2027,11 @@ async function markSelfPresent() {
       }
     }
 
+    var selfMarkPayload = { date: date, shift: shift, records: [{ workerId: myWorker.id, status: 'PRESENT' }] };
+    if (currentRoster && currentRoster.id) selfMarkPayload.rosterId = currentRoster.id;
     var res = await App.supFetch('/attendance/bulk', {
       method: 'POST',
-      body: JSON.stringify({ date: date, shift: shift, records: [{ workerId: myWorker.id, status: 'PRESENT' }] })
+      body: JSON.stringify(selfMarkPayload)
     });
     if (!res) return;
     var data = await res.json();
@@ -2089,9 +2093,11 @@ async function maybeAutoSelfCheckinAndPunch() {
     }
 
     if (!alreadyPresent) {
+      var autoMarkPayload = { date: date, shift: shift, records: [{ workerId: myWorker.id, status: 'PRESENT' }] };
+      if (currentRoster && currentRoster.id) autoMarkPayload.rosterId = currentRoster.id;
       var markRes = await App.supFetch('/attendance/bulk', {
         method: 'POST',
-        body: JSON.stringify({ date: date, shift: shift, records: [{ workerId: myWorker.id, status: 'PRESENT' }] })
+        body: JSON.stringify(autoMarkPayload)
       });
       if (!markRes) return;
       var markData = await markRes.json();
