@@ -333,8 +333,11 @@ async function loadShiftConfig() {
 loadShiftConfig();
 
 // Load workers for this floor.
-// Priority: workers rostered to this floor today (pre-select present ones).
-// Fallback: location-suggested workers only (never full org worker list).
+// Priority order:
+// 1) Floor workers for selected round
+// 2) Floor workers across all rounds (same day)
+// 3) Location suggested workers
+// 4) Full org worker list (last-resort safety fallback)
 async function loadWorkers() {
   $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Loading workers…</div>';
 
@@ -342,7 +345,7 @@ async function loadWorkers() {
   var dateStr = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
   var selectedShift = $('shift') && $('shift').value ? $('shift').value : '';
 
-  // Try to get floor workers from roster/presence sources for this location.
+  // Step 1: selected round floor workers
   try {
     var floorUrl = '/duty-roster/floor-workers?locationId=' + encodeURIComponent(locationId) + '&date=' + encodeURIComponent(dateStr);
     if (selectedShift) floorUrl += '&shift=' + encodeURIComponent(selectedShift);
@@ -355,9 +358,21 @@ async function loadWorkers() {
         return;
       }
     }
-  } catch(e) { /* fall through to location-specific fallback */ }
+  } catch(e) { /* continue with broader fallback chain */ }
 
-  // Fallback: location defaults only (never show full org worker list)
+  // Step 2: all-round floor workers (same day)
+  try {
+    var floorAllRes = await App.supFetch('/duty-roster/floor-workers?locationId=' + encodeURIComponent(locationId) + '&date=' + encodeURIComponent(dateStr));
+    if (floorAllRes && floorAllRes.ok) {
+      var floorAllData = await floorAllRes.json();
+      if ((floorAllData.workers || []).length) {
+        renderWorkerItems(floorAllData.workers, true);
+        return;
+      }
+    }
+  } catch(e) { /* continue */ }
+
+  // Step 3: location defaults (suggested workers)
   var sRes, pRes;
   try {
     var results = await Promise.allSettled([
@@ -389,7 +404,28 @@ async function loadWorkers() {
     if (a.isPresent !== b.isPresent) return a.isPresent ? -1 : 1;
     return (a.name || '').localeCompare(b.name || '');
   });
-  renderWorkerItems(mapped, true);
+  if (mapped.length) {
+    renderWorkerItems(mapped, true);
+    return;
+  }
+
+  // Step 4 (last-resort): full org worker list so supervisor is never blocked
+  try {
+    var fullRes = await App.supFetch('/workers?limit=500&active=true');
+    if (fullRes && fullRes.ok) {
+      var fullData = await fullRes.json();
+      var allWorkers = (fullData.workers || []).filter(function(w) { return w.isActive !== false; });
+      var allMapped = allWorkers.map(function(w) { return { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: presentIds.has(w.id) }; });
+      allMapped.sort(function(a, b) {
+        if (a.isPresent !== b.isPresent) return a.isPresent ? -1 : 1;
+        return (a.name || '').localeCompare(b.name || '');
+      });
+      renderWorkerItems(allMapped, false);
+      return;
+    }
+  } catch(e) { /* show final error below */ }
+
+  $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>';
 }
 
 // Render worker checkboxes. workerList items: [{id, name, employeeId, isPresent}]
