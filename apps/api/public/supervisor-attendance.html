@@ -838,8 +838,59 @@ function showAttendView() {
   var loc = currentRoster.location;
   $('rosterLoc').textContent = loc && loc.parent ? loc.parent.name + ' → ' + loc.name : (loc ? loc.name : '—');
   var wc = (currentRoster.workers || []).length;
-  $('rosterMeta').textContent = wc + ' worker' + (wc !== 1 ? 's' : '') + ' · ' + getSelectedShiftLabel();
+  var metaParts = [wc + ' worker' + (wc !== 1 ? 's' : '') + ' on this floor'];
+  if (currentRosterList && currentRosterList.length > 1) {
+    metaParts.push(getUniqueRosterWorkerCount() + ' across ' + currentRosterList.length + ' floors');
+  }
+  metaParts.push(getSelectedShiftLabel());
+  $('rosterMeta').textContent = metaParts.join(' · ');
   loadSelfCheckin();
+}
+
+function getUniqueRosterWorkerCount() {
+  if (!currentRosterList || !currentRosterList.length) return 0;
+  var seen = {};
+  for (var i = 0; i < currentRosterList.length; i++) {
+    var rosterWorkers = currentRosterList[i].workers || [];
+    for (var j = 0; j < rosterWorkers.length; j++) {
+      if (rosterWorkers[j].worker && rosterWorkers[j].worker.id) seen[rosterWorkers[j].worker.id] = true;
+    }
+  }
+  return Object.keys(seen).length;
+}
+
+function getWorkerFloorAssignments(workerId) {
+  if (!currentRosterList || !currentRosterList.length || !workerId) return [];
+  var assignments = [];
+  for (var i = 0; i < currentRosterList.length; i++) {
+    var roster = currentRosterList[i];
+    var rosterWorkers = roster.workers || [];
+    for (var j = 0; j < rosterWorkers.length; j++) {
+      if (rosterWorkers[j].worker && rosterWorkers[j].worker.id === workerId) {
+        assignments.push({
+          rosterId: roster.id,
+          name: roster.location ? roster.location.name : 'Unknown',
+          parentName: roster.location && roster.location.parent ? roster.location.parent.name : null,
+          active: !!(currentRoster && currentRoster.id === roster.id)
+        });
+        break;
+      }
+    }
+  }
+  return assignments;
+}
+
+function renderWorkerFloorAssignments(workerId) {
+  var assignments = getWorkerFloorAssignments(workerId);
+  if (!assignments.length) return '';
+  var html = '<div style="display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.25rem">';
+  for (var i = 0; i < assignments.length; i++) {
+    var assignment = assignments[i];
+    var label = (assignment.parentName ? assignment.parentName + ' → ' : '') + assignment.name;
+    html += '<span style="font-size:.6rem;font-weight:700;padding:.14rem .38rem;border-radius:999px;border:1px solid ' + (assignment.active ? 'var(--primary)' : 'var(--border)') + ';background:' + (assignment.active ? 'rgba(14,165,164,.12)' : 'var(--surface)') + ';color:' + (assignment.active ? 'var(--primary)' : 'var(--text-muted)') + '">' + esc(label) + '</span>';
+  }
+  html += '</div>';
+  return html;
 }
 
 async function loadAttendance() {
@@ -950,6 +1001,7 @@ function renderWorkers() {
     html += '<div class="att-worker-info">';
     html += '<div class="att-worker-name">' + esc(wk.name) + (isPresent ? ' <span class="att-active-badge">● Active</span>' : '') + (myWorker && wk.id === myWorker.id ? ' <span class="att-you-badge">👤 You</span>' : '') + '</div>';
     html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
+    html += renderWorkerFloorAssignments(wId);
     var workerShiftName = getWorkShiftNameForWorker(w);
     html += '<div style="margin-top:.28rem"><label style="font-size:.62rem;color:var(--text-muted);font-weight:600">Work Shift</label>' +
       '<button class="att-chip-btn" onclick="openWorkerShiftModal(\'' + wId + '\')" title="Assign work shift">🕐 ' + esc(workerShiftName) + '</button></div>';

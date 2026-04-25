@@ -11,6 +11,213 @@ function istDayStart(dateStr) { return new Date(dateStr + 'T00:00:00+05:30'); }
 function istDayEnd(dateStr) { return new Date(dateStr + 'T23:59:59.999+05:30'); }
 function istHourMin() { const n = istNow(); return n.getUTCHours() * 60 + n.getUTCMinutes(); }
 
+function isoDateKey(date) {
+  return date.toISOString().split('T')[0];
+}
+
+function buildCoverageEntry(location) {
+  return {
+    id: location.id,
+    name: location.name,
+    parentName: location.parent?.name || null,
+    rosterCount: 0,
+    dateKeys: new Set(),
+    shifts: new Set(),
+    supervisors: new Map(),
+    assignedWorkerSlots: 0,
+    uniqueWorkers: new Set(),
+    present: 0,
+    halfDay: 0,
+    absent: 0,
+    leave: 0,
+    unmarked: 0
+  };
+}
+
+function applyStatusCount(target, status) {
+  if (status === 'PRESENT') target.present++;
+  else if (status === 'HALF_DAY') target.halfDay++;
+  else if (status === 'ABSENT') target.absent++;
+  else if (status === 'LEAVE') target.leave++;
+  else target.unmarked++;
+}
+
+async function buildFloorCoverageSummary(orgId, fromDate, toDate) {
+  const rosters = await prisma.dutyRoster.findMany({
+    where: { orgId, date: { gte: fromDate, lte: toDate } },
+    select: {
+      id: true,
+      date: true,
+      shift: true,
+      locationId: true,
+      location: {
+        select: { id: true, name: true, parent: { select: { name: true } } }
+      },
+      supervisorId: true,
+      supervisor: {
+        select: {
+          id: true,
+          name: true,
+          linkedWorkerProfile: { select: { id: true } }
+        }
+      },
+      workers: { select: { workerId: true } }
+    },
+    orderBy: [{ date: 'asc' }, { shift: 'asc' }, { createdAt: 'asc' }]
+  });
+
+  if (!rosters.length) {
+    return { floors: [], supervisors: [] };
+  }
+
+  const workerIds = [...new Set(rosters.flatMap(r => r.workers.map(w => w.workerId)))];
+  const supervisorWorkerIds = [...new Set(rosters.map(r => r.supervisor?.linkedWorkerProfile?.id).filter(Boolean))];
+  const shifts = [...new Set(rosters.map(r => r.shift))];
+
+  const [attendanceRows, supervisorAttendanceRows] = await Promise.all([
+    workerIds.length ? prisma.attendance.findMany({
+      where: {
+        orgId,
+        workerId: { in: workerIds },
+        date: { gte: fromDate, lte: toDate },
+        shift: { in: shifts }
+      },
+      select: { workerId: true, date: true, shift: true, status: true }
+    }) : [],
+    supervisorWorkerIds.length ? prisma.attendance.findMany({
+      where: {
+        orgId,
+        workerId: { in: supervisorWorkerIds },
+        date: { gte: fromDate, lte: toDate },
+        shift: { in: shifts }
+      },
+      select: { workerId: true, date: true, shift: true, status: true }
+    }) : []
+  ]);
+
+  const attendanceByKey = new Map();
+  for (const row of attendanceRows) {
+    attendanceByKey.set(row.workerId + '|' + isoDateKey(row.date) + '|' + row.shift, row.status);
+  }
+  const supervisorAttendanceByKey = new Map();
+  for (const row of supervisorAttendanceRows) {
+    supervisorAttendanceByKey.set(row.workerId + '|' + isoDateKey(row.date) + '|' + row.shift, row.status);
+  }
+
+  const floorMap = new Map();
+  const supervisorMap = new Map();
+
+  for (const roster of rosters) {
+    const floorKey = roster.locationId;
+    const dateKey = isoDateKey(roster.date);
+    if (!floorMap.has(floorKey)) floorMap.set(floorKey, buildCoverageEntry(roster.location));
+    const floor = floorMap.get(floorKey);
+    floor.rosterCount++;
+    floor.dateKeys.add(dateKey);
+    floor.shifts.add(roster.shift);
+    floor.supervisors.set(roster.supervisorId, { id: roster.supervisor.id, name: roster.supervisor.name });
+    floor.assignedWorkerSlots += roster.workers.length;
+
+    for (const rosterWorker of roster.workers) {
+      floor.uniqueWorkers.add(rosterWorker.workerId);
+      const status = attendanceByKey.get(rosterWorker.workerId + '|' + dateKey + '|' + roster.shift) || null;
+      applyStatusCount(floor, status);
+    }
+
+    if (!supervisorMap.has(roster.supervisorId)) {
+      supervisorMap.set(roster.supervisorId, {
+        id: roster.supervisor.id,
+        name: roster.supervisor.name,
+        linkedWorkerId: roster.supervisor.linkedWorkerProfile?.id || null,
+        rosterCount: 0,
+        shifts: new Set(),
+        dates: new Set(),
+        floors: new Map(),
+        totalWorkerAssignments: 0,
+        present: 0,
+        halfDay: 0,
+        absent: 0,
+        leave: 0,
+        unmarked: 0,
+        seenAttendanceKeys: new Set()
+      });
+    }
+
+    const supervisor = supervisorMap.get(roster.supervisorId);
+    supervisor.rosterCount++;
+    supervisor.shifts.add(roster.shift);
+    supervisor.dates.add(dateKey);
+    supervisor.totalWorkerAssignments += roster.workers.length;
+    supervisor.floors.set(floorKey, {
+      id: roster.location.id,
+      name: roster.location.name,
+      parentName: roster.location.parent?.name || null
+    });
+
+    if (supervisor.linkedWorkerId) {
+      const attendanceKey = supervisor.linkedWorkerId + '|' + dateKey + '|' + roster.shift;
+      if (!supervisor.seenAttendanceKeys.has(attendanceKey)) {
+        supervisor.seenAttendanceKeys.add(attendanceKey);
+        const status = supervisorAttendanceByKey.get(attendanceKey) || null;
+        applyStatusCount(supervisor, status);
+      }
+    }
+  }
+
+  const floors = [...floorMap.values()].map(floor => {
+    const marked = floor.present + floor.halfDay + floor.absent + floor.leave;
+    const totalSlots = floor.assignedWorkerSlots;
+    return {
+      id: floor.id,
+      name: floor.name,
+      parentName: floor.parentName,
+      rosterCount: floor.rosterCount,
+      activeDates: floor.dateKeys.size,
+      shifts: [...floor.shifts],
+      supervisors: [...floor.supervisors.values()],
+      assignedWorkerSlots: totalSlots,
+      uniqueWorkerCount: floor.uniqueWorkers.size,
+      present: floor.present,
+      halfDay: floor.halfDay,
+      absent: floor.absent,
+      leave: floor.leave,
+      unmarked: floor.unmarked,
+      marked,
+      coverageRate: totalSlots > 0 ? Math.round(((floor.present + floor.halfDay) / totalSlots) * 100) : null
+    };
+  }).sort((a, b) => {
+    const parentCompare = (a.parentName || '').localeCompare(b.parentName || '');
+    return parentCompare || a.name.localeCompare(b.name);
+  });
+
+  const supervisors = [...supervisorMap.values()].map(supervisor => {
+    const totalChecks = supervisor.present + supervisor.halfDay + supervisor.absent + supervisor.leave + supervisor.unmarked;
+    return {
+      id: supervisor.id,
+      name: supervisor.name,
+      rosterCount: supervisor.rosterCount,
+      activeDates: supervisor.dates.size,
+      shifts: [...supervisor.shifts],
+      floors: [...supervisor.floors.values()].sort((a, b) => {
+        const parentCompare = (a.parentName || '').localeCompare(b.parentName || '');
+        return parentCompare || a.name.localeCompare(b.name);
+      }),
+      totalWorkerAssignments: supervisor.totalWorkerAssignments,
+      attendanceSummary: {
+        present: supervisor.present,
+        halfDay: supervisor.halfDay,
+        absent: supervisor.absent,
+        leave: supervisor.leave,
+        unmarked: supervisor.unmarked,
+        total: totalChecks
+      },
+      coverageRate: totalChecks > 0 ? Math.round(((supervisor.present + supervisor.halfDay) / totalChecks) * 100) : null
+    };
+  }).sort((a, b) => b.rosterCount - a.rosterCount || b.totalWorkerAssignments - a.totalWorkerAssignments || a.name.localeCompare(b.name));
+
+  return { floors, supervisors };
+}
+
 async function analyticsRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('ADMIN'));
@@ -40,7 +247,8 @@ async function analyticsRoutes(fastify, opts) {
       scheduledCount,
       schedules,
       todayCleaningShifts,
-      shiftConfigRows
+      shiftConfigRows,
+      floorCoverage
     ] = await Promise.all([
       prisma.location.count({ where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } }),
       prisma.worker.count({ where: { orgId, isActive: true, type: 'WORKER' } }),
@@ -62,7 +270,8 @@ async function analyticsRoutes(fastify, opts) {
         select: { locationId: true, shift: true }
       }),
       // Org shift config
-      prisma.shiftConfig.findMany({ where: { orgId } })
+      prisma.shiftConfig.findMany({ where: { orgId } }),
+      buildFloorCoverageSummary(orgId, todayStart, todayEnd)
     ]);
 
     // New attendance/leave/time-punch queries — gracefully degrade if tables not migrated yet
@@ -159,6 +368,8 @@ async function analyticsRoutes(fastify, opts) {
       shiftConfig: defaultShifts,
       attendanceSummary,
       pendingLeaveRequests,
+      floorCoverage: floorCoverage.floors,
+      supervisorCoverage: floorCoverage.supervisors,
       timePunchSummary: {
         totalPunchedIn: punchedInWorkers.size,
         totalPunchedOut: punchedOutWorkers.size,
@@ -857,7 +1068,8 @@ async function analyticsRoutes(fastify, opts) {
       locations,
       workers,
       supervisors,
-      scheduleCount
+      scheduleCount,
+      floorCoverage
     ] = await Promise.all([
       // Current period cleaning records
       prisma.cleaningRecord.findMany({
@@ -913,7 +1125,8 @@ async function analyticsRoutes(fastify, opts) {
         select: { id: true, name: true }
       }),
       // Total active schedules
-      prisma.cleaningSchedule.count({ where: { orgId, isActive: true } })
+      prisma.cleaningSchedule.count({ where: { orgId, isActive: true } }),
+      buildFloorCoverageSummary(orgId, periodStart, periodEnd)
     ]);
 
     // ── Summary ──
@@ -1165,6 +1378,8 @@ async function analyticsRoutes(fastify, opts) {
         resolved: resolvedCount,
         avgResolutionHours: avgResolutionMs > 0 ? Math.round(avgResolutionMs / (1000 * 60 * 60) * 10) / 10 : null
       },
+      floorCoverage: floorCoverage.floors,
+      supervisorCoverage: floorCoverage.supervisors,
       topWorkers,
       topSupervisors
     };

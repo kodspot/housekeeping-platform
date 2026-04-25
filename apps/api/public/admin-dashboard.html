@@ -347,6 +347,17 @@
     <div id="shiftProgress"></div>
   </div>
 
+  <div class="dash-grid dash-grid-2" style="margin-bottom:1rem">
+    <div class="dash-section">
+      <div class="dash-section-title">Floor Coverage Today</div>
+      <div id="floorCoverageBoard"></div>
+    </div>
+    <div class="dash-section">
+      <div class="dash-section-title">Supervisor Floor Assignment</div>
+      <div id="supervisorCoverageBoard"></div>
+    </div>
+  </div>
+
   <!-- Room Status (full width) -->
   <div class="dash-section" style="margin-bottom:1rem">
     <div class="dash-section-title" style="justify-content:space-between;flex-wrap:wrap">
@@ -518,6 +529,8 @@ var esc = App.esc, $ = App.$;
 // Skeleton loading
 App.showSkeletonCards('kpiGrid', 6);
 App.showSkeleton('shiftProgress');
+App.showSkeletonRows('floorCoverageBoard');
+App.showSkeletonRows('supervisorCoverageBoard');
 App.showSkeletonCards('roomGrid', 8);
 App.showSkeleton('trendChart');
 App.showSkeletonRows('overdueList');
@@ -595,6 +608,7 @@ async function loadKPIs() {
 
   // Render shift progress
   renderShiftProgress(d.shiftProgress, d.shiftConfig);
+  renderFloorCoverage(d.floorCoverage || [], d.supervisorCoverage || []);
 }
 
 function fmtTime(h, m) { var ap = h >= 12 ? 'PM' : 'AM'; var hh = h % 12 || 12; return hh + (m > 0 ? ':' + pad2(m) : '') + ap; }
@@ -622,6 +636,69 @@ function renderShiftProgress(sp, sc) {
   }
   html += '</div>';
   $('shiftProgress').innerHTML = html;
+}
+
+function renderFloorCoverage(floors, supervisors) {
+  if (!floors || !floors.length) {
+    $('floorCoverageBoard').innerHTML = '<div class="dash-empty"><span class="dash-empty-icon">📍</span><div class="dash-empty-text">No floor roster coverage yet</div><div class="dash-empty-sub">Create rosters to see supervisor and worker floor coverage</div></div>';
+  } else {
+    var shownFloors = floors.slice(0, 12);
+    var floorHtml = '<table class="dash-table"><thead><tr><th>Floor</th><th>Supervisors</th><th>Workers</th><th>Presence</th></tr></thead><tbody>';
+    for (var i = 0; i < shownFloors.length; i++) {
+      var floor = shownFloors[i];
+      var floorName = (floor.parentName ? floor.parentName + ' → ' : '') + floor.name;
+      var supervisorNames = (floor.supervisors || []).map(function(s) { return s.name; }).join(', ') || '—';
+      var presenceBits = [];
+      presenceBits.push('P ' + floor.present);
+      if (floor.halfDay) presenceBits.push('H ' + floor.halfDay);
+      if (floor.leave) presenceBits.push('L ' + floor.leave);
+      if (floor.absent) presenceBits.push('A ' + floor.absent);
+      if (floor.unmarked) presenceBits.push('U ' + floor.unmarked);
+      floorHtml += '<tr>' +
+        '<td>' + esc(floorName) + '<br><span style="font-size:.68rem;color:var(--text-muted)">' + floor.rosterCount + ' roster' + (floor.rosterCount !== 1 ? 's' : '') + ' · ' + floor.activeDates + ' day' + (floor.activeDates !== 1 ? 's' : '') + '</span></td>' +
+        '<td style="font-size:.72rem">' + esc(supervisorNames) + '</td>' +
+        '<td><b>' + floor.uniqueWorkerCount + '</b><span style="font-size:.68rem;color:var(--text-muted)"> unique · ' + floor.assignedWorkerSlots + ' assigned</span></td>' +
+        '<td><span style="font-weight:700;color:' + (floor.coverageRate == null ? 'var(--text-muted)' : floor.coverageRate >= 80 ? '#10b981' : floor.coverageRate >= 50 ? '#f59e0b' : '#ef4444') + '">' + (floor.coverageRate == null ? '—' : floor.coverageRate + '%') + '</span><br><span style="font-size:.68rem;color:var(--text-muted)">' + esc(presenceBits.join(' · ')) + '</span></td>' +
+      '</tr>';
+    }
+    floorHtml += '</tbody></table>';
+    if (floors.length > shownFloors.length) {
+      floorHtml += '<div style="text-align:center;padding:.4rem;font-size:.72rem;color:var(--text-muted)">Showing ' + shownFloors.length + ' of ' + floors.length + ' floors</div>';
+    }
+    $('floorCoverageBoard').innerHTML = floorHtml;
+  }
+
+  if (!supervisors || !supervisors.length) {
+    $('supervisorCoverageBoard').innerHTML = '<div class="dash-empty"><span class="dash-empty-icon">🧭</span><div class="dash-empty-text">No supervisor floor assignments yet</div><div class="dash-empty-sub">Assignments appear once rosters are created</div></div>';
+    return;
+  }
+
+  var shownSupervisors = supervisors.slice(0, 10);
+  var supHtml = '<table class="dash-table"><thead><tr><th>Supervisor</th><th>Floors</th><th>Coverage</th></tr></thead><tbody>';
+  for (var j = 0; j < shownSupervisors.length; j++) {
+    var supervisor = shownSupervisors[j];
+    var floorsHtml = supervisor.floors.map(function(floor) {
+      var label = (floor.parentName ? floor.parentName + ' → ' : '') + floor.name;
+      return '<span class="shift-badge shift-general" style="margin:0 .2rem .2rem 0">' + esc(label) + '</span>';
+    }).join('');
+    var att = supervisor.attendanceSummary || {};
+    var attBits = [];
+    attBits.push('P ' + (att.present || 0));
+    if (att.halfDay) attBits.push('H ' + att.halfDay);
+    if (att.leave) attBits.push('L ' + att.leave);
+    if (att.absent) attBits.push('A ' + att.absent);
+    if (att.unmarked) attBits.push('U ' + att.unmarked);
+    supHtml += '<tr>' +
+      '<td><b>' + esc(supervisor.name) + '</b><br><span style="font-size:.68rem;color:var(--text-muted)">' + supervisor.rosterCount + ' roster' + (supervisor.rosterCount !== 1 ? 's' : '') + ' · ' + supervisor.totalWorkerAssignments + ' worker slots</span></td>' +
+      '<td>' + (floorsHtml || '<span style="color:var(--text-muted)">—</span>') + '</td>' +
+      '<td><span style="font-weight:700;color:' + (supervisor.coverageRate == null ? 'var(--text-muted)' : supervisor.coverageRate >= 80 ? '#10b981' : supervisor.coverageRate >= 50 ? '#f59e0b' : '#ef4444') + '">' + (supervisor.coverageRate == null ? '—' : supervisor.coverageRate + '%') + '</span><br><span style="font-size:.68rem;color:var(--text-muted)">' + esc(attBits.join(' · ')) + '</span></td>' +
+    '</tr>';
+  }
+  supHtml += '</tbody></table>';
+  if (supervisors.length > shownSupervisors.length) {
+    supHtml += '<div style="text-align:center;padding:.4rem;font-size:.72rem;color:var(--text-muted)">Showing ' + shownSupervisors.length + ' of ' + supervisors.length + ' supervisors</div>';
+  }
+  $('supervisorCoverageBoard').innerHTML = supHtml;
 }
 
 // ── Room Status Board (with date + shift filter) ──
