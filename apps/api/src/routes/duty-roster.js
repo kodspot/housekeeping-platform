@@ -478,6 +478,46 @@ async function dutyRosterRoutes(fastify) {
       .filter(a => a.worker.isActive && a.worker.type !== 'SUPERVISOR')
       .map(a => a.worker);
 
+    // Build a floor-activity score so workers who have actually worked on this floor
+    // are shown first in large worker lists.
+    const topScoreByWorkerId = new Map();
+
+    // Strong signal: explicit assignment defaults for this location.
+    for (const w of suggested) {
+      topScoreByWorkerId.set(w.id, (topScoreByWorkerId.get(w.id) || 0) + 1000);
+    }
+
+    // Historical signal: workers previously added to rosters for this location.
+    const recentRosters = await prisma.dutyRoster.findMany({
+      where: { orgId, locationId },
+      select: { id: true },
+      orderBy: { date: 'desc' },
+      take: 180
+    });
+
+    if (recentRosters.length > 0) {
+      const rosterWorkers = await prisma.dutyRosterWorker.findMany({
+        where: { rosterId: { in: recentRosters.map(r => r.id) } },
+        select: { workerId: true }
+      });
+
+      for (const rw of rosterWorkers) {
+        topScoreByWorkerId.set(rw.workerId, (topScoreByWorkerId.get(rw.workerId) || 0) + 20);
+      }
+    }
+
+    // Additional signal: past attendance marked with this exact location.
+    const recentLocationAttendance = await prisma.attendance.findMany({
+      where: { orgId, locationId },
+      select: { workerId: true },
+      orderBy: { date: 'desc' },
+      take: 1500
+    });
+
+    for (const rec of recentLocationAttendance) {
+      topScoreByWorkerId.set(rec.workerId, (topScoreByWorkerId.get(rec.workerId) || 0) + 5);
+    }
+
     // Also get ALL active workers for the "add more" list
     const allWorkers = await prisma.worker.findMany({
       where: { orgId, isActive: true, type: 'WORKER' },
@@ -485,9 +525,23 @@ async function dutyRosterRoutes(fastify) {
       orderBy: { name: 'asc' }
     });
 
+    const prioritizedWorkerIds = Array.from(topScoreByWorkerId.entries())
+      .filter(([, score]) => score > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([workerId]) => workerId);
+
+    const priorityIndex = new Map(prioritizedWorkerIds.map((id, idx) => [id, idx]));
+    const sortedWorkers = allWorkers.slice().sort((a, b) => {
+      const ai = priorityIndex.has(a.id) ? priorityIndex.get(a.id) : Number.MAX_SAFE_INTEGER;
+      const bi = priorityIndex.has(b.id) ? priorityIndex.get(b.id) : Number.MAX_SAFE_INTEGER;
+      if (ai !== bi) return ai - bi;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+
     return {
       suggested,
-      allWorkers
+      allWorkers: sortedWorkers,
+      prioritizedWorkerIds
     };
   });
 

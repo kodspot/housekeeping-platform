@@ -446,6 +446,7 @@ var shiftConfigs = [];
 var workShifts = []; // WorkShift objects from /attendance/work-shifts
 var selectedLocIds = {}; // locId -> true for multi-floor selection
 var allWorkersCache = [];
+var modalPriorityWorkers = {}; // workerId -> true for workers prioritized on current floor
 var modalWorkerSelection = {}; // workerId -> true while worker modal is open
 var advancedMode = false;
 var workerPhotos = {}; // workerId → Blob
@@ -1620,6 +1621,11 @@ async function openWorkerModal() {
     if (!res) { $('wsList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Failed to load workers</div>'; return; }
     var data = await res.json();
     allWorkersCache = data.allWorkers || [];
+    modalPriorityWorkers = {};
+    var priorityIds = data.prioritizedWorkerIds || [];
+    for (var p = 0; p < priorityIds.length; p++) {
+      modalPriorityWorkers[priorityIds[p]] = true;
+    }
 
   // Build set of already-rostered worker IDs
   var rosterIds = {};
@@ -1650,15 +1656,40 @@ async function openWorkerModal() {
 function renderWorkerModal() {
   var search = ($('wsSearch').value || '').toLowerCase();
   var html = '';
+  var topWorkers = [];
+  var otherWorkers = [];
+
   for (var i = 0; i < allWorkersCache.length; i++) {
     var w = allWorkersCache[i];
     if (search && w.name.toLowerCase().indexOf(search) === -1 && (w.employeeId || '').toLowerCase().indexOf(search) === -1) continue;
+    if (modalPriorityWorkers[w.id]) topWorkers.push(w);
+    else otherWorkers.push(w);
+  }
+
+  function itemHtml(w) {
     var chk = !!modalWorkerSelection[w.id];
-    html += '<label class="ws-item"><input type="checkbox" value="' + esc(w.id) + '"' + (chk ? ' checked' : '') + ' onchange="toggleWorkerSelection(\'' + escJs(w.id) + '\', this.checked)">'
+    return '<label class="ws-item"><input type="checkbox" value="' + esc(w.id) + '"' + (chk ? ' checked' : '') + ' onchange="toggleWorkerSelection(\'' + escJs(w.id) + '\', this.checked)">'
       + '<div class="att-worker-avatar" style="width:32px;height:32px;font-size:.7rem">' + esc(getInitials(w.name)) + '</div>'
       + '<div><div style="font-weight:600;font-size:.82rem">' + esc(w.name) + '</div>'
       + '<div style="font-size:.72rem;color:var(--text-muted)">' + esc(w.employeeId || '—') + '</div></div></label>';
   }
+
+  if (topWorkers.length) {
+    html += '<div style="display:flex;align-items:center;gap:.4rem;margin:.1rem 0 .45rem;color:var(--primary);font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em">'
+      + '<span>Floor Workers</span><span style="font-size:.68rem;background:rgba(14,165,164,.12);padding:.08rem .38rem;border-radius:999px">' + topWorkers.length + '</span>'
+      + '</div>';
+    for (var t = 0; t < topWorkers.length; t++) html += itemHtml(topWorkers[t]);
+  }
+
+  if (otherWorkers.length) {
+    if (topWorkers.length) {
+      html += '<div style="display:flex;align-items:center;gap:.4rem;margin:.55rem 0 .45rem;color:var(--text-muted);font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em">'
+        + '<span>Other Workers</span><span style="font-size:.66rem;background:var(--bg);padding:.08rem .38rem;border-radius:999px">' + otherWorkers.length + '</span>'
+        + '</div>';
+    }
+    for (var o = 0; o < otherWorkers.length; o++) html += itemHtml(otherWorkers[o]);
+  }
+
   $('wsList').innerHTML = html || '<div style="text-align:center;padding:1rem;color:var(--text-muted)">No workers found</div>';
 }
 
