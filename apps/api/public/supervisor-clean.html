@@ -334,7 +334,7 @@ loadShiftConfig();
 
 // Load workers for this floor.
 // Priority: workers rostered to this floor today (pre-select present ones).
-// Fallback: all active org workers when no roster exists for this floor.
+// Fallback: location-suggested workers only (never full org worker list).
 async function loadWorkers() {
   $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Loading workers…</div>';
 
@@ -342,41 +342,41 @@ async function loadWorkers() {
   var dateStr = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
   var selectedShift = $('shift') && $('shift').value ? $('shift').value : '';
 
-  // Try to get workers rostered to this specific floor today
+  // Try to get floor workers from roster/presence sources for this location.
   try {
     var floorUrl = '/duty-roster/floor-workers?locationId=' + encodeURIComponent(locationId) + '&date=' + encodeURIComponent(dateStr);
     if (selectedShift) floorUrl += '&shift=' + encodeURIComponent(selectedShift);
     var floorRes = await App.supFetch(floorUrl);
     if (floorRes && floorRes.ok) {
       var floorData = await floorRes.json();
-      if (floorData.hasRoster) {
-        // Render only workers assigned to this floor
+      if ((floorData.workers || []).length) {
+        // Render only workers assigned/present on this floor
         renderWorkerItems(floorData.workers, true);
         return;
       }
     }
-  } catch(e) { /* fall through to full list */ }
+  } catch(e) { /* fall through to location-specific fallback */ }
 
-  // Fallback: no roster for this floor — fetch all active workers + present status
-  var wRes, pRes;
+  // Fallback: location defaults only (never show full org worker list)
+  var sRes, pRes;
   try {
     var results = await Promise.allSettled([
-      App.supFetch('/workers?limit=500&active=true'),
+      App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(locationId)),
       App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr) + '&locationId=' + encodeURIComponent(locationId))
     ]);
-    wRes = results[0].status === 'fulfilled' ? results[0].value : null;
+    sRes = results[0].status === 'fulfilled' ? results[0].value : null;
     pRes = results[1].status === 'fulfilled' ? results[1].value : null;
   } catch(e) {
     $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>';
     return;
   }
 
-  if (!wRes || !wRes.ok) {
+  if (!sRes || !sRes.ok) {
     $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>';
     return;
   }
-  var data = await wRes.json();
-  var allWorkers = (data.workers || []).filter(function(w) { return w.isActive !== false; });
+  var sData = await sRes.json();
+  var suggestedWorkers = (sData.suggested || []).filter(function(w) { return w.isActive !== false; });
 
   var presentIds = new Set();
   if (pRes && pRes.ok) {
@@ -384,12 +384,12 @@ async function loadWorkers() {
     (pData.workers || []).forEach(function(w) { presentIds.add(w.id); });
   }
 
-  var mapped = allWorkers.map(function(w) { return { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: presentIds.has(w.id) }; });
+  var mapped = suggestedWorkers.map(function(w) { return { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: presentIds.has(w.id) }; });
   mapped.sort(function(a, b) {
     if (a.isPresent !== b.isPresent) return a.isPresent ? -1 : 1;
     return (a.name || '').localeCompare(b.name || '');
   });
-  renderWorkerItems(mapped, false);
+  renderWorkerItems(mapped, true);
 }
 
 // Render worker checkboxes. workerList items: [{id, name, employeeId, isPresent}]

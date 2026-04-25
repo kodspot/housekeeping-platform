@@ -598,7 +598,8 @@ async function dutyRosterRoutes(fastify) {
 
     const dateObj = new Date(date + 'T00:00:00Z');
 
-    // All rosters for this location today (any shift, any supervisor in the org)
+    // Roster workers for this floor today.
+    // If shift is passed, restrict to that cleaning round; otherwise include all shifts.
     const rosters = await prisma.dutyRoster.findMany({
       where: {
         orgId,
@@ -615,11 +616,7 @@ async function dutyRosterRoutes(fastify) {
       }
     });
 
-    if (!rosters.length) {
-      return { workers: [], hasRoster: false };
-    }
-
-    // Deduplicate workers across shifts/rosters
+    // Deduplicate workers across rosters.
     const workerMap = new Map();
     for (const roster of rosters) {
       for (const rw of roster.workers) {
@@ -629,17 +626,46 @@ async function dutyRosterRoutes(fastify) {
       }
     }
 
-    if (workerMap.size === 0) {
-      return { workers: [], hasRoster: true };
+    const rosterWorkerIds = [...workerMap.keys()];
+
+    // Floor-present workers from attendance rows saved with this location.
+    // Backward compatibility: include null-location rows for workers known in floor rosters.
+    const presentRecords = await prisma.attendance.findMany({
+      where: {
+        orgId,
+        date: dateObj,
+        status: 'PRESENT',
+        OR: [
+          { locationId },
+          ...(rosterWorkerIds.length ? [{ locationId: null, workerId: { in: rosterWorkerIds } }] : [])
+        ]
+      },
+      select: {
+        workerId: true,
+        worker: {
+          select: {
+            id: true,
+            name: true,
+            employeeId: true,
+            isActive: true
+          }
+        }
+      }
+    });
+
+    // Ensure present workers are included even if they came via attendance-only paths.
+    for (const rec of presentRecords) {
+      const w = rec.worker;
+      if (!w || !w.isActive) continue;
+      if (!workerMap.has(w.id)) {
+        workerMap.set(w.id, { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: true });
+      } else {
+        workerMap.get(w.id).isPresent = true;
+      }
     }
 
-    // Flag which workers are PRESENT today (any location/shift — reflects morning attendance)
-    const presentRecords = await prisma.attendance.findMany({
-      where: { orgId, date: dateObj, status: 'PRESENT', workerId: { in: [...workerMap.keys()] } },
-      select: { workerId: true }
-    });
-    for (const rec of presentRecords) {
-      if (workerMap.has(rec.workerId)) workerMap.get(rec.workerId).isPresent = true;
+    if (workerMap.size === 0) {
+      return { workers: [], hasRoster: false };
     }
 
     const workers = [...workerMap.values()].sort((a, b) => {
@@ -647,7 +673,7 @@ async function dutyRosterRoutes(fastify) {
       return (a.name || '').localeCompare(b.name || '');
     });
 
-    return { workers, hasRoster: true };
+    return { workers, hasRoster: rosters.length > 0 };
   });
 
   // ── Get all floor assignments for specific workers on a date ──
