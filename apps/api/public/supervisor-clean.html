@@ -338,11 +338,11 @@ async function loadShiftConfig() {
 loadShiftConfig();
 
 // Load workers for this floor.
-// Priority order:
-// 1) Floor workers for selected round
-// 2) Floor workers across all rounds (same day)
-// 3) Location suggested workers
-// 4) Full org worker list (last-resort safety fallback)
+// Always show all org workers so the supervisor can select anyone.
+// Three tiers, merged from three parallel sources:
+//   Tier 0 — present today on this floor   → pre-checked, green "✓ Present" badge, pinned at top
+//   Tier 1 — rostered for this floor/shift  → unchecked, grey "Rostered" badge, middle
+//   Tier 2 — all other active org workers   → unchecked, no badge, bottom
 async function loadWorkers() {
   $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Loading workers…</div>';
 
@@ -350,126 +350,100 @@ async function loadWorkers() {
   var dateStr = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
   var selectedShift = $('shift') && $('shift').value ? $('shift').value : '';
 
-  // Source-of-truth present workers for this floor (used to pin present workers at top).
+  // Fetch all three sources in parallel
+  var results = await Promise.allSettled([
+    // (A) Present workers on this floor today
+    App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr) + '&locationId=' + encodeURIComponent(floorId)),
+    // (B) Workers rostered to this floor for the selected cleaning round
+    App.supFetch('/duty-roster/floor-workers?locationId=' + encodeURIComponent(floorId) + '&date=' + encodeURIComponent(dateStr) + (selectedShift ? '&shift=' + encodeURIComponent(selectedShift) : '')),
+    // (C) All active org workers
+    App.supFetch('/workers?limit=500&active=true')
+  ]);
+
+  // (A) Build present map
   var presentMap = {};
-  try {
-    var pResFloor = await App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr) + '&locationId=' + encodeURIComponent(floorId));
-    if (pResFloor && pResFloor.ok) {
-      var pDataFloor = await pResFloor.json();
-      (pDataFloor.workers || []).forEach(function(w) {
+  if (results[0].status === 'fulfilled' && results[0].value && results[0].value.ok) {
+    try {
+      var pData = await results[0].value.json();
+      (pData.workers || []).forEach(function(w) {
         if (w && w.id) presentMap[w.id] = { id: w.id, name: w.name, employeeId: w.employeeId };
       });
-    }
-  } catch(e) {}
+    } catch(e) {}
+  }
 
-  function withPresentPriority(list, includeMissingPresent) {
-    var byId = {};
-    (list || []).forEach(function(w) {
-      if (!w || !w.id) return;
-      byId[w.id] = {
-        id: w.id,
-        name: w.name,
-        employeeId: w.employeeId,
-        isPresent: !!w.isPresent || !!presentMap[w.id]
-      };
-    });
-    if (includeMissingPresent) {
-      Object.keys(presentMap).forEach(function(id) {
-        if (!byId[id]) {
-          var pw = presentMap[id];
-          byId[id] = { id: pw.id, name: pw.name, employeeId: pw.employeeId, isPresent: true };
-        }
+  // (B) Build roster map
+  var rosterMap = {};
+  if (results[1].status === 'fulfilled' && results[1].value && results[1].value.ok) {
+    try {
+      var rData = await results[1].value.json();
+      (rData.workers || []).forEach(function(w) {
+        if (w && w.id) rosterMap[w.id] = { id: w.id, name: w.name, employeeId: w.employeeId };
       });
-    }
-    var merged = Object.keys(byId).map(function(id) { return byId[id]; });
-    merged.sort(function(a, b) {
-      if (a.isPresent !== b.isPresent) return a.isPresent ? -1 : 1;
-      return (a.name || '').localeCompare(b.name || '');
-    });
-    return merged;
+    } catch(e) {}
   }
 
-  // Step 1: selected round floor workers
-  try {
-    var floorUrl = '/duty-roster/floor-workers?locationId=' + encodeURIComponent(floorId) + '&date=' + encodeURIComponent(dateStr);
-    if (selectedShift) floorUrl += '&shift=' + encodeURIComponent(selectedShift);
-    var floorRes = await App.supFetch(floorUrl);
-    if (floorRes && floorRes.ok) {
-      var floorData = await floorRes.json();
-      if ((floorData.workers || []).length) {
-        // Render floor workers with present-attendance reconciliation.
-        renderWorkerItems(withPresentPriority(floorData.workers, true), true);
-        return;
-      }
-    }
-  } catch(e) { /* continue with broader fallback chain */ }
+  // (C) Build full org worker map (seed the merged map — everyone starts at tier 2)
+  var merged = {};
+  if (results[2].status === 'fulfilled' && results[2].value && results[2].value.ok) {
+    try {
+      var fData = await results[2].value.json();
+      (fData.workers || []).filter(function(w) { return w.isActive !== false; }).forEach(function(w) {
+        merged[w.id] = { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: false, tier: 2 };
+      });
+    } catch(e) {}
+  }
 
-  // Step 2: all-round floor workers (same day)
-  try {
-    var floorAllRes = await App.supFetch('/duty-roster/floor-workers?locationId=' + encodeURIComponent(floorId) + '&date=' + encodeURIComponent(dateStr));
-    if (floorAllRes && floorAllRes.ok) {
-      var floorAllData = await floorAllRes.json();
-      if ((floorAllData.workers || []).length) {
-        renderWorkerItems(withPresentPriority(floorAllData.workers, true), true);
-        return;
-      }
+  // Upgrade rostered workers to tier 1
+  Object.keys(rosterMap).forEach(function(id) {
+    var w = rosterMap[id];
+    if (merged[id]) {
+      merged[id].tier = 1;
+    } else {
+      merged[id] = { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: false, tier: 1 };
     }
-  } catch(e) { /* continue */ }
+  });
 
-  // Step 3: location defaults (suggested workers)
-  var sRes;
-  try {
-    sRes = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(floorId));
-  } catch(e) {
-    $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>';
+  // Upgrade present workers to tier 0 (and mark isPresent)
+  Object.keys(presentMap).forEach(function(id) {
+    var w = presentMap[id];
+    if (merged[id]) {
+      merged[id].isPresent = true;
+      merged[id].tier = 0;
+    } else {
+      merged[id] = { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: true, tier: 0 };
+    }
+  });
+
+  var finalList = Object.keys(merged).map(function(id) { return merged[id]; });
+  // Sort: tier 0 → tier 1 → tier 2, then alphabetically within each tier
+  finalList.sort(function(a, b) {
+    if (a.tier !== b.tier) return a.tier - b.tier;
+    return (a.name || '').localeCompare(b.name || '');
+  });
+
+  if (!finalList.length) {
+    $('workerList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">No workers available</div>';
     return;
   }
-
-  if (!sRes || !sRes.ok) {
-    $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>';
-    return;
-  }
-  var sData = await sRes.json();
-  var suggestedWorkers = (sData.suggested || []).filter(function(w) { return w.isActive !== false; });
-
-  var mapped = withPresentPriority(suggestedWorkers.map(function(w) { return { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: false }; }), true);
-  if (mapped.length) {
-    renderWorkerItems(mapped, true);
-    return;
-  }
-
-  // Step 4 (last-resort): full org worker list so supervisor is never blocked
-  try {
-    var fullRes = await App.supFetch('/workers?limit=500&active=true');
-    if (fullRes && fullRes.ok) {
-      var fullData = await fullRes.json();
-      var allWorkers = (fullData.workers || []).filter(function(w) { return w.isActive !== false; });
-      var allMapped = withPresentPriority(allWorkers.map(function(w) { return { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: false }; }), true);
-      renderWorkerItems(allMapped, false);
-      return;
-    }
-  } catch(e) { /* show final error below */ }
-
-  $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>';
+  renderWorkerItems(finalList);
 }
 
-// Render worker checkboxes. workerList items: [{id, name, employeeId, isPresent}]
-// rosterMode=true adds a "Rostered" badge to distinguish roster vs fallback
-function renderWorkerItems(workerList, rosterMode) {
+// Render worker checkboxes. Each item: {id, name, employeeId, isPresent, tier}
+// tier 0 = present (pre-checked, green), tier 1 = rostered (grey), tier 2 = other (no badge)
+function renderWorkerItems(workerList) {
   if (!workerList.length) {
-    $('workerList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">No workers' + (rosterMode ? ' rostered to this floor' : ' available') + '</div>';
+    $('workerList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">No workers available</div>';
     return;
   }
   $('workerList').innerHTML = workerList.map(function(w) {
     var isPresent = w.isPresent;
     var badge = isPresent
       ? '<span style="font-size:.62rem;background:var(--success);color:#fff;padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">✓ Present</span>'
-      : (rosterMode ? '<span style="font-size:.62rem;background:var(--bg);color:var(--text-muted);border:1px solid var(--border);padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">Rostered</span>' : '');
+      : (w.tier === 1 ? '<span style="font-size:.62rem;background:var(--bg);color:var(--text-muted);border:1px solid var(--border);padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">Rostered</span>' : '');
     return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + esc(w.id) + '"' + (isPresent ? ' checked' : '') + ' onchange="updateWorkerCount()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
   }).join('');
   updateWorkerCount();
 }
-loadWorkers();
 
 function updateWorkerCount() {
   var count = document.querySelectorAll('input[name=workers]:checked').length;
