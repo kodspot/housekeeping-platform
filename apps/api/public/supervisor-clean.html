@@ -36,7 +36,7 @@
 .photo-count{font-size:.68rem;color:var(--text-muted);margin-top:.35rem}
 
 /* Worker list */
-.worker-list{display:flex;flex-direction:column;gap:.35rem;max-height:260px;overflow-y:auto}
+.worker-list{display:flex;flex-direction:column;gap:.35rem}
 .worker-item{display:flex;align-items:center;gap:.55rem;background:var(--bg);padding:.55rem .7rem;border-radius:var(--radius);cursor:pointer;font-size:.85rem;border:1px solid transparent;transition:border-color .1s}
 .worker-item:hover{border-color:var(--border)}
 .worker-item input[type=checkbox]{width:20px;height:20px;accent-color:var(--primary);flex-shrink:0}
@@ -160,6 +160,10 @@ var _submitLabel = $('submitBtn').innerHTML;
 // Parse URL params
 var params = new URLSearchParams(location.search);
 locationId = params.get('locationId');
+// floorId: the parent floor's locationId used for roster/attendance lookups.
+// When scanning a ROOM, the scan page passes this as &floorId=<parentId>.
+// Falls back to locationId when scanning a FLOOR directly (no parent).
+var floorId = params.get('floorId') || locationId;
 var locName = params.get('name') || '';
 var qrParam = params.get('qr');
 
@@ -170,7 +174,8 @@ if (!locationId && qrParam) {
       var res = await App.supFetch('/locations/qr/' + encodeURIComponent(qrParam));
       if (!res || !res.ok) { App.toast(res && res.status === 410 ? 'This location has been deactivated' : 'Location not found for this QR code', 'error'); location.href = App.orgPath('supervisor-scan'); return; }
       var loc = await res.json();
-      location.replace(App.orgPath('supervisor-clean') + '?locationId=' + loc.id + '&name=' + encodeURIComponent(loc.name));
+      var _qrFloorId = (loc.parent && loc.parent.id) ? '&floorId=' + encodeURIComponent(loc.parent.id) : '';
+      location.replace(App.orgPath('supervisor-clean') + '?locationId=' + loc.id + '&name=' + encodeURIComponent(loc.name) + _qrFloorId);
     } catch(e) { location.href = App.orgPath('supervisor-scan'); }
   })();
   throw '';
@@ -348,7 +353,7 @@ async function loadWorkers() {
   // Source-of-truth present workers for this floor (used to pin present workers at top).
   var presentMap = {};
   try {
-    var pResFloor = await App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr) + '&locationId=' + encodeURIComponent(locationId));
+    var pResFloor = await App.supFetch('/attendance/present-workers?date=' + encodeURIComponent(dateStr) + '&locationId=' + encodeURIComponent(floorId));
     if (pResFloor && pResFloor.ok) {
       var pDataFloor = await pResFloor.json();
       (pDataFloor.workers || []).forEach(function(w) {
@@ -386,7 +391,7 @@ async function loadWorkers() {
 
   // Step 1: selected round floor workers
   try {
-    var floorUrl = '/duty-roster/floor-workers?locationId=' + encodeURIComponent(locationId) + '&date=' + encodeURIComponent(dateStr);
+    var floorUrl = '/duty-roster/floor-workers?locationId=' + encodeURIComponent(floorId) + '&date=' + encodeURIComponent(dateStr);
     if (selectedShift) floorUrl += '&shift=' + encodeURIComponent(selectedShift);
     var floorRes = await App.supFetch(floorUrl);
     if (floorRes && floorRes.ok) {
@@ -401,7 +406,7 @@ async function loadWorkers() {
 
   // Step 2: all-round floor workers (same day)
   try {
-    var floorAllRes = await App.supFetch('/duty-roster/floor-workers?locationId=' + encodeURIComponent(locationId) + '&date=' + encodeURIComponent(dateStr));
+    var floorAllRes = await App.supFetch('/duty-roster/floor-workers?locationId=' + encodeURIComponent(floorId) + '&date=' + encodeURIComponent(dateStr));
     if (floorAllRes && floorAllRes.ok) {
       var floorAllData = await floorAllRes.json();
       if ((floorAllData.workers || []).length) {
@@ -414,7 +419,7 @@ async function loadWorkers() {
   // Step 3: location defaults (suggested workers)
   var sRes;
   try {
-    sRes = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(locationId));
+    sRes = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(floorId));
   } catch(e) {
     $('workerList').innerHTML = '<div style="padding:.75rem;text-align:center;color:var(--text-muted);font-size:.82rem">Failed to load workers</div>';
     return;

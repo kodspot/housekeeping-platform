@@ -264,6 +264,11 @@ async function lookupCode(raw) {
   } finally { _lookingUp = false; }
 }
 
+function _cleanHref(loc) {
+  var floorId = (loc.parent && loc.parent.id) ? loc.parent.id : '';
+  return App.orgPath('supervisor-clean') + '?locationId=' + loc.id + '&name=' + encodeURIComponent(loc.name) + (floorId ? '&floorId=' + encodeURIComponent(floorId) : '');
+}
+
 function renderLocationCard(attBodyHtml) {
   if (!currentLoc) return;
   var loc = currentLoc;
@@ -277,7 +282,7 @@ function renderLocationCard(attBodyHtml) {
     '<p class="loc-result-type">' + esc(loc.type + (loc.parent ? ' in ' + loc.parent.name : '')) + '</p>' +
     attHtml +
     '<div class="att-action-row">' +
-      '<a href="' + App.orgPath('supervisor-clean') + '?locationId=' + loc.id + '&name=' + encodeURIComponent(loc.name) + '" class="btn btn-success" style="text-decoration:none;display:flex;align-items:center;justify-content:center;gap:.3rem">' +
+      '<a href="' + _cleanHref(loc) + '" class="btn btn-success" style="text-decoration:none;display:flex;align-items:center;justify-content:center;gap:.3rem">' +
         '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h4L20.06 7.94a1.5 1.5 0 00-2.12-2.12L4.88 18.88H3v2.12z"/></svg> Cleaning Record' +
       '</a>' +
     '</div>';
@@ -317,11 +322,8 @@ function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
     return;
   }
   if (alreadyMarked) {
-    // /attendance/my-worker doesn't include the WorkShift relation, so just show a generic
-    // confirmation and link the supervisor onward to mark workers.
     holder.innerHTML = '<div class="att-section-label">My Attendance</div>' +
-      '<div class="att-status-msg">✓ You are already marked Present for today</div>' +
-      '<a href="' + App.orgPath('supervisor-attendance') + '?locationId=' + currentLoc.id + '" class="att-mark-btn" style="background:var(--surface);color:var(--primary);border:1px solid var(--primary);text-decoration:none">Continue to worker attendance →</a>';
+      '<div class="att-status-msg">✓ You are already marked Present for today</div>';
     return;
   }
   if (!workShifts.length) {
