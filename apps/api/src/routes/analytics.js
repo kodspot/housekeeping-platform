@@ -1655,7 +1655,7 @@ async function analyticsRoutes(fastify, opts) {
         status: true,
         cleanedAt: true,
         notes: true,
-        location: { select: { id: true, name: true, type: true } },
+        location: { select: { id: true, name: true, type: true, parent: { select: { name: true } } } },
         supervisor: { select: { id: true, name: true } },
         workers: { select: { id: true, name: true } },
         images: {

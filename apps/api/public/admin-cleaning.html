@@ -448,10 +448,13 @@ async function loadRecords(page) {
     var lateBadge = r.isLate ? ' <span class="badge badge-warning" title="Expected: ' + esc(r.expectedShift || '') + '">Late</span>' : '';
     var rowClass = r.status === 'FLAGGED' ? ' class="cr-row-flagged"' : '';
     var locType = r.location && r.location.type ? r.location.type.toLowerCase() : '';
+    var locFloor = r.location && r.location.parent ? r.location.parent.name : null;
+    var locName = r.location ? r.location.name : '—';
+    var locDisplay = locFloor ? locFloor + ' → ' + locName : locName;
 
     return '<tr' + rowClass + '>' +
       '<td data-label="#">' + num + '</td>' +
-      '<td data-label="Location"><span class="cr-loc-cell">' + esc(r.location ? r.location.name : '—') + '</span>' +
+      '<td data-label="Location"><span class="cr-loc-cell">' + esc(locDisplay) + '</span>' +
         (locType ? '<span class="cr-loc-type">' + esc(locType) + '</span>' : '') + '</td>' +
       '<td data-label="Round"><span class="badge badge-muted">' + esc(r.shift) + '</span>' + lateBadge + '</td>' +
       '<td data-label="Supervisor" class="hide-mobile"><span class="cr-supervisor">' + esc(r.supervisor ? r.supervisor.name : '—') + '</span></td>' +
@@ -492,7 +495,7 @@ async function viewDetail(id) {
   var res = await App.apiFetch('/cleaning-records/' + id);
   if (!res || !res.ok) { $('detailContent').innerHTML = '<div class="error-msg show" style="display:block">Failed to load record</div>'; return; }
   var r = await res.json();
-  $('detailTitle').textContent = (r.location ? r.location.name : 'Cleaning') + ' — Detail';
+  $('detailTitle').textContent = (r.location ? ((r.location.parent ? r.location.parent.name + ' → ' : '') + r.location.name) : 'Cleaning') + ' — Detail';
 
   function row(label, val, full) {
     return '<div class="cr-detail-item' + (full ? ' cr-detail-full' : '') + '"><div class="cr-detail-label">' + label + '</div><div class="cr-detail-val">' + (val || '—') + '</div></div>';
@@ -500,7 +503,7 @@ async function viewDetail(id) {
 
   var workers = r.workers ? r.workers.map(function(w) { return esc(w.name); }).join(', ') : '—';
   var statusBadge = '<span class="badge ' + (r.status === 'FLAGGED' ? 'badge-danger' : 'badge-success') + '">' + esc(r.status) + '</span>';
-  var locInfo = r.location ? esc(r.location.name) + (r.location.type ? ' <span class="badge badge-muted" style="font-size:.68rem">' + esc(r.location.type.toLowerCase()) + '</span>' : '') : '—';
+  var locInfo = r.location ? (r.location.parent ? '<span style="font-size:.78rem;color:var(--text-muted)">' + esc(r.location.parent.name) + ' →</span> ' : '') + esc(r.location.name) + (r.location.type ? ' <span class="badge badge-muted" style="font-size:.68rem">' + esc(r.location.type.toLowerCase()) + '</span>' : '') : '—';
 
   var html = '<div class="cr-detail-grid">' +
     row('Location', locInfo) +

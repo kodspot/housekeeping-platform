@@ -336,7 +336,7 @@ async function cleaningRoutes(fastify, opts) {
         take,
         skip,
         include: {
-          location: { select: { id: true, name: true, type: true } },
+          location: { select: { id: true, name: true, type: true, parent: { select: { name: true } } } },
           supervisor: { select: { id: true, name: true } },
           workers: { select: { id: true, name: true } },
           images: { select: { id: true, imageUrl: true } },
@@ -360,7 +360,7 @@ async function cleaningRoutes(fastify, opts) {
     const record = await prisma.cleaningRecord.findFirst({
       where: { id, orgId: request.user.orgId },
       include: {
-        location: { select: { id: true, name: true, type: true, qrCode: true } },
+        location: { select: { id: true, name: true, type: true, qrCode: true, parent: { select: { name: true } } } },
         supervisor: { select: { id: true, name: true, email: true } },
         workers: { select: { id: true, name: true, phone: true } },
         images: { select: { id: true, imageUrl: true, createdAt: true } }

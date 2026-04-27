@@ -1035,7 +1035,7 @@ async function loadProblems() {
 }
 
 // ── Today's Cleaning Log (full work verification) ──
-var allLbImages = []; // {url, room, shift, supervisor, time}
+var allLbImages = []; // {url, room, floor, shift, supervisor, time}
 var lbIndex = 0;
 
 function openLightbox(idx) {
@@ -1043,7 +1043,7 @@ function openLightbox(idx) {
   var img = allLbImages[idx];
   if (!img) return;
   $('lbImg').src = img.url;
-  $('lbInfo').textContent = img.room + ' · ' + img.shift + ' · ' + img.supervisor + ' · ' + img.time;
+  $('lbInfo').textContent = (img.floor ? img.floor + ' → ' : '') + img.room + ' · ' + img.shift + ' · ' + img.supervisor + ' · ' + img.time;
   $('lightbox').classList.add('active');
   document.body.style.overflow = 'hidden';
 }
@@ -1055,7 +1055,7 @@ function navLightbox(dir) {
   lbIndex = (lbIndex + dir + allLbImages.length) % allLbImages.length;
   var img = allLbImages[lbIndex];
   $('lbImg').src = img.url;
-  $('lbInfo').textContent = img.room + ' · ' + img.shift + ' · ' + img.supervisor + ' · ' + img.time;
+  $('lbInfo').textContent = (img.floor ? img.floor + ' → ' : '') + img.room + ' · ' + img.shift + ' · ' + img.supervisor + ' · ' + img.time;
 }
 // Close on overlay click or Escape key
 $('lightbox').addEventListener('click', function(e) { if (e.target === this) closeLightbox(); });
@@ -1143,7 +1143,9 @@ async function loadImageGallery() {
   var html = '';
   for (var i = 0; i < records.length; i++) {
     var rec = records[i];
+    var floorName = rec.location && rec.location.parent ? rec.location.parent.name : null;
     var room = rec.location ? rec.location.name : '—';
+    var roomDisplay = floorName ? floorName + ' → ' + room : room;
     var sup = rec.supervisor ? rec.supervisor.name : '—';
     var shift = rec.shift || 'GENERAL';
     var time = new Date(rec.cleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
@@ -1152,7 +1154,7 @@ async function loadImageGallery() {
 
     html += '<div class="wl-card' + (flagged ? ' wl-flagged' : '') + '">';
     html += '<div class="wl-header"><div>' +
-      '<span class="wl-room">' + esc(room) + '</span> ' +
+      '<span class="wl-room">' + esc(roomDisplay) + '</span> ' +
       '<span class="shift-badge ' + (shiftCls[shift] || '') + '">' + shift + '</span>' +
       '</div><span class="wl-status ' + (statusCls[rec.status] || statusCls.SUBMITTED) + '">' + (rec.status || 'SUBMITTED') + '</span></div>';
     html += '<div class="wl-meta">' +
@@ -1165,7 +1167,7 @@ async function loadImageGallery() {
     for (var j = 0; j < rec.images.length; j++) {
       var imgIdx = allLbImages.length;
       var imgSrc = App.imgUrl(rec.images[j].imageUrl);
-      allLbImages.push({url: imgSrc, room: room, shift: shift, supervisor: sup, time: time});
+      allLbImages.push({url: imgSrc, room: room, floor: floorName, shift: shift, supervisor: sup, time: time});
       html += '<div class="wl-thumb" onclick="openLightbox(' + imgIdx + ')"><img src="' + esc(imgSrc) + '" alt="Cleaning" loading="lazy"></div>';
     }
     html += '</div>';
