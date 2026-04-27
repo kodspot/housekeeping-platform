@@ -285,7 +285,10 @@ function renderLocationCard(attBodyHtml) {
 
 async function loadAttendanceContext() {
   try {
-    var meRes = App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+    // The self-attendance flow always writes shift=GENERAL (cleaning bucket is irrelevant here),
+    // so query for that exact shift to detect prior self-attendance correctly. Querying without
+    // a shift would return any random row (e.g. an older roster-bound MORNING entry).
+    var meRes = App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr) + '&shift=GENERAL');
     var wsRes = App.supFetch('/attendance/work-shifts');
     var meR = await meRes;
     var wsR = await wsRes;
@@ -314,10 +317,11 @@ function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
     return;
   }
   if (alreadyMarked) {
-    var shiftLabel = attendance && attendance.workShift ? attendance.workShift.name : 'today';
+    // /attendance/my-worker doesn't include the WorkShift relation, so just show a generic
+    // confirmation and link the supervisor onward to mark workers.
     holder.innerHTML = '<div class="att-section-label">My Attendance</div>' +
-      '<div class="att-status-msg">✓ You are already marked Present for ' + esc(shiftLabel) + '</div>' +
-      '<a href="' + App.orgPath('supervisor-attendance') + '?locationId=' + currentLoc.id + '" class="att-mark-btn" style="background:var(--surface);color:var(--primary);border:1px solid var(--primary)">Continue to worker attendance →</a>';
+      '<div class="att-status-msg">✓ You are already marked Present for today</div>' +
+      '<a href="' + App.orgPath('supervisor-attendance') + '?locationId=' + currentLoc.id + '" class="att-mark-btn" style="background:var(--surface);color:var(--primary);border:1px solid var(--primary);text-decoration:none">Continue to worker attendance →</a>';
     return;
   }
   if (!workShifts.length) {
@@ -381,9 +385,8 @@ function captureSelfie() {
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
   var ctx = canvas.getContext('2d');
-  // Mirror horizontally to match the live preview the user sees.
-  ctx.translate(canvas.width, 0);
-  ctx.scale(-1, 1);
+  // Save the unmirrored frame (the live preview is mirrored via CSS for UX only). This
+  // matches how other supervisor selfies are stored in the system.
   ctx.drawImage(video, 0, 0);
   canvas.toBlob(function(blob) {
     finishSelfie(blob || null);

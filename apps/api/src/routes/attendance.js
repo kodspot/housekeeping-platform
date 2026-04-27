@@ -350,6 +350,29 @@ async function attendanceRoutes(fastify, opts) {
     const workerShiftMap = {};
     for (const w of workers) workerShiftMap[w.id] = w.workShiftId || null;
 
+    // If any record provides an explicit workShiftId, verify each one belongs to this org
+    // before we let it land on the Attendance row (defence against cross-tenant FK abuse).
+    const explicitWorkShiftIds = Array.from(new Set(
+      data.records
+        .map(r => r.workShiftId)
+        .filter(v => typeof v === 'string' && v.length > 0)
+    ));
+    if (explicitWorkShiftIds.length > 0) {
+      const orgShifts = await prisma.workShift.findMany({
+        where: { id: { in: explicitWorkShiftIds }, orgId },
+        select: { id: true }
+      });
+      if (orgShifts.length !== explicitWorkShiftIds.length) {
+        auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', {
+          reason: 'work_shift_not_found_or_cross_org',
+          date: data.date,
+          shift: data.shift,
+          requestedWorkShiftIds: explicitWorkShiftIds
+        });
+        return reply.code(400).send({ error: 'One or more work shifts are invalid' });
+      }
+    }
+
     let rosterLocationId = null;
     if (data.rosterId) {
       const roster = await prisma.dutyRoster.findFirst({
