@@ -12,6 +12,7 @@ jobs:
       - name: Deploy to GCP VM
         uses: appleboy/ssh-action@v1.2.0
         env:
+          DEPLOY_SHA: ${{ github.sha }}
           NODE_ENV: production
           PORT: "3000"
           APP_URL: ${{ secrets.APP_URL }}
@@ -49,10 +50,22 @@ jobs:
           key: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
           timeout: 30m
           command_timeout: 30m
-          envs: NODE_ENV,PORT,APP_URL,COOKIE_DOMAIN,DATABASE_URL,DB_USER,DB_PASSWORD,DB_NAME,JWT_SECRET,COOKIE_SECRET,ADMIN_KEY,R2_ACCOUNT_ID,R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY,R2_BUCKET_NAME,CORS_ORIGINS,SES_SMTP_HOST,SES_SMTP_USER,SES_SMTP_PASS,SES_FROM_EMAIL,DATA_ENCRYPTION_KEY,RATE_LIMIT_MAX,RATE_LIMIT_WINDOW,ADMIN_RATE_LIMIT_MAX,ADMIN_RATE_LIMIT_WINDOW,ALERT_TELEGRAM_BOT_TOKEN,ALERT_TELEGRAM_CHAT_ID,ALERT_WEBHOOK_URL,SLACK_WEBHOOK_URL,VERTEX_AI_PROJECT,VERTEX_AI_REGION
+          envs: DEPLOY_SHA,NODE_ENV,PORT,APP_URL,COOKIE_DOMAIN,DATABASE_URL,DB_USER,DB_PASSWORD,DB_NAME,JWT_SECRET,COOKIE_SECRET,ADMIN_KEY,R2_ACCOUNT_ID,R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY,R2_BUCKET_NAME,CORS_ORIGINS,SES_SMTP_HOST,SES_SMTP_USER,SES_SMTP_PASS,SES_FROM_EMAIL,DATA_ENCRYPTION_KEY,RATE_LIMIT_MAX,RATE_LIMIT_WINDOW,ADMIN_RATE_LIMIT_MAX,ADMIN_RATE_LIMIT_WINDOW,ALERT_TELEGRAM_BOT_TOKEN,ALERT_TELEGRAM_CHAT_ID,ALERT_WEBHOOK_URL,SLACK_WEBHOOK_URL,VERTEX_AI_PROJECT,VERTEX_AI_REGION
           script: |
+            set -e
             cd ~/housekeeping-platform
-            git pull origin main
+
+            # Force VM repo to exactly match the GitHub workflow commit.
+            # This prevents stale local state from silently shipping old code.
+            git fetch --prune origin
+            git checkout main
+            git reset --hard origin/main
+
+            CURRENT_SHA=$(git rev-parse HEAD)
+            if [ "$CURRENT_SHA" != "$DEPLOY_SHA" ]; then
+              echo "❌ VM HEAD ($CURRENT_SHA) does not match workflow commit ($DEPLOY_SHA)"
+              exit 1
+            fi
 
             # Write .env securely from environment variables
             cat > .env << EOF
@@ -92,8 +105,16 @@ jobs:
             chmod 600 .env
 
             # Show current commit so deploy logs prove which code is being built
-            echo "--- Deploying commit: $(git rev-parse --short HEAD) ---"
+            echo "--- Deploying commit: $(echo "$CURRENT_SHA" | cut -c1-7) ---"
             git log -1 --pretty=format:'%h %ad %s%n' --date=iso
+
+            # Verify source tree before build. If this fails, do not continue.
+            echo "--- Verifying source attendance.html on VM ---"
+            ls -l apps/api/public/attendance.html
+            grep -q "availableWorkShifts" apps/api/public/attendance.html || {
+              echo "❌ Source tree is stale: WorkShift marker missing in apps/api/public/attendance.html"
+              exit 1
+            }
 
             # Build the new API image FIRST (DB and Caddy keep running)
             # --pull keeps base image fresh; --no-cache on api only when public/ changed
@@ -127,7 +148,11 @@ jobs:
             # the WorkShift marker is present. If size matches old (24369) or grep returns 0,
             # the image was NOT refreshed and the deploy must be re-run.
             echo "--- Verifying attendance.html version inside running container ---"
-            docker compose exec -T api sh -c 'ls -l public/attendance.html && grep -c "availableWorkShifts" public/attendance.html || true'
+            docker compose exec -T api sh -c 'ls -l public/attendance.html; grep -q "availableWorkShifts" public/attendance.html' || {
+              echo "❌ Running container is stale: WorkShift marker missing in public/attendance.html"
+              exit 1
+            }
+            docker compose exec -T api sh -c 'grep -n "availableWorkShifts" public/attendance.html | head -1'
 
             # Clean up old Docker images to prevent disk growth
             echo "Cleaning up unused Docker images..."
