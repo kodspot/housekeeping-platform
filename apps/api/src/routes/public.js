@@ -958,7 +958,8 @@ async function publicRoutes(fastify, opts) {
     config: { rateLimit: { max: 30, timeWindow: 60000, keyGenerator: (req) => req.ip } }
   }, async (request, reply) => {
     const code = (request.query.locationCode || '').toUpperCase().trim();
-    const requestedShift = (request.query.shift || '').toUpperCase().trim();
+    const requestedShiftToken = (request.query.shift || '').trim();
+    const requestedShift = requestedShiftToken.toUpperCase();
     const requestedWorkShiftId = (request.query.workShiftId || '').trim();
     if (!code || code.length < 4 || code.length > 20) {
       auditPublicAttendance(null, 'public_attendance_workers_failed', { reason: 'invalid_location_code', locationCode: code || null }, 'Attendance', null, request);
@@ -1005,9 +1006,26 @@ async function publicRoutes(fastify, opts) {
         auditPublicAttendance(orgId, 'public_attendance_workers_failed', { reason: 'work_shift_not_found', locationCode: code, requestedWorkShiftId }, 'Attendance', null, request);
         return reply.code(400).send({ error: 'Selected work shift not found' });
       }
+    } else if (requestedShiftToken) {
+      // Backward compatibility for stale frontends that still send `shift`.
+      if (UUID_RE.test(requestedShiftToken)) {
+        selectedWorkShift = workShifts.find((w) => w.id === requestedShiftToken) || null;
+      } else {
+        const legacyName = requestedShiftToken.toLowerCase();
+        selectedWorkShift = workShifts.find((w) => (w.name || '').toLowerCase() === legacyName) || null;
+      }
+      // If a legacy cleaning-shift enum is sent, ignore it and continue with auto-detect.
+      if (!selectedWorkShift && !VALID_ATT_SHIFTS.includes(requestedShift)) {
+        auditPublicAttendance(orgId, 'public_attendance_workers_failed', {
+          reason: 'legacy_shift_token_not_mapped',
+          locationCode: code,
+          requestedShift: requestedShiftToken
+        }, 'Attendance', null, request);
+      }
     } else {
       selectedWorkShift = detectCurrentWorkShift(workShifts);
     }
+    if (!selectedWorkShift) selectedWorkShift = detectCurrentWorkShift(workShifts);
 
     // Get today's date
     const today = new Date();
@@ -1076,7 +1094,10 @@ async function publicRoutes(fastify, opts) {
     return {
       location: { id: location.id, name: location.name, parentName: location.parent?.name || null },
       orgName: location.org.name,
-      shift: 'GENERAL',
+      // `shift` and `availableShifts` are kept for backward compatibility with older
+      // attendance.html clients that still read those fields; they now carry WorkShift names.
+      shift: selectedWorkShift ? selectedWorkShift.name : '',
+      availableShifts: workShifts.map((w) => w.name),
       selectedWorkShiftId: selectedWorkShift ? selectedWorkShift.id : null,
       selectedWorkShift: selectedWorkShift ? {
         id: selectedWorkShift.id,
@@ -1117,7 +1138,8 @@ async function publicRoutes(fastify, opts) {
     const locationCode = (fieldValue(request.body.locationCode) || '').toUpperCase().trim();
     const workerId = fieldValue(request.body.workerId);
     const status = fieldValue(request.body.status) || 'PRESENT';
-    const requestedShift = (fieldValue(request.body.shift) || '').toUpperCase().trim();
+    const requestedShiftToken = (fieldValue(request.body.shift) || '').trim();
+    const requestedShift = requestedShiftToken.toUpperCase();
     const requestedWorkShiftId = (fieldValue(request.body.workShiftId) || '').trim();
     const clientRequestId = fieldValue(request.body.clientRequestId);
 
@@ -1130,10 +1152,6 @@ async function publicRoutes(fastify, opts) {
     if (!VALID_STATUSES.includes(status)) {
       auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'invalid_status', locationCode, workerId, status }, 'Attendance', null, request);
       return reply.code(400).send({ error: 'Status must be PRESENT or HALF_DAY' });
-    }
-    if (requestedShift && !VALID_ATT_SHIFTS.includes(requestedShift) && !UUID_RE.test(requestedShift)) {
-      auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'invalid_shift', locationCode, workerId, requestedShift }, 'Attendance', null, request);
-      return reply.code(400).send({ error: 'Invalid shift' });
     }
     if (requestedWorkShiftId && !UUID_RE.test(requestedWorkShiftId)) {
       auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'invalid_work_shift_id', locationCode, workerId, requestedWorkShiftId }, 'Attendance', null, request);
@@ -1184,8 +1202,8 @@ async function publicRoutes(fastify, opts) {
     // - else fall back to worker default
     // Attendance shift bucket is always GENERAL for public self-service flow.
     let effectiveWorkShiftId = requestedWorkShiftId || null;
-    if (!effectiveWorkShiftId && requestedShift && UUID_RE.test(requestedShift)) {
-      effectiveWorkShiftId = requestedShift;
+    if (!effectiveWorkShiftId && requestedShiftToken && UUID_RE.test(requestedShiftToken)) {
+      effectiveWorkShiftId = requestedShiftToken;
     }
     if (!effectiveWorkShiftId && worker.workShiftId) {
       effectiveWorkShiftId = worker.workShiftId;
@@ -1202,6 +1220,19 @@ async function publicRoutes(fastify, opts) {
         return reply.code(400).send({ error: 'Selected work shift is invalid' });
       }
       effectiveWorkShiftId = effectiveWorkShift.id;
+    } else if (requestedShiftToken) {
+      // Legacy path: stale frontend may send work shift NAME in `shift`.
+      if (!VALID_ATT_SHIFTS.includes(requestedShift)) {
+        effectiveWorkShift = await prisma.workShift.findFirst({
+          where: {
+            orgId,
+            isActive: true,
+            name: { equals: requestedShiftToken, mode: 'insensitive' }
+          },
+          select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true }
+        });
+        if (effectiveWorkShift) effectiveWorkShiftId = effectiveWorkShift.id;
+      }
     }
     const shift = 'GENERAL';
 
