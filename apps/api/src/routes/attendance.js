@@ -287,10 +287,12 @@ async function attendanceRoutes(fastify, opts) {
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       shift: z.enum(VALID_SHIFTS),
       rosterId: z.string().uuid().optional(),
+      locationId: z.string().uuid().optional(),
       records: z.array(z.object({
         workerId: z.string().uuid(),
         shift: z.enum(VALID_SHIFTS).optional(),
         status: z.enum(VALID_STATUSES),
+        workShiftId: z.string().uuid().optional().nullable(),
         note: z.string().max(500).optional().nullable(),
         halfDayType: z.enum(['FIRST_HALF', 'SECOND_HALF']).optional().nullable()
       })).min(1).max(200)
@@ -375,6 +377,25 @@ async function attendanceRoutes(fastify, opts) {
       rosterLocationId = roster.locationId || null;
     }
 
+    // Allow locationId without a roster (e.g. supervisor self-checkin from QR scan).
+    // Validate that the location exists in the org so we can safely tag the attendance row.
+    if (!data.rosterId && data.locationId) {
+      const loc = await prisma.location.findFirst({
+        where: { id: data.locationId, orgId },
+        select: { id: true }
+      });
+      if (!loc) {
+        auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', {
+          reason: 'location_not_found',
+          locationId: data.locationId,
+          date: data.date,
+          shift: data.shift
+        });
+        return reply.code(404).send({ error: 'Location not found' });
+      }
+      rosterLocationId = data.locationId;
+    }
+
     // Upsert all records in a transaction for atomicity
     const source = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
     let results;
@@ -382,7 +403,11 @@ async function attendanceRoutes(fastify, opts) {
       results = await prisma.$transaction(
         data.records.map(rec => {
           const recShift = rec.shift || data.shift;
-          const recWorkShiftId = workerShiftMap[rec.workerId] || null;
+          // Explicit per-record workShiftId wins (e.g. supervisor selects a work shift on QR scan);
+          // otherwise fall back to the worker's default workShiftId.
+          const recWorkShiftId = (rec.workShiftId !== undefined && rec.workShiftId !== null)
+            ? rec.workShiftId
+            : (workerShiftMap[rec.workerId] || null);
           const createData = {
             orgId,
             workerId: rec.workerId,
@@ -444,7 +469,7 @@ async function attendanceRoutes(fastify, opts) {
           date: data.date,
           shift: data.shift,
           count: data.records.length,
-          records: data.records.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, workShiftId: workerShiftMap[r.workerId] || null, status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
+          records: data.records.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, workShiftId: (r.workShiftId !== undefined && r.workShiftId !== null) ? r.workShiftId : (workerShiftMap[r.workerId] || null), status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
         }
       }
     }).catch(() => {});

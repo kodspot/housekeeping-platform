@@ -1511,25 +1511,34 @@ function supCamCapture() {
   c.width = video.videoWidth; c.height = video.videoHeight;
   c.getContext('2d').drawImage(video, 0, 0);
   c.toBlob(function(blob) {
-    workerPhotos[supCamTarget] = blob;
+    // Capture target locally BEFORE supCamClose() nulls supCamTarget,
+    // otherwise the UI update below targets `photoBtn_null` / `aw-null`
+    // and the user never sees the preview.
+    var capturedFor = supCamTarget;
+    workerPhotos[capturedFor] = blob;
     var done = supCamDone;
     supCamDone = null;
     supCamClose(true);
     // Update UI
-    var btn = $('photoBtn_' + supCamTarget);
+    var btn = $('photoBtn_' + capturedFor);
     if (btn) { btn.classList.add('has-photo'); btn.textContent = '✓ Photo taken'; }
-    var prev = $('photoPreview_' + supCamTarget);
+    var prev = $('photoPreview_' + capturedFor);
     if (prev) {
       var oldImg = prev.querySelector('img');
-      if (oldImg && oldImg.src.startsWith('blob:')) URL.revokeObjectURL(oldImg.src);
-      prev.style.display = 'block'; oldImg.src = URL.createObjectURL(blob);
+      if (oldImg && oldImg.src && oldImg.src.indexOf('blob:') === 0) URL.revokeObjectURL(oldImg.src);
+      prev.style.display = 'block';
+      if (oldImg) {
+        oldImg.src = URL.createObjectURL(blob);
+      } else {
+        prev.innerHTML = '<img src="' + URL.createObjectURL(blob) + '">';
+      }
     }
     else {
-      var card = $('aw-' + supCamTarget);
+      var card = $('aw-' + capturedFor);
       if (card && btn) {
         var div = document.createElement('div');
         div.className = 'att-photo-preview';
-        div.id = 'photoPreview_' + supCamTarget;
+        div.id = 'photoPreview_' + capturedFor;
         div.style.display = 'block';
         div.innerHTML = '<img src="' + URL.createObjectURL(blob) + '">';
         btn.after(div);

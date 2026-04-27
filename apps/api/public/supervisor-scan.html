@@ -46,6 +46,25 @@
 .loc-result h3{font-size:1rem;font-weight:700;line-height:1.3;margin:0}
 .loc-result-type{font-size:.78rem;color:var(--text-muted);margin-bottom:.85rem}
 
+/* Attendance section inside location card */
+.att-section{margin-top:.85rem;padding-top:.85rem;border-top:1px dashed var(--border)}
+.att-section-label{font-size:.7rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.4rem}
+.att-shift-select{width:100%;font-size:.85rem;padding:.55rem .65rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);min-height:var(--touch-min);margin-bottom:.55rem;appearance:none;-webkit-appearance:none}
+.att-mark-btn{display:flex;align-items:center;justify-content:center;gap:.4rem;width:100%;background:var(--primary);color:#fff;border:none;font-size:.88rem;font-weight:600;padding:.7rem;border-radius:var(--radius);cursor:pointer;min-height:var(--touch-min);text-decoration:none}
+.att-mark-btn:active{opacity:.85}
+.att-mark-btn[disabled]{opacity:.55;cursor:not-allowed}
+.att-status-msg{font-size:.78rem;color:var(--success);text-align:center;padding:.5rem 0;font-weight:600}
+.att-action-row{display:flex;gap:.4rem;margin-top:.55rem}
+.att-action-row .btn{flex:1}
+
+/* Selfie camera modal */
+.selfie-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:1000;padding:1rem}
+.selfie-backdrop.show{display:flex}
+.selfie-box{background:#000;border-radius:var(--radius-lg);overflow:hidden;width:100%;max-width:420px;display:flex;flex-direction:column}
+.selfie-box video{width:100%;display:block;background:#000;transform:scaleX(-1)}
+.selfie-actions{display:flex;gap:.5rem;padding:.75rem;background:#111}
+.selfie-actions .btn{flex:1;min-height:var(--touch-min)}
+
 @media(max-width:480px){
   .sv-shell{padding:.85rem .5rem}
   .scan-start-btn{padding:1.5rem .75rem}
@@ -100,6 +119,17 @@
   </div>
 
   <div class="loc-result" id="locationCard"></div>
+</div>
+
+<!-- Selfie capture modal for supervisor self-attendance -->
+<div class="selfie-backdrop" id="selfieBackdrop">
+  <div class="selfie-box">
+    <video id="selfieVideo" autoplay playsinline muted></video>
+    <div class="selfie-actions">
+      <button class="btn btn-ghost" type="button" onclick="cancelSelfie()">Cancel</button>
+      <button class="btn btn-primary" type="button" id="selfieCaptureBtn" onclick="captureSelfie()">📸 Capture</button>
+    </div>
+  </div>
 </div>
 
 <canvas id="qrCanvas" style="display:none"></canvas>
@@ -184,6 +214,16 @@ function stopCamera() {
 }
 
 var _lookingUp = false;
+// Cached state for the resolved location + supervisor self-attendance flow.
+// `attendance` (work-shift driven) is intentionally kept separate from cleaning-shift logic.
+var currentLoc = null;
+var myWorker = null;
+var workShifts = [];
+var todayStr = (function() {
+  var d = new Date();
+  var pad = function(n) { return n < 10 ? '0' + n : '' + n; };
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+})();
 
 function lookupManual() {
   var code = $('manualCode').value.trim();
@@ -212,12 +252,225 @@ async function lookupCode(raw) {
     return;
   }
   var loc = await res.json();
-  $('locationCard').innerHTML = '<div class="loc-result-header"><span class="loc-result-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></span><h3>' + esc(loc.name) + '</h3></div><p class="loc-result-type">' + esc(loc.type + (loc.parent ? ' in ' + loc.parent.name : '')) + '</p><a href="' + App.orgPath('supervisor-clean') + '?locationId=' + loc.id + '&name=' + encodeURIComponent(loc.name) + '" class="btn btn-success btn-block" style="text-decoration:none"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M3 21h4L20.06 7.94a1.5 1.5 0 00-2.12-2.12L4.88 18.88H3v2.12z"/></svg> Start Cleaning Record</a>';
+  currentLoc = loc;
+  // Render the location header + a placeholder for the attendance section while we load context.
+  renderLocationCard();
   App.toast('Location found!', 'success');
+  // Load supervisor's worker record + active work shifts in parallel for the self-attendance flow.
+  loadAttendanceContext();
   } catch(e) {
     $('locationCard').classList.remove('show');
     App.toast('Failed to look up location', 'error');
   } finally { _lookingUp = false; }
+}
+
+function renderLocationCard(attBodyHtml) {
+  if (!currentLoc) return;
+  var loc = currentLoc;
+  var attHtml = attBodyHtml != null ? attBodyHtml :
+    '<div class="att-section" id="attSection"><div style="text-align:center;color:var(--text-muted);font-size:.78rem;padding:.4rem 0">Loading shift options…</div></div>';
+  $('locationCard').innerHTML =
+    '<div class="loc-result-header">' +
+      '<span class="loc-result-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></span>' +
+      '<h3>' + esc(loc.name) + '</h3>' +
+    '</div>' +
+    '<p class="loc-result-type">' + esc(loc.type + (loc.parent ? ' in ' + loc.parent.name : '')) + '</p>' +
+    attHtml +
+    '<div class="att-action-row">' +
+      '<a href="' + App.orgPath('supervisor-clean') + '?locationId=' + loc.id + '&name=' + encodeURIComponent(loc.name) + '" class="btn btn-success" style="text-decoration:none;display:flex;align-items:center;justify-content:center;gap:.3rem">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h4L20.06 7.94a1.5 1.5 0 00-2.12-2.12L4.88 18.88H3v2.12z"/></svg> Cleaning Record' +
+      '</a>' +
+    '</div>';
+}
+
+async function loadAttendanceContext() {
+  try {
+    var meRes = App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+    var wsRes = App.supFetch('/attendance/work-shifts');
+    var meR = await meRes;
+    var wsR = await wsRes;
+    var meData = (meR && meR.ok) ? await meR.json() : null;
+    var wsData = (wsR && wsR.ok) ? await wsR.json() : null;
+    myWorker = meData && meData.worker ? meData.worker : null;
+    workShifts = (wsData && Array.isArray(wsData.shifts)) ? wsData.shifts : [];
+    var alreadyMarked = !!(meData && meData.attendance && meData.attendance.status === 'PRESENT');
+    renderAttendanceSection(alreadyMarked, meData && meData.attendance);
+  } catch (e) {
+    renderAttendanceSection(false, null, 'Could not load shifts. Please retry.');
+  }
+}
+
+function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
+  var holder = $('attSection');
+  if (!holder) return;
+  if (errorMsg) {
+    holder.innerHTML = '<div class="att-section-label">My Attendance</div>' +
+      '<div style="font-size:.78rem;color:#ef4444;text-align:center">' + esc(errorMsg) + '</div>';
+    return;
+  }
+  if (!myWorker) {
+    holder.innerHTML = '<div class="att-section-label">My Attendance</div>' +
+      '<div style="font-size:.78rem;color:var(--text-muted);text-align:center">Your supervisor account is not linked to a worker record. Ask your admin to link it to enable self-attendance.</div>';
+    return;
+  }
+  if (alreadyMarked) {
+    var shiftLabel = attendance && attendance.workShift ? attendance.workShift.name : 'today';
+    holder.innerHTML = '<div class="att-section-label">My Attendance</div>' +
+      '<div class="att-status-msg">✓ You are already marked Present for ' + esc(shiftLabel) + '</div>' +
+      '<a href="' + App.orgPath('supervisor-attendance') + '?locationId=' + currentLoc.id + '" class="att-mark-btn" style="background:var(--surface);color:var(--primary);border:1px solid var(--primary)">Continue to worker attendance →</a>';
+    return;
+  }
+  if (!workShifts.length) {
+    holder.innerHTML = '<div class="att-section-label">My Attendance</div>' +
+      '<div style="font-size:.78rem;color:var(--text-muted);text-align:center">No active work shifts configured. Ask your admin to set up work shifts before marking attendance.</div>';
+    return;
+  }
+  var opts = '<option value="">Select your work shift…</option>';
+  for (var i = 0; i < workShifts.length; i++) {
+    var s = workShifts[i];
+    var pad = function(n) { return n < 10 ? '0' + n : '' + n; };
+    var label = s.name + ' (' + pad(s.startHour) + ':' + pad(s.startMin) + '–' + pad(s.endHour) + ':' + pad(s.endMin) + ')';
+    opts += '<option value="' + esc(s.id) + '">' + esc(label) + '</option>';
+  }
+  holder.innerHTML =
+    '<div class="att-section-label">Mark My Attendance</div>' +
+    '<select class="att-shift-select" id="attShiftSelect" onchange="onShiftChange()">' + opts + '</select>' +
+    '<button type="button" class="att-mark-btn" id="attMarkBtn" disabled onclick="startSelfAttendance()">' +
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>' +
+      'Take Selfie & Mark Present' +
+    '</button>';
+}
+
+function onShiftChange() {
+  var sel = $('attShiftSelect');
+  var btn = $('attMarkBtn');
+  if (!sel || !btn) return;
+  btn.disabled = !sel.value;
+}
+
+// ── Selfie camera (front-facing) for self-attendance ──
+var selfieStream = null;
+var selfieDone = null; // Promise resolver for the active capture flow
+
+function openSelfieCamera() {
+  return new Promise(function(resolve) {
+    selfieDone = resolve;
+    $('selfieBackdrop').classList.add('show');
+    var video = $('selfieVideo');
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+      .then(function(stream) {
+        selfieStream = stream;
+        video.srcObject = stream;
+        video.play().catch(function(){});
+      })
+      .catch(function() {
+        App.toast('Camera access denied', 'error');
+        finishSelfie(null);
+      });
+  });
+}
+
+function captureSelfie() {
+  if (!selfieStream) return;
+  var video = $('selfieVideo');
+  if (!video.videoWidth || !video.videoHeight) {
+    App.toast('Camera not ready, try again', 'error');
+    return;
+  }
+  var canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  var ctx = canvas.getContext('2d');
+  // Mirror horizontally to match the live preview the user sees.
+  ctx.translate(canvas.width, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(video, 0, 0);
+  canvas.toBlob(function(blob) {
+    finishSelfie(blob || null);
+  }, 'image/jpeg', 0.85);
+}
+
+function cancelSelfie() {
+  finishSelfie(null);
+}
+
+function finishSelfie(blob) {
+  if (selfieStream) {
+    selfieStream.getTracks().forEach(function(t) { t.stop(); });
+    selfieStream = null;
+  }
+  $('selfieBackdrop').classList.remove('show');
+  var resolver = selfieDone;
+  selfieDone = null;
+  if (resolver) resolver(blob);
+}
+
+async function startSelfAttendance() {
+  var sel = $('attShiftSelect');
+  var btn = $('attMarkBtn');
+  if (!sel || !sel.value) { App.toast('Please select a work shift first', 'error'); return; }
+  if (!myWorker || !currentLoc) { App.toast('Missing context, please rescan', 'error'); return; }
+  var workShiftId = sel.value;
+
+  btn.disabled = true;
+  var originalLabel = btn.innerHTML;
+  btn.innerHTML = 'Opening camera…';
+
+  var blob = await openSelfieCamera();
+  if (!blob) {
+    App.toast('Selfie is required to mark attendance', 'error');
+    btn.disabled = false;
+    btn.innerHTML = originalLabel;
+    return;
+  }
+
+  btn.innerHTML = 'Marking attendance…';
+  try {
+    // Cleaning shift bucket is intentionally GENERAL — this flow is driven by the
+    // selected work shift, not by cleaning round timings.
+    var payload = {
+      date: todayStr,
+      shift: 'GENERAL',
+      locationId: currentLoc.id,
+      records: [{
+        workerId: myWorker.id,
+        status: 'PRESENT',
+        workShiftId: workShiftId
+      }]
+    };
+    var res = await App.supFetch('/attendance/bulk', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    if (!res || !res.ok) {
+      var errData = null; try { errData = res ? await res.clone().json() : null; } catch(e) {}
+      App.toast(errData && errData.error || 'Failed to mark attendance', 'error');
+      btn.disabled = false;
+      btn.innerHTML = originalLabel;
+      return;
+    }
+
+    // Look up the attendance record we just created/updated so we can attach the selfie.
+    var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr) + '&shift=GENERAL');
+    var meData = meRes && meRes.ok ? await meRes.json() : null;
+    var attId = meData && meData.attendance && meData.attendance.id;
+    if (attId) {
+      var form = new FormData();
+      form.append('photo', blob, 'selfie.jpg');
+      var upRes = await App.supFetch('/attendance/' + attId + '/photo', { method: 'POST', body: form });
+      if (!upRes || !upRes.ok) {
+        App.toast('Attendance marked but selfie upload failed. Please retry from Attendance page.', 'warning');
+      }
+    }
+
+    App.toast('Attendance marked ✓', 'success');
+    // Refresh the panel to show the success state and a link to continue.
+    await loadAttendanceContext();
+  } catch (e) {
+    App.toast('Failed to mark attendance', 'error');
+    btn.disabled = false;
+    btn.innerHTML = originalLabel;
+  }
 }
 </script>
 </body>
