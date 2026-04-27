@@ -661,6 +661,7 @@ async function checkRoster() {
       currentRoster = rosters[0];
       updateFloorBadges();
       if (!currentRoster.workers || !currentRoster.workers.length) {
+        workers = [];
         showAttendView();
         openWorkerModal();
       } else {
@@ -795,6 +796,7 @@ async function createRosters() {
 
     // Load attendance for first roster
     if (!currentRoster.workers || !currentRoster.workers.length) {
+      workers = [];
       showAttendView();
       openWorkerModal();
     } else {
@@ -926,6 +928,7 @@ function renderWorkerFloorAssignments(workerId) {
 
 async function loadAttendance() {
   if (!currentRoster) return;
+  workers = []; // clear stale floor data so loadSelfCheckin() in showAttendView sees a clean slate
   showAttendView();
   var date = $('dateSelect').value, shift = getShiftEnum();
   App.showSkeletonCards('workerList', 4);
@@ -943,6 +946,7 @@ async function loadAttendance() {
   } catch(e) {
     workers = [];
     $('workerList').innerHTML = '<div style="text-align:center;padding:2rem;color:var(--text-muted)">Failed to load attendance. Pull down to refresh.</div>';
+    loadSelfCheckin();
     return;
   }
 
@@ -979,6 +983,7 @@ async function loadAttendance() {
   renderWorkers();
   renderBreakPanel();
   startBreakTimers();
+  loadSelfCheckin(); // re-run with populated workers[] to finalize self-checkin card visibility
 
   // Fetch all floor assignments for the workers in this roster across all supervisors.
   // This populates workerFloorMap so each worker card can show ALL their floors for the day.

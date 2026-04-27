@@ -152,7 +152,11 @@ async function attendanceRoutes(fastify, opts) {
     // Filter attendance by roster workers if available
     if (rosterWorkerIds && rosterWorkerIds.length > 0) {
       where.OR = [{ workerId: { in: rosterWorkerIds } }];
-      if (rosterLocationId) where.OR.push({ locationId: rosterLocationId });
+      // Only add locationId fallback when fetching by location (not by specific roster).
+      // When a rosterId is given we must not pull in the supervisor's own self-attendance
+      // record (which carries the same locationId) — that would make the supervisor appear
+      // as an unassigned worker in the list, duplicating their self-check-in card.
+      if (rosterLocationId && !rosterId) where.OR.push({ locationId: rosterLocationId });
     }
 
     // Get existing attendance records (gracefully handle missing workShift migration)
