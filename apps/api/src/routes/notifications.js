@@ -34,6 +34,35 @@ async function notificationRoutes(fastify) {
 
   // ── Unread count (lightweight poll endpoint) ──
   fastify.get('/notifications/unread-count', async (request) => {
+    // Auto-clear stale public_complaint notifications whose ticket is already resolved/closed.
+    // This silently heals existing rows in the DB so supervisors stop seeing stale badges
+    // without requiring a database migration or manual intervention.
+    if (request.user.role === 'SUPERVISOR') {
+      const staleNotifs = await prisma.notification.findMany({
+        where: { userId: request.user.id, isRead: false, type: 'public_complaint' },
+        select: { id: true, entityId: true }
+      });
+      if (staleNotifs.length > 0) {
+        const entityIds = staleNotifs.map(n => n.entityId).filter(Boolean);
+        if (entityIds.length > 0) {
+          const resolvedTickets = await prisma.ticket.findMany({
+            where: { id: { in: entityIds }, status: { in: ['RESOLVED', 'CLOSED'] } },
+            select: { id: true }
+          });
+          if (resolvedTickets.length > 0) {
+            const resolvedIds = new Set(resolvedTickets.map(t => t.id));
+            const toMarkRead = staleNotifs.filter(n => n.entityId && resolvedIds.has(n.entityId)).map(n => n.id);
+            if (toMarkRead.length > 0) {
+              await prisma.notification.updateMany({
+                where: { id: { in: toMarkRead } },
+                data: { isRead: true }
+              });
+            }
+          }
+        }
+      }
+    }
+
     const count = await prisma.notification.count({
       where: { userId: request.user.id, isRead: false }
     });

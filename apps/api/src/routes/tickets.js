@@ -336,6 +336,21 @@ async function ticketRoutes(fastify, opts) {
       }
     }
 
+    // When admin directly closes/resolves a ticket, clear supervisor notifications for it
+    if ((data.status === 'RESOLVED' || data.status === 'CLOSED') &&
+        ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED') {
+      prisma.notification.updateMany({
+        where: {
+          orgId: request.user.orgId,
+          entityId: id,
+          isRead: false,
+          type: { in: ['public_complaint', 'ticket_assigned'] },
+          user: { role: 'SUPERVISOR' }
+        },
+        data: { isRead: true }
+      }).catch(() => {});
+    }
+
     return sanitizeTicket(updated);
   });
 
@@ -525,6 +540,20 @@ async function ticketRoutes(fastify, opts) {
         newValue: { status: 'RESOLVED', resolvedNote }
       }
     });
+
+    // Auto-mark-read all unread supervisor notifications for this ticket so supervisors
+    // don't keep seeing a badge for a complaint that has now been resolved.
+    // This covers public_complaint and ticket_assigned notifications on this ticket.
+    prisma.notification.updateMany({
+      where: {
+        orgId,
+        entityId: id,
+        isRead: false,
+        type: { in: ['public_complaint', 'ticket_assigned'] },
+        user: { role: 'SUPERVISOR' }
+      },
+      data: { isRead: true }
+    }).catch(() => {});
 
     // Notify admins that ticket was resolved
     notifyAdmins(orgId, {
