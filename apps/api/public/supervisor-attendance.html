@@ -411,6 +411,20 @@
   </div>
 </div>
 
+<!-- Pick Work Shift Modal (supervisor self-checkin and shift change) -->
+<div class="modal-overlay" id="pickWorkShiftModal">
+  <div class="modal" style="max-width:420px">
+    <h2 class="modal-title" id="pickWsTitle" style="margin:0 0 .35rem">Choose your work shift</h2>
+    <p id="pickWsSubtitle" style="margin:0 0 .75rem;font-size:.78rem;color:var(--text-muted)">Pick the shift you are starting now. A selfie will be required to mark Present.</p>
+    <label style="display:block;font-size:.72rem;font-weight:600;color:var(--text-muted);margin-bottom:.35rem;text-transform:uppercase;letter-spacing:.02em">Work Shift</label>
+    <select id="pickWsSelect" style="width:100%;padding:.5rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.82rem;background:var(--surface);color:var(--text);margin-bottom:.75rem;appearance:none;-webkit-appearance:none;-moz-appearance:none;background-image:url('data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><polyline points=\"6 9 12 15 18 9\"></polyline></svg>');background-repeat:no-repeat;background-position:right .5rem center;background-size:1.2em;padding-right:2rem"></select>
+    <div class="modal-actions" style="gap:.5rem">
+      <button type="button" class="btn btn-outline" onclick="cancelPickWorkShift()">Cancel</button>
+      <button type="button" class="btn btn-primary" id="pickWsConfirmBtn" onclick="confirmPickWorkShift()" disabled>Confirm</button>
+    </div>
+  </div>
+</div>
+
 <!-- Attendance Correction Modal -->
 <div class="modal-overlay" id="attCorrectionModal">
   <div class="modal" style="max-width:460px">
@@ -1592,6 +1606,68 @@ function closeWorkerShiftModal() {
   App.closeModal('workerShiftModal');
 }
 
+// ── Pick Work Shift dialog (supervisor self-checkin + change-shift) ──
+// Returns a Promise that resolves to { id, name, startHour, startMin, endHour, endMin }
+// or null if cancelled. The dialog never auto-selects a shift; the supervisor must
+// pick explicitly. Strict separation: this only deals with WorkShift, not cleaning Shift.
+var _pickWsResolver = null;
+function pickWorkShiftDialog(opts) {
+  opts = opts || {};
+  return new Promise(function(resolve) {
+    if (!workShifts || !workShifts.length) {
+      App.toast('No active work shifts configured. Please contact your admin.', 'error');
+      resolve(null);
+      return;
+    }
+    _pickWsResolver = resolve;
+    $('pickWsTitle').textContent = opts.title || 'Choose your work shift';
+    $('pickWsSubtitle').textContent = opts.subtitle || 'Pick the shift you are starting now. A selfie will be required to mark Present.';
+    var sel = $('pickWsSelect');
+    var defaultId = opts.defaultId || '';
+    var html = '<option value="">Select a work shift…</option>';
+    for (var i = 0; i < workShifts.length; i++) {
+      var s = workShifts[i];
+      var label = s.name + ' (' + fmtTime(s.startHour, s.startMin) + ' – ' + fmtTime(s.endHour, s.endMin) + ')';
+      html += '<option value="' + esc(s.id) + '"' + (s.id === defaultId ? ' selected' : '') + '>' + esc(label) + '</option>';
+    }
+    sel.innerHTML = html;
+    var btn = $('pickWsConfirmBtn');
+    btn.disabled = !sel.value;
+    sel.onchange = function() { btn.disabled = !sel.value; };
+    App.openModal('pickWorkShiftModal');
+  });
+}
+
+function confirmPickWorkShift() {
+  var sel = $('pickWsSelect');
+  var id = sel.value;
+  if (!id) return;
+  var picked = null;
+  for (var i = 0; i < workShifts.length; i++) {
+    if (workShifts[i].id === id) { picked = workShifts[i]; break; }
+  }
+  App.closeModal('pickWorkShiftModal');
+  var done = _pickWsResolver; _pickWsResolver = null;
+  if (done) done(picked);
+}
+
+function cancelPickWorkShift() {
+  App.closeModal('pickWorkShiftModal');
+  var done = _pickWsResolver; _pickWsResolver = null;
+  if (done) done(null);
+}
+
+// Update the top shift dropdown to point at a chosen work shift (so downstream
+// helpers like getShiftEnum / getSelectedWorkShift / getSelectedShiftLabel stay in sync).
+function syncTopShiftSelectorToWorkShift(workShiftId) {
+  var sel = $('shiftSelect');
+  if (!sel) return;
+  var target = 'ws_' + workShiftId;
+  for (var i = 0; i < sel.options.length; i++) {
+    if (sel.options[i].value === target) { sel.value = target; return; }
+  }
+}
+
 async function saveWorkerShift() {
   if (!currentRoster || !shiftAssignWorkerId) return;
   var date = $('dateSelect').value;
@@ -2047,10 +2123,25 @@ async function loadSelfCheckin() {
         await loadPunchStateForWorker(myWorker.id);
       }
       var statusLabel = att.status === 'HALF_DAY' ? 'Half Day' : att.status.charAt(0) + att.status.slice(1).toLowerCase();
+      // Work shift pill — shows which WorkShift the supervisor is currently checked into,
+      // with a Change button so they can correct it without leaving this screen.
+      var wsPill = '';
+      if (att.workShift && att.workShift.name) {
+        var wsLbl = att.workShift.name + ' (' + fmtTime(att.workShift.startHour, att.workShift.startMin) + ' – ' + fmtTime(att.workShift.endHour, att.workShift.endMin) + ')';
+        wsPill = '<div style="display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;margin-top:.25rem">' +
+          '<span style="font-size:.62rem;font-weight:700;padding:.18rem .55rem;border-radius:999px;background:rgba(14,165,164,.1);color:var(--primary);border:1px solid rgba(14,165,164,.25)">🕐 ' + esc(wsLbl) + '</span>' +
+          (att.status === 'PRESENT' ? '<button type="button" class="att-chip-btn" style="padding:.15rem .45rem;font-size:.62rem" onclick="changeMyWorkShift()">Change</button>' : '') +
+        '</div>';
+      } else if (att.status === 'PRESENT') {
+        wsPill = '<div style="margin-top:.25rem">' +
+          '<button type="button" class="att-chip-btn" style="padding:.15rem .55rem;font-size:.65rem" onclick="changeMyWorkShift()">🕐 Set work shift</button>' +
+        '</div>';
+      }
       var selfHtml = '<div class="self-checkin">' +
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
         '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.68rem;color:var(--text-muted)">(You)</span></div>' +
         buildSupervisorFloorPills() +
+        wsPill +
         '<div class="self-checkin-status">✓ Marked ' + esc(statusLabel) + '</div>' +
         (att.photoUrl ? '<div class="att-photo-preview" style="display:block;margin-top:.35rem"><img src="' + esc(App.imgUrl(att.photoUrl)) + '" alt="Selfie"></div>' : '') +
         '</div>' +
@@ -2133,6 +2224,17 @@ async function markSelfPresent() {
   var date = $('dateSelect').value, shift = getShiftEnum();
   if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
   try {
+    // Always have the supervisor pick the work shift explicitly — never auto-select.
+    var preselected = getSelectedWorkShift();
+    var pickedWs = await pickWorkShiftDialog({
+      title: 'Mark yourself Present',
+      subtitle: 'Pick the work shift you are starting now. A selfie is required.',
+      defaultId: preselected ? preselected.id : ''
+    });
+    if (!pickedWs) return;
+    syncTopShiftSelectorToWorkShift(pickedWs.id);
+    shift = getShiftEnum();
+
     var selfBlob = null;
     if (advancedMode) {
       var selfNow = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
@@ -2152,7 +2254,11 @@ async function markSelfPresent() {
       }
     }
 
-    var selfMarkPayload = { date: date, shift: shift, records: [{ workerId: myWorker.id, status: 'PRESENT' }] };
+    var selfMarkPayload = {
+      date: date,
+      shift: shift,
+      records: [{ workerId: myWorker.id, status: 'PRESENT', workShiftId: pickedWs.id }]
+    };
     if (currentRoster && currentRoster.id) selfMarkPayload.rosterId = currentRoster.id;
     var res = await App.supFetch('/attendance/bulk', {
       method: 'POST',
@@ -2183,6 +2289,47 @@ async function markSelfPresent() {
   }
 }
 
+// Change the work shift on the supervisor's already-marked attendance row.
+// Re-POSTs /attendance/bulk with the same PRESENT status but the newly picked
+// workShiftId — Prisma upserts on (workerId, date, shift) so the row is updated
+// in place rather than duplicated. Strict separation: cleaning Shift enum stays untouched.
+async function changeMyWorkShift() {
+  if (!myWorker) return;
+  var date = $('dateSelect').value;
+  if (!date) { App.toast('Select date first', 'error'); return; }
+
+  // Resolve current attendance for context (and to find the existing workShiftId).
+  var curRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date));
+  var curData = curRes && curRes.ok ? await curRes.json() : null;
+  var curAtt = curData && curData.attendance;
+  if (!curAtt) { App.toast('No attendance to update yet', 'error'); return; }
+  var curShift = curAtt.shift; // Use the existing cleaning Shift bucket so we update the same row.
+  var curWorkShiftId = curAtt.workShiftId || (curAtt.workShift && curAtt.workShift.id) || '';
+
+  var pickedWs = await pickWorkShiftDialog({
+    title: 'Change work shift',
+    subtitle: 'Pick the new work shift for your attendance today.',
+    defaultId: curWorkShiftId
+  });
+  if (!pickedWs) return;
+  if (pickedWs.id === curWorkShiftId) return; // No change
+
+  syncTopShiftSelectorToWorkShift(pickedWs.id);
+
+  var payload = {
+    date: date,
+    shift: curShift,
+    records: [{ workerId: myWorker.id, status: curAtt.status || 'PRESENT', workShiftId: pickedWs.id }]
+  };
+  if (currentRoster && currentRoster.id) payload.rosterId = currentRoster.id;
+  var res = await App.supFetch('/attendance/bulk', { method: 'POST', body: JSON.stringify(payload) });
+  if (!res) return;
+  var data = await res.json();
+  if (data.error) { App.toast(data.error, 'error'); return; }
+  App.toast('Work shift updated ✓', 'success');
+  await loadSelfCheckin();
+}
+
 async function maybeAutoSelfCheckinAndPunch() {
   if (!advancedMode) return;
   var date = $('dateSelect').value, shift = getShiftEnum();
@@ -2200,9 +2347,20 @@ async function maybeAutoSelfCheckinAndPunch() {
     var alreadyIn = !!(punchStatus[myWorker.id] && punchStatus[myWorker.id].lastPunchType === 'IN');
     if (alreadyPresent && alreadyIn) return;
 
-    var shiftLabel = getSelectedShiftLabel();
-    var confirmMsg = 'Start your shift now?\n\nThis will mark your attendance as PRESENT and Punch IN for ' + shiftLabel + '.';
-    if (!(await App.confirmDialog(confirmMsg))) return;
+    // Ask the supervisor to PICK their work shift explicitly. We never auto-select
+    // — the user must confirm which WorkShift this attendance applies to.
+    // Default to the currently selected work shift if it's a ws_* selection,
+    // otherwise leave the picker empty so they choose deliberately.
+    var preselected = getSelectedWorkShift();
+    var pickedWs = await pickWorkShiftDialog({
+      title: 'Start your shift',
+      subtitle: 'Pick the work shift you are starting now. We will take a selfie and mark you Present.',
+      defaultId: preselected ? preselected.id : ''
+    });
+    if (!pickedWs) return;
+    // Reflect the chosen work shift in the top dropdown so timing helpers stay consistent.
+    syncTopShiftSelectorToWorkShift(pickedWs.id);
+    shift = getShiftEnum();
 
     var selfieBlob = null;
     if (!(data.attendance && data.attendance.photoUrl)) {
@@ -2218,7 +2376,11 @@ async function maybeAutoSelfCheckinAndPunch() {
     }
 
     if (!alreadyPresent) {
-      var autoMarkPayload = { date: date, shift: shift, records: [{ workerId: myWorker.id, status: 'PRESENT' }] };
+      var autoMarkPayload = {
+        date: date,
+        shift: shift,
+        records: [{ workerId: myWorker.id, status: 'PRESENT', workShiftId: pickedWs.id }]
+      };
       if (currentRoster && currentRoster.id) autoMarkPayload.rosterId = currentRoster.id;
       var markRes = await App.supFetch('/attendance/bulk', {
         method: 'POST',

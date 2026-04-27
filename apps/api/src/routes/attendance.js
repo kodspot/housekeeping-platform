@@ -1506,7 +1506,11 @@ async function attendanceRoutes(fastify, opts) {
 
     const existing = await prisma.attendance.findFirst({
       where,
-      select: { id: true, status: true, shift: true, photoUrl: true }
+      select: {
+        id: true, status: true, shift: true, photoUrl: true,
+        workShiftId: true,
+        workShift: { select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true } }
+      }
     });
 
     return { worker, attendance: existing || null };
