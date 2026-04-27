@@ -26,7 +26,18 @@ const MODULE_META = {
 };
 
 async function pageRoutes(fastify) {
-  const sendPage = (file) => (_req, reply) => reply.sendFile(file);
+  const sendPage = (file, opts) => (_req, reply) => {
+    if (opts && opts.noStore) {
+      // Scanner flows change frequently and are business-critical.
+      // Force browsers/proxies to revalidate this HTML every load.
+      reply
+        .header('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+        .header('Pragma', 'no-cache')
+        .header('Expires', '0')
+        .header('Surrogate-Control', 'no-store');
+    }
+    return reply.sendFile(file);
+  };
 
   // Helper: validate org slug exists and is active
   async function validateOrg(slug) {
@@ -59,7 +70,7 @@ async function pageRoutes(fastify) {
   fastify.get('/scan/:code', pageRateLimit, sendPage('scan.html'));
 
   // Attendance QR short URL (separate from complaint QR)
-  fastify.get('/a/:code', pageRateLimit, sendPage('attendance.html'));
+  fastify.get('/a/:code', pageRateLimit, sendPage('attendance.html', { noStore: true }));
 
   // Public review page (token-based, no auth)
   fastify.get('/review/:token', pageRateLimit, sendPage('review.html'));
