@@ -145,7 +145,7 @@ async function pageRoutes(fastify) {
     const scope = `/${orgSlug}/${mod}/`;
 
     const swCode = `// ${meta.name} — Module Service Worker (auto-generated)
-const CACHE_NAME = 'kodspot-${mod}-v7';
+const CACHE_NAME = 'kodspot-${mod}-v8';
 const SCOPE = '${scope}';
 const OFFLINE_URL = '/offline.html';
 
