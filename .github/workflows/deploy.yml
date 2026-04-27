@@ -1,5 +1,8 @@
 name: Deploy to Production
 
+permissions:
+  contents: read
+
 on:
   push:
     branches:
@@ -13,6 +16,7 @@ jobs:
         uses: appleboy/ssh-action@v1.2.0
         env:
           DEPLOY_SHA: ${{ github.sha }}
+          GH_REPO_TOKEN: ${{ github.token }}
           NODE_ENV: production
           PORT: "3000"
           APP_URL: ${{ secrets.APP_URL }}
@@ -50,16 +54,18 @@ jobs:
           key: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
           timeout: 30m
           command_timeout: 30m
-          envs: DEPLOY_SHA,NODE_ENV,PORT,APP_URL,COOKIE_DOMAIN,DATABASE_URL,DB_USER,DB_PASSWORD,DB_NAME,JWT_SECRET,COOKIE_SECRET,ADMIN_KEY,R2_ACCOUNT_ID,R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY,R2_BUCKET_NAME,CORS_ORIGINS,SES_SMTP_HOST,SES_SMTP_USER,SES_SMTP_PASS,SES_FROM_EMAIL,DATA_ENCRYPTION_KEY,RATE_LIMIT_MAX,RATE_LIMIT_WINDOW,ADMIN_RATE_LIMIT_MAX,ADMIN_RATE_LIMIT_WINDOW,ALERT_TELEGRAM_BOT_TOKEN,ALERT_TELEGRAM_CHAT_ID,ALERT_WEBHOOK_URL,SLACK_WEBHOOK_URL,VERTEX_AI_PROJECT,VERTEX_AI_REGION
+          envs: DEPLOY_SHA,GH_REPO_TOKEN,NODE_ENV,PORT,APP_URL,COOKIE_DOMAIN,DATABASE_URL,DB_USER,DB_PASSWORD,DB_NAME,JWT_SECRET,COOKIE_SECRET,ADMIN_KEY,R2_ACCOUNT_ID,R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY,R2_BUCKET_NAME,CORS_ORIGINS,SES_SMTP_HOST,SES_SMTP_USER,SES_SMTP_PASS,SES_FROM_EMAIL,DATA_ENCRYPTION_KEY,RATE_LIMIT_MAX,RATE_LIMIT_WINDOW,ADMIN_RATE_LIMIT_MAX,ADMIN_RATE_LIMIT_WINDOW,ALERT_TELEGRAM_BOT_TOKEN,ALERT_TELEGRAM_CHAT_ID,ALERT_WEBHOOK_URL,SLACK_WEBHOOK_URL,VERTEX_AI_PROJECT,VERTEX_AI_REGION
           script: |
             set -e
             cd ~/housekeeping-platform
 
             # Force VM repo to exactly match the GitHub workflow commit.
-            # This prevents stale local state from silently shipping old code.
-            git fetch --prune origin
+            # Fetch through GitHub token to avoid interactive auth prompts on VM.
+            # Do not persist token into git remote config.
+            AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
+            git fetch --prune --depth=1 "$AUTH_REPO_URL" main
             git checkout main
-            git reset --hard origin/main
+            git reset --hard FETCH_HEAD
 
             CURRENT_SHA=$(git rev-parse HEAD)
             if [ "$CURRENT_SHA" != "$DEPLOY_SHA" ]; then
