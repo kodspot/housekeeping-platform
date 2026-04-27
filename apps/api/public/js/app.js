@@ -115,7 +115,12 @@ window.App = (function () {
   async function apiFetch(path, opts) {
     try {
       opts = opts || {};
-      const headers = { ...adminHeaders(!(opts.body instanceof FormData)), ...(opts.headers || {}) };
+      // Only include Content-Type: application/json when there is an actual body.
+      // Sending Content-Type: application/json with an empty body causes Fastify to
+      // return FST_ERR_CTP_EMPTY_JSON_BODY (400) — which was silently breaking all
+      // admin notification mutations (mark read, mark all, clear, delete).
+      const hasBody = opts.body != null;
+      const headers = { ...adminHeaders(hasBody && !(opts.body instanceof FormData)), ...(opts.headers || {}) };
       if (opts.body instanceof FormData) delete headers['Content-Type'];
       const fetchOpts = { ...opts, headers };
       return await _doFetch(path, fetchOpts, _adminLoginRedirect());
@@ -1075,7 +1080,12 @@ window.App = (function () {
       }
 
       var html = isAppend ? '' : '';
-      var lastDateGroup = isAppend ? (listEl.querySelector('.notif-date-group:last-of-type')?.textContent || '') : '';
+      // When appending (load more), find the actual last date-group header in the list
+      // so we don't emit a duplicate header for the same day.
+      // NOTE: :last-of-type matches the last <div> among siblings, NOT the last element
+      // with that class — so we must use querySelectorAll + pop instead.
+      var _allGroups = isAppend ? listEl.querySelectorAll('.notif-date-group') : [];
+      var lastDateGroup = isAppend ? (_allGroups[_allGroups.length - 1]?.textContent || '') : '';
       for (var i = 0; i < notifs.length; i++) {
         var n = notifs[i];
         var dateGroup = _getDateGroup(n.createdAt);

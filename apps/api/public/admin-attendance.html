@@ -300,6 +300,7 @@
 <script src="/js/app.js?v=19"></script>
 <script>
 if (!App.initAdmin('admin-attendance')) throw '';
+App.initNotifications(App.apiFetch);
 var esc = App.esc, $ = App.$;
 var activeTab = 'daily';
 var advancedAtt = false;

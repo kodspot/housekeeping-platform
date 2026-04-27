@@ -247,6 +247,7 @@
 <script>
 var esc = App.esc, $ = App.$;
 if (!App.initAdmin('admin-ai')) throw '';
+App.initNotifications(App.apiFetch);
 
 var _insightBusy = false;
 var _chatBusy = false;
