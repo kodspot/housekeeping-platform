@@ -62,8 +62,10 @@ jobs:
             # Force VM repo to exactly match the GitHub workflow commit.
             # Fetch through GitHub token to avoid interactive auth prompts on VM.
             # Do not persist token into git remote config.
+            # No --depth here: shallow fetch on an existing full-clone can leave
+            # FETCH_HEAD unreachable by SHA in some git versions.
             AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
-            git fetch --prune --depth=1 "$AUTH_REPO_URL" main
+            git fetch --prune "$AUTH_REPO_URL" main
             git checkout main
             git reset --hard FETCH_HEAD
 

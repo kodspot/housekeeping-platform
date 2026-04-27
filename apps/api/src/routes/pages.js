@@ -28,13 +28,15 @@ const MODULE_META = {
 async function pageRoutes(fastify) {
   const sendPage = (file, opts) => (_req, reply) => {
     if (opts && opts.noStore) {
-      // Scanner flows change frequently and are business-critical.
-      // Force browsers/proxies to revalidate this HTML every load.
-      reply
-        .header('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
-        .header('Pragma', 'no-cache')
-        .header('Expires', '0')
-        .header('Surrogate-Control', 'no-store');
+      // Use reply.raw.setHeader() (not reply.header()) so the header lands on the
+      // raw Node.js response BEFORE @fastify/static's sendFile() calls
+      // res.getHeader('cache-control'). The 'send' library only sets its own
+      // Cache-Control when res.getHeader() returns falsy, so setting it here first
+      // prevents the default 'public, max-age=0' from overwriting our no-store.
+      reply.raw.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      reply.raw.setHeader('Pragma', 'no-cache');
+      reply.raw.setHeader('Expires', '0');
+      reply.raw.setHeader('Surrogate-Control', 'no-store');
     }
     return reply.sendFile(file);
   };
