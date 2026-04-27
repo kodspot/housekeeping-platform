@@ -925,27 +925,32 @@ async function publicRoutes(fastify, opts) {
   // PUBLIC ATTENDANCE — Self-service via QR scan (advanced mode)
   // ═══════════════════════════════════════════════════════════════
 
-  const DEFAULT_SHIFTS = {
-    MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-    AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
-    EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
-    NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
-    GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
-  };
   const VALID_ATT_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-  function detectCurrentShift(configs) {
+  function isInWorkShiftWindow(shift, nowMins) {
+    const start = (shift.startHour || 0) * 60 + (shift.startMin || 0);
+    const end = (shift.endHour || 0) * 60 + (shift.endMin || 0);
+    if (start === end) return true;
+    if (end > start) return nowMins >= start && nowMins < end;
+    return nowMins >= start || nowMins < end;
+  }
+
+  function detectCurrentWorkShift(workShifts) {
+    if (!Array.isArray(workShifts) || workShifts.length === 0) return null;
     const now = new Date();
     const nowMins = now.getHours() * 60 + now.getMinutes();
-    for (const shift of ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT']) {
-      const c = configs[shift];
-      if (!c) continue;
-      const start = c.startHour * 60 + c.startMin;
-      const end = c.endHour * 60 + c.endMin;
-      if (end > start) { if (nowMins >= start && nowMins < end) return shift; }
-      else { if (nowMins >= start || nowMins < end) return shift; }
+    let active = null;
+    let activeStart = -1;
+    for (const ws of workShifts) {
+      if (!isInWorkShiftWindow(ws, nowMins)) continue;
+      const start = (ws.startHour || 0) * 60 + (ws.startMin || 0);
+      if (start > activeStart) {
+        active = ws;
+        activeStart = start;
+      }
     }
-    return 'GENERAL';
+    return active || workShifts[0];
   }
 
   // ── Public: Get workers rostered at a QR location for attendance marking ──
@@ -954,13 +959,14 @@ async function publicRoutes(fastify, opts) {
   }, async (request, reply) => {
     const code = (request.query.locationCode || '').toUpperCase().trim();
     const requestedShift = (request.query.shift || '').toUpperCase().trim();
+    const requestedWorkShiftId = (request.query.workShiftId || '').trim();
     if (!code || code.length < 4 || code.length > 20) {
       auditPublicAttendance(null, 'public_attendance_workers_failed', { reason: 'invalid_location_code', locationCode: code || null }, 'Attendance', null, request);
       return reply.code(400).send({ error: 'Invalid location code' });
     }
-    if (requestedShift && !VALID_ATT_SHIFTS.includes(requestedShift)) {
-      auditPublicAttendance(null, 'public_attendance_workers_failed', { reason: 'invalid_shift', locationCode: code, requestedShift }, 'Attendance', null, request);
-      return reply.code(400).send({ error: 'Invalid shift' });
+    if (requestedWorkShiftId && !UUID_RE.test(requestedWorkShiftId)) {
+      auditPublicAttendance(null, 'public_attendance_workers_failed', { reason: 'invalid_work_shift_id', locationCode: code, requestedWorkShiftId }, 'Attendance', null, request);
+      return reply.code(400).send({ error: 'Invalid workShiftId' });
     }
 
     const location = await prisma.location.findUnique({
@@ -982,85 +988,112 @@ async function publicRoutes(fastify, opts) {
 
     const orgId = location.orgId;
 
-    // Determine current shift from org shift config
-    const shiftRows = await prisma.shiftConfig.findMany({ where: { orgId } });
-    const configs = { ...DEFAULT_SHIFTS };
-    for (const r of shiftRows) {
-      configs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
+    // Work-shift driven public attendance (never cleaning shift driven).
+    const workShifts = await prisma.workShift.findMany({
+      where: { orgId, isActive: true },
+      select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true },
+      orderBy: [{ startHour: 'asc' }, { startMin: 'asc' }]
+    });
+    if (!workShifts.length) {
+      auditPublicAttendance(orgId, 'public_attendance_workers_failed', { reason: 'no_active_work_shifts', locationCode: code }, 'Attendance', null, request);
+      return reply.code(403).send({ error: 'No active work shifts configured' });
     }
-    const shift = requestedShift || detectCurrentShift(configs);
-    const availableShifts = VALID_ATT_SHIFTS.filter((s) => !!configs[s]);
+    let selectedWorkShift = null;
+    if (requestedWorkShiftId) {
+      selectedWorkShift = workShifts.find((w) => w.id === requestedWorkShiftId) || null;
+      if (!selectedWorkShift) {
+        auditPublicAttendance(orgId, 'public_attendance_workers_failed', { reason: 'work_shift_not_found', locationCode: code, requestedWorkShiftId }, 'Attendance', null, request);
+        return reply.code(400).send({ error: 'Selected work shift not found' });
+      }
+    } else {
+      selectedWorkShift = detectCurrentWorkShift(workShifts);
+    }
 
     // Get today's date
     const today = new Date();
     const dateStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
     const dateObj = new Date(dateStr + 'T00:00:00Z');
 
-    // Find duty rosters for this location/date/shift
+    // Roster lookup is by location/date only. Cleaning shift buckets in rosters
+    // are independent from WorkShift selection used for attendance capture.
     const rosters = await prisma.dutyRoster.findMany({
-      where: { orgId, date: dateObj, shift, locationId: location.id },
+      where: { orgId, date: dateObj, locationId: location.id },
       select: { id: true }
     });
 
     let workers = [];
-    let rosterSource = 'roster'; // 'roster' | 'roster_any_shift' | 'all_workers'
+    let rosterSource = 'roster'; // 'roster' | 'all_workers' | 'roster_plus_remaining'
     if (rosters.length > 0) {
       const rosterWorkerRows = await prisma.dutyRosterWorker.findMany({
         where: { rosterId: { in: rosters.map(r => r.id) } },
-        select: { workerId: true, worker: { select: { id: true, name: true, employeeId: true, isActive: true, type: true } } }
+        select: {
+          workerId: true,
+          worker: { select: { id: true, name: true, employeeId: true, isActive: true, type: true, workShiftId: true } }
+        }
       });
       workers = rosterWorkerRows.filter(rw => rw.worker.isActive && rw.worker.type !== 'SUPERVISOR').map(rw => rw.worker);
     }
 
-    // Fallback 1: No roster for this shift → try any shift for this location/date
-    if (workers.length === 0) {
-      const anyShiftRosters = await prisma.dutyRoster.findMany({
-        where: { orgId, date: dateObj, locationId: location.id },
-        select: { id: true }
-      });
-      if (anyShiftRosters.length > 0) {
-        const rw = await prisma.dutyRosterWorker.findMany({
-          where: { rosterId: { in: anyShiftRosters.map(r => r.id) } },
-          select: { workerId: true, worker: { select: { id: true, name: true, employeeId: true, isActive: true, type: true } } }
-        });
-        workers = rw.filter(r => r.worker.isActive && r.worker.type !== 'SUPERVISOR').map(r => r.worker);
-        rosterSource = 'roster_any_shift';
-      }
-    }
+    // Always load full active worker pool so workers not present in today's roster
+    // can still self-mark when supervisors missed adding them to roster.
+    const allActiveWorkers = await prisma.worker.findMany({
+      where: { orgId, isActive: true, type: 'WORKER' },
+      select: { id: true, name: true, employeeId: true, workShiftId: true },
+      orderBy: { name: 'asc' }
+    });
 
-    // Fallback 2: No rosters at all → show all active workers in org
+    // No rosters at this location/date → show all workers.
     if (workers.length === 0) {
-      workers = await prisma.worker.findMany({
-        where: { orgId, isActive: true, type: 'WORKER' },
-        select: { id: true, name: true, employeeId: true },
-        orderBy: { name: 'asc' }
-      });
+      workers = allActiveWorkers;
       rosterSource = 'all_workers';
+    } else {
+      const rosterIds = new Set(workers.map((w) => w.id));
+      const remaining = allActiveWorkers.filter((w) => !rosterIds.has(w.id));
+      if (remaining.length > 0) {
+        workers = workers.concat(remaining);
+        rosterSource = 'roster_plus_remaining';
+      }
     }
 
     // Deduplicate workers (in case same worker appears in multiple rosters)
     const seen = new Set();
     workers = workers.filter(w => { if (seen.has(w.id)) return false; seen.add(w.id); return true; });
 
-    // Get already-marked attendance for today/shift so UI can show status
+    // Get already-marked attendance for today so UI can show status.
+    // Prefer self-source marks if multiple rows exist from legacy shift-bucket behavior.
     const existing = await prisma.attendance.findMany({
-      where: { orgId, date: dateObj, shift, workerId: { in: workers.map(w => w.id) } },
-      select: { workerId: true, status: true, source: true }
+      where: { orgId, date: dateObj, workerId: { in: workers.map(w => w.id) } },
+      orderBy: [{ updatedAt: 'desc' }],
+      select: { workerId: true, status: true, source: true, shift: true, workShiftId: true }
     });
     const markedMap = {};
-    for (const a of existing) markedMap[a.workerId] = { status: a.status, source: a.source };
+    for (const a of existing) {
+      if (!markedMap[a.workerId]) {
+        markedMap[a.workerId] = { status: a.status, source: a.source, shift: a.shift, workShiftId: a.workShiftId || null };
+      }
+    }
 
     return {
       location: { id: location.id, name: location.name, parentName: location.parent?.name || null },
       orgName: location.org.name,
-      shift,
-      availableShifts,
+      shift: 'GENERAL',
+      selectedWorkShiftId: selectedWorkShift ? selectedWorkShift.id : null,
+      selectedWorkShift: selectedWorkShift ? {
+        id: selectedWorkShift.id,
+        name: selectedWorkShift.name,
+        startHour: selectedWorkShift.startHour,
+        startMin: selectedWorkShift.startMin,
+        endHour: selectedWorkShift.endHour,
+        endMin: selectedWorkShift.endMin
+      } : null,
+      availableWorkShifts: workShifts,
       date: dateStr,
       rosterSource,
       workers: workers.map(w => ({
         id: w.id,
         name: w.name,
         employeeId: w.employeeId || null,
+        workShiftId: w.workShiftId || null,
         marked: markedMap[w.id] || null
       }))
     };
@@ -1085,6 +1118,7 @@ async function publicRoutes(fastify, opts) {
     const workerId = fieldValue(request.body.workerId);
     const status = fieldValue(request.body.status) || 'PRESENT';
     const requestedShift = (fieldValue(request.body.shift) || '').toUpperCase().trim();
+    const requestedWorkShiftId = (fieldValue(request.body.workShiftId) || '').trim();
     const clientRequestId = fieldValue(request.body.clientRequestId);
 
     if (!locationCode || !workerId) {
@@ -1097,9 +1131,13 @@ async function publicRoutes(fastify, opts) {
       auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'invalid_status', locationCode, workerId, status }, 'Attendance', null, request);
       return reply.code(400).send({ error: 'Status must be PRESENT or HALF_DAY' });
     }
-    if (requestedShift && !VALID_ATT_SHIFTS.includes(requestedShift)) {
+    if (requestedShift && !VALID_ATT_SHIFTS.includes(requestedShift) && !UUID_RE.test(requestedShift)) {
       auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'invalid_shift', locationCode, workerId, requestedShift }, 'Attendance', null, request);
       return reply.code(400).send({ error: 'Invalid shift' });
+    }
+    if (requestedWorkShiftId && !UUID_RE.test(requestedWorkShiftId)) {
+      auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'invalid_work_shift_id', locationCode, workerId, requestedWorkShiftId }, 'Attendance', null, request);
+      return reply.code(400).send({ error: 'Invalid workShiftId' });
     }
 
     // Lookup location
@@ -1140,13 +1178,32 @@ async function publicRoutes(fastify, opts) {
       return reply.code(404).send({ error: 'Worker not found' });
     }
 
-    // Determine current shift
-    const shiftRows = await prisma.shiftConfig.findMany({ where: { orgId } });
-    const configs = { ...DEFAULT_SHIFTS };
-    for (const r of shiftRows) {
-      configs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
+    // Resolve WorkShift for this attendance. Backward compatibility:
+    // - prefer explicit workShiftId
+    // - allow legacy clients sending UUID in `shift`
+    // - else fall back to worker default
+    // Attendance shift bucket is always GENERAL for public self-service flow.
+    let effectiveWorkShiftId = requestedWorkShiftId || null;
+    if (!effectiveWorkShiftId && requestedShift && UUID_RE.test(requestedShift)) {
+      effectiveWorkShiftId = requestedShift;
     }
-    const shift = requestedShift || detectCurrentShift(configs);
+    if (!effectiveWorkShiftId && worker.workShiftId) {
+      effectiveWorkShiftId = worker.workShiftId;
+    }
+
+    let effectiveWorkShift = null;
+    if (effectiveWorkShiftId) {
+      effectiveWorkShift = await prisma.workShift.findFirst({
+        where: { id: effectiveWorkShiftId, orgId, isActive: true },
+        select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true }
+      });
+      if (!effectiveWorkShift) {
+        auditPublicAttendance(orgId, 'public_attendance_mark_failed', { reason: 'work_shift_not_found', workerId, locationCode, workShiftId: effectiveWorkShiftId }, 'Attendance', null, request);
+        return reply.code(400).send({ error: 'Selected work shift is invalid' });
+      }
+      effectiveWorkShiftId = effectiveWorkShift.id;
+    }
+    const shift = 'GENERAL';
 
     const today = new Date();
     const dateStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
@@ -1204,21 +1261,12 @@ async function publicRoutes(fastify, opts) {
       }
     }
 
-    // Check if marking is outside the detected shift window (unusual hour)
-    const nowHour = new Date().getHours();
-    if (shift !== 'GENERAL') {
-      const sc = configs[shift];
-      if (sc) {
-        const startH = sc.startHour;
-        const endH = sc.endHour;
-        const isOvernight = endH <= startH;
-        const inWindow = isOvernight
-          ? (nowHour >= startH || nowHour < endH)
-          : (nowHour >= startH && nowHour < endH);
-        // Allow 30-min grace before shift start (already past the hour check)
-        if (!inWindow) {
-          fraudFlags.push('OUT_OF_SHIFT_WINDOW:' + shift + ':' + nowHour + 'h');
-        }
+    // Check if marking is outside selected WorkShift window.
+    if (effectiveWorkShift) {
+      const now = new Date();
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+      if (!isInWorkShiftWindow(effectiveWorkShift, nowMins)) {
+        fraudFlags.push('OUT_OF_WORK_SHIFT_WINDOW:' + effectiveWorkShift.name + ':' + now.getHours() + 'h');
       }
     }
 
@@ -1241,7 +1289,7 @@ async function publicRoutes(fastify, opts) {
         where: { workerId_date_shift: { workerId: worker.id, date: dateObj, shift } },
         update: {
           status,
-          workShiftId: worker.workShiftId || null,
+          workShiftId: effectiveWorkShiftId || null,
           photoUrl: photoUrl || undefined,
           photoHash: photoHash || undefined,
           source: 'self',
@@ -1256,7 +1304,7 @@ async function publicRoutes(fastify, opts) {
           date: dateObj,
           shift,
           status,
-          workShiftId: worker.workShiftId || null,
+          workShiftId: effectiveWorkShiftId || null,
           photoUrl,
           photoHash,
           source: 'self',
@@ -1289,7 +1337,7 @@ async function publicRoutes(fastify, opts) {
             photoHash: photoHash || null,
             note: clientRequestId ? ('Self QR punch-in|' + clientRequestId) : 'Self QR punch-in'
           };
-          if (worker.workShiftId) punchData.workShiftId = worker.workShiftId;
+          if (effectiveWorkShiftId) punchData.workShiftId = effectiveWorkShiftId;
           await prisma.timePunch.create({ data: punchData });
         }
       }
@@ -1308,6 +1356,7 @@ async function publicRoutes(fastify, opts) {
             workerId: worker.id,
             workerName: worker.name,
             shift,
+            workShiftId: effectiveWorkShiftId || null,
             status,
             locationId: location.id,
             fraudFlags: fraudFlags.length ? fraudFlags : undefined

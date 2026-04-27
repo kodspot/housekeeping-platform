@@ -162,7 +162,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         '<h3>📸 Mark Attendance</h3>' +
         '<div id="attShiftInfo" class="att-hint">Loading shift & workers…</div>' +
         '<div style="margin-bottom:.55rem">' +
-          '<label for="attShiftSelect" style="display:block;font-size:.74rem;font-weight:600;color:var(--text);margin-bottom:.2rem">Shift</label>' +
+          '<label for="attShiftSelect" style="display:block;font-size:.74rem;font-weight:600;color:var(--text);margin-bottom:.2rem">Work Shift</label>' +
           '<select id="attShiftSelect" style="width:100%;padding:.45rem .55rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.8rem;background:var(--bg);color:var(--text)"></select>' +
         '</div>' +
         '<div id="attWorkerList" class="att-worker-list"></div>' +
@@ -184,7 +184,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
 
     var selectedWorker = null;
-    var selectedShift = '';
+    var selectedWorkShiftId = '';
     var capturedBlob = null;
     var cameraStream = null;
     var video = document.getElementById('attVideo');
@@ -196,13 +196,26 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     var snapBtn = document.getElementById('attSnapBtn');
     var retakeBtn = document.getElementById('attRetakeBtn');
     var attError = document.getElementById('attError');
+    var workerListEl = document.getElementById('attWorkerList');
+
+    // Bind once to avoid duplicate listeners when loadAttWorkers re-renders repeatedly.
+    workerListEl.onclick = function(e) {
+      var el = e.target.closest('.att-worker');
+      if (!el || el.classList.contains('marked')) return;
+      var prev = document.querySelector('.att-worker.selected');
+      if (prev) prev.classList.remove('selected');
+      el.classList.add('selected');
+      selectedWorker = { id: el.dataset.wid, name: el.dataset.wname };
+      updateAttBtn();
+      if (!cameraStream) startCamera();
+    };
 
     loadAttWorkers();
 
     async function loadAttWorkers() {
       try {
         var workersUrl = '/api/public/attendance/workers?locationCode=' + encodeURIComponent(code);
-        if (selectedShift) workersUrl += '&shift=' + encodeURIComponent(selectedShift);
+        if (selectedWorkShiftId) workersUrl += '&workShiftId=' + encodeURIComponent(selectedWorkShiftId);
         var res = await fetch(workersUrl);
         if (!res.ok) {
           var err = await res.json().catch(function() { return {}; });
@@ -210,17 +223,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
           return;
         }
         var data = await res.json();
-        if (!selectedShift) selectedShift = data.shift || '';
+        if (!selectedWorkShiftId) selectedWorkShiftId = data.selectedWorkShiftId || '';
 
         var shiftSel = document.getElementById('attShiftSelect');
-        var shifts = data.availableShifts || (data.shift ? [data.shift] : []);
+        var shifts = data.availableWorkShifts || [];
         shiftSel.innerHTML = shifts.map(function(s) {
-          var lbl = s.charAt(0) + s.slice(1).toLowerCase();
-          return '<option value="' + esc(s) + '">' + esc(lbl) + '</option>';
+          var pad = function(n) { return String(n).padStart(2, '0'); };
+          var lbl = s.name + ' (' + pad(s.startHour) + ':' + pad(s.startMin) + ' – ' + pad(s.endHour) + ':' + pad(s.endMin) + ')';
+          return '<option value="' + esc(s.id) + '">' + esc(lbl) + '</option>';
         }).join('');
-        if (selectedShift) shiftSel.value = selectedShift;
+        if (selectedWorkShiftId) shiftSel.value = selectedWorkShiftId;
         shiftSel.onchange = function() {
-          selectedShift = shiftSel.value || '';
+          selectedWorkShiftId = shiftSel.value || '';
           selectedWorker = null;
           capturedBlob = null;
           preview.style.display = 'none';
@@ -231,14 +245,16 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
           loadAttWorkers();
         };
 
-        var shiftLabel = data.shift ? data.shift.charAt(0) + data.shift.slice(1).toLowerCase() : '';
+        var shiftLabel = data.selectedWorkShift && data.selectedWorkShift.name ? data.selectedWorkShift.name : 'Work Shift';
         var rosterHint = '';
         if (data.rosterSource === 'all_workers') {
           rosterHint = '<div style="font-size:.72rem;color:#f59e0b;margin-bottom:.35rem">No roster created yet — showing all workers. Select your name below.</div>';
+        } else if (data.rosterSource === 'roster_plus_remaining') {
+          rosterHint = '<div style="font-size:.72rem;color:#2563eb;margin-bottom:.35rem">Roster found. Remaining active workers are also shown so missed workers can still mark attendance.</div>';
         } else {
           rosterHint = '<div style="font-size:.75rem;color:var(--text-muted);margin-bottom:.35rem">' + data.workers.length + ' workers rostered</div>';
         }
-        document.getElementById('attShiftInfo').innerHTML = '<div class="att-shift-badge">🕐 ' + esc(shiftLabel) + ' Shift — ' + esc(data.date) + '</div>' + rosterHint;
+        document.getElementById('attShiftInfo').innerHTML = '<div class="att-shift-badge">🕐 ' + esc(shiftLabel) + ' — ' + esc(data.date) + '</div>' + rosterHint;
 
         if (!data.workers.length) {
           document.getElementById('attWorkerList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted);font-size:.82rem">No workers rostered for this shift & location</div>';
@@ -255,18 +271,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
           if (isMarked) html += '<span class="att-worker-status done">✓ ' + esc(w.marked.status.replace('_', ' ')) + '</span>';
           html += '</div>';
         }
-        document.getElementById('attWorkerList').innerHTML = html;
-
-        document.getElementById('attWorkerList').addEventListener('click', function(e) {
-          var el = e.target.closest('.att-worker');
-          if (!el || el.classList.contains('marked')) return;
-          var prev = document.querySelector('.att-worker.selected');
-          if (prev) prev.classList.remove('selected');
-          el.classList.add('selected');
-          selectedWorker = { id: el.dataset.wid, name: el.dataset.wname };
-          updateAttBtn();
-          if (!cameraStream) startCamera();
-        });
+        workerListEl.innerHTML = html;
       } catch(e) {
         document.getElementById('attShiftInfo').innerHTML = '<span style="color:var(--danger)">Connection error. Please try again.</span>';
       }
@@ -365,7 +370,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       var form = new FormData();
       form.append('locationCode', code);
       form.append('workerId', selectedWorker.id);
-      if (selectedShift) form.append('shift', selectedShift);
+      if (selectedWorkShiftId) form.append('workShiftId', selectedWorkShiftId);
       form.append('status', 'PRESENT');
       form.append('clientRequestId', clientReqId);
       form.append('photo', capturedBlob, 'attendance.jpg');
@@ -379,7 +384,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         showAttSuccess(selectedWorker.name, loc, code);
       } catch(e) {
         if (!navigator.onLine) {
-          saveAttOffline({ locationCode: code, workerId: selectedWorker.id, workerName: selectedWorker.name, shift: selectedShift || null, clientRequestId: clientReqId, savedAt: Date.now() });
+          saveAttOffline({ locationCode: code, workerId: selectedWorker.id, workerName: selectedWorker.name, workShiftId: selectedWorkShiftId || null, clientRequestId: clientReqId, savedAt: Date.now() });
           document.getElementById('attOffline').style.display = 'inline-block';
           attError.style.color = 'var(--success)';
           attError.textContent = 'Saved offline. Will submit automatically when connected.';
@@ -431,7 +436,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         var form = new FormData();
         form.append('locationCode', item.locationCode);
         form.append('workerId', item.workerId);
-        if (item.shift) form.append('shift', item.shift);
+        if (item.workShiftId) form.append('workShiftId', item.workShiftId);
         form.append('status', 'PRESENT');
         if (item.clientRequestId) form.append('clientRequestId', item.clientRequestId);
         fetch('/api/public/attendance/mark', { method: 'POST', body: form })
