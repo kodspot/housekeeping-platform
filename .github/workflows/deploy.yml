@@ -91,12 +91,20 @@ jobs:
 
             chmod 600 .env
 
-            # Build the new API image FIRST (DB and Caddy keep running)
-            echo "Building new API image..."
-            docker compose build api
+            # Show current commit so deploy logs prove which code is being built
+            echo "--- Deploying commit: $(git rev-parse --short HEAD) ---"
+            git log -1 --pretty=format:'%h %ad %s%n' --date=iso
 
-            # Deploy all services — recreates only containers whose config changed
+            # Build the new API image FIRST (DB and Caddy keep running)
+            # --pull keeps base image fresh; --no-cache on api only when public/ changed
+            # We always build cleanly to avoid stale layer caches silently shipping old code.
+            echo "Building new API image (no-cache to guarantee fresh public/ assets)..."
+            docker compose build --no-cache api
+
+            # Deploy all services — force recreate api so new image is actually used
+            # (without --force-recreate, compose may keep old container if tag is unchanged)
             echo "Deploying containers..."
+            docker compose up -d --remove-orphans --force-recreate api
             docker compose up -d --remove-orphans
 
             # Wait for services to be healthy
@@ -114,6 +122,12 @@ jobs:
               exit 1
             }
             echo "✅ API is healthy!"
+
+            # PROOF the new code is actually running — show attendance.html size and confirm
+            # the WorkShift marker is present. If size matches old (24369) or grep returns 0,
+            # the image was NOT refreshed and the deploy must be re-run.
+            echo "--- Verifying attendance.html version inside running container ---"
+            docker compose exec -T api sh -c 'ls -l public/attendance.html && grep -c "availableWorkShifts" public/attendance.html || true'
 
             # Clean up old Docker images to prevent disk growth
             echo "Cleaning up unused Docker images..."
