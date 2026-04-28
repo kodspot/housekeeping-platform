@@ -101,9 +101,15 @@ async function locationRoutes(fastify, opts) {
   });
 
   // Resolve QR code → location (used by supervisor scan)
+  // Cache-Control: no-store is critical — without it, browsers cache the 200/410
+  // response by default and supervisors keep seeing stale active/inactive state
+  // for several minutes after admin toggles the location.
   fastify.get('/locations/qr/:code', {
     preHandler: [requireRole('ADMIN', 'SUPERVISOR')]
   }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    reply.header('Pragma', 'no-cache');
+    reply.header('Expires', '0');
     const code = request.params.code.toUpperCase().trim();
     const location = await prisma.location.findUnique({
       where: { qrCode: code },
@@ -366,6 +372,28 @@ async function locationRoutes(fastify, opts) {
       await prisma.cleaningSchedule.updateMany({ where: { locationId: { in: allScheduleIds } }, data: { isActive: true } });
     }
 
+    // Deactivation via PATCH (Edit modal "Inactive" option) — must mirror the
+    // DELETE endpoint's DOWN cascade.  Without this, setting a FLOOR to Inactive
+    // via the Edit modal leaves all its rooms with isActive=true in the DB; the
+    // QR scan parent-check still rejects them, but the admin tree, cleaning
+    // record screens, scheduling and other "list active locations" queries
+    // continue to surface those rooms as active — producing the exact symptom
+    // the admin reports as "I deactivated it but it's still active everywhere".
+    if (data.isActive === false && existing.isActive) {
+      const collectAllDescendants = async (pid) => {
+        const children = await prisma.location.findMany({ where: { parentId: pid, orgId, isActive: true }, select: { id: true } });
+        let ids = children.map(c => c.id);
+        for (const child of children) ids = ids.concat(await collectAllDescendants(child.id));
+        return ids;
+      };
+      const descendantIds = await collectAllDescendants(id);
+      const allIds = [id, ...descendantIds];
+      if (descendantIds.length > 0) {
+        await prisma.location.updateMany({ where: { id: { in: descendantIds } }, data: { isActive: false } });
+      }
+      await prisma.cleaningSchedule.updateMany({ where: { locationId: { in: allIds }, isActive: true }, data: { isActive: false } });
+    }
+
     await prisma.auditLog.create({
       data: {
         orgId,
@@ -485,9 +513,12 @@ async function locationRoutes(fastify, opts) {
   });
 
   // Full location hierarchy as a tree for admin UI
+  // No-store: admin toggles isActive frequently and the tree must always reflect
+  // the latest DB state without browser HTTP caching interfering.
   fastify.get('/locations/tree', {
     preHandler: [requireRole('ADMIN', 'SUPERVISOR')]
-  }, async (request) => {
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     const orgId = request.user.orgId;
     const { active } = request.query;
 

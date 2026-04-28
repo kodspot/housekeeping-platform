@@ -318,7 +318,10 @@ App.getOrgModules().then(function(m) { _orgModules = m; });
 async function loadTree() {
   try {
   var showInactive = $('showInactive').checked;
-  var res = await App.apiFetch('/locations/tree' + (showInactive ? '' : '?active=true'));
+  // Cache-bust to defeat any HTTP cache layer between admin and API — the tree must
+  // always reflect the latest isActive state immediately after activate/deactivate.
+  var qs = (showInactive ? '?' : '?active=true&') + '_t=' + Date.now();
+  var res = await App.apiFetch('/locations/tree' + qs, { cache: 'no-store' });
   if (!res || !res.ok) {
     $('treeContainer').innerHTML = '<div class="loc-error">⚠ Failed to load locations. <button onclick="loadTree()" style="color:var(--primary);text-decoration:underline;background:none;border:none;cursor:pointer;font:inherit">Retry</button></div>';
     $('searchBar').innerHTML = '';

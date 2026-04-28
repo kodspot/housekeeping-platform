@@ -43,7 +43,12 @@ async function publicRoutes(fastify, opts) {
 
   // ── Public: Get location info by QR code (no auth required) ──
   // Returns minimal location info for the complaint form
+  // No-store: prevents browser/proxy from serving a stale active/inactive answer
+  // after admin toggles the location.
   fastify.get('/public/location/:code', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    reply.header('Pragma', 'no-cache');
+    reply.header('Expires', '0');
     const code = request.params.code.toUpperCase().trim();
     if (!code || code.length < 4 || code.length > 20) {
       return reply.code(400).send({ error: 'Invalid code' });

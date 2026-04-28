@@ -178,7 +178,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
   async function loadLocation(code) {
     try {
-      var res = await fetch('/api/public/location/' + encodeURIComponent(code));
+      var res = await fetch('/api/public/location/' + encodeURIComponent(code) + '?_t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) {
         var err = await res.json().catch(function() { return {}; });
         if (res.status === 404) showError('Location Not Found', 'This QR code is not linked to any active room.');

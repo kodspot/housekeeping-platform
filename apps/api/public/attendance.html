@@ -109,7 +109,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
   async function loadLocation(code) {
     try {
-      var res = await fetch('/api/public/location/' + encodeURIComponent(code.toUpperCase()));
+      var res = await fetch('/api/public/location/' + encodeURIComponent(code.toUpperCase()) + '?_t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) {
         if (res.status === 404) { showError('Location Not Found', 'This QR code is not linked to any location.'); return; }
         showError('Error', 'Could not load location.'); return;

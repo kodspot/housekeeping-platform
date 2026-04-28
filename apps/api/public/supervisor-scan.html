@@ -244,7 +244,9 @@ async function lookupCode(raw) {
   $('locationCard').classList.remove('show');
   $('locationCard').innerHTML = '<div style="text-align:center;padding:1.5rem;color:var(--text-muted);font-size:.85rem">Looking up location…</div>';
   $('locationCard').classList.add('show');
-  var res = await App.supFetch('/locations/qr/' + encodeURIComponent(code));
+  // Cache-bust query param + no-store fetch options ensure we never serve a stale
+  // active/inactive answer from the browser HTTP cache after admin toggles state.
+  var res = await App.supFetch('/locations/qr/' + encodeURIComponent(code) + '?_t=' + Date.now(), { cache: 'no-store' });
   if (!res) { $('locationCard').classList.remove('show'); return; }
   if (!res.ok) {
     App.toast(res.status === 410 ? 'This location has been deactivated' : 'Location not found for: ' + code, 'error');
