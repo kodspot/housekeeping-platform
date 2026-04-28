@@ -329,6 +329,13 @@ async function locationRoutes(fastify, opts) {
 
     const updated = await prisma.location.update({ where: { id }, data });
 
+    // Track cascade outcome so the API response can carry an authoritative
+    // "this is what actually changed in the database" summary back to the UI.
+    let activatedAncestors = 0;
+    let activatedDescendants = 0;
+    let deactivatedDescendants = 0;
+    let cascadeAction = null; // 'activated' | 'deactivated' | null
+
     // Invariant: "if a location is active, all its ancestors must also be active".
     //
     // UP cascade — runs whenever isActive:true is saved, even if the location was
@@ -370,6 +377,9 @@ async function locationRoutes(fastify, opts) {
         await prisma.location.updateMany({ where: { id: { in: cascadeIds } }, data: { isActive: true } });
       }
       await prisma.cleaningSchedule.updateMany({ where: { locationId: { in: allScheduleIds } }, data: { isActive: true } });
+      activatedAncestors = ancestorIds.length;
+      activatedDescendants = descendantIds.length;
+      cascadeAction = 'activated';
     }
 
     // Deactivation via PATCH (Edit modal "Inactive" option) — must mirror the
@@ -392,6 +402,8 @@ async function locationRoutes(fastify, opts) {
         await prisma.location.updateMany({ where: { id: { in: descendantIds } }, data: { isActive: false } });
       }
       await prisma.cleaningSchedule.updateMany({ where: { locationId: { in: allIds }, isActive: true }, data: { isActive: false } });
+      deactivatedDescendants = descendantIds.length;
+      cascadeAction = 'deactivated';
     }
 
     await prisma.auditLog.create({
@@ -407,7 +419,34 @@ async function locationRoutes(fastify, opts) {
       }
     });
 
-    return updated;
+    // Build a human-readable confirmation that reflects what actually changed
+    // in the database (post-cascade), so the admin UI can show a trustworthy
+    // success toast — not just a generic "saved".
+    const typeLabel = (existing.type || 'LOCATION').replace(/_/g, ' ').toLowerCase();
+    const typeLabelCap = typeLabel.charAt(0).toUpperCase() + typeLabel.slice(1);
+    let confirmMessage;
+    if (cascadeAction === 'activated') {
+      const parts = [];
+      if (activatedDescendants > 0) parts.push(activatedDescendants + ' child ' + (activatedDescendants === 1 ? 'location' : 'locations'));
+      if (activatedAncestors > 0) parts.push(activatedAncestors + ' parent ' + (activatedAncestors === 1 ? 'location' : 'locations'));
+      confirmMessage = typeLabelCap + ' "' + existing.name + '" activated' + (parts.length ? ' (also activated ' + parts.join(' and ') + ')' : '');
+    } else if (cascadeAction === 'deactivated') {
+      confirmMessage = typeLabelCap + ' "' + existing.name + '" deactivated' +
+        (deactivatedDescendants > 0 ? ' (also deactivated ' + deactivatedDescendants + ' child ' + (deactivatedDescendants === 1 ? 'location' : 'locations') + ')' : '');
+    } else {
+      confirmMessage = typeLabelCap + ' "' + existing.name + '" updated';
+    }
+
+    return {
+      ...updated,
+      cascade: {
+        action: cascadeAction,
+        activatedAncestors,
+        activatedDescendants,
+        deactivatedDescendants
+      },
+      confirmMessage
+    };
   });
 
   // Deactivate location (Admin only) — with dependency check
@@ -465,7 +504,11 @@ async function locationRoutes(fastify, opts) {
       }
     });
 
-    return { success: true, message: 'Location deactivated' + (descendantIds.length > 0 ? ' (including ' + descendantIds.length + ' child location' + (descendantIds.length > 1 ? 's' : '') + ')' : '') };
+    return { success: true, message: 'Location deactivated' + (descendantIds.length > 0 ? ' (including ' + descendantIds.length + ' child location' + (descendantIds.length > 1 ? 's' : '') + ')' : ''), confirmMessage: (function() {
+      const tl = (location.type || 'LOCATION').replace(/_/g, ' ').toLowerCase();
+      const tlc = tl.charAt(0).toUpperCase() + tl.slice(1);
+      return tlc + ' "' + location.name + '" deactivated' + (descendantIds.length > 0 ? ' (also deactivated ' + descendantIds.length + ' child ' + (descendantIds.length === 1 ? 'location' : 'locations') + ')' : '');
+    })() };
   });
 
   // === Cleaning Schedules ===
