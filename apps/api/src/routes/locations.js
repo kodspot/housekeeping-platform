@@ -521,8 +521,22 @@ async function locationRoutes(fastify, opts) {
     for (const node of nodeMap.values()) {
       if (node.parentId && nodeMap.has(node.parentId)) {
         nodeMap.get(node.parentId).children.push(node);
-      } else {
+      } else if (!node.parentId) {
+        // True root node (building with no parent) — always show
         roots.push(node);
+      } else {
+        // Orphan node: has a parentId but the parent was NOT returned by the query.
+        // This happens when active=true filter excludes an inactive parent floor while
+        // the child room has stale isActive=true data (pre-cascade-fix inconsistency).
+        // In the active-only view these orphans would appear floating at building level
+        // which is confusing. Only include them when showing all locations (no filter).
+        if (active === undefined) {
+          roots.push(node);
+        }
+        // When active=true is requested, skip orphan nodes — they violate the
+        // "active child must have active parent" invariant and are self-healing:
+        // once admin activates the parent floor (triggering UP/DOWN cascade), the
+        // room will correctly appear nested under its floor.
       }
     }
 
