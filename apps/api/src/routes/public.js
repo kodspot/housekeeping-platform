@@ -57,7 +57,7 @@ async function publicRoutes(fastify, opts) {
         type: true,
         orgId: true,
         isActive: true,
-        parent: { select: { name: true, isActive: true } },
+        parent: { select: { name: true, isActive: true, parentId: true } },
         org: { select: { name: true, status: true, slug: true, enabledModules: true, attendanceMode: true } }
       }
     });
@@ -68,6 +68,18 @@ async function publicRoutes(fastify, opts) {
 
     if (location.parent && location.parent.isActive === false) {
       return reply.code(404).send({ error: 'Location not found' });
+    }
+
+    // Check grandparent (BUILDING) when scanning a ROOM — safety net for any
+    // data where a grandparent may still be inactive despite the room/floor being active
+    if (location.parent && location.parent.parentId) {
+      const grandparent = await prisma.location.findUnique({
+        where: { id: location.parent.parentId },
+        select: { isActive: true }
+      });
+      if (grandparent && grandparent.isActive === false) {
+        return reply.code(404).send({ error: 'Location not found' });
+      }
     }
 
     if (location.org.status !== 'ACTIVE') {
