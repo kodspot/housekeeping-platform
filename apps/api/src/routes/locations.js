@@ -108,7 +108,7 @@ async function locationRoutes(fastify, opts) {
     const location = await prisma.location.findUnique({
       where: { qrCode: code },
       include: {
-        parent: { select: { id: true, name: true, type: true, isActive: true } },
+        parent: { select: { id: true, name: true, type: true, isActive: true, parentId: true } },
         cleaningSchedules: true
       }
     });
@@ -118,8 +118,22 @@ async function locationRoutes(fastify, opts) {
     if (!location.isActive) {
       return reply.code(410).send({ error: 'Location is deactivated' });
     }
-    if (location.parent && location.parent.isActive === false) {
-      return reply.code(410).send({ error: 'Parent location is deactivated' });
+    // Check all ancestors are active (handles BUILDING → FLOOR → ROOM hierarchy)
+    if (location.parent) {
+      if (location.parent.isActive === false) {
+        return reply.code(410).send({ error: 'Parent location is deactivated' });
+      }
+      // Check grandparent (e.g. building when scanning a room) — safety net for
+      // any existing data where a grandparent may still be inactive
+      if (location.parent.parentId) {
+        const grandparent = await prisma.location.findFirst({
+          where: { id: location.parent.parentId },
+          select: { isActive: true }
+        });
+        if (grandparent && grandparent.isActive === false) {
+          return reply.code(410).send({ error: 'Parent location is deactivated' });
+        }
+      }
     }
     return location;
   });
@@ -309,9 +323,36 @@ async function locationRoutes(fastify, opts) {
 
     const updated = await prisma.location.update({ where: { id }, data });
 
-    // Re-activate schedule when location is re-activated
+    // When re-activating: cascade UP (all inactive ancestors) and DOWN (all descendants)
+    // so the invariant "active child → active parent" is always maintained.
+    // Without this, deactivating a floor then re-activating only the floor leaves rooms
+    // inactive (QR scan fails with 410) and leaves the floor's building inactive (parent check fails).
     if (data.isActive === true && !existing.isActive) {
-      await prisma.cleaningSchedule.updateMany({ where: { locationId: id, isActive: false }, data: { isActive: true } });
+      // Walk UP: collect IDs of inactive ancestors
+      const ancestorIds = [];
+      if (existing.parentId) {
+        let anc = await prisma.location.findFirst({ where: { id: existing.parentId, orgId }, select: { id: true, parentId: true, isActive: true } });
+        while (anc) {
+          if (!anc.isActive) ancestorIds.push(anc.id);
+          anc = anc.parentId ? await prisma.location.findFirst({ where: { id: anc.parentId, orgId }, select: { id: true, parentId: true, isActive: true } }) : null;
+        }
+      }
+      // Walk DOWN: collect ALL descendant IDs regardless of current isActive
+      // (mirrors the deactivation cascade so all children become usable again)
+      async function collectAllDescendants(parentId) {
+        const children = await prisma.location.findMany({ where: { parentId, orgId }, select: { id: true } });
+        let ids = children.map(c => c.id);
+        for (const child of children) ids = ids.concat(await collectAllDescendants(child.id));
+        return ids;
+      }
+      const descendantIds = await collectAllDescendants(id);
+      const cascadeIds = [...new Set([...ancestorIds, ...descendantIds])];
+      // Activate location + cleaning schedules for id itself plus all cascade targets
+      const allScheduleIds = [id, ...cascadeIds];
+      if (cascadeIds.length > 0) {
+        await prisma.location.updateMany({ where: { id: { in: cascadeIds } }, data: { isActive: true } });
+      }
+      await prisma.cleaningSchedule.updateMany({ where: { locationId: { in: allScheduleIds } }, data: { isActive: true } });
     }
 
     await prisma.auditLog.create({
