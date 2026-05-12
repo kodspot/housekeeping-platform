@@ -362,6 +362,7 @@ async function analyticsRoutes(fastify, opts) {
       shiftProgress: {
         MORNING: { required: shiftRequired.MORNING, done: shiftDone.MORNING },
         AFTERNOON: { required: shiftRequired.AFTERNOON, done: shiftDone.AFTERNOON },
+        EVENING: { required: shiftRequired.EVENING, done: shiftDone.EVENING },
         NIGHT: { required: shiftRequired.NIGHT, done: shiftDone.NIGHT },
         GENERAL: { required: shiftRequired.GENERAL, done: shiftDone.GENERAL }
       },
@@ -777,6 +778,7 @@ async function analyticsRoutes(fastify, opts) {
         byShift: {
           MORNING: overdue.filter(o => o.missingShift === 'MORNING').length,
           AFTERNOON: overdue.filter(o => o.missingShift === 'AFTERNOON').length,
+          EVENING: overdue.filter(o => o.missingShift === 'EVENING').length,
           NIGHT: overdue.filter(o => o.missingShift === 'NIGHT').length,
           GENERAL: overdue.filter(o => o.missingShift === 'GENERAL').length
         }
@@ -911,7 +913,7 @@ async function analyticsRoutes(fastify, opts) {
 
   // Room status board — visual overview of all scannable locations' cleaning status
   // Excludes structural containers (BUILDING, FLOOR) — they don't get cleaned
-  // Accepts optional ?date=YYYY-MM-DD (default: today) and ?shift=MORNING|AFTERNOON|NIGHT|GENERAL (default: all)
+  // Accepts optional ?date=YYYY-MM-DD (default: today) and ?shift=MORNING|AFTERNOON|EVENING|NIGHT|GENERAL (default: all)
   fastify.get('/analytics/room-status', async (request, reply) => {
     const orgId = request.user.orgId;
     const { date, shift } = request.query;
@@ -1167,6 +1169,7 @@ async function analyticsRoutes(fastify, opts) {
         date: key,
         MORNING: sd.MORNING || 0,
         AFTERNOON: sd.AFTERNOON || 0,
+        EVENING: sd.EVENING || 0,
         NIGHT: sd.NIGHT || 0,
         GENERAL: sd.GENERAL || 0
       });
@@ -1612,7 +1615,7 @@ async function analyticsRoutes(fastify, opts) {
   // ── Cleaning images for a specific date, with shift filter ──
   // Returns cleaning records that have images for the specified date
   // Used by dashboard (7-day gallery) and analytics (image review)
-  // GET /analytics/cleaning-images?date=YYYY-MM-DD&shift=MORNING|AFTERNOON|NIGHT|GENERAL
+  // GET /analytics/cleaning-images?date=YYYY-MM-DD&shift=MORNING|AFTERNOON|EVENING|NIGHT|GENERAL
   fastify.get('/analytics/cleaning-images', async (request, reply) => {
     const orgId = request.user.orgId;
     const { date, shift } = request.query;
