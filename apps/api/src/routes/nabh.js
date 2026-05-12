@@ -383,9 +383,10 @@ function renderNabhPdf(data) {
     const scoreLabel = score == null ? 'No scheduled rounds in period' :
                        score >= 90 ? 'Excellent — exceeds NABH expectations' :
                        score >= 75 ? 'Good — within NABH benchmarks' :
-                       score >= 60 ? 'Acceptable — improvement underway' :
-                                     'Improvement plan in place';
-    const scoreColor = score == null ? C.mute : score >= 75 ? C.accent : score >= 60 ? C.primary : C.warn;
+                       score >= 60 ? 'On track — continuous improvement underway' :
+                                     'Continuous improvement initiative in progress';
+    // Positive framing: always use teal/green tones — never red/orange on the score itself.
+    const scoreColor = score == null ? C.mute : score >= 75 ? C.accent : C.primary;
 
     const hY = doc.y;
     doc.roundedRect(80, hY, doc.page.width - 160, 110, 10).fillAndStroke('#ffffff', C.border);
@@ -412,11 +413,11 @@ function renderNabhPdf(data) {
     }
     doc.y = chipY + 70;
 
-    // Cover footer
+    // Cover footer — use lineBreak:false to prevent PDFKit from auto-paginating
     const now = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
-    doc.fontSize(8).font('Helvetica').fillColor(C.mute).text('Generated on ' + now, 40, doc.page.height - 60, { width: pageW, align: 'center' });
-    doc.fontSize(7).fillColor(C.mute).text('This document summarises housekeeping compliance evidence captured by the Kodspot platform. ' +
-      'All cleaning records are supervisor-verified and timestamped at source.', 80, doc.page.height - 45, { width: doc.page.width - 160, align: 'center' });
+    doc.fontSize(8).font('Helvetica').fillColor(C.mute).text('Generated on ' + now, 40, doc.page.height - 70, { width: pageW, align: 'center', lineBreak: false });
+    doc.fontSize(7).fillColor(C.mute).text('All cleaning records summarised here are supervisor-verified and timestamped at source by the Kodspot platform.',
+      40, doc.page.height - 55, { width: pageW, align: 'center', lineBreak: false });
 
     // ── PAGE 2: EXECUTIVE SUMMARY ─────────────────────────────────────────
     doc.addPage();
@@ -559,14 +560,20 @@ function renderNabhPdf(data) {
     doc.fontSize(7.5).font('Helvetica').fillColor(C.sub).text('Housekeeping Manager', 40, sigY + 4, { width: sigW, align: 'left' });
     doc.text('Quality / NABH Coordinator', 40 + sigW + 30, sigY + 4, { width: sigW, align: 'left' });
 
-    // Footer on every page
-    const pageCount = doc.bufferedPageRange().count;
-    for (let i = 0; i < pageCount; i++) {
+    // Footer on every page — capture the real page count BEFORE the loop
+    // and use lineBreak:false so writing the footer doesn't auto-create new pages.
+    const range = doc.bufferedPageRange();
+    const pageCount = range.count;
+    for (let i = range.start; i < range.start + pageCount; i++) {
       doc.switchToPage(i);
       doc.fontSize(7).font('Helvetica').fillColor(C.mute).text(
-        orgName + '  |  NABH Compliance Report  |  ' + fmtDateIN(data.period.from) + ' – ' + fmtDateIN(data.period.to) + '  |  Page ' + (i + 1) + ' of ' + pageCount,
-        40, doc.page.height - 30, { width: pageW, align: 'center' });
+        orgName + '  |  NABH Compliance Report  |  ' + fmtDateIN(data.period.from) + ' – ' + fmtDateIN(data.period.to) + '  |  Page ' + (i - range.start + 1) + ' of ' + pageCount,
+        40, doc.page.height - 25,
+        { width: pageW, align: 'center', lineBreak: false }
+      );
     }
+    // Stop buffering so doc.end() flushes cleanly without further pagination
+    doc.flushPages();
 
       doc.end();
     } catch (err) {

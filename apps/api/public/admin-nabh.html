@@ -254,8 +254,8 @@ function renderPreview(data) {
   if (score == null) { scoreEl.className += ' tier-none'; tier = 'No scheduled rounds in period'; }
   else if (score >= 90) { tier = 'Excellent — exceeds NABH expectations'; }
   else if (score >= 75) { tier = 'Good — within NABH benchmarks'; }
-  else if (score >= 60) { scoreEl.className += ' tier-ok'; tier = 'Acceptable — improvement underway'; }
-  else { scoreEl.className += ' tier-warn'; tier = 'Improvement plan in place'; }
+  else if (score >= 60) { scoreEl.className += ' tier-ok'; tier = 'On track — continuous improvement underway'; }
+  else { scoreEl.className += ' tier-ok'; tier = 'Continuous improvement initiative in progress'; }
   $('scoreTier').textContent = tier;
 
   // Period info
