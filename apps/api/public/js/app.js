@@ -341,6 +341,27 @@ window.App = (function () {
     }).catch(function() { /* AI disabled or error — skip */ });
   }
 
+  // NABH nav item — injected dynamically when NABH Compliance Reports is enabled for org
+  function _maybeAddNabhNav(activePage) {
+    apiFetch('/nabh/status').then(function(res) {
+      if (!res || !res.ok) return;
+      return res.json();
+    }).then(function(data) {
+      if (!data || !data.enabled) return;
+      var navEl = $('topbar-nav');
+      if (!navEl || navEl.querySelector('[data-nabh-nav]')) return;
+      // Insert before Audit Logs (after AI if present)
+      var auditLink = navEl.querySelector('a[href*="admin-audit-logs"]');
+      var a = document.createElement('a');
+      a.href = orgPath('admin-nabh');
+      a.textContent = 'NABH';
+      if (activePage === 'admin-nabh') a.className = 'active';
+      a.setAttribute('data-nabh-nav', '1');
+      if (auditLink) navEl.insertBefore(a, auditLink);
+      else navEl.appendChild(a);
+    }).catch(function() { /* disabled or error — skip */ });
+  }
+
   function initAdmin(activePage) {
     if (!getToken()) { location.href = orgPath('admin-login'); return false; }
     var user = getUser();
@@ -389,6 +410,9 @@ window.App = (function () {
 
     // Check AI status and add nav item if enabled
     _maybeAddAiNav(activePage);
+
+    // Check NABH status and add nav item if enabled (default ON for new orgs)
+    _maybeAddNabhNav(activePage);
 
     // Hide attendance nav if attendance mode is off
     getAttendanceMode().then(function(mode) {

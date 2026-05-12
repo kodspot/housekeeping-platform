@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#1a7f64">
+<title>NABH Compliance — Kodspot</title>
+<link rel="stylesheet" href="/css/design-system.css?v=16">
+<style>
+.nabh-hero{background:linear-gradient(135deg,#f0fdf4 0%,#ecfdf5 100%);border:1px solid #d1fae5;border-radius:var(--radius-lg);padding:1rem 1.15rem;margin-bottom:1rem}
+.nabh-hero h1{font-size:1.1rem;font-weight:700;color:#065f46;margin:0 0 .25rem 0;display:flex;align-items:center;gap:.5rem}
+.nabh-hero p{margin:0;font-size:.82rem;color:#047857;line-height:1.5}
+.nabh-section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.15rem;margin-bottom:1rem;box-shadow:var(--shadow-sm)}
+.nabh-section-title{font-size:.95rem;font-weight:600;color:var(--text);margin-bottom:.75rem;display:flex;align-items:center;gap:.5rem}
+.nabh-filters{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.nabh-filters input[type=date]{font-size:.82rem;height:36px;padding:0 .6rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);min-width:140px}
+.nabh-presets{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.5rem}
+.nabh-preset{font-size:.72rem;padding:.3rem .65rem;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-muted);cursor:pointer;transition:all .15s}
+.nabh-preset:hover{background:rgba(13,148,136,.08);color:var(--primary);border-color:rgba(13,148,136,.3)}
+.nabh-preset.active{background:var(--primary);color:#fff;border-color:var(--primary)}
+
+.nabh-score{display:grid;grid-template-columns:1fr 2fr;gap:1rem;margin-bottom:1rem}
+@media(max-width:640px){.nabh-score{grid-template-columns:1fr}}
+.nabh-score-card{background:linear-gradient(135deg,#ffffff,#f0fdf4);border:1px solid #d1fae5;border-radius:var(--radius-lg);padding:1.25rem;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:160px}
+.nabh-score-val{font-size:2.6rem;font-weight:800;line-height:1;color:#166534}
+.nabh-score-val.tier-ok{color:#0d9488}
+.nabh-score-val.tier-warn{color:#b45309}
+.nabh-score-val.tier-none{color:var(--text-muted)}
+.nabh-score-lbl{font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);margin-top:.45rem;font-weight:600}
+.nabh-score-tier{font-size:.78rem;color:#047857;margin-top:.4rem;font-weight:600}
+
+.nabh-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.6rem}
+.nabh-kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.7rem .85rem;position:relative;overflow:hidden}
+.nabh-kpi::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,#0d9488,#10b981)}
+.nabh-kpi-val{font-size:1.3rem;font-weight:700;color:var(--text);line-height:1.1}
+.nabh-kpi-lbl{font-size:.65rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted);font-weight:600;margin-top:.25rem}
+.nabh-kpi-sub{font-size:.68rem;color:var(--text-muted);margin-top:.15rem}
+
+.nabh-tbl{width:100%;border-collapse:collapse;font-size:.82rem}
+.nabh-tbl th{text-align:left;padding:.5rem .6rem;color:var(--text-muted);border-bottom:2px solid var(--border);font-weight:600;font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;background:var(--bg)}
+.nabh-tbl td{padding:.55rem .6rem;border-bottom:1px solid var(--border-light);vertical-align:middle}
+.nabh-tbl tr:hover td{background:rgba(14,165,164,.04)}
+.nabh-pct-bar{height:16px;background:var(--bg);border-radius:4px;overflow:hidden;min-width:80px;max-width:160px;border:1px solid var(--border-light)}
+.nabh-pct-fill{height:100%;display:flex;align-items:center;padding:0 .35rem;background:linear-gradient(90deg,#10b981,#34d399)}
+.nabh-pct-fill.ok{background:linear-gradient(90deg,#0d9488,#14b8a6)}
+.nabh-pct-fill.warn{background:linear-gradient(90deg,#f59e0b,#fbbf24)}
+.nabh-pct-label{font-size:.62rem;font-weight:700;color:#fff;white-space:nowrap}
+
+.nabh-empty{text-align:center;padding:1.5rem 1rem;color:var(--text-muted);font-size:.85rem}
+.nabh-scroll{max-height:380px;overflow-y:auto}
+
+.nabh-action-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border-light)}
+.nabh-note{font-size:.72rem;color:var(--text-muted);line-height:1.5}
+</style>
+</head>
+<body>
+<div class="sa-banner" id="sa-banner" style="display:none"></div>
+<nav class="topbar">
+  <div class="topbar-left">
+    <button class="nav-toggle" id="nav-toggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg></button>
+    <span class="topbar-brand">Kodspot</span>
+    <div class="topbar-nav" id="topbar-nav"></div>
+  </div>
+  <div class="topbar-right">
+    <span class="topbar-user" id="userName"></span>
+    <button class="btn btn-sm btn-ghost" onclick="App.logout()">Logout</button>
+  </div>
+</nav>
+
+<main class="main-content" style="padding:1.25rem;max-width:1100px;margin:0 auto">
+  <div class="nabh-hero">
+    <h1>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      NABH Compliance Reports
+    </h1>
+    <p>Generate accreditation-ready compliance reports summarising housekeeping performance, supervisor verification, photo evidence, complaint resolution, and staffing — all derived directly from operational records.</p>
+  </div>
+
+  <!-- Date range -->
+  <div class="nabh-section">
+    <div class="nabh-section-title">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      Reporting Period
+    </div>
+    <div class="nabh-filters">
+      <input type="date" id="nabhFrom">
+      <span style="font-size:.82rem;color:var(--text-muted)">to</span>
+      <input type="date" id="nabhTo">
+      <button class="btn btn-sm btn-primary" onclick="loadPreview()">Generate Preview</button>
+      <button class="btn btn-sm btn-outline" id="pdfBtn" onclick="downloadPDF()" title="Download PDF report">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download PDF
+      </button>
+    </div>
+    <div class="nabh-presets">
+      <button class="nabh-preset" onclick="setPreset('thisMonth', this)">This Month</button>
+      <button class="nabh-preset" onclick="setPreset('lastMonth', this)">Last Month</button>
+      <button class="nabh-preset" onclick="setPreset('thisQuarter', this)">This Quarter</button>
+      <button class="nabh-preset" onclick="setPreset('lastQuarter', this)">Last Quarter</button>
+      <button class="nabh-preset" onclick="setPreset('thisYear', this)">This Year</button>
+      <button class="nabh-preset" onclick="setPreset('last30', this)">Last 30 Days</button>
+    </div>
+  </div>
+
+  <div id="previewArea" style="display:none">
+    <!-- Headline score + KPIs -->
+    <div class="nabh-section">
+      <div class="nabh-score">
+        <div class="nabh-score-card">
+          <div class="nabh-score-val" id="scoreVal">—</div>
+          <div class="nabh-score-lbl">Overall Compliance</div>
+          <div class="nabh-score-tier" id="scoreTier"></div>
+        </div>
+        <div>
+          <div class="nabh-section-title" style="margin-bottom:.5rem">Headline Indicators</div>
+          <div class="nabh-kpi-grid" id="kpiGrid"></div>
+        </div>
+      </div>
+      <div style="font-size:.72rem;color:var(--text-muted);padding:.5rem .65rem;background:rgba(13,148,136,.04);border-radius:var(--radius);border:1px solid rgba(13,148,136,.1)" id="periodInfo"></div>
+    </div>
+
+    <!-- Operations -->
+    <div class="nabh-section">
+      <div class="nabh-section-title">Operations at a Glance</div>
+      <div class="nabh-kpi-grid" id="opsGrid"></div>
+    </div>
+
+    <!-- Round adherence -->
+    <div class="nabh-section">
+      <div class="nabh-section-title">Schedule Adherence by Cleaning Round</div>
+      <div class="nabh-scroll">
+        <table class="nabh-tbl">
+          <thead><tr><th>Round</th><th style="text-align:center">Scheduled</th><th style="text-align:center">Completed</th><th>Adherence</th></tr></thead>
+          <tbody id="shiftsBody"></tbody>
+        </table>
+      </div>
+      <div class="nabh-empty" id="shiftsEmpty" style="display:none">No scheduled cleaning rounds in this period.</div>
+    </div>
+
+    <!-- Area type coverage -->
+    <div class="nabh-section">
+      <div class="nabh-section-title">Coverage by Area Type</div>
+      <div class="nabh-scroll">
+        <table class="nabh-tbl">
+          <thead><tr><th>Area Type</th><th style="text-align:center">Scheduled</th><th style="text-align:center">Completed</th><th>Adherence</th></tr></thead>
+          <tbody id="typesBody"></tbody>
+        </table>
+      </div>
+      <div class="nabh-empty" id="typesEmpty" style="display:none">No area-type breakdown available.</div>
+    </div>
+
+    <!-- Floor coverage -->
+    <div class="nabh-section">
+      <div class="nabh-section-title">Floor / Department Coverage</div>
+      <div class="nabh-scroll">
+        <table class="nabh-tbl">
+          <thead><tr><th>Floor / Department</th><th style="text-align:center">Locations</th><th style="text-align:center">Scheduled</th><th style="text-align:center">Completed</th><th>Adherence</th></tr></thead>
+          <tbody id="floorsBody"></tbody>
+        </table>
+      </div>
+      <div class="nabh-empty" id="floorsEmpty" style="display:none">No floor-level coverage data for this period.</div>
+    </div>
+
+    <div class="nabh-action-row">
+      <div class="nabh-note">
+        Click <b>Download PDF</b> above to generate the accreditation-ready document, including attestation and signature lines.
+      </div>
+    </div>
+  </div>
+
+  <div id="loadingArea" style="display:none">
+    <div class="nabh-section" style="text-align:center;padding:2.5rem 1rem">
+      <div class="skeleton skeleton-text" style="width:50%;margin:0 auto .5rem"></div>
+      <div class="skeleton skeleton-text" style="width:30%;margin:0 auto"></div>
+      <div style="font-size:.82rem;color:var(--text-muted);margin-top:.75rem">Compiling compliance figures…</div>
+    </div>
+  </div>
+</main>
+
+<script src="/js/app.js?v=19"></script>
+<script>
+if (!App.initAdmin('admin-nabh')) throw '';
+App.initNotifications(App.apiFetch);
+var esc = App.esc, $ = App.$;
+
+function isoDate(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+(function init() {
+  // Default to current month
+  var now = new Date();
+  var first = new Date(now.getFullYear(), now.getMonth(), 1);
+  $('nabhFrom').value = isoDate(first);
+  $('nabhTo').value = isoDate(now);
+  // Auto-load preview on mount
+  loadPreview();
+})();
+
+function setPreset(key, btn) {
+  var allBtns = document.querySelectorAll('.nabh-preset');
+  for (var i = 0; i < allBtns.length; i++) allBtns[i].classList.remove('active');
+  if (btn) btn.classList.add('active');
+
+  var now = new Date();
+  var from, to;
+  if (key === 'thisMonth') { from = new Date(now.getFullYear(), now.getMonth(), 1); to = now; }
+  else if (key === 'lastMonth') { from = new Date(now.getFullYear(), now.getMonth() - 1, 1); to = new Date(now.getFullYear(), now.getMonth(), 0); }
+  else if (key === 'thisQuarter') { var q = Math.floor(now.getMonth() / 3); from = new Date(now.getFullYear(), q * 3, 1); to = now; }
+  else if (key === 'lastQuarter') { var lq = Math.floor(now.getMonth() / 3) - 1; var ly = now.getFullYear(); if (lq < 0) { lq = 3; ly--; } from = new Date(ly, lq * 3, 1); to = new Date(ly, lq * 3 + 3, 0); }
+  else if (key === 'thisYear') { from = new Date(now.getFullYear(), 0, 1); to = now; }
+  else if (key === 'last30') { from = new Date(now.getTime() - 29 * 86400000); to = now; }
+  $('nabhFrom').value = isoDate(from);
+  $('nabhTo').value = isoDate(to);
+  loadPreview();
+}
+
+async function loadPreview() {
+  var from = $('nabhFrom').value, to = $('nabhTo').value;
+  if (!from || !to) { App.toast('Select date range', 'error'); return; }
+  if (from > to) { App.toast('From date must be before To', 'error'); return; }
+
+  $('loadingArea').style.display = 'block';
+  $('previewArea').style.display = 'none';
+
+  try {
+    var res = await App.apiFetch('/nabh/preview?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to));
+    if (!res || !res.ok) {
+      var err = null; try { err = await res.json(); } catch(e) {}
+      App.toast((err && err.error) || 'Failed to load preview', 'error');
+      $('loadingArea').style.display = 'none';
+      return;
+    }
+    var data = await res.json();
+    renderPreview(data);
+  } catch(e) {
+    App.toast('Failed to load preview', 'error');
+    $('loadingArea').style.display = 'none';
+  }
+}
+
+function renderPreview(data) {
+  $('loadingArea').style.display = 'none';
+  $('previewArea').style.display = 'block';
+
+  var s = data.summary || {};
+  var score = s.complianceRate;
+  var scoreEl = $('scoreVal');
+  scoreEl.textContent = (score == null) ? '—' : score + '%';
+  scoreEl.className = 'nabh-score-val';
+  var tier = '';
+  if (score == null) { scoreEl.className += ' tier-none'; tier = 'No scheduled rounds in period'; }
+  else if (score >= 90) { tier = 'Excellent — exceeds NABH expectations'; }
+  else if (score >= 75) { tier = 'Good — within NABH benchmarks'; }
+  else if (score >= 60) { scoreEl.className += ' tier-ok'; tier = 'Acceptable — improvement underway'; }
+  else { scoreEl.className += ' tier-warn'; tier = 'Improvement plan in place'; }
+  $('scoreTier').textContent = tier;
+
+  // Period info
+  $('periodInfo').innerHTML = '<b>' + esc(data.org && data.org.name || '') + '</b> &nbsp;·&nbsp; ' +
+    fmtDate(data.period.from) + ' to ' + fmtDate(data.period.to) +
+    ' &nbsp;·&nbsp; ' + data.period.days + ' day' + (data.period.days !== 1 ? 's' : '');
+
+  // KPI grid
+  var kpis = [
+    ['Documentation Coverage', s.documentationRate == null ? '—' : s.documentationRate + '%', s.recordsWithPhotos + ' of ' + (s.totalRecords || 0) + ' with photos'],
+    ['Supervisor Verification', s.verificationRate == null ? '—' : s.verificationRate + '%', 'Every record verified at source'],
+    ['On-Time Cleaning', s.onTimeRate == null ? '—' : s.onTimeRate + '%', 'Within schedule window'],
+    ['Complaint Resolution', s.ticketResolutionRate == null ? '—' : s.ticketResolutionRate + '%', s.resolvedTickets + ' of ' + (s.totalTickets || 0) + ' resolved']
+  ];
+  $('kpiGrid').innerHTML = kpis.map(kpiCard).join('');
+
+  // Operations grid
+  var ops = [
+    ['Cleanable Locations', s.totalLocations || 0, (s.scheduledLocations || 0) + ' with schedule'],
+    ['Active Workers', s.activeWorkers || 0, ''],
+    ['Active Supervisors', s.activeSupervisors || 0, ''],
+    ['Cleaning Records', s.totalRecords || 0, (s.recordsWithPhotos || 0) + ' with photo evidence'],
+    ['Complaints Received', s.totalTickets || 0, (s.openTickets || 0) + ' open'],
+    ['Avg. Resolution Time', s.mttrHours == null ? '—' : s.mttrHours + ' hrs', ''],
+    ['Attendance Rate', s.attendanceRate == null ? '—' : s.attendanceRate + '%', ''],
+    ['Rounds Completed', (s.totalDone || 0) + ' / ' + (s.totalRequired || 0), 'scheduled vs done']
+  ];
+  $('opsGrid').innerHTML = ops.map(kpiCard).join('');
+
+  // Shifts
+  var shiftLbl = { MORNING: 'Morning', AFTERNOON: 'Afternoon', EVENING: 'Evening', NIGHT: 'Night', GENERAL: 'General' };
+  if (data.shifts && data.shifts.length) {
+    $('shiftsBody').innerHTML = data.shifts.map(function(sh) {
+      return '<tr>' +
+        '<td style="font-weight:600">' + esc(shiftLbl[sh.shift] || sh.shift) + '</td>' +
+        '<td style="text-align:center">' + sh.required + '</td>' +
+        '<td style="text-align:center;color:#10b981;font-weight:600">' + sh.done + '</td>' +
+        '<td>' + pctBar(sh.rate) + '</td>' +
+        '</tr>';
+    }).join('');
+    $('shiftsEmpty').style.display = 'none';
+  } else {
+    $('shiftsBody').innerHTML = '';
+    $('shiftsEmpty').style.display = 'block';
+  }
+
+  // Types
+  if (data.types && data.types.length) {
+    $('typesBody').innerHTML = data.types.map(function(t) {
+      return '<tr>' +
+        '<td style="font-weight:600">' + esc(typeLabel(t.type)) + '</td>' +
+        '<td style="text-align:center">' + t.required + '</td>' +
+        '<td style="text-align:center;color:#10b981;font-weight:600">' + t.done + '</td>' +
+        '<td>' + pctBar(t.rate) + '</td>' +
+        '</tr>';
+    }).join('');
+    $('typesEmpty').style.display = 'none';
+  } else {
+    $('typesBody').innerHTML = '';
+    $('typesEmpty').style.display = 'block';
+  }
+
+  // Floors
+  if (data.floors && data.floors.length) {
+    $('floorsBody').innerHTML = data.floors.slice(0, 50).map(function(f) {
+      return '<tr>' +
+        '<td style="font-weight:600">' + esc(f.name) + '</td>' +
+        '<td style="text-align:center">' + f.locCount + '</td>' +
+        '<td style="text-align:center">' + f.required + '</td>' +
+        '<td style="text-align:center;color:#10b981;font-weight:600">' + f.done + '</td>' +
+        '<td>' + pctBar(f.rate) + '</td>' +
+        '</tr>';
+    }).join('');
+    $('floorsEmpty').style.display = 'none';
+  } else {
+    $('floorsBody').innerHTML = '';
+    $('floorsEmpty').style.display = 'block';
+  }
+}
+
+function kpiCard(item) {
+  var sub = item[2] ? '<div class="nabh-kpi-sub">' + esc(item[2]) + '</div>' : '';
+  return '<div class="nabh-kpi"><div class="nabh-kpi-val">' + esc(String(item[1])) + '</div><div class="nabh-kpi-lbl">' + esc(item[0]) + '</div>' + sub + '</div>';
+}
+function pctBar(rate) {
+  if (rate == null) return '<span style="color:var(--text-muted);font-size:.78rem">—</span>';
+  var cls = rate >= 75 ? '' : rate >= 50 ? 'ok' : 'warn';
+  return '<div class="nabh-pct-bar"><div class="nabh-pct-fill ' + cls + '" style="width:' + Math.max(rate, 8) + '%"><span class="nabh-pct-label">' + rate + '%</span></div></div>';
+}
+function typeLabel(t) { return t.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, function(c) { return c.toUpperCase(); }); }
+function fmtDate(s) {
+  try { return new Date(s + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }); }
+  catch(e) { return s; }
+}
+
+async function downloadPDF() {
+  var from = $('nabhFrom').value, to = $('nabhTo').value;
+  if (!from || !to) { App.toast('Select date range first', 'error'); return; }
+  if (from > to) { App.toast('From date must be before To', 'error'); return; }
+
+  var btn = $('pdfBtn');
+  btn.disabled = true;
+  var orig = btn.innerHTML;
+  btn.innerHTML = 'Generating…';
+
+  try {
+    var res = await App.apiFetch('/nabh/report/pdf?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to));
+    if (!res || !res.ok) {
+      var err = null; try { err = await res.json(); } catch(e) {}
+      App.toast((err && err.error) || 'Failed to generate PDF', 'error');
+      btn.disabled = false; btn.innerHTML = orig;
+      return;
+    }
+    var blob = await res.blob();
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'NABH-Compliance-' + from + '-to-' + to + '.pdf';
+    a.click();
+    setTimeout(function() { URL.revokeObjectURL(a.href); }, 5000);
+  } catch(e) {
+    App.toast('Failed to download PDF', 'error');
+  }
+  btn.disabled = false;
+  btn.innerHTML = orig;
+}
+</script>
+</body>
+</html>

@@ -430,6 +430,16 @@
         </div>
         <small style="color:#666">Thresholds as ratio of expected hours (0–1). Used in semi/advanced mode only.</small>
       </div>
+      <div class="form-group">
+        <label class="form-label" style="display:flex;align-items:center;gap:.6rem;cursor:pointer">
+          <label class="ai-toggle" style="margin:0">
+            <input type="checkbox" id="orgNabhEnabled" checked>
+            <span class="ai-toggle-slider"></span>
+          </label>
+          <span>NABH Compliance Reports</span>
+        </label>
+        <small style="color:#666">Enable the NABH compliance reports module for this org. Default ON — orgs can generate accreditation-ready PDF reports.</small>
+      </div>
       <div class="form-group" id="orgStatusGroup" style="display:none"><label class="form-label">Status</label>
         <select class="form-select" id="orgStatus"><option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option></select>
       </div>
@@ -941,6 +951,7 @@ async function editOrg(id) {
   });
   $('orgPresentThreshold').value = org.presentThreshold != null ? org.presentThreshold : 0.75;
   $('orgHalfDayThreshold').value = org.halfDayThreshold != null ? org.halfDayThreshold : 0.40;
+  $('orgNabhEnabled').checked = org.nabhEnabled !== false; // default ON
   toggleAttSettings(attMode);
   App.hideError('orgError');
   App.openModal('orgModal');
@@ -957,6 +968,7 @@ $('orgForm').addEventListener('submit', async function(e) {
   body.weeklyOffDays = offDays;
   body.presentThreshold = parseFloat($('orgPresentThreshold').value) || 0.75;
   body.halfDayThreshold = parseFloat($('orgHalfDayThreshold').value) || 0.40;
+  body.nabhEnabled = !!$('orgNabhEnabled').checked;
   if (!body.enabledModules.length) { App.showError('orgError', 'Select at least one module'); return; }
   var v = $('orgPhone').value.trim(); if (v) body.phone = v; else body.phone = '';
   v = $('orgEmail').value.trim(); if (v) body.email = v; else body.email = '';
