@@ -246,7 +246,7 @@ async function authRoutes(fastify, opts) {
       select: {
         id: true, name: true, email: true, phone: true, role: true, orgId: true,
         isActive: true, createdAt: true,
-        org: { select: { id: true, name: true, type: true, slug: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true } }
+        org: { select: { id: true, name: true, type: true, slug: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true, nabhEnabled: true } }
       }
     });
     if (!user) return reply.code(404).send({ error: 'User not found' });

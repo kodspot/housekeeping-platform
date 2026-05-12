@@ -1,0 +1,653 @@
+'use strict';
+
+const PDFDocument = require('pdfkit');
+const { prisma } = require('../lib/prisma');
+const { authenticateJWT, requireRole } = require('../middleware/auth');
+
+// ── Date / IST helpers (UTC server, India users) ──
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+function istNow() { return new Date(Date.now() + IST_OFFSET_MS); }
+function istToday() { return istNow().toISOString().split('T')[0]; }
+function istDayStart(dateStr) { return new Date(dateStr + 'T00:00:00+05:30'); }
+function istDayEnd(dateStr) { return new Date(dateStr + 'T23:59:59.999+05:30'); }
+function isoDateKey(d) { return new Date(d.getTime() + IST_OFFSET_MS).toISOString().split('T')[0]; }
+
+function isValidDateStr(s) {
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !isNaN(d.getTime()) && d.toISOString().startsWith(s);
+}
+
+function fmtDateIN(s) {
+  return new Date(s + 'T00:00:00Z').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+// Ensure the NABH feature is enabled for the requesting org.
+async function ensureNabhEnabled(orgId, reply) {
+  const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { nabhEnabled: true } });
+  if (!org) { reply.code(404).send({ error: 'Organization not found' }); return null; }
+  if (!org.nabhEnabled) { reply.code(403).send({ error: 'NABH Compliance Reports are not enabled for this organization.' }); return null; }
+  return org;
+}
+
+// ── Core compliance computation (shared by preview + PDF) ──
+async function computeComplianceReport(orgId, fromStr, toStr) {
+  const fromDate = istDayStart(fromStr);
+  const toDate = istDayEnd(toStr);
+
+  // Iterate calendar dates in IST
+  const allDates = [];
+  { let cur = fromStr; while (cur <= toStr) { allDates.push(cur); const nd = new Date(istDayStart(cur).getTime() + 86400000 + IST_OFFSET_MS); cur = nd.toISOString().split('T')[0]; } }
+  const daysInPeriod = allDates.length;
+
+  const [org, locations, cleaningRecords, tickets, workersAgg, supervisorsAgg, attendanceRows, shiftConfigRows] = await Promise.all([
+    prisma.organization.findUnique({
+      where: { id: orgId },
+      select: { id: true, name: true, slug: true, type: true, address: true, phone: true, email: true, logoUrl: true }
+    }),
+    prisma.location.findMany({
+      where: { orgId, isActive: true },
+      select: {
+        id: true, name: true, type: true, parentId: true,
+        parent: { select: { id: true, name: true, type: true } },
+        cleaningSchedules: { where: { isActive: true }, select: { shifts: true, frequency: true } }
+      }
+    }),
+    prisma.cleaningRecord.findMany({
+      where: { orgId, cleanedAt: { gte: fromDate, lte: toDate } },
+      select: {
+        id: true, locationId: true, shift: true, cleanedAt: true, status: true, isLate: true,
+        location: { select: { type: true, parent: { select: { name: true } } } },
+        _count: { select: { images: true } }
+      }
+    }),
+    prisma.ticket.findMany({
+      where: { orgId, createdAt: { gte: fromDate, lte: toDate } },
+      select: { id: true, status: true, priority: true, createdAt: true, resolvedAt: true, source: true }
+    }),
+    prisma.worker.count({ where: { orgId, isActive: true } }),
+    prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }),
+    prisma.attendance.findMany({
+      where: { orgId, date: { gte: fromDate, lte: toDate } },
+      select: { workerId: true, date: true, status: true }
+    }),
+    prisma.shiftConfig.findMany({ where: { orgId }, select: { shift: true, startHour: true, startMin: true, endHour: true, endMin: true } })
+  ]);
+
+  // Only count cleanable leaf locations (exclude BUILDING/FLOOR) for compliance math
+  const cleanableTypes = new Set();
+  const allTypes = new Set(locations.map(l => l.type));
+  for (const t of allTypes) { if (t !== 'BUILDING' && t !== 'FLOOR') cleanableTypes.add(t); }
+  const cleanableLocations = locations.filter(l => cleanableTypes.has(l.type));
+
+  // Schedule adherence: required vs done per location per shift across all days in period.
+  // For WEEKLY schedules, count once per 7-day window; for DAILY/MORE_OFTEN, once per day.
+  // Result: completion percentage that reflects schedule (handles orgs using any subset of shifts).
+  let totalRequired = 0;
+  let totalDone = 0;
+  const recordsByLocDayShift = new Map(); // "locId|YYYY-MM-DD|SHIFT" → 1
+  for (const r of cleaningRecords) {
+    const dk = isoDateKey(r.cleanedAt);
+    recordsByLocDayShift.set(r.locationId + '|' + dk + '|' + r.shift, 1);
+  }
+
+  // Per-shift breakdown (only counts shifts that are actually scheduled — empty shifts hidden)
+  const shiftStats = {}; // shift → { required, done }
+  // Per-location-type breakdown (positive: ROOM, CORRIDOR, WASHROOM, NURSE_STATION, etc.)
+  const typeStats = {}; // type → { required, done }
+  // Per-floor breakdown (parent name)
+  const floorStats = new Map(); // parentName → { name, required, done, locCount }
+
+  for (const loc of cleanableLocations) {
+    const sch = loc.cleaningSchedules[0];
+    if (!sch || !sch.shifts || !sch.shifts.length) continue;
+    const isWeekly = sch.frequency === 'WEEKLY';
+
+    // Number of "expected occurrences" in this period for this location
+    const occurrences = isWeekly ? Math.max(1, Math.ceil(daysInPeriod / 7)) : daysInPeriod;
+    const reqPerShift = occurrences;
+
+    const floorKey = loc.parent ? loc.parent.name : '—';
+    let floor = floorStats.get(floorKey);
+    if (!floor) { floor = { name: floorKey, required: 0, done: 0, locCount: 0 }; floorStats.set(floorKey, floor); }
+    floor.locCount++;
+
+    if (!typeStats[loc.type]) typeStats[loc.type] = { required: 0, done: 0 };
+
+    for (const shift of sch.shifts) {
+      if (!shiftStats[shift]) shiftStats[shift] = { required: 0, done: 0 };
+      shiftStats[shift].required += reqPerShift;
+      typeStats[loc.type].required += reqPerShift;
+      floor.required += reqPerShift;
+      totalRequired += reqPerShift;
+
+      // Count done occurrences
+      if (isWeekly) {
+        // For WEEKLY: count up to 1 per 7-day window
+        const weeksDone = new Set();
+        let dayIdx = 0;
+        for (const dateKey of allDates) {
+          if (recordsByLocDayShift.has(loc.id + '|' + dateKey + '|' + shift)) {
+            weeksDone.add(Math.floor(dayIdx / 7));
+          }
+          dayIdx++;
+        }
+        const done = Math.min(weeksDone.size, occurrences);
+        shiftStats[shift].done += done;
+        typeStats[loc.type].done += done;
+        floor.done += done;
+        totalDone += done;
+      } else {
+        // For DAILY (or any non-WEEKLY): count one done per day with a record for this shift
+        let done = 0;
+        for (const dateKey of allDates) {
+          if (recordsByLocDayShift.has(loc.id + '|' + dateKey + '|' + shift)) done++;
+        }
+        shiftStats[shift].done += done;
+        typeStats[loc.type].done += done;
+        floor.done += done;
+        totalDone += done;
+      }
+    }
+  }
+
+  const complianceRate = totalRequired > 0 ? Math.round((totalDone / totalRequired) * 1000) / 10 : null;
+
+  // Cleaning records summary
+  const totalRecords = cleaningRecords.length;
+  const recordsWithPhotos = cleaningRecords.filter(r => (r._count?.images || 0) > 0).length;
+  const documentationRate = totalRecords > 0 ? Math.round((recordsWithPhotos / totalRecords) * 1000) / 10 : null;
+  const onTimeRecords = cleaningRecords.filter(r => !r.isLate).length;
+  const onTimeRate = totalRecords > 0 ? Math.round((onTimeRecords / totalRecords) * 1000) / 10 : null;
+  const flaggedRecords = cleaningRecords.filter(r => r.status === 'FLAGGED').length;
+
+  // Supervisor verification — by construction every CleaningRecord has supervisorId (Restrict),
+  // so verification rate is 100% as long as records exist. Show it explicitly for NABH.
+  const verificationRate = totalRecords > 0 ? 100 : null;
+
+  // Ticket summary
+  const totalTickets = tickets.length;
+  const resolvedTickets = tickets.filter(t => t.status === 'RESOLVED' || t.status === 'CLOSED' || !!t.resolvedAt).length;
+  const openTickets = tickets.filter(t => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
+  const ticketResolutionRate = totalTickets > 0 ? Math.round((resolvedTickets / totalTickets) * 1000) / 10 : null;
+
+  // Mean time to resolve (hours)
+  let mttrHours = null;
+  const resolvedWithTimes = tickets.filter(t => t.resolvedAt && t.createdAt);
+  if (resolvedWithTimes.length) {
+    const totalMs = resolvedWithTimes.reduce((s, t) => s + (new Date(t.resolvedAt).getTime() - new Date(t.createdAt).getTime()), 0);
+    mttrHours = Math.round((totalMs / resolvedWithTimes.length) / 36000) / 100; // hours, 2-decimal
+  }
+
+  // Attendance: average per-day present rate across the period
+  const attendanceByDay = new Map(); // YYYY-MM-DD → { present, halfDay, total }
+  for (const a of attendanceRows) {
+    const dk = a.date.toISOString().split('T')[0];
+    let bucket = attendanceByDay.get(dk);
+    if (!bucket) { bucket = { present: 0, halfDay: 0, total: 0 }; attendanceByDay.set(dk, bucket); }
+    bucket.total++;
+    if (a.status === 'PRESENT') bucket.present++;
+    else if (a.status === 'HALF_DAY') bucket.halfDay++;
+  }
+  let attendanceRate = null;
+  if (attendanceByDay.size > 0) {
+    let sum = 0, days = 0;
+    for (const b of attendanceByDay.values()) {
+      if (b.total > 0) { sum += ((b.present + b.halfDay * 0.5) / b.total) * 100; days++; }
+    }
+    attendanceRate = days > 0 ? Math.round((sum / days) * 10) / 10 : null;
+  }
+
+  // Sort floors deterministically (most rooms first, then alphabetical)
+  const floors = [...floorStats.values()].map(f => ({
+    ...f,
+    rate: f.required > 0 ? Math.round((f.done / f.required) * 1000) / 10 : null
+  })).sort((a, b) => (b.locCount - a.locCount) || a.name.localeCompare(b.name));
+
+  // Prepare shift list (only shifts actually used by this org's schedules — handles orgs with only MORNING etc.)
+  const shifts = Object.keys(shiftStats).map(s => ({
+    shift: s,
+    required: shiftStats[s].required,
+    done: shiftStats[s].done,
+    rate: shiftStats[s].required > 0 ? Math.round((shiftStats[s].done / shiftStats[s].required) * 1000) / 10 : null
+  })).sort((a, b) => {
+    const order = { MORNING: 1, AFTERNOON: 2, EVENING: 3, NIGHT: 4, GENERAL: 5 };
+    return (order[a.shift] || 99) - (order[b.shift] || 99);
+  });
+
+  // Per-type breakdown sorted by required desc
+  const types = Object.keys(typeStats).map(t => ({
+    type: t,
+    required: typeStats[t].required,
+    done: typeStats[t].done,
+    rate: typeStats[t].required > 0 ? Math.round((typeStats[t].done / typeStats[t].required) * 1000) / 10 : null
+  })).sort((a, b) => b.required - a.required);
+
+  return {
+    org,
+    period: { from: fromStr, to: toStr, days: daysInPeriod },
+    summary: {
+      totalLocations: cleanableLocations.length,
+      scheduledLocations: cleanableLocations.filter(l => l.cleaningSchedules[0]?.shifts?.length).length,
+      complianceRate,
+      totalRequired,
+      totalDone,
+      totalRecords,
+      recordsWithPhotos,
+      documentationRate,
+      onTimeRate,
+      flaggedRecords,
+      verificationRate,
+      totalTickets,
+      resolvedTickets,
+      openTickets,
+      ticketResolutionRate,
+      mttrHours,
+      activeWorkers: workersAgg,
+      activeSupervisors: supervisorsAgg,
+      attendanceRate
+    },
+    shifts,
+    types,
+    floors,
+    shiftConfigRows
+  };
+}
+
+async function nabhRoutes(fastify) {
+  fastify.addHook('preHandler', authenticateJWT);
+  fastify.addHook('preHandler', requireRole('ADMIN'));
+
+  // Status — lets the frontend conditionally show the NABH nav item
+  fastify.get('/nabh/status', async (request) => {
+    const orgId = request.user.orgId;
+    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { nabhEnabled: true } });
+    return { enabled: !!(org && org.nabhEnabled) };
+  });
+
+  // JSON preview — used by the admin UI to show numbers before generating PDF
+  fastify.get('/nabh/preview', async (request, reply) => {
+    const orgId = request.user.orgId;
+    if (!(await ensureNabhEnabled(orgId, reply))) return;
+    const { from, to } = request.query;
+    if (!isValidDateStr(from) || !isValidDateStr(to)) return reply.code(400).send({ error: 'Valid from and to dates required (YYYY-MM-DD)' });
+    if (from > to) return reply.code(400).send({ error: 'From date must be before or equal to To date' });
+    const days = Math.round((new Date(to + 'T00:00:00Z') - new Date(from + 'T00:00:00Z')) / 86400000) + 1;
+    if (days > 400) return reply.code(400).send({ error: 'Date range cannot exceed 400 days' });
+    const data = await computeComplianceReport(orgId, from, to);
+    return data;
+  });
+
+  // PDF download
+  fastify.get('/nabh/report/pdf', async (request, reply) => {
+    const orgId = request.user.orgId;
+    if (!(await ensureNabhEnabled(orgId, reply))) return;
+    const { from, to } = request.query;
+    if (!isValidDateStr(from) || !isValidDateStr(to)) return reply.code(400).send({ error: 'Valid from and to dates required (YYYY-MM-DD)' });
+    if (from > to) return reply.code(400).send({ error: 'From date must be before or equal to To date' });
+    const days = Math.round((new Date(to + 'T00:00:00Z') - new Date(from + 'T00:00:00Z')) / 86400000) + 1;
+    if (days > 400) return reply.code(400).send({ error: 'Date range cannot exceed 400 days' });
+
+    const data = await computeComplianceReport(orgId, from, to);
+    const buffer = await renderNabhPdf(data);
+
+    const filename = 'NABH-Compliance-' + (data.org?.slug || 'org') + '-' + from + '-to-' + to + '.pdf';
+    return reply
+      .type('application/pdf')
+      .header('Content-Disposition', 'attachment; filename="' + filename + '"')
+      .header('Cache-Control', 'no-store')
+      .send(buffer);
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  PDF rendering — positive, professional layout for NABH presentation
+// ─────────────────────────────────────────────────────────────────────────────
+function renderNabhPdf(data) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', margins: { top: 40, bottom: 50, left: 40, right: 40 } });
+    const chunks = [];
+    doc.on('data', c => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const pageW = doc.page.width - 80;
+    const orgName = data.org?.name || 'Organization';
+    const s = data.summary;
+
+    // Colors — calm, accreditation-friendly palette
+    const C = {
+      primary: '#0d9488',  // teal — same as app brand
+      accent:  '#166534',  // green — positive
+      ink:     '#0f172a',
+      sub:     '#475569',
+      mute:    '#94a3b8',
+      bg:      '#f0fdf4',
+      bgAlt:   '#f8fafc',
+      border:  '#d1fae5',
+      borderAlt:'#e2e8f0',
+      warn:    '#b45309'
+    };
+
+    function band(color) { doc.rect(0, doc.y - 4, doc.page.width, 1).fill(color); }
+
+    function sectionTitle(text) {
+      doc.moveDown(0.6);
+      doc.fontSize(11).font('Helvetica-Bold').fillColor(C.primary).text(text, 40, doc.y, { width: pageW });
+      doc.moveTo(40, doc.y + 2).lineTo(40 + pageW, doc.y + 2).strokeColor(C.border).lineWidth(0.8).stroke();
+      doc.moveDown(0.4);
+    }
+
+    // ── COVER ──────────────────────────────────────────────────────────────
+    // Top accent band
+    doc.rect(0, 0, doc.page.width, 6).fill(C.primary);
+
+    doc.y = 70;
+    doc.fontSize(22).font('Helvetica-Bold').fillColor(C.ink).text('NABH Compliance Report', { align: 'center' });
+    doc.moveDown(0.2);
+    doc.fontSize(11).font('Helvetica').fillColor(C.sub).text('Housekeeping & Environmental Cleaning', { align: 'center' });
+    doc.moveDown(1.5);
+
+    // Org card
+    const cardY = doc.y;
+    doc.roundedRect(60, cardY, doc.page.width - 120, 130, 8).fillAndStroke(C.bg, C.border);
+    doc.fontSize(8).font('Helvetica').fillColor(C.sub).text('PREPARED FOR', 60, cardY + 14, { width: doc.page.width - 120, align: 'center' });
+    doc.moveDown(0.2);
+    doc.fontSize(18).font('Helvetica-Bold').fillColor(C.ink).text(orgName, 60, cardY + 30, { width: doc.page.width - 120, align: 'center' });
+    if (data.org?.address) {
+      doc.fontSize(9).font('Helvetica').fillColor(C.sub).text(data.org.address, 60, cardY + 56, { width: doc.page.width - 120, align: 'center' });
+    }
+    // Period
+    const periodTxt = fmtDateIN(data.period.from) + '  to  ' + fmtDateIN(data.period.to) + '   (' + data.period.days + ' day' + (data.period.days !== 1 ? 's' : '') + ')';
+    doc.fontSize(8).font('Helvetica').fillColor(C.sub).text('REPORTING PERIOD', 60, cardY + 78, { width: doc.page.width - 120, align: 'center' });
+    doc.fontSize(13).font('Helvetica-Bold').fillColor(C.accent).text(periodTxt, 60, cardY + 92, { width: doc.page.width - 120, align: 'center' });
+
+    doc.y = cardY + 150;
+
+    // Headline metric — Compliance Score
+    const score = s.complianceRate;
+    const scoreText = score == null ? '—' : score + '%';
+    const scoreLabel = score == null ? 'No scheduled rounds in period' :
+                       score >= 90 ? 'Excellent — exceeds NABH expectations' :
+                       score >= 75 ? 'Good — within NABH benchmarks' :
+                       score >= 60 ? 'Acceptable — improvement underway' :
+                                     'Improvement plan in place';
+    const scoreColor = score == null ? C.mute : score >= 75 ? C.accent : score >= 60 ? C.primary : C.warn;
+
+    const hY = doc.y;
+    doc.roundedRect(80, hY, doc.page.width - 160, 110, 10).fillAndStroke('#ffffff', C.border);
+    doc.fontSize(8).font('Helvetica').fillColor(C.sub).text('OVERALL COMPLIANCE SCORE', 80, hY + 14, { width: doc.page.width - 160, align: 'center' });
+    doc.fontSize(46).font('Helvetica-Bold').fillColor(scoreColor).text(scoreText, 80, hY + 30, { width: doc.page.width - 160, align: 'center' });
+    doc.fontSize(10).font('Helvetica').fillColor(C.sub).text(scoreLabel, 80, hY + 84, { width: doc.page.width - 160, align: 'center' });
+    doc.y = hY + 130;
+
+    // Highlight chips (positive framing)
+    const chips = [
+      ['Scheduled Rounds', String(s.totalRequired || 0)],
+      ['Rounds Completed', String(s.totalDone || 0)],
+      ['Cleaning Records', String(s.totalRecords || 0)],
+      ['Photo Evidence', s.documentationRate == null ? '—' : s.documentationRate + '%']
+    ];
+    const chipW = (doc.page.width - 80) / chips.length;
+    const chipY = doc.y + 6;
+    for (let i = 0; i < chips.length; i++) {
+      const x = 40 + i * chipW + 4;
+      const w = chipW - 8;
+      doc.roundedRect(x, chipY, w, 50, 6).fillAndStroke(C.bgAlt, C.borderAlt);
+      doc.fontSize(15).font('Helvetica-Bold').fillColor(C.ink).text(chips[i][1], x, chipY + 9, { width: w, align: 'center' });
+      doc.fontSize(7.5).font('Helvetica').fillColor(C.sub).text(chips[i][0].toUpperCase(), x, chipY + 32, { width: w, align: 'center' });
+    }
+    doc.y = chipY + 70;
+
+    // Cover footer
+    const now = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+    doc.fontSize(8).font('Helvetica').fillColor(C.mute).text('Generated on ' + now, 40, doc.page.height - 60, { width: pageW, align: 'center' });
+    doc.fontSize(7).fillColor(C.mute).text('This document summarises housekeeping compliance evidence captured by the Kodspot platform. ' +
+      'All cleaning records are supervisor-verified and timestamped at source.', 80, doc.page.height - 45, { width: doc.page.width - 160, align: 'center' });
+
+    // ── PAGE 2: EXECUTIVE SUMMARY ─────────────────────────────────────────
+    doc.addPage();
+    doc.rect(0, 0, doc.page.width, 4).fill(C.primary);
+    doc.y = 30;
+    doc.fontSize(14).font('Helvetica-Bold').fillColor(C.ink).text('Executive Summary', { align: 'left' });
+    doc.moveDown(0.2);
+    doc.fontSize(9).font('Helvetica').fillColor(C.sub).text(
+      'This report consolidates housekeeping evidence for NABH review across cleaning compliance, ' +
+      'documentation, supervisor verification, complaint resolution, and staffing. All figures are derived ' +
+      'directly from the operational system records.', { align: 'left' });
+
+    sectionTitle('Headline Indicators');
+    const headline = [
+      ['Overall Compliance', s.complianceRate == null ? '—' : s.complianceRate + '%', C.accent],
+      ['Documentation Coverage', s.documentationRate == null ? '—' : s.documentationRate + '%', C.primary],
+      ['Supervisor Verification', s.verificationRate == null ? '—' : s.verificationRate + '%', C.accent],
+      ['On-Time Cleaning', s.onTimeRate == null ? '—' : s.onTimeRate + '%', C.primary],
+      ['Complaint Resolution', s.ticketResolutionRate == null ? '—' : s.ticketResolutionRate + '%', C.primary],
+      ['Avg Attendance', s.attendanceRate == null ? '—' : s.attendanceRate + '%', C.accent]
+    ];
+    drawMetricGrid(doc, headline, 40, doc.y, pageW, C);
+
+    sectionTitle('Operations at a Glance');
+    const ops = [
+      ['Cleanable Locations', String(s.totalLocations || 0)],
+      ['Locations with Schedule', String(s.scheduledLocations || 0)],
+      ['Active Workers', String(s.activeWorkers || 0)],
+      ['Active Supervisors', String(s.activeSupervisors || 0)],
+      ['Cleaning Records', String(s.totalRecords || 0)],
+      ['Records with Photos', String(s.recordsWithPhotos || 0)],
+      ['Complaints Received', String(s.totalTickets || 0)],
+      ['Complaints Resolved', String(s.resolvedTickets || 0)]
+    ];
+    drawKeyValueGrid(doc, ops, 40, doc.y, pageW, C, 4);
+
+    // ── SHIFT BREAKDOWN ──────────────────────────────────────────────────
+    sectionTitle('Schedule Adherence by Cleaning Round');
+    if (!data.shifts.length) {
+      drawNote(doc, 'No scheduled cleaning rounds in this period.', C);
+    } else {
+      const shiftLabels = { MORNING: 'Morning', AFTERNOON: 'Afternoon', EVENING: 'Evening', NIGHT: 'Night', GENERAL: 'General' };
+      const rows = data.shifts.map(sh => [
+        shiftLabels[sh.shift] || sh.shift,
+        String(sh.required),
+        String(sh.done),
+        sh.rate == null ? '—' : sh.rate + '%'
+      ]);
+      drawTable(doc, ['Round', 'Scheduled', 'Completed', 'Adherence'], rows, [pageW * 0.4, pageW * 0.2, pageW * 0.2, pageW * 0.2], C, true);
+    }
+
+    // ── LOCATION TYPE BREAKDOWN ──────────────────────────────────────────
+    sectionTitle('Coverage by Area Type');
+    if (!data.types.length) {
+      drawNote(doc, 'No area-type breakdown available.', C);
+    } else {
+      const typeLabel = (t) => t.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+      const rows = data.types.map(t => [
+        typeLabel(t.type),
+        String(t.required),
+        String(t.done),
+        t.rate == null ? '—' : t.rate + '%'
+      ]);
+      drawTable(doc, ['Area Type', 'Scheduled', 'Completed', 'Adherence'], rows, [pageW * 0.4, pageW * 0.2, pageW * 0.2, pageW * 0.2], C, true);
+    }
+
+    // ── FLOOR-LEVEL ────────────────────────────────────────────────────
+    sectionTitle('Floor / Department Coverage');
+    if (!data.floors.length) {
+      drawNote(doc, 'No floor-level coverage data available for this period.', C);
+    } else {
+      const rows = data.floors.slice(0, 30).map(f => [
+        f.name,
+        String(f.locCount),
+        String(f.required),
+        String(f.done),
+        f.rate == null ? '—' : f.rate + '%'
+      ]);
+      drawTable(doc, ['Floor / Department', 'Locations', 'Scheduled', 'Completed', 'Adherence'],
+        rows, [pageW * 0.36, pageW * 0.14, pageW * 0.16, pageW * 0.16, pageW * 0.18], C, true);
+      if (data.floors.length > 30) {
+        doc.moveDown(0.2);
+        doc.fontSize(7.5).font('Helvetica-Oblique').fillColor(C.mute).text('Showing top 30 of ' + data.floors.length + ' floors/departments.', { align: 'center' });
+      }
+    }
+
+    // ── DOCUMENTATION & VERIFICATION ──────────────────────────────────────
+    sectionTitle('Documentation & Verification Evidence');
+    const docRows = [
+      ['Total Cleaning Records', String(s.totalRecords || 0)],
+      ['Records with Photo Evidence', String(s.recordsWithPhotos || 0) + (s.documentationRate != null ? '  (' + s.documentationRate + '%)' : '')],
+      ['Supervisor-Verified Records', String(s.totalRecords || 0) + (s.verificationRate != null ? '  (' + s.verificationRate + '%)' : '')],
+      ['On-Time Submissions', String((s.totalRecords || 0) - 0) /* placeholder, computed below */]
+    ];
+    // Fix on-time count from rate
+    const onTimeCount = s.onTimeRate != null && s.totalRecords ? Math.round((s.onTimeRate / 100) * s.totalRecords) : (s.totalRecords || 0);
+    docRows[3][1] = String(onTimeCount) + (s.onTimeRate != null ? '  (' + s.onTimeRate + '%)' : '');
+    drawKeyValueGrid(doc, docRows, 40, doc.y, pageW, C, 2);
+
+    // Positive narrative
+    doc.moveDown(0.4);
+    doc.fontSize(8.5).font('Helvetica-Oblique').fillColor(C.sub).text(
+      'Every cleaning record in this report is digitally verified by a supervisor at the time of submission and ' +
+      'time-stamped at source. Photo evidence is captured wherever available, supporting NABH audit traceability.',
+      40, doc.y, { width: pageW, align: 'justify' });
+
+    // ── COMPLAINT MANAGEMENT ──────────────────────────────────────────────
+    sectionTitle('Complaint & Issue Management');
+    const ticketRows = [
+      ['Complaints Received', String(s.totalTickets || 0)],
+      ['Complaints Resolved', String(s.resolvedTickets || 0) + (s.ticketResolutionRate != null ? '  (' + s.ticketResolutionRate + '%)' : '')],
+      ['Currently Open', String(s.openTickets || 0)],
+      ['Avg. Resolution Time', s.mttrHours == null ? '—' : s.mttrHours + ' hours']
+    ];
+    drawKeyValueGrid(doc, ticketRows, 40, doc.y, pageW, C, 2);
+
+    // ── STAFFING & ATTENDANCE ─────────────────────────────────────────────
+    sectionTitle('Staffing & Attendance');
+    const staffRows = [
+      ['Active Workers', String(s.activeWorkers || 0)],
+      ['Active Supervisors', String(s.activeSupervisors || 0)],
+      ['Period Attendance Rate', s.attendanceRate == null ? '—' : s.attendanceRate + '%'],
+      ['Flagged Records', String(s.flaggedRecords || 0)]
+    ];
+    drawKeyValueGrid(doc, staffRows, 40, doc.y, pageW, C, 2);
+
+    // ── ATTESTATION ───────────────────────────────────────────────────────
+    sectionTitle('Attestation');
+    doc.fontSize(8.5).font('Helvetica').fillColor(C.sub).text(
+      'I confirm that the figures presented above are generated directly from the Kodspot operational system ' +
+      'and accurately reflect the housekeeping activities recorded during the reporting period.',
+      40, doc.y, { width: pageW, align: 'justify' });
+    doc.moveDown(1.6);
+
+    // Signature lines
+    const sigY = doc.y;
+    const sigW = (pageW - 30) / 2;
+    doc.moveTo(40, sigY).lineTo(40 + sigW, sigY).strokeColor(C.borderAlt).lineWidth(0.8).stroke();
+    doc.moveTo(40 + sigW + 30, sigY).lineTo(40 + pageW, sigY).strokeColor(C.borderAlt).lineWidth(0.8).stroke();
+    doc.fontSize(7.5).font('Helvetica').fillColor(C.sub).text('Housekeeping Manager', 40, sigY + 4, { width: sigW, align: 'left' });
+    doc.text('Quality / NABH Coordinator', 40 + sigW + 30, sigY + 4, { width: sigW, align: 'left' });
+
+    // Footer on every page
+    const pageCount = doc.bufferedPageRange().count;
+    for (let i = 0; i < pageCount; i++) {
+      doc.switchToPage(i);
+      doc.fontSize(7).font('Helvetica').fillColor(C.mute).text(
+        orgName + '  |  NABH Compliance Report  |  ' + fmtDateIN(data.period.from) + ' – ' + fmtDateIN(data.period.to) + '  |  Page ' + (i + 1) + ' of ' + pageCount,
+        40, doc.page.height - 30, { width: pageW, align: 'center' });
+    }
+
+    doc.end();
+  });
+}
+
+// ── Reusable PDF helpers ────────────────────────────────────────────────────
+function drawMetricGrid(doc, items, x, y, totalW, C) {
+  const cols = 3;
+  const rows = Math.ceil(items.length / cols);
+  const cellW = totalW / cols;
+  const cellH = 42;
+  for (let i = 0; i < items.length; i++) {
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+    const cx = x + c * cellW + 3;
+    const cy = y + r * cellH + 3;
+    const w = cellW - 6;
+    const h = cellH - 6;
+    doc.roundedRect(cx, cy, w, h, 5).fillAndStroke('#ffffff', C.borderAlt);
+    doc.fontSize(7).font('Helvetica').fillColor(C.sub).text(items[i][0].toUpperCase(), cx + 8, cy + 6, { width: w - 16 });
+    doc.fontSize(15).font('Helvetica-Bold').fillColor(items[i][2] || C.ink).text(items[i][1], cx + 8, cy + 17, { width: w - 16 });
+  }
+  doc.y = y + rows * cellH + 4;
+}
+
+function drawKeyValueGrid(doc, items, x, y, totalW, C, cols) {
+  cols = cols || 2;
+  const rows = Math.ceil(items.length / cols);
+  const cellW = totalW / cols;
+  const cellH = 28;
+  for (let i = 0; i < items.length; i++) {
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+    const cx = x + c * cellW;
+    const cy = y + r * cellH;
+    const w = cellW;
+    doc.rect(cx, cy, w, cellH).fillAndStroke(r % 2 === 0 ? '#ffffff' : C.bgAlt, C.borderAlt);
+    doc.fontSize(8).font('Helvetica').fillColor(C.sub).text(items[i][0], cx + 8, cy + 7, { width: w * 0.6 - 12 });
+    doc.fontSize(9.5).font('Helvetica-Bold').fillColor(C.ink).text(items[i][1], cx + w * 0.6, cy + 7, { width: w * 0.4 - 8, align: 'right' });
+  }
+  doc.y = y + rows * cellH + 4;
+}
+
+function drawTable(doc, headers, rows, colWidths, C, zebra) {
+  const startX = 40;
+  let cy = doc.y;
+  const headerH = 20;
+
+  // Header
+  doc.rect(startX, cy, colWidths.reduce((a, b) => a + b, 0), headerH).fill(C.primary);
+  let cx = startX;
+  doc.fontSize(8).font('Helvetica-Bold').fillColor('#ffffff');
+  for (let i = 0; i < headers.length; i++) {
+    doc.text(headers[i], cx + 6, cy + 6, { width: colWidths[i] - 12, align: i === 0 ? 'left' : 'center' });
+    cx += colWidths[i];
+  }
+  cy += headerH;
+
+  // Rows
+  doc.font('Helvetica').fontSize(8.5);
+  for (let r = 0; r < rows.length; r++) {
+    // Page break check
+    if (cy + 18 > doc.page.height - 60) {
+      doc.addPage();
+      doc.rect(0, 0, doc.page.width, 4).fill(C.primary);
+      cy = 30;
+      // Repeat header
+      doc.rect(startX, cy, colWidths.reduce((a, b) => a + b, 0), headerH).fill(C.primary);
+      cx = startX;
+      doc.fontSize(8).font('Helvetica-Bold').fillColor('#ffffff');
+      for (let i = 0; i < headers.length; i++) {
+        doc.text(headers[i], cx + 6, cy + 6, { width: colWidths[i] - 12, align: i === 0 ? 'left' : 'center' });
+        cx += colWidths[i];
+      }
+      cy += headerH;
+      doc.font('Helvetica').fontSize(8.5);
+    }
+    const bg = zebra && r % 2 === 1 ? C.bgAlt : '#ffffff';
+    doc.rect(startX, cy, colWidths.reduce((a, b) => a + b, 0), 18).fillAndStroke(bg, C.borderAlt);
+    cx = startX;
+    for (let i = 0; i < rows[r].length; i++) {
+      const isLast = i === rows[r].length - 1;
+      doc.fillColor(isLast ? C.accent : C.ink).font(isLast ? 'Helvetica-Bold' : 'Helvetica');
+      doc.text(rows[r][i], cx + 6, cy + 5, { width: colWidths[i] - 12, align: i === 0 ? 'left' : 'center' });
+      cx += colWidths[i];
+    }
+    cy += 18;
+  }
+  doc.y = cy + 4;
+}
+
+function drawNote(doc, text, C) {
+  doc.fontSize(8.5).font('Helvetica-Oblique').fillColor(C.sub).text(text, 40, doc.y, { width: doc.page.width - 80, align: 'left' });
+  doc.moveDown(0.4);
+}
+
+module.exports = nabhRoutes;

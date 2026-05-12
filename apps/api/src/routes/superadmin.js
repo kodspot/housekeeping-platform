@@ -30,6 +30,7 @@ async function superadminRoutes(fastify, opts) {
         id: true, name: true, slug: true, type: true, address: true, phone: true, email: true,
         logoUrl: true, status: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true,
         aiEnabled: true, aiProvider: true, aiModel: true,
+        nabhEnabled: true,
         createdAt: true, updatedAt: true,
         _count: { select: { users: true, workers: true, locations: true } }
       }
@@ -91,7 +92,8 @@ async function superadminRoutes(fastify, opts) {
       attendanceMode: z.enum(['off', 'basic', 'semi', 'advanced']).optional(),
       weeklyOffDays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
       presentThreshold: z.number().min(0).max(1).optional(),
-      halfDayThreshold: z.number().min(0).max(1).optional()
+      halfDayThreshold: z.number().min(0).max(1).optional(),
+      nabhEnabled: z.boolean().optional()
     });
 
     const data = schema.parse(request.body);

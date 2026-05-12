@@ -31,6 +31,9 @@ model Organization {
   // Cleaning settings
   allowDuplicateCleaning Boolean @default(false)
 
+  // NABH Compliance Reports (managed by superadmin only). Default ON.
+  nabhEnabled Boolean @default(true)
+
   // AI Assistant settings (managed by superadmin only)
   aiEnabled  Boolean @default(false)
   aiProvider String? // "azure-openai" | "gemini" | "vertex-ai"
