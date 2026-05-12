@@ -289,7 +289,13 @@ async function nabhRoutes(fastify) {
     if (days > 400) return reply.code(400).send({ error: 'Date range cannot exceed 400 days' });
 
     const data = await computeComplianceReport(orgId, from, to);
-    const buffer = await renderNabhPdf(data);
+    let buffer;
+    try {
+      buffer = await renderNabhPdf(data);
+    } catch (err) {
+      request.log && request.log.error({ err }, 'NABH PDF render failed');
+      return reply.code(500).send({ error: 'Failed to render NABH PDF report' });
+    }
 
     const filename = 'NABH-Compliance-' + (data.org?.slug || 'org') + '-' + from + '-to-' + to + '.pdf';
     return reply
@@ -305,11 +311,13 @@ async function nabhRoutes(fastify) {
 // ─────────────────────────────────────────────────────────────────────────────
 function renderNabhPdf(data) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margins: { top: 40, bottom: 50, left: 40, right: 40 } });
+    const doc = new PDFDocument({ size: 'A4', margins: { top: 40, bottom: 50, left: 40, right: 40 }, bufferPages: true });
     const chunks = [];
     doc.on('data', c => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
+
+    try {
 
     const pageW = doc.page.width - 80;
     const orgName = data.org?.name || 'Organization';
@@ -332,6 +340,11 @@ function renderNabhPdf(data) {
     function band(color) { doc.rect(0, doc.y - 4, doc.page.width, 1).fill(color); }
 
     function sectionTitle(text) {
+      if (doc.y > doc.page.height - 90) {
+        doc.addPage();
+        doc.rect(0, 0, doc.page.width, 4).fill(C.primary);
+        doc.y = 30;
+      }
       doc.moveDown(0.6);
       doc.fontSize(11).font('Helvetica-Bold').fillColor(C.primary).text(text, 40, doc.y, { width: pageW });
       doc.moveTo(40, doc.y + 2).lineTo(40 + pageW, doc.y + 2).strokeColor(C.border).lineWidth(0.8).stroke();
@@ -555,7 +568,10 @@ function renderNabhPdf(data) {
         40, doc.page.height - 30, { width: pageW, align: 'center' });
     }
 
-    doc.end();
+      doc.end();
+    } catch (err) {
+      reject(err);
+    }
   });
 }
 
@@ -565,6 +581,12 @@ function drawMetricGrid(doc, items, x, y, totalW, C) {
   const rows = Math.ceil(items.length / cols);
   const cellW = totalW / cols;
   const cellH = 42;
+  const needed = rows * cellH + 8;
+  if (y + needed > doc.page.height - 50) {
+    doc.addPage();
+    doc.rect(0, 0, doc.page.width, 4).fill(C.primary);
+    y = 30;
+  }
   for (let i = 0; i < items.length; i++) {
     const r = Math.floor(i / cols);
     const c = i % cols;
@@ -584,6 +606,12 @@ function drawKeyValueGrid(doc, items, x, y, totalW, C, cols) {
   const rows = Math.ceil(items.length / cols);
   const cellW = totalW / cols;
   const cellH = 28;
+  const needed = rows * cellH + 8;
+  if (y + needed > doc.page.height - 50) {
+    doc.addPage();
+    doc.rect(0, 0, doc.page.width, 4).fill(C.primary);
+    y = 30;
+  }
   for (let i = 0; i < items.length; i++) {
     const r = Math.floor(i / cols);
     const c = i % cols;
