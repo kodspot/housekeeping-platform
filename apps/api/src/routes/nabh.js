@@ -413,11 +413,17 @@ function renderNabhPdf(data) {
     }
     doc.y = chipY + 70;
 
-    // Cover footer — use lineBreak:false to prevent PDFKit from auto-paginating
+    // Cover footer — must disable bottom margin so absolute-positioned text near
+    // the page edge does NOT trigger PDFKit's auto-pagination.
     const now = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
-    doc.fontSize(8).font('Helvetica').fillColor(C.mute).text('Generated on ' + now, 40, doc.page.height - 70, { width: pageW, align: 'center', lineBreak: false });
-    doc.fontSize(7).fillColor(C.mute).text('All cleaning records summarised here are supervisor-verified and timestamped at source by the Kodspot platform.',
-      40, doc.page.height - 55, { width: pageW, align: 'center', lineBreak: false });
+    const coverBottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    doc.fontSize(8).font('Helvetica').fillColor(C.mute)
+      .text('Generated on ' + now, 40, doc.page.height - 60, { width: pageW, align: 'center', lineBreak: false });
+    doc.fontSize(7).fillColor(C.mute)
+      .text('All cleaning records summarised here are supervisor-verified and timestamped at source by the Kodspot platform.',
+        40, doc.page.height - 42, { width: pageW, align: 'center', lineBreak: false });
+    doc.page.margins.bottom = coverBottom;
 
     // ── PAGE 2: EXECUTIVE SUMMARY ─────────────────────────────────────────
     doc.addPage();
@@ -560,19 +566,20 @@ function renderNabhPdf(data) {
     doc.fontSize(7.5).font('Helvetica').fillColor(C.sub).text('Housekeeping Manager', 40, sigY + 4, { width: sigW, align: 'left' });
     doc.text('Quality / NABH Coordinator', 40 + sigW + 30, sigY + 4, { width: sigW, align: 'left' });
 
-    // Footer on every page — capture the real page count BEFORE the loop
-    // and use lineBreak:false so writing the footer doesn't auto-create new pages.
+    // Footer on every page — capture the real page count BEFORE the loop and zero
+    // the bottom margin per page so writing at page.height - 25 cannot trigger
+    // PDFKit's auto-pagination (which was previously creating blank trailing pages).
     const range = doc.bufferedPageRange();
     const pageCount = range.count;
     for (let i = range.start; i < range.start + pageCount; i++) {
       doc.switchToPage(i);
+      doc.page.margins.bottom = 0;
       doc.fontSize(7).font('Helvetica').fillColor(C.mute).text(
         orgName + '  |  NABH Compliance Report  |  ' + fmtDateIN(data.period.from) + ' – ' + fmtDateIN(data.period.to) + '  |  Page ' + (i - range.start + 1) + ' of ' + pageCount,
         40, doc.page.height - 25,
         { width: pageW, align: 'center', lineBreak: false }
       );
     }
-    // Stop buffering so doc.end() flushes cleanly without further pagination
     doc.flushPages();
 
       doc.end();
