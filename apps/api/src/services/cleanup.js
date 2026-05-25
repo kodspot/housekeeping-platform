@@ -3,7 +3,7 @@
 const { prisma } = require('../lib/prisma');
 const { deleteFromR2 } = require('../lib/r2');
 
-const RETENTION_DAYS = 7;
+const RETENTION_DAYS = 30;
 
 /**
  * Deletes cleaning images older than RETENTION_DAYS from R2 storage
@@ -51,6 +51,90 @@ async function cleanupExpiredImages(logger) {
 
   logger.info(`[cleanup] Completed: ${deleted} deleted, ${failed} failed`);
   return deleted;
+}
+
+/**
+ * Deletes ticket photos older than RETENTION_DAYS from R2 storage
+ * and nulls out the image fields. Ticket metadata (title, status, notes)
+ * is retained. Covers complaint photos (imageUrl, imageUrls), resolution
+ * proof (resolvedImageUrl), and guest review photos (reviewImageUrl).
+ *
+ * A ticket is considered "expired" once its updatedAt is older than the
+ * cutoff — i.e. it has had no activity for 30+ days. Open/active tickets
+ * are never purged regardless of age (status check) so live workflows are
+ * never disturbed.
+ */
+async function cleanupTicketImages(logger) {
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - RETENTION_DAYS);
+
+  const expired = await prisma.ticket.findMany({
+    where: {
+      updatedAt: { lt: cutoff },
+      status: { in: ['RESOLVED', 'CLOSED'] },
+      OR: [
+        { imageUrl: { not: null } },
+        { resolvedImageUrl: { not: null } },
+        { reviewImageUrl: { not: null } },
+        { imageUrls: { isEmpty: false } }
+      ]
+    },
+    select: {
+      id: true,
+      imageUrl: true,
+      imageUrls: true,
+      resolvedImageUrl: true,
+      reviewImageUrl: true
+    }
+  });
+
+  if (expired.length === 0) {
+    logger.info(`[cleanup] No expired ticket photos (retention: ${RETENTION_DAYS} days)`);
+    return 0;
+  }
+
+  logger.info(`[cleanup] Found ${expired.length} tickets with expired photos`);
+
+  let deletedObjects = 0;
+  let failed = 0;
+
+  for (const t of expired) {
+    const urls = [];
+    if (t.imageUrl) urls.push(t.imageUrl);
+    if (t.resolvedImageUrl) urls.push(t.resolvedImageUrl);
+    if (t.reviewImageUrl) urls.push(t.reviewImageUrl);
+    if (Array.isArray(t.imageUrls)) urls.push(...t.imageUrls.filter(Boolean));
+
+    let anyOk = false;
+    for (const u of urls) {
+      try {
+        await deleteFromR2(u);
+        deletedObjects++;
+        anyOk = true;
+      } catch (err) {
+        failed++;
+        logger.error(`[cleanup] Failed to delete ticket image (ticket ${t.id}): ${err.message}`);
+      }
+    }
+
+    // Even if some R2 deletes failed we still null the DB fields so the
+    // proxy stops trying to fetch (the deletion will eventually be retried
+    // by R2 lifecycle / bulk-cleanup). If ALL R2 calls failed, leave DB
+    // untouched so a future run can retry.
+    if (anyOk || urls.length === 0) {
+      try {
+        await prisma.ticket.update({
+          where: { id: t.id },
+          data: { imageUrl: null, resolvedImageUrl: null, reviewImageUrl: null, imageUrls: [] }
+        });
+      } catch (err) {
+        logger.error(`[cleanup] Failed to null ticket ${t.id} image fields: ${err.message}`);
+      }
+    }
+  }
+
+  logger.info(`[cleanup] Ticket photos: ${deletedObjects} R2 objects deleted, ${failed} failed`);
+  return deletedObjects;
 }
 
 /**
@@ -262,6 +346,9 @@ function startCleanupScheduler(logger) {
     cleanupAttendancePhotos(logger).catch(err => {
       logger.error('[cleanup] Startup attendance photo cleanup failed:', err.message);
     });
+    cleanupTicketImages(logger).catch(err => {
+      logger.error('[cleanup] Startup ticket photo cleanup failed:', err.message);
+    });
     anonymizeGuestData(logger).catch(err => {
       logger.error('[cleanup] Startup guest anonymization failed:', err.message);
     });
@@ -288,6 +375,9 @@ function startCleanupScheduler(logger) {
     cleanupAttendancePhotos(logger).catch(err => {
       logger.error('[cleanup] Scheduled attendance photo cleanup failed:', err.message);
     });
+    cleanupTicketImages(logger).catch(err => {
+      logger.error('[cleanup] Scheduled ticket photo cleanup failed:', err.message);
+    });
     anonymizeGuestData(logger).catch(err => {
       logger.error('[cleanup] Scheduled guest anonymization failed:', err.message);
     });
@@ -300,4 +390,4 @@ function startCleanupScheduler(logger) {
   return interval;
 }
 
-module.exports = { cleanupExpiredImages, startCleanupScheduler };
+module.exports = { cleanupExpiredImages, cleanupTicketImages, cleanupAttendancePhotos, startCleanupScheduler };
