@@ -171,6 +171,14 @@ async function ticketRoutes(fastify, opts) {
       where.createdAt = {};
       if (from) where.createdAt.gte = new Date(from + 'T00:00:00+05:30');
       if (to) where.createdAt.lte = new Date(to + 'T23:59:59+05:30');
+    } else {
+      // Default visibility window: last 30 days. Matches photo retention policy.
+      // Override by passing explicit ?from / ?to. Active tickets (OPEN/IN_PROGRESS)
+      // are surfaced regardless of age via the stats/poll-check endpoints, so this
+      // does not hide live work.
+      const thirty = new Date();
+      thirty.setDate(thirty.getDate() - 30);
+      where.createdAt = { gte: thirty };
     }
 
     const take = Math.min(parseInt(limit) || 50, 100);

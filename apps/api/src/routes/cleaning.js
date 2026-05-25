@@ -319,6 +319,15 @@ async function cleaningRoutes(fastify, opts) {
       where.cleanedAt = {};
       if (from) where.cleanedAt.gte = new Date(from.length === 10 ? from + 'T00:00:00+05:30' : from);
       if (to) where.cleanedAt.lte = new Date(to.length === 10 ? to + 'T23:59:59.999+05:30' : to);
+    } else {
+      // Default visibility window: last 30 days. Matches image retention policy
+      // (photos older than 30 days are purged from R2 and DB) so listings stay
+      // consistent with what can actually be viewed. Callers can pass ?from=/?to=
+      // to override (e.g. CSV export uses /cleaning-records/export which keeps
+      // its own explicit window handling).
+      const thirty = new Date();
+      thirty.setDate(thirty.getDate() - 30);
+      where.cleanedAt = { gte: thirty };
     }
 
     const take = Math.min(parseInt(limit) || 50, 100);
@@ -567,6 +576,19 @@ async function cleaningRoutes(fastify, opts) {
     }
     const dayStart = new Date(dateStr + 'T00:00:00+05:30');
     const dayEnd   = new Date(dateStr + 'T23:59:59.999+05:30');
+
+    // Clamp to 30-day retention window. Older days have no visible photos
+    // and aren't meaningful in the supervisor "My Work" view.
+    const minAllowed = new Date();
+    minAllowed.setDate(minAllowed.getDate() - 30);
+    if (dayEnd < minAllowed) {
+      return {
+        date: dateStr,
+        cleaning: { count: 0, records: [] },
+        tickets:  { count: 0, records: [] },
+        truncated: true
+      };
+    }
 
     // Cleaning records I submitted in this window
     const cleaningWhere = {
