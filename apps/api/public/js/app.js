@@ -329,14 +329,18 @@ window.App = (function () {
       if (!data || !data.enabled) return;
       var navEl = $('topbar-nav');
       if (!navEl || navEl.querySelector('[data-ai-nav]')) return;
-      // Insert before Audit Logs
-      var auditLink = navEl.querySelector('a[href*="admin-audit-logs"]');
       var a = document.createElement('a');
       a.href = orgPath('admin-ai');
       a.textContent = 'AI Assistant';
       if (activePage === 'admin-ai') a.className = 'active';
       a.setAttribute('data-ai-nav', '1');
-      if (auditLink) navEl.insertBefore(a, auditLink);
+      // Deterministic order regardless of which fetch resolves first:
+      // ... Work Shifts, AI Assistant, NABH, Audit Logs
+      // If NABH was inserted first, place AI before it; otherwise before audit-logs.
+      var nabhLink = navEl.querySelector('[data-nabh-nav]');
+      var auditLink = navEl.querySelector('a[href*="admin-audit-logs"]');
+      if (nabhLink) navEl.insertBefore(a, nabhLink);
+      else if (auditLink) navEl.insertBefore(a, auditLink);
       else navEl.appendChild(a);
     }).catch(function() { /* AI disabled or error — skip */ });
   }
@@ -350,15 +354,23 @@ window.App = (function () {
       if (!data || !data.enabled) return;
       var navEl = $('topbar-nav');
       if (!navEl || navEl.querySelector('[data-nabh-nav]')) return;
-      // Insert before Audit Logs (after AI if present)
-      var auditLink = navEl.querySelector('a[href*="admin-audit-logs"]');
       var a = document.createElement('a');
       a.href = orgPath('admin-nabh');
       a.textContent = 'NABH';
       if (activePage === 'admin-nabh') a.className = 'active';
       a.setAttribute('data-nabh-nav', '1');
-      if (auditLink) navEl.insertBefore(a, auditLink);
-      else navEl.appendChild(a);
+      // Deterministic order: NABH always sits AFTER AI Assistant (if present) and BEFORE Audit Logs.
+      var aiLink = navEl.querySelector('[data-ai-nav]');
+      var auditLink = navEl.querySelector('a[href*="admin-audit-logs"]');
+      if (aiLink) {
+        // Insert right after AI link
+        if (aiLink.nextSibling) navEl.insertBefore(a, aiLink.nextSibling);
+        else navEl.appendChild(a);
+      } else if (auditLink) {
+        navEl.insertBefore(a, auditLink);
+      } else {
+        navEl.appendChild(a);
+      }
     }).catch(function() { /* disabled or error — skip */ });
   }
 
@@ -473,6 +485,7 @@ window.App = (function () {
     var isTickets = path.indexOf('supervisor-tickets') !== -1;
     var isAttendance = path.indexOf('supervisor-attendance') !== -1;
     var isClean = path.indexOf('supervisor-clean') !== -1;
+    var isMyDay = path.indexOf('supervisor-my-day') !== -1;
 
     // Mark body class for scan page (controls FAB visibility)
     if (isScan) document.body.classList.add('page-scan');
@@ -519,6 +532,9 @@ window.App = (function () {
         '<a href="' + orgPath('supervisor-scan') + '" class="sv-drawer-link' + (isScan ? ' active' : '') + '">' +
           '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 012-2h2"/><path d="M17 3h2a2 2 0 012 2v2"/><path d="M21 17v2a2 2 0 01-2 2h-2"/><path d="M7 21H5a2 2 0 01-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>' +
           'Scan QR</a>' +
+        '<a href="' + orgPath('supervisor-my-day') + '" class="sv-drawer-link' + (isMyDay ? ' active' : '') + '">' +
+          '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>' +
+          'My Work</a>' +
         '<a href="' + orgPath('supervisor-tickets') + '" class="sv-drawer-link' + (isTickets ? ' active' : '') + '">' +
           '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg>' +
           'Tickets</a>' +
