@@ -68,6 +68,7 @@
     <span class="topbar-brand">Kodspot</span>
     <div class="sv-nav" id="sv-nav">
       <a href="/supervisor-scan" class="sv-nav-link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 012-2h2"/><path d="M17 3h2a2 2 0 012 2v2"/><path d="M21 17v2a2 2 0 01-2 2h-2"/><path d="M7 21H5a2 2 0 01-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>Scan</a>
+      <a href="/supervisor-my-day" class="sv-nav-link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>My Work</a>
       <a href="/supervisor-tickets" class="sv-nav-link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5H9a2 2 0 00-2 2v10a2 2 0 002 2h6a2 2 0 002-2V7a2 2 0 00-2-2z"/><path d="M12 11h.01"/><path d="M12 15h.01"/></svg>Tickets</a>
       <a href="/supervisor-attendance" class="sv-nav-link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>Attendance</a>
     </div>
@@ -142,10 +143,12 @@
   <div class="success-check"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg></div>
   <div class="success-title">Cleaning Submitted!</div>
   <p class="success-sub">Record has been saved successfully.</p>
-  <a id="scanNextLink" href="/supervisor-scan" class="btn btn-primary btn-block" style="text-decoration:none"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M3 7V5a2 2 0 012-2h2"/><path d="M17 3h2a2 2 0 012 2v2"/><path d="M21 17v2a2 2 0 01-2 2h-2"/><path d="M7 21H5a2 2 0 01-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg> Scan Next Location</a>
+  <div id="successDetails" style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:.85rem 1rem;margin:0 auto 1.25rem;max-width:360px;text-align:left;font-size:.82rem;line-height:1.7"></div>
+  <a id="scanNextLink" href="/supervisor-scan" class="btn btn-primary btn-block" style="text-decoration:none;margin-bottom:.5rem"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M3 7V5a2 2 0 012-2h2"/><path d="M17 3h2a2 2 0 012 2v2"/><path d="M21 17v2a2 2 0 01-2 2h-2"/><path d="M7 21H5a2 2 0 01-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg> Scan Next Location</a>
+  <a id="myDayLink" href="/supervisor-my-day" class="btn btn-ghost btn-block" style="text-decoration:none"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg> View Today's Work</a>
 </div>
 
-<script src="/js/app.js?v=19"></script>
+<script src="/js/app.js?v=20"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initSupervisor()) throw '';
@@ -154,6 +157,7 @@ var esc = App.esc, $ = App.$;
 // Fix org-scoped nav links
 document.querySelectorAll('#sv-nav a').forEach(function(a){ var pg = a.getAttribute('href').replace(/^\//, ''); a.href = App.orgPath(pg); });
 $('scanNextLink').href = App.orgPath('supervisor-scan');
+$('myDayLink').href = App.orgPath('supervisor-my-day');
 var locationId = null, photos = [];
 var _submitLabel = $('submitBtn').innerHTML;
 
@@ -538,10 +542,21 @@ $('cleanForm').addEventListener('submit', async function(e) {
       return;
     }
     App.toast('Cleaning record submitted successfully!', 'success');
+    // Populate success screen details so supervisor sees confirmation of exactly what was uploaded
+    try {
+      var nowStr = (function(){ var d = new Date(); var h = d.getHours(), m = d.getMinutes(); var ap = h>=12?'PM':'AM'; return (h%12||12)+':'+String(m).padStart(2,'0')+' '+ap; })();
+      var shiftSel = $('shift');
+      var shiftLabel = shiftSel && shiftSel.options[shiftSel.selectedIndex] ? shiftSel.options[shiftSel.selectedIndex].text : '';
+      $('successDetails').innerHTML =
+        '<div><b>📍 Location:</b> ' + esc(decodeURIComponent(locName) || 'Location') + '</div>' +
+        '<div><b>🕒 Time:</b> ' + esc(nowStr) + '</div>' +
+        (shiftLabel ? '<div><b>🔁 Round:</b> ' + esc(shiftLabel) + '</div>' : '') +
+        '<div><b>📸 Photos:</b> ' + photos.length + '</div>' +
+        '<div><b>👷 Workers:</b> ' + workerIds.length + '</div>';
+    } catch(e) {}
     $('formView').style.display = 'none';
     $('successView').style.display = 'block';
-    // Auto-redirect to scan page after 2 seconds
-    setTimeout(function() { location.href = App.orgPath('supervisor-scan'); }, 2000);
+    window.scrollTo(0, 0);
   } catch (err) {
     App.showError('formError', 'Network error. Please try again.');
     $('submitBtn').disabled = false;

@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script>document.documentElement.setAttribute('data-theme',localStorage.getItem('ks-theme')||'light')</script>
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#1a7f64">
+<title>My Work — Kodspot</title>
+<link rel="stylesheet" href="/css/design-system.css?v=16">
+<style>
+.sv-shell{max-width:640px;margin:0 auto;padding:1.1rem .75rem;min-height:calc(100dvh - 56px)}
+
+.day-header{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:1rem}
+.day-header h2{font-size:1.05rem;font-weight:700;margin:0}
+.day-header input[type=date]{font-size:.78rem;padding:.35rem .5rem;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);min-height:36px}
+
+.summary-row{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:1rem}
+.sum-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:.75rem;display:flex;flex-direction:column;gap:.15rem}
+.sum-card .label{font-size:.7rem;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.sum-card .val{font-size:1.4rem;font-weight:700;color:var(--primary);line-height:1.1}
+.sum-card .sub{font-size:.7rem;color:var(--text-muted)}
+
+.section-title{font-size:.82rem;font-weight:700;color:var(--text);margin:1.15rem 0 .55rem;display:flex;align-items:center;gap:.4rem}
+.section-title svg{flex-shrink:0}
+
+.empty-msg{text-align:center;padding:1.5rem 1rem;color:var(--text-muted);font-size:.82rem;background:var(--surface);border:1px dashed var(--border);border-radius:var(--radius-lg)}
+
+.entry{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:.85rem;margin-bottom:.55rem}
+.entry-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.5rem;margin-bottom:.45rem}
+.entry-loc{font-size:.92rem;font-weight:700;color:var(--text);line-height:1.25;flex:1;min-width:0}
+.entry-parent{font-size:.72rem;color:var(--text-muted);margin-top:.1rem}
+.entry-time{font-size:.7rem;color:var(--text-muted);flex-shrink:0;text-align:right;white-space:nowrap}
+.entry-meta{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:.55rem}
+.entry-badge{font-size:.68rem;padding:2px 7px;border-radius:8px;background:var(--bg);border:1px solid var(--border);color:var(--text-muted);font-weight:600}
+.entry-badge.shift{background:color-mix(in srgb,var(--primary) 10%,var(--bg));color:var(--primary);border-color:color-mix(in srgb,var(--primary) 30%,var(--border))}
+.entry-badge.late{background:var(--warning-bg);color:var(--warning-text);border-color:var(--warning)}
+.entry-badge.flag{background:rgba(239,68,68,.1);color:var(--danger);border-color:var(--danger)}
+.entry-badge.ok{background:color-mix(in srgb,var(--success) 12%,var(--bg));color:var(--success);border-color:color-mix(in srgb,var(--success) 30%,var(--border))}
+
+.entry-thumbs{display:flex;gap:.35rem;flex-wrap:wrap}
+.entry-thumb{width:54px;height:54px;border-radius:var(--radius-sm);overflow:hidden;cursor:pointer;border:1px solid var(--border);background:var(--bg)}
+.entry-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.entry-note{font-size:.78rem;color:var(--text-muted);margin-top:.55rem;padding:.4rem .55rem;background:var(--bg);border-radius:var(--radius-sm);border-left:3px solid var(--border)}
+
+.tk-pri-LOW{color:#64748b}.tk-pri-NORMAL{color:#0ea5e9}.tk-pri-HIGH{color:#f59e0b}.tk-pri-URGENT{color:#ef4444}
+
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;z-index:1000;padding:1rem;cursor:pointer}
+.lightbox.show{display:flex}
+.lightbox img{max-width:100%;max-height:100%;object-fit:contain}
+
+@media(max-width:480px){
+  .sv-shell{padding:.85rem .55rem}
+  .entry{padding:.7rem}
+  .entry-thumb{width:48px;height:48px}
+}
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="topbar-left">
+    <span class="topbar-brand">Kodspot</span>
+    <div class="sv-nav" id="sv-nav">
+      <a href="/supervisor-scan" class="sv-nav-link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 012-2h2"/><path d="M17 3h2a2 2 0 012 2v2"/><path d="M21 17v2a2 2 0 01-2 2h-2"/><path d="M7 21H5a2 2 0 01-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>Scan</a>
+      <a href="/supervisor-my-day" class="sv-nav-link active"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>My Work</a>
+      <a href="/supervisor-tickets" class="sv-nav-link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5H9a2 2 0 00-2 2v10a2 2 0 002 2h6a2 2 0 002-2V7a2 2 0 00-2-2z"/><path d="M12 11h.01"/><path d="M12 15h.01"/></svg>Tickets</a>
+      <a href="/supervisor-attendance" class="sv-nav-link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>Attendance</a>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <span class="topbar-user" id="userName"></span>
+    <button class="btn btn-sm btn-ghost" onclick="App.logoutSup()">Logout</button>
+  </div>
+</nav>
+
+<div class="sv-shell">
+  <div class="day-header">
+    <h2 id="dayLabel">Today's Work</h2>
+    <input type="date" id="dayPicker" />
+  </div>
+
+  <div class="summary-row">
+    <div class="sum-card">
+      <span class="label">Cleaning Records</span>
+      <span class="val" id="sumClean">0</span>
+      <span class="sub" id="sumCleanSub">submitted today</span>
+    </div>
+    <div class="sum-card">
+      <span class="label">Tickets Worked</span>
+      <span class="val" id="sumTickets">0</span>
+      <span class="sub" id="sumTicketsSub">resolved / in progress</span>
+    </div>
+  </div>
+
+  <div class="section-title">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    Cleaning Submissions
+  </div>
+  <div id="cleanList"><div class="empty-msg">Loading…</div></div>
+
+  <div class="section-title">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5H9a2 2 0 00-2 2v10a2 2 0 002 2h6a2 2 0 002-2V7a2 2 0 00-2-2z"/><path d="M12 11h.01"/><path d="M12 15h.01"/></svg>
+    Tickets
+  </div>
+  <div id="ticketList"><div class="empty-msg">Loading…</div></div>
+</div>
+
+<div class="lightbox" id="lightbox" onclick="closeLightbox()"><img id="lightboxImg" alt=""></div>
+
+<script src="/js/app.js?v=20"></script>
+<script>
+if (!App.initSupervisor()) throw '';
+App.initNotifications(App.supFetch, 'supervisor');
+var esc = App.esc, $ = App.$;
+// Fix org-scoped nav links
+document.querySelectorAll('#sv-nav a').forEach(function(a){ var pg = a.getAttribute('href').replace(/^\//, ''); a.href = App.orgPath(pg); });
+
+function todayIST() {
+  var d = new Date(Date.now() + (5.5 * 60 * 60 * 1000));
+  return d.getUTCFullYear() + '-' + String(d.getUTCMonth()+1).padStart(2,'0') + '-' + String(d.getUTCDate()).padStart(2,'0');
+}
+
+var TODAY = todayIST();
+$('dayPicker').value = TODAY;
+$('dayPicker').max = TODAY;
+$('dayPicker').addEventListener('change', function() {
+  var v = $('dayPicker').value;
+  if (!v) return;
+  load(v);
+});
+
+function fmtTime(iso) {
+  if (!iso) return '';
+  var d = new Date(iso);
+  var h = d.getHours(), m = d.getMinutes();
+  var ap = h >= 12 ? 'PM' : 'AM';
+  return (h % 12 || 12) + ':' + String(m).padStart(2,'0') + ' ' + ap;
+}
+
+function thumbsHTML(urls) {
+  if (!urls || !urls.length) return '';
+  return '<div class="entry-thumbs">' + urls.map(function(u) {
+    var safe = esc(u);
+    return '<div class="entry-thumb" onclick="openLightbox(\'' + safe.replace(/'/g, '%27') + '\')"><img src="' + safe + '" alt="" loading="lazy" onerror="this.style.opacity=.3"></div>';
+  }).join('') + '</div>';
+}
+
+function renderClean(records) {
+  if (!records.length) { $('cleanList').innerHTML = '<div class="empty-msg">No cleaning records submitted on this date.</div>'; return; }
+  $('cleanList').innerHTML = records.map(function(r) {
+    var loc = r.location || {};
+    var parent = loc.parent && loc.parent.name ? loc.parent.name : '';
+    var shift = r.shift ? r.shift.charAt(0) + r.shift.slice(1).toLowerCase() : '';
+    var imgs = (r.images || []).map(function(im) { return im.imageUrl; });
+    var workerCount = (r._count && r._count.workers) || 0;
+    var imgCount = (r._count && r._count.images) || imgs.length;
+    var statusOk = r.status !== 'FLAGGED';
+    var html = '<div class="entry">' +
+      '<div class="entry-head">' +
+        '<div style="flex:1;min-width:0"><div class="entry-loc">' + esc(loc.name || 'Location') + '</div>' +
+        (parent ? '<div class="entry-parent">' + esc(parent) + '</div>' : '') +
+        '</div>' +
+        '<div class="entry-time">' + fmtTime(r.cleanedAt) + '</div>' +
+      '</div>' +
+      '<div class="entry-meta">' +
+        (shift ? '<span class="entry-badge shift">' + esc(shift) + '</span>' : '') +
+        '<span class="entry-badge">📸 ' + imgCount + '</span>' +
+        '<span class="entry-badge">👷 ' + workerCount + '</span>' +
+        (r.isLate ? '<span class="entry-badge late">Late</span>' : '') +
+        (statusOk ? '<span class="entry-badge ok">✓ Submitted</span>' : '<span class="entry-badge flag">⚑ Flagged</span>') +
+      '</div>' +
+      thumbsHTML(imgs) +
+      (r.notes ? '<div class="entry-note">' + esc(r.notes) + '</div>' : '') +
+      '</div>';
+    return html;
+  }).join('');
+}
+
+function renderTickets(records) {
+  if (!records.length) { $('ticketList').innerHTML = '<div class="empty-msg">No tickets worked on this date.</div>'; return; }
+  $('ticketList').innerHTML = records.map(function(t) {
+    var loc = t.location || {};
+    var imgs = [];
+    if (t.resolvedImageUrl) imgs.push(t.resolvedImageUrl);
+    if (t.imageUrls && t.imageUrls.length) imgs = imgs.concat(t.imageUrls);
+    else if (t.imageUrl) imgs.push(t.imageUrl);
+    var when = t.resolvedAt || t.updatedAt;
+    var statusLabel = t.status === 'RESOLVED' ? '✓ Resolved' : t.status === 'CLOSED' ? '✓ Closed' : t.status === 'IN_PROGRESS' ? '⌛ In Progress' : t.status;
+    var statusCls = (t.status === 'RESOLVED' || t.status === 'CLOSED') ? 'ok' : 'shift';
+    var html = '<div class="entry">' +
+      '<div class="entry-head">' +
+        '<div style="flex:1;min-width:0"><div class="entry-loc">' + esc(t.title || 'Ticket') + '</div>' +
+        (loc.name ? '<div class="entry-parent">📍 ' + esc(loc.name) + '</div>' : '') +
+        '</div>' +
+        '<div class="entry-time">' + fmtTime(when) + '</div>' +
+      '</div>' +
+      '<div class="entry-meta">' +
+        '<span class="entry-badge ' + statusCls + '">' + statusLabel + '</span>' +
+        '<span class="entry-badge tk-pri-' + esc(t.priority || 'NORMAL') + '">' + esc(t.priority || 'NORMAL') + '</span>' +
+        (imgs.length ? '<span class="entry-badge">📸 ' + imgs.length + '</span>' : '') +
+      '</div>' +
+      thumbsHTML(imgs) +
+      (t.resolvedNote ? '<div class="entry-note">' + esc(t.resolvedNote) + '</div>' : '') +
+      '</div>';
+    return html;
+  }).join('');
+}
+
+async function load(dateStr) {
+  if (dateStr === TODAY) $('dayLabel').textContent = "Today's Work";
+  else $('dayLabel').textContent = 'Work on ' + dateStr;
+  $('cleanList').innerHTML = '<div class="empty-msg">Loading…</div>';
+  $('ticketList').innerHTML = '<div class="empty-msg">Loading…</div>';
+  try {
+    var res = await App.supFetch('/my-day?date=' + encodeURIComponent(dateStr));
+    if (!res || !res.ok) {
+      $('cleanList').innerHTML = '<div class="empty-msg">Failed to load. Please try again.</div>';
+      $('ticketList').innerHTML = '';
+      return;
+    }
+    var data = await res.json();
+    $('sumClean').textContent = data.cleaning.count;
+    $('sumTickets').textContent = data.tickets.count;
+    $('sumCleanSub').textContent = dateStr === TODAY ? 'submitted today' : 'on ' + dateStr;
+    $('sumTicketsSub').textContent = dateStr === TODAY ? 'resolved / in progress' : 'on ' + dateStr;
+    renderClean(data.cleaning.records || []);
+    renderTickets(data.tickets.records || []);
+  } catch(e) {
+    $('cleanList').innerHTML = '<div class="empty-msg">Network error.</div>';
+    $('ticketList').innerHTML = '';
+  }
+}
+
+window.openLightbox = function(src) {
+  $('lightboxImg').src = decodeURIComponent(src);
+  $('lightbox').classList.add('show');
+  document.body.style.overflow = 'hidden';
+};
+window.closeLightbox = function() {
+  $('lightbox').classList.remove('show');
+  $('lightboxImg').src = '';
+  document.body.style.overflow = '';
+};
+
+load(TODAY);
+// Refresh every 30s while user is on the page
+setInterval(function(){ if (!document.hidden) load($('dayPicker').value || TODAY); }, 30000);
+</script>
+</body>
+</html>
