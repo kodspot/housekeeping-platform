@@ -1614,7 +1614,7 @@ async function analyticsRoutes(fastify, opts) {
 
   // ── Cleaning images for a specific date, with shift filter ──
   // Returns cleaning records that have images for the specified date
-  // Used by dashboard (7-day gallery) and analytics (image review)
+  // Used by dashboard (30-day gallery) and analytics (image review)
   // GET /analytics/cleaning-images?date=YYYY-MM-DD&shift=MORNING|AFTERNOON|EVENING|NIGHT|GENERAL
   fastify.get('/analytics/cleaning-images', async (request, reply) => {
     const orgId = request.user.orgId;
@@ -1631,12 +1631,12 @@ async function analyticsRoutes(fastify, opts) {
       return reply.code(400).send({ error: 'Invalid date value.' });
     }
 
-    // Only allow last 7 days (images older than 7 days are deleted by cleanup job)
-    const cutoffIST = new Date(istNow().getTime() - 7 * 86400000);
+    // Only allow last 30 days (images older than 30 days are deleted by cleanup job)
+    const cutoffIST = new Date(istNow().getTime() - 30 * 86400000);
     const cutoffStr = cutoffIST.toISOString().split('T')[0];
     const cutoff = istDayStart(cutoffStr);
     if (dayStart < cutoff) {
-      return { records: [], message: 'Images older than 7 days are automatically removed.' };
+      return { records: [], message: 'Images older than 30 days are automatically removed.' };
     }
 
     const where = {
