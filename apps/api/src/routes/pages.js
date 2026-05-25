@@ -147,14 +147,14 @@ async function pageRoutes(fastify) {
     const scope = `/${orgSlug}/${mod}/`;
 
     const swCode = `// ${meta.name} — Module Service Worker (auto-generated)
-const CACHE_NAME = 'kodspot-${mod}-v9';
+const CACHE_NAME = 'kodspot-${mod}-v10';
 const SCOPE = '${scope}';
 const OFFLINE_URL = '/offline.html';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll([OFFLINE_URL, '/css/design-system.css?v=16', '/js/app.js?v=20', '/favicon-32x32.png', '/android-chrome-192x192.png'])
+      cache.addAll([OFFLINE_URL, '/css/design-system.css?v=16', '/js/app.js?v=21', '/favicon-32x32.png', '/android-chrome-192x192.png'])
     )
   );
   self.skipWaiting();
