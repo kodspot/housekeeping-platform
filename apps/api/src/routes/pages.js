@@ -147,14 +147,14 @@ async function pageRoutes(fastify) {
     const scope = `/${orgSlug}/${mod}/`;
 
     const swCode = `// ${meta.name} — Module Service Worker (auto-generated)
-const CACHE_NAME = 'kodspot-${mod}-v8';
+const CACHE_NAME = 'kodspot-${mod}-v9';
 const SCOPE = '${scope}';
 const OFFLINE_URL = '/offline.html';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll([OFFLINE_URL, '/css/design-system.css?v=16', '/js/app.js?v=17', '/favicon-32x32.png', '/android-chrome-192x192.png'])
+      cache.addAll([OFFLINE_URL, '/css/design-system.css?v=16', '/js/app.js?v=20', '/favicon-32x32.png', '/android-chrome-192x192.png'])
     )
   );
   self.skipWaiting();
@@ -178,15 +178,14 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(fetch(event.request).catch(() => caches.match(OFFLINE_URL)));
     return;
   }
+  // Network-first for JS/CSS/assets so new deploys are never blocked by stale cache.
+  // Falls back to cache only when offline.
   if (url.pathname.match(/\\.(css|js|png|ico|woff2?)$/)) {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
-        const networkFetch = fetch(event.request).then((response) => {
-          if (response.ok) { const clone = response.clone(); caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)); }
-          return response;
-        }).catch(() => cached);
-        return cached || networkFetch;
-      })
+      fetch(event.request).then((response) => {
+        if (response.ok) { const clone = response.clone(); caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)); }
+        return response;
+      }).catch(() => caches.match(event.request))
     );
   }
 });`;
