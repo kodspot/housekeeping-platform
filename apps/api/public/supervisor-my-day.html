@@ -45,6 +45,7 @@
 .entry-thumb{width:54px;height:54px;border-radius:var(--radius-sm);overflow:hidden;cursor:pointer;border:1px solid var(--border);background:var(--bg)}
 .entry-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .entry-note{font-size:.78rem;color:var(--text-muted);margin-top:.55rem;padding:.4rem .55rem;background:var(--bg);border-radius:var(--radius-sm);border-left:3px solid var(--border)}
+.entry-workers{font-size:.74rem;color:var(--text-muted);margin-bottom:.45rem;line-height:1.35}
 
 .tk-pri-LOW{color:#64748b}.tk-pri-NORMAL{color:#0ea5e9}.tk-pri-HIGH{color:#f59e0b}.tk-pri-URGENT{color:#ef4444}
 
@@ -143,8 +144,9 @@ function fmtTime(iso) {
 function thumbsHTML(urls) {
   if (!urls || !urls.length) return '';
   return '<div class="entry-thumbs">' + urls.map(function(u) {
-    var safe = esc(u);
-    return '<div class="entry-thumb" onclick="openLightbox(\'' + safe.replace(/'/g, '%27') + '\')"><img src="' + safe + '" alt="" loading="lazy" onerror="this.style.opacity=.3"></div>';
+    var resolved = App.imgUrl(u);
+    var safe = esc(resolved);
+    return '<div class="entry-thumb" onclick="openLightbox(\'' + safe.replace(/'/g, '%27') + '\')"><img src="' + safe + '" alt="" loading="lazy" onerror="this.parentNode.style.opacity=.3;this.parentNode.title=\'Image unavailable\'"></div>';
   }).join('') + '</div>';
 }
 
@@ -155,7 +157,8 @@ function renderClean(records) {
     var parent = loc.parent && loc.parent.name ? loc.parent.name : '';
     var shift = r.shift ? r.shift.charAt(0) + r.shift.slice(1).toLowerCase() : '';
     var imgs = (r.images || []).map(function(im) { return im.imageUrl; });
-    var workerCount = (r._count && r._count.workers) || 0;
+    var workerNames = (r.workers || []).map(function(w) { return w.name || ''; }).filter(Boolean);
+    var workerCount = workerNames.length || ((r._count && r._count.workers) || 0);
     var imgCount = (r._count && r._count.images) || imgs.length;
     var statusOk = r.status !== 'FLAGGED';
     var html = '<div class="entry">' +
@@ -172,7 +175,10 @@ function renderClean(records) {
         (r.isLate ? '<span class="entry-badge late">Late</span>' : '') +
         (statusOk ? '<span class="entry-badge ok">✓ Submitted</span>' : '<span class="entry-badge flag">⚑ Flagged</span>') +
       '</div>' +
+      (workerNames.length ? '<div class="entry-workers">👥 ' + esc(workerNames.join(', ')) + '</div>' : '') +
       thumbsHTML(imgs) +
+      (r.isLate && r.lateReason ? '<div class="entry-note" style="border-left-color:var(--warning)"><b>Late:</b> ' + esc(r.lateReason) + '</div>' : '') +
+      (r.status === 'FLAGGED' && r.flagReason ? '<div class="entry-note" style="border-left-color:var(--danger)"><b>Flagged:</b> ' + esc(r.flagReason) + '</div>' : '') +
       (r.notes ? '<div class="entry-note">' + esc(r.notes) + '</div>' : '') +
       '</div>';
     return html;

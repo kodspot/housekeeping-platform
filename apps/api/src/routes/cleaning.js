@@ -599,8 +599,12 @@ async function cleaningRoutes(fastify, opts) {
           isLate: true,
           status: true,
           notes: true,
+          expectedShift: true,
+          lateReason: true,
+          flagReason: true,
           location: { select: { id: true, name: true, type: true, parent: { select: { name: true } } } },
           images: { select: { id: true, imageUrl: true } },
+          workers: { select: { id: true, name: true } },
           _count: { select: { workers: true, images: true } }
         }
       }),
