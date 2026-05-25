@@ -6,9 +6,10 @@ const { deleteFromR2 } = require('../lib/r2');
 const RETENTION_DAYS = 30;
 
 /**
- * Deletes cleaning images older than RETENTION_DAYS from R2 storage
- * and nulls out the imageUrl in the database.
- * Cleaning records (metadata) are kept forever — only images are removed.
+ * Deletes cleaning images older than RETENTION_DAYS from R2 storage AND
+ * removes the CleaningImage row from the database. Cleaning records
+ * (metadata) are kept forever — only photo bytes + their DB rows go.
+ * This frees both R2 object-storage cost and Postgres row count.
  */
 async function cleanupExpiredImages(logger) {
   const cutoff = new Date();
@@ -35,18 +36,29 @@ async function cleanupExpiredImages(logger) {
 
   for (const img of expiredImages) {
     try {
-      // Delete from R2 storage
+      // Delete from R2 storage first — if this fails, leave the DB row so the
+      // next daily run will retry. Once R2 is purged, drop the DB row entirely
+      // (older behaviour just nulled imageUrl; we now delete to reclaim space).
       await deleteFromR2(img.imageUrl);
-      // Null out the URL in the database
-      await prisma.cleaningImage.update({
-        where: { id: img.id },
-        data: { imageUrl: '' }
-      });
+      await prisma.cleaningImage.delete({ where: { id: img.id } });
       deleted++;
     } catch (err) {
       failed++;
       logger.error(`[cleanup] Failed to delete image ${img.id}: ${err.message}`);
     }
+  }
+
+  // Also sweep any orphan rows that previous runs nulled-out (imageUrl='') so
+  // historical empties don't bloat the table forever.
+  try {
+    const orphanRes = await prisma.cleaningImage.deleteMany({
+      where: { createdAt: { lt: cutoff }, imageUrl: '' }
+    });
+    if (orphanRes.count > 0) {
+      logger.info(`[cleanup] Removed ${orphanRes.count} previously-nulled CleaningImage rows`);
+    }
+  } catch (err) {
+    logger.error(`[cleanup] Orphan CleaningImage sweep failed: ${err.message}`);
   }
 
   logger.info(`[cleanup] Completed: ${deleted} deleted, ${failed} failed`);
