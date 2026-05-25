@@ -542,6 +542,94 @@ async function cleaningRoutes(fastify, opts) {
 
     return updated;
   });
+
+  // ── My Day: supervisor's own cleaning records + ticket activity for a given date (default today, IST) ──
+  // GET /api/my-day?date=YYYY-MM-DD
+  // Returns { date, cleaning: { count, records }, tickets: { count, records } }
+  fastify.get('/my-day', {
+    preHandler: [requireRole('SUPERVISOR', 'ADMIN')]
+  }, async (request) => {
+    const orgId = request.user.orgId;
+    const userId = request.user.id;
+
+    // Compute IST day window. Default to "today in IST".
+    // Accepts ?date=YYYY-MM-DD; falls back to current IST day.
+    let dateStr = (request.query.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      const now = new Date();
+      // Convert UTC to IST (UTC+5:30) by adding offset, then formatting YMD.
+      const istMs = now.getTime() + (5.5 * 60 * 60 * 1000);
+      const ist = new Date(istMs);
+      const y = ist.getUTCFullYear();
+      const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(ist.getUTCDate()).padStart(2, '0');
+      dateStr = `${y}-${m}-${d}`;
+    }
+    const dayStart = new Date(dateStr + 'T00:00:00+05:30');
+    const dayEnd   = new Date(dateStr + 'T23:59:59.999+05:30');
+
+    // Cleaning records I submitted in this window
+    const cleaningWhere = {
+      orgId,
+      supervisorId: userId,
+      cleanedAt: { gte: dayStart, lte: dayEnd }
+    };
+
+    // Tickets I resolved (or am currently working on) in this window
+    // - resolved by me today: resolvedAt in window AND any of my resolutions
+    //   (resolvedBy is not tracked; we infer via assignedToId === me AND resolvedAt set)
+    // - picked up but still IN_PROGRESS today
+    const ticketWhere = {
+      orgId,
+      assignedToId: userId,
+      OR: [
+        { resolvedAt: { gte: dayStart, lte: dayEnd } },
+        { status: 'IN_PROGRESS', updatedAt: { gte: dayStart, lte: dayEnd } }
+      ]
+    };
+
+    const [cleaningRecords, ticketRecords] = await Promise.all([
+      prisma.cleaningRecord.findMany({
+        where: cleaningWhere,
+        orderBy: { cleanedAt: 'desc' },
+        select: {
+          id: true,
+          shift: true,
+          cleanedAt: true,
+          isLate: true,
+          status: true,
+          notes: true,
+          location: { select: { id: true, name: true, type: true, parent: { select: { name: true } } } },
+          images: { select: { id: true, imageUrl: true } },
+          _count: { select: { workers: true, images: true } }
+        }
+      }),
+      prisma.ticket.findMany({
+        where: ticketWhere,
+        orderBy: [{ resolvedAt: 'desc' }, { updatedAt: 'desc' }],
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          priority: true,
+          resolvedAt: true,
+          resolvedImageUrl: true,
+          resolvedNote: true,
+          imageUrl: true,
+          imageUrls: true,
+          updatedAt: true,
+          createdAt: true,
+          location: { select: { id: true, name: true, type: true } }
+        }
+      })
+    ]);
+
+    return {
+      date: dateStr,
+      cleaning: { count: cleaningRecords.length, records: cleaningRecords },
+      tickets:  { count: ticketRecords.length,   records: ticketRecords }
+    };
+  });
 }
 
 module.exports = cleaningRoutes;
