@@ -367,6 +367,10 @@ async function analyticsRoutes(fastify, opts) {
         GENERAL: { required: shiftRequired.GENERAL, done: shiftDone.GENERAL }
       },
       shiftConfig: defaultShifts,
+      // List of shifts the admin has explicitly saved a window for. Used by the
+      // dashboard so AFTERNOON (etc.) is still surfaced as "configured but
+      // no rooms scheduled" instead of silently disappearing when required=0.
+      configuredShifts: shiftConfigRows.map(r => r.shift),
       attendanceSummary,
       pendingLeaveRequests,
       floorCoverage: floorCoverage.floors,
