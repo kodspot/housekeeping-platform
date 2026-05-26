@@ -183,7 +183,8 @@
       <div class="att-filters">
         <select id="dailyFloor" onchange="loadDaily()"><option value="">All Floors</option></select>
         <input type="date" id="dailyDate" onchange="onDailyFilterChange()">
-        <select id="dailyShift" onchange="onDailyFilterChange()"><option value="">Loading…</option></select>
+        <select id="dailyWorkShift" onchange="onDailyWorkShiftChange()"><option value="">All Work Shifts</option></select>
+        <select id="dailyShift" onchange="onDailyFilterChange()"><option value="">All Day Rounds</option></select>
       </div>
 
       <div class="att-scroll" id="dailyScroll">
@@ -331,7 +332,7 @@ var attendanceDisabled = false;
     return;
   }
 
-  try { await Promise.all([loadTodayStats(), loadShifts()]); } catch(e) { console.error('Init load error:', e); }
+  try { await Promise.all([loadTodayStats(), loadShifts(), loadWorkShifts()]); } catch(e) { console.error('Init load error:', e); }
   await loadFloors();
   await loadDaily();
 })();
@@ -517,6 +518,10 @@ async function onDailyFilterChange() {
   await loadDaily();
 }
 
+async function onDailyWorkShiftChange() {
+  await loadDaily();
+}
+
 // ── Shifts dropdown ──
 async function loadShifts() {
   try {
@@ -524,7 +529,7 @@ async function loadShifts() {
     if (!res || !res.ok) throw new Error('shift-config fetch failed');
     var configs = await res.json();
     if (!configs || !configs.length) throw new Error('no shifts returned');
-    var html = '<option value="">All Rounds</option>';
+    var html = '<option value="">All Day Rounds</option>';
 
     for (var i = 0; i < configs.length; i++) {
       var s = configs[i];
@@ -539,7 +544,30 @@ async function loadShifts() {
     $('dailyShift').value = '';
   } catch(e) {
     console.error('loadShifts error:', e);
-    $('dailyShift').innerHTML = '<option value="">All Rounds</option><option value="MORNING">Morning</option><option value="AFTERNOON">Afternoon</option><option value="EVENING">Evening</option><option value="NIGHT">Night</option><option value="GENERAL">General</option>';
+    $('dailyShift').innerHTML = '<option value="">All Day Rounds</option><option value="MORNING">Morning</option><option value="AFTERNOON">Afternoon</option><option value="EVENING">Evening</option><option value="NIGHT">Night</option><option value="GENERAL">General</option>';
+  }
+}
+
+// ── Work shifts dropdown ──
+async function loadWorkShifts() {
+  try {
+    var res = await App.apiFetch('/attendance/work-shifts');
+    if (!res || !res.ok) throw new Error('work-shifts fetch failed');
+    var data = await res.json();
+    var shifts = data.shifts || [];
+    var html = '<option value="">All Work Shifts</option>';
+    for (var i = 0; i < shifts.length; i++) {
+      var s = shifts[i];
+      var startH = s.startHour % 12 || 12;
+      var endH = s.endHour % 12 || 12;
+      var label = (s.name || 'Shift') + ' (' + startH + ':' + String(s.startMin || 0).padStart(2, '0') + (s.startHour < 12 ? ' AM' : ' PM') + ' – ' + endH + ':' + String(s.endMin || 0).padStart(2, '0') + (s.endHour < 12 ? ' AM' : ' PM') + ')';
+      html += '<option value="' + esc(s.id) + '">' + esc(label) + '</option>';
+    }
+    $('dailyWorkShift').innerHTML = html;
+    $('dailyWorkShift').value = '';
+  } catch(e) {
+    console.error('loadWorkShifts error:', e);
+    $('dailyWorkShift').innerHTML = '<option value="">All Work Shifts</option>';
   }
 }
 
@@ -561,6 +589,7 @@ var _settingsLoaded = false;
 async function loadDaily() {
   var date = $('dailyDate').value;
   var shift = $('dailyShift').value;
+  var workShiftId = $('dailyWorkShift').value;
   var locationId = $('dailyFloor').value;
 
   if (!date) return;
@@ -583,6 +612,7 @@ async function loadDaily() {
 
   var url = '/attendance?date=' + encodeURIComponent(date);
   if (shift) url += '&shift=' + encodeURIComponent(shift);
+  if (workShiftId) url += '&workShiftId=' + encodeURIComponent(workShiftId);
   if (locationId) {
     url += '&locationId=' + encodeURIComponent(locationId);
   }

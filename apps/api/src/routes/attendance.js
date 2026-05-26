@@ -167,19 +167,43 @@ async function attendanceRoutes(fastify, opts) {
     });
   }
 
-  // ── Get attendance for a date/shift/location ──
+  // ── Get attendance for a date/shift/location/work-shift ──
   // Workers come from DutyRoster (if rosterId or locationId provided)
   fastify.get('/attendance', async (request, reply) => {
     const orgId = request.user.orgId;
-    const { date, shift, locationId, rosterId } = request.query;
+    const { date, shift, locationId, rosterId, workShiftId } = request.query;
 
     if (!date || !isValidDateStr(date)) {
       return reply.code(400).send({ error: 'Valid date parameter required (YYYY-MM-DD)' });
     }
 
+    if (workShiftId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workShiftId)) {
+      return reply.code(400).send({ error: 'Invalid workShiftId' });
+    }
+
     const dateObj = new Date(date + 'T00:00:00Z');
     const where = { orgId, date: dateObj };
     if (shift && VALID_SHIFTS.includes(shift)) where.shift = shift;
+
+    if (workShiftId) {
+      const ws = await prisma.workShift.findFirst({
+        where: { id: workShiftId, orgId, isActive: true },
+        select: { id: true }
+      });
+      if (!ws) {
+        return reply.code(404).send({ error: 'Work shift not found' });
+      }
+
+      // Backward compatibility: include legacy rows that may have null attendance.workShiftId
+      // but whose worker currently belongs to the selected work shift.
+      where.AND = where.AND || [];
+      where.AND.push({
+        OR: [
+          { workShiftId },
+          { workShiftId: null, worker: { workShiftId } }
+        ]
+      });
+    }
 
     // Determine which workers to show
     let rosterWorkerIds = null;
@@ -263,14 +287,14 @@ async function attendanceRoutes(fastify, opts) {
     let allWorkers;
     if (rosterWorkerIds && rosterWorkerIds.length > 0) {
       allWorkers = await prisma.worker.findMany({
-        where: { id: { in: rosterWorkerIds }, orgId, isActive: true },
+        where: { id: { in: rosterWorkerIds }, orgId, isActive: true, ...(workShiftId ? { workShiftId } : {}) },
         select: { id: true, name: true, employeeId: true, type: true, isActive: true, workShiftId: true },
         orderBy: { name: 'asc' }
       });
     } else if (!locationId && !rosterId) {
       // No filter — all active workers
       allWorkers = await prisma.worker.findMany({
-        where: { orgId, isActive: true },
+        where: { orgId, isActive: true, ...(workShiftId ? { workShiftId } : {}) },
         select: { id: true, name: true, employeeId: true, type: true, isActive: true, workShiftId: true },
         orderBy: { name: 'asc' }
       });
