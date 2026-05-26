@@ -112,6 +112,41 @@ window.App = (function () {
     return orgPath('admin-login');
   }
 
+  var _rateLimitUntilTs = 0;
+  var _rateLimitToastUntilTs = 0;
+
+  function _readRetryAfterSeconds(res, retryData) {
+    var retrySec = NaN;
+    if (retryData && retryData.retryAfter != null) {
+      retrySec = parseInt(retryData.retryAfter, 10);
+    }
+    if (!Number.isFinite(retrySec) || retrySec <= 0) {
+      var h = res && res.headers ? res.headers.get('retry-after') : null;
+      if (h != null) retrySec = parseInt(h, 10);
+    }
+    if (!Number.isFinite(retrySec) || retrySec <= 0) retrySec = 5;
+    if (retrySec > 30) retrySec = 30;
+    return retrySec;
+  }
+
+  function _registerRateLimit(retrySec) {
+    var waitMs = Math.max(1000, Math.min((parseInt(retrySec, 10) || 5) * 1000, 30000));
+    var now = Date.now();
+    _rateLimitUntilTs = Math.max(_rateLimitUntilTs, now + waitMs);
+
+    if (now >= _rateLimitToastUntilTs) {
+      var displaySec = Math.ceil(waitMs / 1000);
+      toast('Rate limit hit. Retrying in ' + displaySec + 's…', 'warning', Math.min(waitMs, 8000));
+      _rateLimitToastUntilTs = now + 8000;
+    }
+    return waitMs;
+  }
+
+  async function _waitForRateLimitWindow() {
+    var delayMs = _rateLimitUntilTs - Date.now();
+    if (delayMs > 0) await _wait(delayMs);
+  }
+
   async function apiFetch(path, opts) {
     try {
       opts = opts || {};
@@ -140,10 +175,12 @@ window.App = (function () {
     var lastErr;
     var method = (fetchOpts.method || 'GET').toUpperCase();
     var isSafeMethod = method === 'GET' || method === 'HEAD';
-    var maxAttempts = isSafeMethod ? 3 : 1;
-    var rateLimitRetried = false;
+    var maxAttempts = isSafeMethod ? 4 : 1;
+    var maxRateLimitRetries = isSafeMethod ? 3 : 1;
+    var rateLimitRetries = 0;
     for (var i = 0; i < maxAttempts; i++) {
       try {
+        await _waitForRateLimitWindow();
         var res = await fetch(API + path, fetchOpts);
         if (res.status === 401) {
           localStorage.removeItem('token'); localStorage.removeItem('user');
@@ -152,17 +189,18 @@ window.App = (function () {
           location.href = loginRedirect;
           return null;
         }
-        // Rate limited — wait and retry once (safe for all methods since server rejected)
-        if (res.status === 429 && !rateLimitRetried) {
-          rateLimitRetried = true;
+        // Rate limited — respect server retry window and retry with light jitter.
+        if (res.status === 429) {
           var retryData = null;
           try { retryData = await res.clone().json(); } catch(e) {}
-          var retrySec = (retryData && retryData.retryAfter) ? parseInt(retryData.retryAfter) : 5;
-          if (retrySec > 30) retrySec = 30; // cap wait at 30s
-          toast('Rate limit hit. Retrying in ' + retrySec + 's…', 'warning', retrySec * 1000);
-          await _wait(retrySec * 1000);
-          maxAttempts = Math.max(maxAttempts, i + 2);
-          continue;
+          var retrySec = _readRetryAfterSeconds(res, retryData);
+          var waitMs = _registerRateLimit(retrySec);
+          if (rateLimitRetries < maxRateLimitRetries) {
+            rateLimitRetries += 1;
+            maxAttempts = Math.max(maxAttempts, i + 2);
+            await _wait(waitMs + Math.floor(Math.random() * 350));
+            continue;
+          }
         }
         return res;
       } catch (err) {
@@ -361,6 +399,47 @@ window.App = (function () {
     { page: 'admin-audit-logs', label: 'Audit Logs' }
   ];
 
+  var ADMIN_PAGE_ALIASES = {
+    'admin-dashboard': 'admin-dashboard',
+    'dashboard': 'admin-dashboard',
+    'admin-analytics': 'admin-analytics',
+    'analytics': 'admin-analytics',
+    'admin-locations': 'admin-locations',
+    'locations': 'admin-locations',
+    'admin-workers': 'admin-workers',
+    'workers': 'admin-workers',
+    'admin-supervisors': 'admin-supervisors',
+    'supervisors': 'admin-supervisors',
+    'admin-cleaning': 'admin-cleaning',
+    'cleaning': 'admin-cleaning',
+    'admin-tickets': 'admin-tickets',
+    'tickets': 'admin-tickets',
+    'admin-attendance': 'admin-attendance',
+    'attendance': 'admin-attendance',
+    'admin-work-shifts': 'admin-work-shifts',
+    'work-shifts': 'admin-work-shifts',
+    'admin-audit-logs': 'admin-audit-logs',
+    'audit-logs': 'admin-audit-logs',
+    'audit': 'admin-audit-logs',
+    'admin-ai': 'admin-ai',
+    'ai': 'admin-ai',
+    'admin-nabh': 'admin-nabh',
+    'nabh': 'admin-nabh'
+  };
+
+  function _normalizeAdminPage(page) {
+    if (!page) return '';
+    var key = String(page).toLowerCase().trim();
+    return ADMIN_PAGE_ALIASES[key] || '';
+  }
+
+  function _resolveAdminActivePage(activePage) {
+    var parts = location.pathname.split('/').filter(Boolean);
+    var fromPath = parts.length ? _normalizeAdminPage(parts[parts.length - 1]) : '';
+    if (fromPath) return fromPath;
+    return _normalizeAdminPage(activePage);
+  }
+
   // AI nav item — injected dynamically when AI is enabled for org
   function _maybeAddAiNav(activePage) {
     apiFetch('/ai/status').then(function(res) {
@@ -441,6 +520,8 @@ window.App = (function () {
       _applyOrgBrand();
     }).catch(function() {});
 
+    var resolvedActivePage = _resolveAdminActivePage(activePage);
+
     // Build nav
     var navEl = $('topbar-nav');
     if (navEl) {
@@ -448,7 +529,7 @@ window.App = (function () {
       for (var i = 0; i < NAV_ITEMS.length; i++) {
         var n = NAV_ITEMS[i];
         var href = orgPath(n.page);
-        var cls = n.page.indexOf(activePage) !== -1 ? ' class="active"' : '';
+        var cls = n.page === resolvedActivePage ? ' class="active"' : '';
         html += '<a href="' + href + '"' + cls + '>' + n.label + '</a>';
       }
       navEl.innerHTML = html;
@@ -471,10 +552,10 @@ window.App = (function () {
     _setupMobileNav();
 
     // Check AI status and add nav item if enabled
-    _maybeAddAiNav(activePage);
+    _maybeAddAiNav(resolvedActivePage);
 
     // Check NABH status and add nav item if enabled (default ON for new orgs)
-    _maybeAddNabhNav(activePage);
+    _maybeAddNabhNav(resolvedActivePage);
 
     // Hide attendance nav if attendance mode is off
     getAttendanceMode().then(function(mode) {
