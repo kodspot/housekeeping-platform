@@ -623,34 +623,29 @@ function renderShiftProgress(sp, sc, configuredShifts) {
   var shifts = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
   var colors = {MORNING:'sp-morning', AFTERNOON:'sp-afternoon', EVENING:'sp-evening', NIGHT:'sp-night', GENERAL:'sp-general'};
   var icons = {MORNING:'🌅', AFTERNOON:'☀️', EVENING:'🌇', NIGHT:'🌙', GENERAL:'🏠'};
-  var configured = {};
-  (configuredShifts || []).forEach(function(s) { configured[s] = true; });
-  // Tile is visible when EITHER the shift has scheduled rooms OR the admin has
-  // explicitly configured a window for it (ShiftConfig row). Latter case shows
-  // a 'not yet scheduled' hint so AFTERNOON etc. never silently disappears.
-  var hasAny = shifts.some(function(s) {
-    return (sp[s] && sp[s].required > 0) || (configured[s] && s !== 'GENERAL');
-  });
+  // Tile visibility rule (simple): only show shifts that actually have rooms
+  // scheduled today. A ShiftConfig row alone (window defined but zero rooms
+  // assigned) used to surface as a "no rooms scheduled" tile — that produced
+  // permanent noise on dashboards for orgs that don't run Evening/Night yet.
+  // Once admins schedule rooms into the shift it reappears automatically.
+  var hasAny = shifts.some(function(s) { return sp[s] && sp[s].required > 0; });
   if (!hasAny) { $('shiftProgressSection').style.display = 'none'; return; }
   var html = '<div class="sp-grid">';
   for (var i = 0; i < shifts.length; i++) {
     var s = shifts[i];
     var data = sp[s] || { required: 0, done: 0 };
-    var isConfigured = !!configured[s];
-    if (data.required === 0 && (!isConfigured || s === 'GENERAL')) continue;
+    if (data.required === 0) continue;
     var pct = data.required > 0 ? Math.round(data.done / data.required * 100) : 0;
     var timeLabel = '';
     if (sc && sc[s] && s !== 'GENERAL') {
       timeLabel = ' <span style="font-size:.62rem;color:var(--text-muted);font-weight:400">' + fmtTime(sc[s].startHour, sc[s].startMin) + '–' + fmtTime(sc[s].endHour, sc[s].endMin) + '</span>';
     }
-    var rightSide = data.required > 0
-      ? (data.done + ' / ' + data.required + ' rooms')
-      : '<span style="color:var(--text-muted);font-weight:400" title="Configured but no rooms have this round in their schedule yet. Open Locations → 🗓 Schedule on a room to assign it.">no rooms scheduled</span>';
-    var barWidth = data.required > 0 ? Math.max(pct, pct > 0 ? 8 : 0) : 0;
+    var rightSide = data.done + ' / ' + data.required + ' rooms';
+    var barWidth = Math.max(pct, pct > 0 ? 8 : 0);
     html += '<div class="sp-item">' +
       '<div class="sp-label"><b>' + icons[s] + ' ' + s.charAt(0) + s.slice(1).toLowerCase() + timeLabel + '</b><span>' + rightSide + '</span></div>' +
       '<div class="sp-bar"><div class="sp-fill ' + colors[s] + '" style="width:' + barWidth + '%">' +
-        (data.required > 0 ? '<span class="sp-fill-label">' + pct + '%</span>' : '') +
+        '<span class="sp-fill-label">' + pct + '%</span>' +
       '</div></div></div>';
   }
   html += '</div>';
