@@ -581,7 +581,14 @@ async function startSelfAttendance() {
 
     // For PRESENT, attach the selfie. For other statuses there's no selfie.
     if (blob) {
-      var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr) + '&shift=GENERAL');
+      // IMPORTANT: do NOT filter by shift here. The server-side bucket
+      // consolidation in /attendance/bulk may have redirected this mark
+      // into an existing shift bucket (e.g. MORNING) when an admin had
+      // already marked the supervisor on the same date in another shift.
+      // Filtering by shift=GENERAL would then return null and the selfie
+      // would silently fail to attach. Letting /attendance/my-worker pick
+      // the freshest row across shifts mirrors the consolidation logic.
+      var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
       var meData = meRes && meRes.ok ? await meRes.json() : null;
       var attId = meData && meData.attendance && meData.attendance.id;
       if (attId) {
@@ -591,6 +598,8 @@ async function startSelfAttendance() {
         if (!upRes || !upRes.ok) {
           App.toast('Attendance marked but selfie upload failed. Please retry from Attendance page.', 'warning');
         }
+      } else {
+        App.toast('Attendance marked but could not locate record to attach selfie', 'warning');
       }
     }
 

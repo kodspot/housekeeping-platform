@@ -313,6 +313,24 @@ async function attendanceRoutes(fastify, opts) {
       throw err;
     }
 
+    // Enforce halfDayType presence whenever status=HALF_DAY. The DB schema makes
+    // it optional, but functionally a half-day mark without a first/second-half
+    // selection is meaningless (payroll, reports, and the supervisor UI all
+    // expect it). Catching this here gives a clear 400 instead of silently
+    // storing NULL that later surfaces as "HALF DAY (?)" in the admin grid.
+    {
+      const offender = data.records.find(r => r.status === 'HALF_DAY' && !r.halfDayType);
+      if (offender) {
+        auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', {
+          reason: 'half_day_missing_half_day_type',
+          date: data.date,
+          shift: data.shift,
+          workerId: offender.workerId
+        });
+        return reply.code(400).send({ error: 'halfDayType (FIRST_HALF or SECOND_HALF) is required when status is HALF_DAY' });
+      }
+    }
+
     if (!isValidDateStr(data.date)) {
       auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', { reason: 'invalid_date', date: data.date, shift: data.shift });
       return reply.code(400).send({ error: 'Invalid date' });
@@ -544,6 +562,7 @@ async function attendanceRoutes(fastify, opts) {
 
     const schema = z.object({
       status: z.enum(VALID_STATUSES).optional(),
+      halfDayType: z.enum(['FIRST_HALF', 'SECOND_HALF']).optional().nullable(),
       note: z.string().max(500).optional().nullable()
     });
 
@@ -557,9 +576,24 @@ async function attendanceRoutes(fastify, opts) {
       return reply.code(403).send({ error: 'You can only edit attendance you marked' });
     }
 
+    // Resolve the effective status (incoming or unchanged) so we can keep
+    // halfDayType consistent with it. Without this, toggling HALF_DAY → PRESENT
+    // would leave a stale FIRST_HALF/SECOND_HALF value behind, which the admin
+    // grid then surfaces as ghost data ("HALF DAY (1st)" on a PRESENT row).
+    const effectiveStatus = data.status || record.status;
+    if (effectiveStatus === 'HALF_DAY' && data.halfDayType === undefined && !record.halfDayType) {
+      return reply.code(400).send({ error: 'halfDayType (FIRST_HALF or SECOND_HALF) is required when status is HALF_DAY' });
+    }
+
     const updateData = {};
     if (data.status) updateData.status = data.status;
     if (data.note !== undefined) updateData.note = data.note?.trim() || null;
+    if (effectiveStatus !== 'HALF_DAY') {
+      // Clear stale half-day metadata whenever the row is no longer a half-day.
+      updateData.halfDayType = null;
+    } else if (data.halfDayType !== undefined) {
+      updateData.halfDayType = data.halfDayType || null;
+    }
     updateData.markedById = request.user.id;
 
     const updated = await prisma.attendance.update({
@@ -571,7 +605,7 @@ async function attendanceRoutes(fastify, opts) {
       }
     });
 
-    audit({ ...auditCtx(request), action: 'attendance_updated', entityType: 'Attendance', entityId: id, oldValue: { status: record.status, note: record.note }, newValue: { status: updated.status, note: updated.note, workerName: updated.worker?.name } });
+    audit({ ...auditCtx(request), action: 'attendance_updated', entityType: 'Attendance', entityId: id, oldValue: { status: record.status, halfDayType: record.halfDayType, note: record.note }, newValue: { status: updated.status, halfDayType: updated.halfDayType, note: updated.note, workerName: updated.worker?.name } });
 
     return updated;
   });
@@ -718,6 +752,13 @@ async function attendanceRoutes(fastify, opts) {
 
     if (fromDate > toDate) return reply.code(400).send({ error: 'From date must be before or equal to to date' });
     if ((toDate - fromDate) / 86400000 > 366) return reply.code(400).send({ error: 'Date range cannot exceed 366 days' });
+    // Future-date guard: a from-date in the future is always a mistake (returns empty),
+    // so reject it rather than wasting a calendar/roster scan. We allow to-date in the
+    // future for ongoing-month/quarter style reports — those simply return partial data.
+    {
+      const todayIST = new Date(getISTDateStr() + 'T00:00:00Z');
+      if (fromDate > todayIST) return reply.code(400).send({ error: 'Report start date cannot be in the future' });
+    }
 
     // ── Calculate business days from calendar ──
     const { totalCalendarDays, sundays, fullHolidays, halfHolidays, businessDates, totalBusinessDays, effectiveWorkingDays, holidayList } = await calculateCalendar(orgId, fromDate, toDate);
@@ -879,6 +920,10 @@ async function attendanceRoutes(fastify, opts) {
 
     if (fromDate > toDate) return reply.code(400).send({ error: 'From date must be before or equal to to date' });
     if ((toDate - fromDate) / 86400000 > 366) return reply.code(400).send({ error: 'Date range cannot exceed 366 days' });
+    {
+      const todayIST = new Date(getISTDateStr() + 'T00:00:00Z');
+      if (fromDate > todayIST) return reply.code(400).send({ error: 'Report start date cannot be in the future' });
+    }
 
     // ── Calendar calculations ──
     const csvCal = await calculateCalendar(orgId, fromDate, toDate);
@@ -1027,6 +1072,10 @@ async function attendanceRoutes(fastify, opts) {
 
     if (fromDate > toDate) return reply.code(400).send({ error: 'From date must be before or equal to to date' });
     if ((toDate - fromDate) / 86400000 > 366) return reply.code(400).send({ error: 'Date range cannot exceed 366 days' });
+    {
+      const todayIST = new Date(getISTDateStr() + 'T00:00:00Z');
+      if (fromDate > todayIST) return reply.code(400).send({ error: 'Report start date cannot be in the future' });
+    }
 
     // ── Calculate business days from calendar ──
     const pdfCal = await calculateCalendar(orgId, fromDate, toDate);
