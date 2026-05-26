@@ -13,8 +13,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy to GCP VM
-        uses: appleboy/ssh-action@v1.2.5
+      - name: Deploy to GCP VM via native SSH
         env:
           DEPLOY_SHA: ${{ github.sha }}
           GH_REPO_TOKEN: ${{ github.token }}
@@ -49,133 +48,141 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           VERTEX_AI_PROJECT: ${{ secrets.VERTEX_AI_PROJECT }}
           VERTEX_AI_REGION: ${{ secrets.VERTEX_AI_REGION }}
-        with:
-          host: ${{ secrets.GCP_HOST }}
-          username: ${{ secrets.GCP_USERNAME }}
-          key: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
-          timeout: 30m
-          command_timeout: 30m
-          envs: DEPLOY_SHA,GH_REPO_TOKEN,NODE_ENV,PORT,APP_URL,COOKIE_DOMAIN,DATABASE_URL,DB_USER,DB_PASSWORD,DB_NAME,JWT_SECRET,COOKIE_SECRET,ADMIN_KEY,R2_ACCOUNT_ID,R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY,R2_BUCKET_NAME,CORS_ORIGINS,SES_SMTP_HOST,SES_SMTP_USER,SES_SMTP_PASS,SES_FROM_EMAIL,DATA_ENCRYPTION_KEY,RATE_LIMIT_MAX,RATE_LIMIT_WINDOW,ADMIN_RATE_LIMIT_MAX,ADMIN_RATE_LIMIT_WINDOW,ALERT_TELEGRAM_BOT_TOKEN,ALERT_TELEGRAM_CHAT_ID,ALERT_WEBHOOK_URL,SLACK_WEBHOOK_URL,VERTEX_AI_PROJECT,VERTEX_AI_REGION
-          script: |
-            set -e
-            cd ~/housekeeping-platform
+          GCP_HOST: ${{ secrets.GCP_HOST }}
+          GCP_USERNAME: ${{ secrets.GCP_USERNAME }}
+          GCP_SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
 
-            # Force VM repo to exactly match the GitHub workflow commit.
-            # Fetch through GitHub token to avoid interactive auth prompts on VM.
-            # Do not persist token into git remote config.
-            # No --depth here: shallow fetch on an existing full-clone can leave
-            # FETCH_HEAD unreachable by SHA in some git versions.
-            AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
-            git fetch --prune "$AUTH_REPO_URL" main
-            git checkout main
-            git reset --hard FETCH_HEAD
+          # --- 1. Set up SSH key ---
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$GCP_SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -T 10 -H "$GCP_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
 
-            CURRENT_SHA=$(git rev-parse HEAD)
-            if [ "$CURRENT_SHA" != "$DEPLOY_SHA" ]; then
-              echo "❌ VM HEAD ($CURRENT_SHA) does not match workflow commit ($DEPLOY_SHA)"
-              exit 1
-            fi
+          SSH_OPTS=(-i ~/.ssh/id_deploy \
+            -o StrictHostKeyChecking=accept-new \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=120 \
+            -o ConnectTimeout=30)
 
-            # Write .env securely from environment variables
-            cat > .env << EOF
-            NODE_ENV=${NODE_ENV}
-            PORT=${PORT}
-            APP_URL=${APP_URL}
-            COOKIE_DOMAIN=${COOKIE_DOMAIN}
-            DATABASE_URL=${DATABASE_URL}
-            DB_USER=${DB_USER}
-            DB_PASSWORD=${DB_PASSWORD}
-            DB_NAME=${DB_NAME}
-            JWT_SECRET=${JWT_SECRET}
-            COOKIE_SECRET=${COOKIE_SECRET}
-            ADMIN_KEY=${ADMIN_KEY}
-            R2_ACCOUNT_ID=${R2_ACCOUNT_ID}
-            R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID}
-            R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY}
-            R2_BUCKET_NAME=${R2_BUCKET_NAME}
-            CORS_ORIGINS=${CORS_ORIGINS}
-            SES_SMTP_HOST=${SES_SMTP_HOST}
-            SES_SMTP_USER=${SES_SMTP_USER}
-            SES_SMTP_PASS=${SES_SMTP_PASS}
-            SES_FROM_EMAIL=${SES_FROM_EMAIL}
-            DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY}
-            RATE_LIMIT_MAX=${RATE_LIMIT_MAX}
-            RATE_LIMIT_WINDOW=${RATE_LIMIT_WINDOW}
-            ADMIN_RATE_LIMIT_MAX=${ADMIN_RATE_LIMIT_MAX}
-            ADMIN_RATE_LIMIT_WINDOW=${ADMIN_RATE_LIMIT_WINDOW}
-            ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN}
-            ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID}
-            ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL}
-            SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
-            VERTEX_AI_PROJECT=${VERTEX_AI_PROJECT}
-            VERTEX_AI_REGION=${VERTEX_AI_REGION}
-            EOF
+          # --- 2. Build env-export prefix using %q to safely quote any value ---
+          ENV_VARS=(DEPLOY_SHA GH_REPO_TOKEN NODE_ENV PORT APP_URL COOKIE_DOMAIN \
+            DATABASE_URL DB_USER DB_PASSWORD DB_NAME JWT_SECRET COOKIE_SECRET \
+            ADMIN_KEY R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY \
+            R2_BUCKET_NAME CORS_ORIGINS SES_SMTP_HOST SES_SMTP_USER SES_SMTP_PASS \
+            SES_FROM_EMAIL DATA_ENCRYPTION_KEY RATE_LIMIT_MAX RATE_LIMIT_WINDOW \
+            ADMIN_RATE_LIMIT_MAX ADMIN_RATE_LIMIT_WINDOW \
+            ALERT_TELEGRAM_BOT_TOKEN ALERT_TELEGRAM_CHAT_ID ALERT_WEBHOOK_URL \
+            SLACK_WEBHOOK_URL VERTEX_AI_PROJECT VERTEX_AI_REGION)
 
-            chmod 600 .env
+          # --- 3. Pipe env-exports + remote script over SSH (bash -se reads stdin) ---
+          {
+            for v in "${ENV_VARS[@]}"; do
+              printf 'export %s=%q\n' "$v" "${!v-}"
+            done
+            cat <<'REMOTE_SCRIPT'
+          set -e
+          cd ~/housekeeping-platform
 
-            # Show current commit so deploy logs prove which code is being built
-            echo "--- Deploying commit: $(echo "$CURRENT_SHA" | cut -c1-7) ---"
-            git log -1 --pretty=format:'%h %ad %s%n' --date=iso
+          AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
+          git fetch --prune "$AUTH_REPO_URL" main
+          git checkout main
+          git reset --hard FETCH_HEAD
 
-            # Verify source tree before build. If this fails, do not continue.
-            echo "--- Verifying source attendance.html on VM ---"
-            ls -l apps/api/public/attendance.html
-            grep -q "availableWorkShifts" apps/api/public/attendance.html || {
-              echo "❌ Source tree is stale: WorkShift marker missing in apps/api/public/attendance.html"
-              exit 1
-            }
+          CURRENT_SHA=$(git rev-parse HEAD)
+          if [ "$CURRENT_SHA" != "$DEPLOY_SHA" ]; then
+            echo "[FAIL] VM HEAD ($CURRENT_SHA) does not match workflow commit ($DEPLOY_SHA)"
+            exit 1
+          fi
 
-            # Build the new API image FIRST (DB and Caddy keep running)
-            # --pull keeps base image fresh; --no-cache on api only when public/ changed
-            # We always build cleanly to avoid stale layer caches silently shipping old code.
-            echo "Building new API image (no-cache to guarantee fresh public/ assets)..."
-            docker compose build --no-cache api
+          cat > .env << EOF
+          NODE_ENV=${NODE_ENV}
+          PORT=${PORT}
+          APP_URL=${APP_URL}
+          COOKIE_DOMAIN=${COOKIE_DOMAIN}
+          DATABASE_URL=${DATABASE_URL}
+          DB_USER=${DB_USER}
+          DB_PASSWORD=${DB_PASSWORD}
+          DB_NAME=${DB_NAME}
+          JWT_SECRET=${JWT_SECRET}
+          COOKIE_SECRET=${COOKIE_SECRET}
+          ADMIN_KEY=${ADMIN_KEY}
+          R2_ACCOUNT_ID=${R2_ACCOUNT_ID}
+          R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID}
+          R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY}
+          R2_BUCKET_NAME=${R2_BUCKET_NAME}
+          CORS_ORIGINS=${CORS_ORIGINS}
+          SES_SMTP_HOST=${SES_SMTP_HOST}
+          SES_SMTP_USER=${SES_SMTP_USER}
+          SES_SMTP_PASS=${SES_SMTP_PASS}
+          SES_FROM_EMAIL=${SES_FROM_EMAIL}
+          DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY}
+          RATE_LIMIT_MAX=${RATE_LIMIT_MAX}
+          RATE_LIMIT_WINDOW=${RATE_LIMIT_WINDOW}
+          ADMIN_RATE_LIMIT_MAX=${ADMIN_RATE_LIMIT_MAX}
+          ADMIN_RATE_LIMIT_WINDOW=${ADMIN_RATE_LIMIT_WINDOW}
+          ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN}
+          ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID}
+          ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL}
+          SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
+          VERTEX_AI_PROJECT=${VERTEX_AI_PROJECT}
+          VERTEX_AI_REGION=${VERTEX_AI_REGION}
+          EOF
 
-            # Deploy all services — force recreate api so new image is actually used
-            # (without --force-recreate, compose may keep old container if tag is unchanged)
-            echo "Deploying containers..."
-            docker compose up -d --remove-orphans --force-recreate api
-            docker compose up -d --remove-orphans
+          chmod 600 .env
 
-            # Wait for services to be healthy
-            echo "Waiting for services to start..."
-            sleep 30
+          echo "--- Deploying commit: $(echo "$CURRENT_SHA" | cut -c1-7) ---"
+          git log -1 --pretty=format:'%h %ad %s%n' --date=iso
 
-            # Verify deployment
-            docker compose ps
+          echo "--- Verifying source attendance.html on VM ---"
+          ls -l apps/api/public/attendance.html
+          grep -q "availableWorkShifts" apps/api/public/attendance.html || {
+            echo "[FAIL] Source tree is stale: WorkShift marker missing"
+            exit 1
+          }
 
-            # Health check — fail deploy if API is not responding
-            echo "Running health check..."
-            docker compose exec -T api wget -qO- http://127.0.0.1:3000/health || {
-              echo "❌ Health check FAILED!"
-              docker compose logs --tail 50 api
-              exit 1
-            }
-            echo "✅ API is healthy!"
+          echo "Building new API image (no-cache to guarantee fresh public/ assets)..."
+          docker compose build --no-cache api
 
-            # PROOF the new code is actually running — show attendance.html size and confirm
-            # the WorkShift marker is present. If size matches old (24369) or grep returns 0,
-            # the image was NOT refreshed and the deploy must be re-run.
-            echo "--- Verifying attendance.html version inside running container ---"
-            docker compose exec -T api sh -c 'ls -l public/attendance.html; grep -q "availableWorkShifts" public/attendance.html' || {
-              echo "❌ Running container is stale: WorkShift marker missing in public/attendance.html"
-              exit 1
-            }
-            docker compose exec -T api sh -c 'grep -n "availableWorkShifts" public/attendance.html | head -1'
+          echo "Deploying containers..."
+          docker compose up -d --remove-orphans --force-recreate api
+          docker compose up -d --remove-orphans
 
-            # Clean up old Docker images to prevent disk growth
-            echo "Cleaning up unused Docker images..."
-            docker image prune -f
+          echo "Waiting for services to start..."
+          sleep 30
 
-            # Force Caddy to re-provision TLS certificates
-            echo "Restarting Caddy for TLS certificate provisioning..."
-            docker compose restart caddy
-            sleep 15
+          docker compose ps
 
-            # Show Caddy status and logs
-            echo "--- Caddy Status ---"
-            docker compose ps caddy
-            echo "--- Caddy Logs ---"
-            docker compose logs --tail 30 caddy
+          echo "Running health check..."
+          docker compose exec -T api wget -qO- http://127.0.0.1:3000/health || {
+            echo "[FAIL] Health check FAILED"
+            docker compose logs --tail 50 api
+            exit 1
+          }
+          echo "[OK] API is healthy"
 
-            echo "✅ Deployment successful!"
+          echo "--- Verifying attendance.html version inside running container ---"
+          docker compose exec -T api sh -c 'ls -l public/attendance.html; grep -q "availableWorkShifts" public/attendance.html' || {
+            echo "[FAIL] Running container is stale: WorkShift marker missing"
+            exit 1
+          }
+          docker compose exec -T api sh -c 'grep -n "availableWorkShifts" public/attendance.html | head -1'
+
+          echo "Cleaning up unused Docker images..."
+          docker image prune -f
+
+          echo "Restarting Caddy for TLS certificate provisioning..."
+          docker compose restart caddy
+          sleep 15
+
+          echo "--- Caddy Status ---"
+          docker compose ps caddy
+          echo "--- Caddy Logs ---"
+          docker compose logs --tail 30 caddy
+
+          echo "[OK] Deployment successful"
+          REMOTE_SCRIPT
+          } | ssh "${SSH_OPTS[@]}" "$GCP_USERNAME@$GCP_HOST" 'bash -se'
