@@ -198,16 +198,18 @@ async function authRoutes(fastify, opts) {
     // Check org status for non-superadmin
     let orgSlugValue = null;
     let orgNameValue = null;
+    let orgLogoValue = null;
     if (user.orgId) {
       const org = await prisma.organization.findUnique({
         where: { id: user.orgId },
-        select: { status: true, slug: true, name: true }
+        select: { status: true, slug: true, name: true, logoUrl: true }
       });
       if (!org || org.status !== 'ACTIVE') {
         return reply.code(403).send({ error: 'Organization is not active' });
       }
       orgSlugValue = org.slug;
       orgNameValue = org.name;
+      orgLogoValue = org.logoUrl || null;
     }
 
     const token = jwt.sign(
@@ -233,7 +235,7 @@ async function authRoutes(fastify, opts) {
 
     return {
       token,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role, orgId: user.orgId, orgSlug: orgSlugValue, orgName: orgNameValue }
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, orgId: user.orgId, orgSlug: orgSlugValue, orgName: orgNameValue, orgLogoUrl: orgLogoValue }
     };
   });
 
@@ -246,7 +248,7 @@ async function authRoutes(fastify, opts) {
       select: {
         id: true, name: true, email: true, phone: true, role: true, orgId: true,
         isActive: true, createdAt: true,
-        org: { select: { id: true, name: true, type: true, slug: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true, nabhEnabled: true } }
+        org: { select: { id: true, name: true, type: true, slug: true, logoUrl: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true, nabhEnabled: true } }
       }
     });
     if (!user) return reply.code(404).send({ error: 'User not found' });

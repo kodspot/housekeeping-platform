@@ -200,7 +200,7 @@ window.App = (function () {
 
   // ─── Logout ───
   function _clearAuthStorage() {
-    ['token','user','sup_token','sup_user','orgSlug','orgName','activeModule','selectedOrgId','selectedOrgName'].forEach(function(k) { localStorage.removeItem(k); });
+    ['token','user','sup_token','sup_user','orgSlug','orgName','orgLogoUrl','activeModule','selectedOrgId','selectedOrgName','selectedOrgLogoUrl'].forEach(function(k) { localStorage.removeItem(k); });
   }
 
   function logout() {
@@ -299,11 +299,52 @@ window.App = (function () {
 
   // ─── Org Branding in Topbar ───
   function _applyOrgBrand() {
-    var orgName = localStorage.getItem('orgName') || localStorage.getItem('selectedOrgName');
+    var selectedOrgId = localStorage.getItem('selectedOrgId');
+    var orgName = selectedOrgId
+      ? (localStorage.getItem('selectedOrgName') || localStorage.getItem('orgName'))
+      : (localStorage.getItem('orgName') || localStorage.getItem('selectedOrgName'));
     if (!orgName) return;
+    var orgLogo = selectedOrgId
+      ? (localStorage.getItem('selectedOrgLogoUrl') || localStorage.getItem('orgLogoUrl'))
+      : (localStorage.getItem('orgLogoUrl') || localStorage.getItem('selectedOrgLogoUrl'));
     var brandEl = document.querySelector('.topbar-brand');
     if (!brandEl) return;
-    brandEl.innerHTML = esc(orgName) + '<span class="topbar-powered"> · Kodspot</span>';
+
+    brandEl.innerHTML = '';
+
+    var wrap = document.createElement('span');
+    wrap.style.display = 'inline-flex';
+    wrap.style.alignItems = 'center';
+    wrap.style.gap = '8px';
+    wrap.style.minWidth = '0';
+
+    if (orgLogo) {
+      var logo = document.createElement('img');
+      logo.src = imgUrl(orgLogo);
+      logo.alt = orgName + ' logo';
+      logo.style.width = '26px';
+      logo.style.height = '26px';
+      logo.style.borderRadius = '6px';
+      logo.style.objectFit = 'cover';
+      logo.style.flexShrink = '0';
+      logo.style.background = 'rgba(255,255,255,.12)';
+      logo.onerror = function() { this.style.display = 'none'; };
+      wrap.appendChild(logo);
+    }
+
+    var label = document.createElement('span');
+    label.textContent = orgName;
+    label.style.whiteSpace = 'nowrap';
+    label.style.overflow = 'hidden';
+    label.style.textOverflow = 'ellipsis';
+    wrap.appendChild(label);
+
+    var powered = document.createElement('span');
+    powered.className = 'topbar-powered';
+    powered.textContent = ' · Kodspot';
+    wrap.appendChild(powered);
+
+    brandEl.appendChild(wrap);
   }
 
   // ─── Admin Navigation ───
@@ -390,6 +431,15 @@ window.App = (function () {
 
     // Show org name in topbar
     _applyOrgBrand();
+
+    // Refresh org branding (name/logo) from authoritative org profile.
+    apiFetchJson('/auth/me').then(function(me) {
+      if (!me || !me.org) return;
+      if (me.org.name) localStorage.setItem('orgName', me.org.name);
+      if (me.org.logoUrl) localStorage.setItem('orgLogoUrl', me.org.logoUrl);
+      else localStorage.removeItem('orgLogoUrl');
+      _applyOrgBrand();
+    }).catch(function() {});
 
     // Build nav
     var navEl = $('topbar-nav');

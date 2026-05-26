@@ -737,7 +737,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=21"></script>
+<script src="/js/app.js?v=22"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 var esc = App.esc, $ = App.$, fmtDate = App.fmtDate;
@@ -749,6 +749,7 @@ if (!token || user.role !== 'SUPER_ADMIN') { App.logoutSA(); throw ''; }
 App.buildUserMenu(user, 'superadmin');
 localStorage.removeItem('selectedOrgId');
 localStorage.removeItem('selectedOrgName');
+localStorage.removeItem('selectedOrgLogoUrl');
 
 var allOrgs = [];
 var _orgSearchTimer = null;
@@ -856,9 +857,15 @@ function populateOrgSelects() {
 }
 
 function enterOrg(orgId, orgName, orgSlug) {
+  var org = allOrgs.find(function(o) { return o.id === orgId; });
+  var logoUrl = org && org.logoUrl ? org.logoUrl : '';
   localStorage.setItem('selectedOrgId', orgId);
   localStorage.setItem('selectedOrgName', orgName);
+  if (logoUrl) localStorage.setItem('selectedOrgLogoUrl', logoUrl);
+  else localStorage.removeItem('selectedOrgLogoUrl');
   localStorage.setItem('orgName', orgName);
+  if (logoUrl) localStorage.setItem('orgLogoUrl', logoUrl);
+  else localStorage.removeItem('orgLogoUrl');
   if (orgSlug) localStorage.setItem('orgSlug', orgSlug);
   location.href = orgSlug ? '/' + orgSlug + '/admin-dashboard' : '/admin-dashboard';
 }

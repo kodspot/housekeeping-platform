@@ -39,7 +39,7 @@
   </p>
 </div>
 
-<script src="/js/app.js?v=21"></script>
+<script src="/js/app.js?v=22"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 var $ = App.$;
@@ -58,6 +58,8 @@ if (orgSlug) {
       $('brandSub').innerHTML = 'Admin Login <span style="display:block;margin-top:.3rem;font-size:.72rem;color:var(--text-light)">Powered by Kodspot</span>';
       document.title = 'Admin Login — ' + org.name;
       localStorage.setItem('orgName', org.name);
+      if (org.logoUrl) localStorage.setItem('orgLogoUrl', org.logoUrl);
+      else localStorage.removeItem('orgLogoUrl');
     }
   }).catch(function() {});
 }
@@ -93,6 +95,8 @@ $('loginForm').addEventListener('submit', async function(e) {
     var slug = data.user.orgSlug || orgSlug;
     if (slug) localStorage.setItem('orgSlug', slug);
     if (data.user.orgName) localStorage.setItem('orgName', data.user.orgName);
+    if (data.user.orgLogoUrl) localStorage.setItem('orgLogoUrl', data.user.orgLogoUrl);
+    else if (Object.prototype.hasOwnProperty.call(data.user, 'orgLogoUrl')) localStorage.removeItem('orgLogoUrl');
     location.href = App.orgPath('admin-dashboard');
   } catch (err) { showErr('Network error. Please try again.'); }
   finally { btn.disabled = false; btn.textContent = 'Sign In'; }
