@@ -211,6 +211,7 @@
         <span style="font-size:.82rem;color:var(--text-muted);align-self:center">to</span>
         <input type="date" id="reportTo" onchange="onReportDateRangeChange()">
         <select id="reportFloor" onchange="onReportFilterChange()"><option value="">All Floors</option></select>
+        <select id="reportWorkShift" onchange="onReportFilterChange()"><option value="">All Work Shifts</option></select>
         <select id="reportShift" onchange="onReportFilterChange()">
           <option value="">All Rounds</option>
           <option value="MORNING">Morning</option>
@@ -389,10 +390,12 @@ function buildReportQuery(basePath, range) {
   var from = range.from, to = range.to;
   var url = basePath + '?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to);
   var locationId = $('reportFloor').value;
+  var workShiftId = $('reportWorkShift').value;
   var shift = $('reportShift').value;
   var workerType = $('reportWorkerType').value;
   var workerId = $('reportWorker').value;
   if (locationId) url += '&locationId=' + encodeURIComponent(locationId);
+  if (workShiftId) url += '&workShiftId=' + encodeURIComponent(workShiftId);
   if (shift) url += '&shift=' + encodeURIComponent(shift);
   if (workerType) url += '&workerType=' + encodeURIComponent(workerType);
   if (workerId) url += '&workerId=' + encodeURIComponent(workerId);
@@ -420,9 +423,11 @@ async function loadReportWorkers() {
     qs.push('to=' + encodeURIComponent(range.to));
   }
   var locationId = $('reportFloor').value;
+  var workShiftId = $('reportWorkShift').value;
   var shift = $('reportShift').value;
   var workerType = $('reportWorkerType').value;
   if (locationId) qs.push('locationId=' + encodeURIComponent(locationId));
+  if (workShiftId) qs.push('workShiftId=' + encodeURIComponent(workShiftId));
   if (shift) qs.push('shift=' + encodeURIComponent(shift));
   if (workerType) qs.push('workerType=' + encodeURIComponent(workerType));
 
@@ -555,6 +560,8 @@ async function loadWorkShifts() {
     if (!res || !res.ok) throw new Error('work-shifts fetch failed');
     var data = await res.json();
     var shifts = data.shifts || [];
+    var curDaily = $('dailyWorkShift').value;
+    var curReport = $('reportWorkShift') ? $('reportWorkShift').value : '';
     var html = '<option value="">All Work Shifts</option>';
     for (var i = 0; i < shifts.length; i++) {
       var s = shifts[i];
@@ -564,10 +571,15 @@ async function loadWorkShifts() {
       html += '<option value="' + esc(s.id) + '">' + esc(label) + '</option>';
     }
     $('dailyWorkShift').innerHTML = html;
-    $('dailyWorkShift').value = '';
+    $('dailyWorkShift').value = curDaily || '';
+    if ($('reportWorkShift')) {
+      $('reportWorkShift').innerHTML = html;
+      $('reportWorkShift').value = curReport || '';
+    }
   } catch(e) {
     console.error('loadWorkShifts error:', e);
     $('dailyWorkShift').innerHTML = '<option value="">All Work Shifts</option>';
+    if ($('reportWorkShift')) $('reportWorkShift').innerHTML = '<option value="">All Work Shifts</option>';
   }
 }
 
