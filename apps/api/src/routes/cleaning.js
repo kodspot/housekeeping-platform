@@ -42,27 +42,53 @@ async function cleaningRoutes(fastify, opts) {
 
   function timeInMinutes(h, m) { return h * 60 + m; }
 
+  // True when `nowMins` falls inside the shift's own configured window.
+  // Handles both normal (start < end) and overnight (start > end) ranges.
+  function isInsideShiftWindow(shift, configs, nowMins) {
+    if (shift === 'GENERAL') return true;
+    const c = configs[shift];
+    if (!c) return false;
+    const start = timeInMinutes(c.startHour, c.startMin);
+    const end   = timeInMinutes(c.endHour,   c.endMin);
+    if (end > start)  return nowMins >= start && nowMins < end;   // normal
+    if (end < start)  return nowMins >= start || nowMins < end;   // overnight
+    return false; // zero-length window (only valid for GENERAL, handled above)
+  }
+
+  // Returns the active shift that started most recently (smallest elapsed time).
+  // Used ONLY for labelling — stamping CleaningRecord.expectedShift on late
+  // submissions and for analytics overdue/coverage hints. Frontend uses the
+  // same picker (supervisor-clean.html getExpectedShift), so backend and UI
+  // never disagree when admins configure overlapping windows.
   function getExpectedShiftFromConfig(configs) {
     const now = new Date();
     const nowMins = timeInMinutes(now.getHours(), now.getMinutes());
+    let best = null;
+    let bestElapsed = Infinity;
     for (const shift of ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT']) {
       const c = configs[shift];
+      if (!c) continue;
+      if (!isInsideShiftWindow(shift, configs, nowMins)) continue;
       const start = timeInMinutes(c.startHour, c.startMin);
-      const end = timeInMinutes(c.endHour, c.endMin);
-      if (end > start) {
-        // Normal range (e.g. 6:00-14:00)
-        if (nowMins >= start && nowMins < end) return shift;
-      } else if (end < start) {
-        // Overnight range (e.g. 22:00-6:00)
-        if (nowMins >= start || nowMins < end) return shift;
-      }
+      const end   = timeInMinutes(c.endHour,   c.endMin);
+      const elapsed = (end > start)
+        ? (nowMins - start)
+        : (nowMins >= start ? (nowMins - start) : (1440 - start + nowMins));
+      if (elapsed < bestElapsed) { best = shift; bestElapsed = elapsed; }
     }
-    return 'GENERAL';
+    return best || 'GENERAL';
   }
 
+  // Late-submission check: a submission is on-time as long as `now` is inside
+  // the submitted shift's own window. Previously this required `shift ===
+  // expectedShift` which broke when admins set overlapping cleaning windows
+  // (e.g. MORNING 06–14, AFTERNOON 12–18 — at 13:30 both are valid, but the
+  // old code picked MORNING first and rejected AFTERNOON as SHIFT_MISMATCH).
   function isWithinShiftWindowConfig(shift, configs) {
     if (shift === 'GENERAL') return true;
-    return shift === getExpectedShiftFromConfig(configs);
+    const now = new Date();
+    const nowMins = timeInMinutes(now.getHours(), now.getMinutes());
+    return isInsideShiftWindow(shift, configs, nowMins);
   }
 
   // Check if a shift's time window has already started (rejects future shifts)
