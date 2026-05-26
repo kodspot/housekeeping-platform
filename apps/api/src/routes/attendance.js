@@ -76,6 +76,83 @@ function supervisorFirstSort(a, b) {
   return aNum - bNum || (a.worker.employeeId || '').localeCompare(b.worker.employeeId || '') || a.worker.name.localeCompare(b.worker.name);
 }
 
+function parseIdList(raw) {
+  const values = [];
+  const parts = Array.isArray(raw) ? raw : [raw];
+  for (const p of parts) {
+    if (typeof p !== 'string') continue;
+    for (const item of p.split(',')) {
+      const v = item.trim();
+      if (v) values.push(v);
+    }
+  }
+  return [...new Set(values)];
+}
+
+function normalizeWorkerType(raw) {
+  if (!raw) return null;
+  const v = String(raw).trim().toUpperCase();
+  return v === 'WORKER' || v === 'SUPERVISOR' ? v : null;
+}
+
+function intersectIds(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b)) return [];
+  const bSet = new Set(b);
+  return a.filter(id => bSet.has(id));
+}
+
+async function ensureAttendanceEnabled(orgId, reply) {
+  const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { attendanceMode: true } });
+  if (!org || org.attendanceMode === 'off') {
+    reply.code(403).send({
+      error: 'ATTENDANCE_DISABLED',
+      message: 'Attendance module is disabled for this organization'
+    });
+    return false;
+  }
+  return true;
+}
+
+async function resolveReportWorkerIds(orgId, fromDate, toDate, filters) {
+  const { workerId, workerIds, locationId, shift, workerType } = filters || {};
+
+  let workerIdFilter = [];
+  if (workerId) workerIdFilter.push(workerId);
+  workerIdFilter.push(...parseIdList(workerIds));
+  workerIdFilter = [...new Set(workerIdFilter)];
+  if (!workerIdFilter.length) workerIdFilter = null;
+
+  const normalizedType = normalizeWorkerType(workerType);
+  if (normalizedType) {
+    const typedWorkers = await prisma.worker.findMany({
+      where: { orgId, type: normalizedType },
+      select: { id: true }
+    });
+    const typedIds = typedWorkers.map(w => w.id);
+    workerIdFilter = workerIdFilter ? intersectIds(workerIdFilter, typedIds) : typedIds;
+  }
+
+  let rosteredIds = null;
+  if (locationId) {
+    const rosterWhere = { orgId, locationId, date: { gte: fromDate, lte: toDate } };
+    if (shift && VALID_SHIFTS.includes(shift)) rosterWhere.shift = shift;
+
+    const allRosters = await prisma.dutyRoster.findMany({
+      where: rosterWhere,
+      select: { workers: { select: { workerId: true } } }
+    });
+
+    const rosteredSet = new Set();
+    for (const r of allRosters) {
+      for (const w of r.workers) rosteredSet.add(w.workerId);
+    }
+    rosteredIds = [...rosteredSet];
+    workerIdFilter = workerIdFilter ? intersectIds(workerIdFilter, rosteredIds) : rosteredIds;
+  }
+
+  return { workerIdFilter, normalizedType, rosteredIds };
+}
+
 async function attendanceRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('ADMIN', 'SUPERVISOR'));
@@ -736,12 +813,77 @@ async function attendanceRoutes(fastify, opts) {
     };
   });
 
+  // ── Report worker selection options ──
+  fastify.get('/attendance/report/workers', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { from, to, locationId, shift, workerType } = request.query;
+
+    if (!(await ensureAttendanceEnabled(orgId, reply))) return;
+
+    let fromDate = null;
+    let toDate = null;
+
+    if (from || to || locationId) {
+      if (!from || !to || !isValidDateStr(from) || !isValidDateStr(to)) {
+        return reply.code(400).send({ error: 'Valid from and to date parameters required (YYYY-MM-DD)' });
+      }
+
+      fromDate = new Date(from + 'T00:00:00Z');
+      toDate = new Date(to + 'T00:00:00Z');
+
+      if (fromDate > toDate) return reply.code(400).send({ error: 'From date must be before or equal to to date' });
+      if ((toDate - fromDate) / 86400000 > 366) return reply.code(400).send({ error: 'Date range cannot exceed 366 days' });
+      {
+        const todayIST = new Date(getISTDateStr() + 'T00:00:00Z');
+        if (fromDate > todayIST) return reply.code(400).send({ error: 'Report start date cannot be in the future' });
+      }
+    }
+
+    const normalizedType = normalizeWorkerType(workerType);
+    let workerIdFilter = null;
+
+    if (fromDate && toDate) {
+      const resolved = await resolveReportWorkerIds(orgId, fromDate, toDate, {
+        locationId,
+        shift,
+        workerType
+      });
+      workerIdFilter = resolved.workerIdFilter;
+    }
+
+    const where = { orgId, isActive: true };
+    if (normalizedType) where.type = normalizedType;
+    if (workerIdFilter !== null) {
+      if (!workerIdFilter.length) return { workers: [] };
+      where.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
+    }
+
+    const workers = await prisma.worker.findMany({
+      where,
+      select: { id: true, name: true, employeeId: true, type: true },
+      orderBy: [{ name: 'asc' }]
+    });
+
+    workers.sort((a, b) => {
+      const aType = a.type === 'SUPERVISOR' ? 0 : 1;
+      const bType = b.type === 'SUPERVISOR' ? 0 : 1;
+      if (aType !== bType) return aType - bType;
+      const aNum = parseInt((a.employeeId || '').replace(/\D/g, '')) || 9999;
+      const bNum = parseInt((b.employeeId || '').replace(/\D/g, '')) || 9999;
+      return aNum - bNum || (a.employeeId || '').localeCompare(b.employeeId || '') || (a.name || '').localeCompare(b.name || '');
+    });
+
+    return { workers };
+  });
+
   // ── Attendance report (aggregated stats) ──
   fastify.get('/attendance/report', {
     preHandler: [requireRole('ADMIN')]
   }, async (request, reply) => {
     const orgId = request.user.orgId;
-    const { from, to, workerId, locationId, shift } = request.query;
+    const { from, to, workerId, workerIds, workerType, locationId, shift } = request.query;
 
     if (!from || !to || !isValidDateStr(from) || !isValidDateStr(to)) {
       return reply.code(400).send({ error: 'Valid from and to date parameters required (YYYY-MM-DD)' });
@@ -760,39 +902,60 @@ async function attendanceRoutes(fastify, opts) {
       if (fromDate > todayIST) return reply.code(400).send({ error: 'Report start date cannot be in the future' });
     }
 
+    if (!(await ensureAttendanceEnabled(orgId, reply))) return;
+
     // ── Calculate business days from calendar ──
     const { totalCalendarDays, sundays, fullHolidays, halfHolidays, businessDates, totalBusinessDays, effectiveWorkingDays, holidayList } = await calculateCalendar(orgId, fromDate, toDate);
 
-    // ── Get roster data for location/shift filtering ──
-    const rosterWhere = { orgId, date: { gte: fromDate, lte: toDate } };
-    if (shift && VALID_SHIFTS.includes(shift)) rosterWhere.shift = shift;
-    if (locationId) rosterWhere.locationId = locationId;
-
-    const allRosters = await prisma.dutyRoster.findMany({
-      where: rosterWhere,
-      select: { date: true, workers: { select: { workerId: true } } }
+    const { workerIdFilter, normalizedType } = await resolveReportWorkerIds(orgId, fromDate, toDate, {
+      workerId,
+      workerIds,
+      workerType,
+      locationId,
+      shift
     });
-
-    const rosteredIds = new Set();
-    for (const r of allRosters) {
-      for (const w of r.workers) rosteredIds.add(w.workerId);
-    }
 
     // ── Build attendance filter ──
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
     if (shift && VALID_SHIFTS.includes(shift)) where.shift = shift;
-    let workerIdFilter = null;
-    if (workerId) workerIdFilter = [workerId];
-    if (locationId && rosteredIds.size > 0) {
-      const locIds = [...rosteredIds];
-      if (workerIdFilter) {
-        const set = new Set(locIds);
-        workerIdFilter = workerIdFilter.filter(id => set.has(id));
-      } else {
-        workerIdFilter = locIds;
+
+    if (workerIdFilter !== null) {
+      if (!workerIdFilter.length) {
+        return {
+          workers: [],
+          summary: {
+            totalWorkingDays: 0,
+            present: 0,
+            absent: 0,
+            leave: 0,
+            halfDay: 0,
+            unmarked: 0,
+            payableDaysTotal: 0,
+            totalPeople: 0,
+            totalSupervisors: 0,
+            totalWorkers: 0,
+            attendancePercent: 0
+          },
+          calendar: {
+            totalCalendarDays,
+            sundays,
+            fullHolidays,
+            halfHolidays,
+            totalBusinessDays,
+            effectiveWorkingDays,
+            holidays: holidayList
+          },
+          dateRange: { from, to },
+          appliedFilters: {
+            workerType: normalizedType || 'ALL',
+            locationId: locationId || null,
+            shift: shift && VALID_SHIFTS.includes(shift) ? shift : null,
+            selectedWorkers: 0
+          }
+        };
       }
+      where.workerId = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
     }
-    if (workerIdFilter) where.workerId = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
 
     const records = await prisma.attendance.findMany({
       where,
@@ -802,8 +965,8 @@ async function attendanceRoutes(fastify, opts) {
 
     // ── Get all workers for the org (or filtered by roster location) ──
     const workerWhere = { orgId, isActive: true };
-    if (workerIdFilter) workerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
-    else if (locationId && rosteredIds.size > 0) workerWhere.id = { in: [...rosteredIds] };
+    if (normalizedType) workerWhere.type = normalizedType;
+    if (workerIdFilter !== null) workerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
 
     const allWorkers = await prisma.worker.findMany({
       where: workerWhere,
@@ -879,6 +1042,12 @@ async function attendanceRoutes(fastify, opts) {
       totP += s.present; totA += s.absent; totL += s.leave; totH += s.halfDay;
       totWD += s.workingDays; totU += s.unmarked; totPay += s.payableDays;
     }
+    let totalSupervisors = 0;
+    for (const s of workerSummaries) {
+      if (s.worker.type === 'SUPERVISOR') totalSupervisors++;
+    }
+    const totalPeople = workerSummaries.length;
+    const totalWorkers = totalPeople - totalSupervisors;
 
     return {
       workers: workerSummaries,
@@ -889,6 +1058,10 @@ async function attendanceRoutes(fastify, opts) {
         leave: totL,
         halfDay: totH,
         unmarked: totU,
+        payableDaysTotal: totPay,
+        totalPeople,
+        totalSupervisors,
+        totalWorkers,
         attendancePercent: totWD > 0 ? Math.min(Math.round(((totP + totH * 0.5) / totWD) * 100), 100) : 0
       },
       calendar: {
@@ -900,7 +1073,13 @@ async function attendanceRoutes(fastify, opts) {
         effectiveWorkingDays,
         holidays: holidayList
       },
-      dateRange: { from, to }
+      dateRange: { from, to },
+      appliedFilters: {
+        workerType: normalizedType || 'ALL',
+        locationId: locationId || null,
+        shift: shift && VALID_SHIFTS.includes(shift) ? shift : null,
+        selectedWorkers: workerIdFilter ? workerIdFilter.length : null
+      }
     };
   });
 
@@ -909,7 +1088,7 @@ async function attendanceRoutes(fastify, opts) {
     preHandler: [requireRole('ADMIN')]
   }, async (request, reply) => {
     const orgId = request.user.orgId;
-    const { from, to, workerId, locationId, shift } = request.query;
+    const { from, to, workerId, workerIds, workerType, locationId, shift } = request.query;
 
     if (!from || !to || !isValidDateStr(from) || !isValidDateStr(to)) {
       return reply.code(400).send({ error: 'Valid from and to dates required (YYYY-MM-DD)' });
@@ -925,6 +1104,16 @@ async function attendanceRoutes(fastify, opts) {
       if (fromDate > todayIST) return reply.code(400).send({ error: 'Report start date cannot be in the future' });
     }
 
+    if (!(await ensureAttendanceEnabled(orgId, reply))) return;
+
+    const { workerIdFilter, normalizedType } = await resolveReportWorkerIds(orgId, fromDate, toDate, {
+      workerId,
+      workerIds,
+      workerType,
+      locationId,
+      shift
+    });
+
     // ── Calendar calculations ──
     const csvCal = await calculateCalendar(orgId, fromDate, toDate);
     const csvSundays = csvCal.sundays, csvFullHolidays = csvCal.fullHolidays, csvHalfHolidays = csvCal.halfHolidays;
@@ -933,27 +1122,15 @@ async function attendanceRoutes(fastify, opts) {
     // ── Attendance + roster filtering ──
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
     if (shift && VALID_SHIFTS.includes(shift)) where.shift = shift;
-    if (workerId) where.workerId = workerId;
-
-    if (locationId && !workerId) {
-      const rosterWhere = { orgId, date: { gte: fromDate, lte: toDate } };
-      if (locationId) rosterWhere.locationId = locationId;
-      if (shift && VALID_SHIFTS.includes(shift)) rosterWhere.shift = shift;
-      const rosters = await prisma.dutyRoster.findMany({
-        where: rosterWhere,
-        select: { workers: { select: { workerId: true } } }
-      });
-      const rosteredIds = new Set();
-      for (const r of rosters) for (const w of r.workers) rosteredIds.add(w.workerId);
-      if (rosteredIds.size > 0) {
-        where.workerId = { in: [...rosteredIds] };
-      } else {
+    if (workerIdFilter !== null) {
+      if (!workerIdFilter.length) {
         const csv = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %';
         return reply
           .header('content-type', 'text/csv; charset=utf-8')
           .header('content-disposition', `attachment; filename="attendance-${from}-to-${to}.csv"`)
           .send(csv);
       }
+      where.workerId = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
     }
 
     const records = await prisma.attendance.findMany({
@@ -965,7 +1142,8 @@ async function attendanceRoutes(fastify, opts) {
 
     // ── Get all workers (including those with zero attendance) ──
     const csvWorkerWhere = { orgId, isActive: true };
-    if (where.workerId) csvWorkerWhere.id = where.workerId;
+    if (normalizedType) csvWorkerWhere.type = normalizedType;
+    if (workerIdFilter !== null) csvWorkerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
     const allCsvWorkers = await prisma.worker.findMany({
       where: csvWorkerWhere,
       select: { id: true, name: true, employeeId: true, type: true }
@@ -1061,7 +1239,7 @@ async function attendanceRoutes(fastify, opts) {
     preHandler: [requireRole('ADMIN')]
   }, async (request, reply) => {
     const orgId = request.user.orgId;
-    const { from, to, workerId, locationId, shift } = request.query;
+    const { from, to, workerId, workerIds, workerType, locationId, shift } = request.query;
 
     if (!from || !to || !isValidDateStr(from) || !isValidDateStr(to)) {
       return reply.code(400).send({ error: 'Valid from and to dates required' });
@@ -1077,6 +1255,16 @@ async function attendanceRoutes(fastify, opts) {
       if (fromDate > todayIST) return reply.code(400).send({ error: 'Report start date cannot be in the future' });
     }
 
+    if (!(await ensureAttendanceEnabled(orgId, reply))) return;
+
+    const { workerIdFilter, normalizedType } = await resolveReportWorkerIds(orgId, fromDate, toDate, {
+      workerId,
+      workerIds,
+      workerType,
+      locationId,
+      shift
+    });
+
     // ── Calculate business days from calendar ──
     const pdfCal = await calculateCalendar(orgId, fromDate, toDate);
     const pdfHolidayMap = pdfCal.holidayMap;
@@ -1086,39 +1274,36 @@ async function attendanceRoutes(fastify, opts) {
     const pdfTotalBusinessDays = pdfCal.totalBusinessDays;
     const pdfWeeklyOffSet = pdfCal.weeklyOffSet || new Set([0]);
 
-    // ── Get roster data for location/shift filtering + date-wise grid ──
-    const rosterWhere = { orgId, date: { gte: fromDate, lte: toDate } };
-    if (shift && VALID_SHIFTS.includes(shift)) rosterWhere.shift = shift;
-    if (locationId) rosterWhere.locationId = locationId;
-
-    const allRosters = await prisma.dutyRoster.findMany({
-      where: rosterWhere,
-      select: { date: true, workers: { select: { workerId: true } } }
-    });
-
-    const rosteredIds = new Set();
+    // ── Date-wise grid ──
     const dateStatusMap = {}; // workerId -> dateKey -> status
-    for (const r of allRosters) {
-      for (const w of r.workers) {
-        rosteredIds.add(w.workerId);
-      }
-    }
 
     // Build attendance filter
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
     if (shift && VALID_SHIFTS.includes(shift)) where.shift = shift;
-    let workerIdFilter = null;
-    if (workerId) workerIdFilter = [workerId];
-    if (locationId && rosteredIds.size > 0) {
-      const locIds = [...rosteredIds];
-      if (workerIdFilter) {
-        const set = new Set(locIds);
-        workerIdFilter = workerIdFilter.filter(id => set.has(id));
-      } else {
-        workerIdFilter = locIds;
+    if (workerIdFilter !== null) {
+      if (!workerIdFilter.length) {
+        const workerLabel = normalizedType === 'SUPERVISOR' ? 'Supervisors' : normalizedType === 'WORKER' ? 'Workers' : 'People';
+        const doc = new PDFDocument({ size: 'A4', margins: { top: 40, bottom: 40, left: 40, right: 40 } });
+        const chunks = [];
+        doc.on('data', c => chunks.push(c));
+        const pdfReady = new Promise((resolve, reject) => {
+          doc.on('end', () => resolve(Buffer.concat(chunks)));
+          doc.on('error', reject);
+        });
+        doc.fontSize(16).font('Helvetica-Bold').text('Attendance Report', { align: 'center' });
+        doc.moveDown(0.6);
+        doc.fontSize(10).font('Helvetica').text(`No ${workerLabel.toLowerCase()} found for selected filters.`, { align: 'center' });
+        doc.end();
+
+        const buffer = await pdfReady;
+        const filename = 'attendance-report-' + from + '-to-' + to + '.pdf';
+        return reply
+          .type('application/pdf')
+          .header('Content-Disposition', 'attachment; filename="' + filename + '"')
+          .send(buffer);
       }
+      where.workerId = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
     }
-    if (workerIdFilter) where.workerId = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
 
     const records = await prisma.attendance.findMany({
       where,
@@ -1139,8 +1324,8 @@ async function attendanceRoutes(fastify, opts) {
 
     // Get all workers for this org (or filtered)
     const pdfWorkerWhere = { orgId, isActive: true };
-    if (workerIdFilter) pdfWorkerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
-    else if (locationId && rosteredIds.size > 0) pdfWorkerWhere.id = { in: [...rosteredIds] };
+    if (normalizedType) pdfWorkerWhere.type = normalizedType;
+    if (workerIdFilter !== null) pdfWorkerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
 
     const allPdfWorkers = await prisma.worker.findMany({
       where: pdfWorkerWhere,
@@ -1241,6 +1426,7 @@ async function attendanceRoutes(fastify, opts) {
     let infoLine = 'Period: ' + fromFmt + '  to  ' + toFmt;
     if (shift) infoLine += '   |   Shift: ' + shift.charAt(0) + shift.slice(1).toLowerCase();
     if (locationLabel) infoLine += '   |   Location: ' + locationLabel;
+    if (normalizedType) infoLine += '   |   Type: ' + (normalizedType === 'SUPERVISOR' ? 'Supervisors' : 'Workers');
     doc.fontSize(9).fillColor('#333333').text(infoLine, { align: 'center' });
     doc.moveDown(0.5);
 

@@ -29,6 +29,7 @@
 /* ── Section card ── */
 .att-section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.15rem;margin-bottom:1rem;box-shadow:var(--shadow-sm)}
 .att-section-title{font-size:.95rem;font-weight:600;color:var(--text);margin-bottom:.75rem;display:flex;align-items:center;gap:.5rem}
+.att-disabled{display:none;margin-bottom:.9rem;padding:.75rem .9rem;border:1px solid rgba(245,158,11,.35);background:rgba(245,158,11,.08);color:#92400e;border-radius:var(--radius);font-size:.82rem;line-height:1.5}
 
 /* ── Filter row ── */
 .att-filters{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.75rem}
@@ -148,6 +149,7 @@
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.85rem;flex-wrap:wrap;gap:.5rem">
     <h1 style="font-size:1.25rem;font-weight:700;margin:0">Attendance</h1>
   </div>
+  <div class="att-disabled" id="attDisabledNotice"><b>Attendance is disabled for this organization.</b> Daily attendance and report generation are unavailable until attendance mode is enabled again.</div>
 
   <!-- Today KPIs -->
   <div style="font-size:.7rem;color:var(--text-muted);margin-bottom:.25rem;text-transform:uppercase;letter-spacing:.5px;font-weight:600">Today's Overview</div>
@@ -204,11 +206,11 @@
       </div>
 
       <div class="att-filters">
-        <input type="date" id="reportFrom">
+        <input type="date" id="reportFrom" onchange="onReportDateRangeChange()">
         <span style="font-size:.82rem;color:var(--text-muted);align-self:center">to</span>
-        <input type="date" id="reportTo">
-        <select id="reportFloor" onchange="loadReport()"><option value="">All Floors</option></select>
-        <select id="reportShift" onchange="loadReport()">
+        <input type="date" id="reportTo" onchange="onReportDateRangeChange()">
+        <select id="reportFloor" onchange="onReportFilterChange()"><option value="">All Floors</option></select>
+        <select id="reportShift" onchange="onReportFilterChange()">
           <option value="">All Rounds</option>
           <option value="MORNING">Morning</option>
           <option value="AFTERNOON">Afternoon</option>
@@ -216,6 +218,12 @@
           <option value="NIGHT">Night</option>
           <option value="GENERAL">General</option>
         </select>
+        <select id="reportWorkerType" onchange="onReportFilterChange()">
+          <option value="">All People</option>
+          <option value="SUPERVISOR">Supervisors Only</option>
+          <option value="WORKER">Workers Only</option>
+        </select>
+        <select id="reportWorker" onchange="loadReport()"><option value="">All Selected People</option></select>
         <button class="btn btn-sm btn-primary" onclick="loadReport()">Generate</button>
         <button class="btn btn-sm btn-outline" id="pdfBtn" onclick="downloadPDF()" title="Download PDF"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> PDF</button>
         <button class="btn btn-sm btn-outline" id="csvBtn" onclick="downloadCSV()" title="Download CSV"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> CSV</button>
@@ -236,6 +244,8 @@
           <span>Leave: <b id="rptLeave" style="color:#f59e0b">0</b></span>
           <span>Half Day: <b id="rptHalf" style="color:#3b82f6">0</b></span>
           <span>Unmarked: <b id="rptUnmarked" style="color:var(--text-muted)">0</b></span>
+          <span>Payroll Days: <b id="rptPayroll" style="color:#0d9488">0</b></span>
+          <span>People: <b id="rptPeople" style="color:#7c3aed">0</b></span>
           <span>Avg: <b id="rptAvg" style="color:var(--primary)">0%</b></span>
         </div>
       </div>
@@ -304,14 +314,23 @@ App.initNotifications(App.apiFetch);
 var esc = App.esc, $ = App.$;
 var activeTab = 'daily';
 var advancedAtt = false;
+var attendanceMode = 'basic';
+var attendanceDisabled = false;
 
 // ── Init ──
 (async function init() {
   try {
-    var attMode = await App.getAttendanceMode();
-    advancedAtt = (attMode === 'advanced' || attMode === 'semi');
+    attendanceMode = await App.getAttendanceMode() || 'basic';
+    advancedAtt = (attendanceMode === 'advanced' || attendanceMode === 'semi');
+    attendanceDisabled = attendanceMode === 'off';
   } catch(e) {}
   setDefaults();
+
+  if (attendanceDisabled) {
+    showAttendanceDisabledState();
+    return;
+  }
+
   try { await Promise.all([loadTodayStats(), loadShifts()]); } catch(e) { console.error('Init load error:', e); }
   await loadFloors();
   await loadDaily();
@@ -327,6 +346,113 @@ function setDefaults() {
   from.setDate(from.getDate() - 6);
   $('reportFrom').value = from.getFullYear() + '-' + String(from.getMonth() + 1).padStart(2, '0') + '-' + String(from.getDate()).padStart(2, '0');
   $('reportTo').value = iso;
+}
+
+function showAttendanceDisabledState() {
+  $('attDisabledNotice').style.display = 'block';
+  $('overviewCards').style.display = 'none';
+  $('supAttRow').style.display = 'none';
+
+  var tabs = document.querySelectorAll('.att-tab');
+  if (tabs[0]) tabs[0].style.display = 'none';
+  if (tabs[1]) tabs[1].style.display = 'none';
+
+  switchTab('settings');
+  if (!_settingsLoaded) {
+    _settingsLoaded = true;
+    loadShiftSettings();
+    loadHolidays();
+  }
+}
+
+function validateReportRange(showToast) {
+  var from = $('reportFrom').value;
+  var to = $('reportTo').value;
+  if (!from || !to) {
+    if (showToast) App.toast('Select both from and to dates', 'error');
+    return null;
+  }
+  if (from > to) {
+    if (showToast) App.toast('From date must be before or equal to To date', 'error');
+    return null;
+  }
+  return { from: from, to: to };
+}
+
+function formatPayableDays(v) {
+  if (typeof v !== 'number') return v || 0;
+  return v % 1 === 0 ? v : v.toFixed(1);
+}
+
+function buildReportQuery(basePath, range) {
+  var from = range.from, to = range.to;
+  var url = basePath + '?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to);
+  var locationId = $('reportFloor').value;
+  var shift = $('reportShift').value;
+  var workerType = $('reportWorkerType').value;
+  var workerId = $('reportWorker').value;
+  if (locationId) url += '&locationId=' + encodeURIComponent(locationId);
+  if (shift) url += '&shift=' + encodeURIComponent(shift);
+  if (workerType) url += '&workerType=' + encodeURIComponent(workerType);
+  if (workerId) url += '&workerId=' + encodeURIComponent(workerId);
+  return url;
+}
+
+async function onReportDateRangeChange() {
+  await loadReportWorkers();
+}
+
+async function onReportFilterChange() {
+  await loadReportWorkers();
+  await loadReport();
+}
+
+async function loadReportWorkers() {
+  if (attendanceDisabled) return;
+  var sel = $('reportWorker');
+  var selected = sel.value;
+
+  var range = validateReportRange(false);
+  var qs = [];
+  if (range) {
+    qs.push('from=' + encodeURIComponent(range.from));
+    qs.push('to=' + encodeURIComponent(range.to));
+  }
+  var locationId = $('reportFloor').value;
+  var shift = $('reportShift').value;
+  var workerType = $('reportWorkerType').value;
+  if (locationId) qs.push('locationId=' + encodeURIComponent(locationId));
+  if (shift) qs.push('shift=' + encodeURIComponent(shift));
+  if (workerType) qs.push('workerType=' + encodeURIComponent(workerType));
+
+  var url = '/attendance/report/workers' + (qs.length ? '?' + qs.join('&') : '');
+  try {
+    var res = await App.apiFetch(url);
+    if (!res || !res.ok) {
+      var errData = null;
+      try { errData = await res.json(); } catch(e) {}
+      if (errData && errData.error === 'ATTENDANCE_DISABLED') {
+        attendanceDisabled = true;
+        showAttendanceDisabledState();
+      }
+      sel.innerHTML = '<option value="">All Selected People</option>';
+      return;
+    }
+    var data = await res.json();
+    var workers = data.workers || [];
+
+    var html = '<option value="">All Selected People</option>';
+    for (var i = 0; i < workers.length; i++) {
+      var w = workers[i];
+      var typeLbl = w.type === 'SUPERVISOR' ? 'Supervisor' : 'Worker';
+      var label = w.name + (w.employeeId ? ' (' + w.employeeId + ')' : '') + ' - ' + typeLbl;
+      html += '<option value="' + esc(w.id) + '">' + esc(label) + '</option>';
+    }
+    sel.innerHTML = html;
+    if (selected) sel.value = selected;
+  } catch(e) {
+    sel.innerHTML = '<option value="">All Selected People</option>';
+  }
 }
 
 // ── Today's Overview ──
@@ -364,6 +490,7 @@ async function loadFloors() {
   var data = await res.json();
 
   var curDaily = $('dailyFloor').value;
+  var curReport = $('reportFloor').value;
   var opts = '<option value="">All Floors</option>';
   var groups = data.groups || [];
   for (var g = 0; g < groups.length; g++) {
@@ -380,6 +507,8 @@ async function loadFloors() {
   $('dailyFloor').innerHTML = opts;
   if (curDaily) $('dailyFloor').value = curDaily;
   $('reportFloor').innerHTML = opts;
+  if (curReport) $('reportFloor').value = curReport;
+  await loadReportWorkers();
   } catch(e) { console.error('loadFloors error:', e); }
 }
 
@@ -584,25 +713,33 @@ async function loadDaily() {
 
 // ── Report ──
 async function loadReport() {
-  var from = $('reportFrom').value;
-  var to = $('reportTo').value;
-  if (!from || !to) {
-    App.toast('Select both from and to dates', 'error');
+  if (attendanceDisabled) {
+    App.toast('Attendance is disabled for this organization', 'error');
     return;
   }
+
+  var range = validateReportRange(true);
+  if (!range) return;
+  var from = range.from, to = range.to;
 
   $('reportBody').innerHTML = '<tr><td colspan="14" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
   $('reportEmpty').style.display = 'none';
   $('reportSummary').style.display = 'none';
 
-  var url = '/attendance/report?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to);
-  var locationId = $('reportFloor').value;
-  var shift = $('reportShift').value;
-  if (locationId) url += '&locationId=' + encodeURIComponent(locationId);
-  if (shift) url += '&shift=' + encodeURIComponent(shift);
+  var url = buildReportQuery('/attendance/report', range);
 
   var res = await App.apiFetch(url);
-  if (!res || !res.ok) { App.toast('Failed to load report', 'error'); $('reportBody').innerHTML = ''; return; }
+  if (!res || !res.ok) {
+    var errResp = null;
+    try { errResp = await res.json(); } catch(e) {}
+    if (errResp && errResp.error === 'ATTENDANCE_DISABLED') {
+      attendanceDisabled = true;
+      showAttendanceDisabledState();
+    }
+    App.toast((errResp && (errResp.message || errResp.error)) || 'Failed to load report', 'error');
+    $('reportBody').innerHTML = '';
+    return;
+  }
   var data = await res.json();
 
   if (data.error) {
@@ -628,6 +765,8 @@ async function loadReport() {
   $('rptLeave').textContent = summary.leave || 0;
   $('rptHalf').textContent = summary.halfDay || 0;
   $('rptUnmarked').textContent = summary.unmarked || 0;
+  $('rptPayroll').textContent = formatPayableDays(summary.payableDaysTotal || 0);
+  $('rptPeople').textContent = summary.totalPeople || workers.length || 0;
   $('rptAvg').textContent = (summary.attendancePercent || 0) + '%';
 
   // Calendar breakdown
@@ -710,18 +849,16 @@ async function loadReport() {
 
 // ── Download PDF ──
 async function downloadPDF() {
-  var from = $('reportFrom').value;
-  var to = $('reportTo').value;
-  if (!from || !to) {
-    App.toast('Select date range first', 'error');
+  if (attendanceDisabled) {
+    App.toast('Attendance is disabled for this organization', 'error');
     return;
   }
 
-  var url = '/attendance/report/pdf?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to);
-  var locationId = $('reportFloor').value;
-  var shift = $('reportShift').value;
-  if (locationId) url += '&locationId=' + encodeURIComponent(locationId);
-  if (shift) url += '&shift=' + encodeURIComponent(shift);
+  var range = validateReportRange(true);
+  if (!range) return;
+  var from = range.from, to = range.to;
+
+  var url = buildReportQuery('/attendance/report/pdf', range);
 
   var btn = $('pdfBtn');
   btn.disabled = true;
@@ -733,6 +870,10 @@ async function downloadPDF() {
     if (!res || !res.ok) {
       var errData = null;
       try { errData = await res.json(); } catch(e) {}
+      if (errData && errData.error === 'ATTENDANCE_DISABLED') {
+        attendanceDisabled = true;
+        showAttendanceDisabledState();
+      }
       App.toast((errData && errData.error) || 'Failed to generate PDF', 'error');
       btn.disabled = false;
       btn.innerHTML = origHTML;
@@ -754,18 +895,16 @@ async function downloadPDF() {
 
 // ── Download CSV ──
 async function downloadCSV() {
-  var from = $('reportFrom').value;
-  var to = $('reportTo').value;
-  if (!from || !to) {
-    App.toast('Select date range first', 'error');
+  if (attendanceDisabled) {
+    App.toast('Attendance is disabled for this organization', 'error');
     return;
   }
 
-  var url = '/attendance/report/csv?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to);
-  var locationId = $('reportFloor').value;
-  var shift = $('reportShift').value;
-  if (locationId) url += '&locationId=' + encodeURIComponent(locationId);
-  if (shift) url += '&shift=' + encodeURIComponent(shift);
+  var range = validateReportRange(true);
+  if (!range) return;
+  var from = range.from, to = range.to;
+
+  var url = buildReportQuery('/attendance/report/csv', range);
 
   var btn = $('csvBtn');
   btn.disabled = true;
@@ -777,6 +916,10 @@ async function downloadCSV() {
     if (!res || !res.ok) {
       var errData = null;
       try { errData = await res.json(); } catch(e) {}
+      if (errData && errData.error === 'ATTENDANCE_DISABLED') {
+        attendanceDisabled = true;
+        showAttendanceDisabledState();
+      }
       App.toast((errData && errData.error) || 'Failed to export CSV', 'error');
       btn.disabled = false;
       btn.innerHTML = origHTML;
