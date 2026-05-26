@@ -1735,6 +1735,49 @@ async function attendanceRoutes(fastify, opts) {
 
     const { shifts } = schema.parse(request.body);
 
+    // ── Overlap validation ──
+    // Cleaning rounds (MORNING/AFTERNOON/EVENING/NIGHT) must occupy disjoint
+    // windows on a 24-hour timeline. Touching boundaries (e.g. Morning ends
+    // 11:00, Afternoon starts 11:00) are allowed because end is exclusive.
+    // Wrap-around shifts (e.g. Night 22:00 → 06:00) are split into two
+    // intervals before comparison. GENERAL is a catch-all bucket with no
+    // window of its own — exclude it from the check.
+    //
+    // Without this guard, getExpectedShiftFromConfig() can mis-bucket a
+    // cleaning submission and the server returns SHIFT_MISMATCH 400 to
+    // supervisors in the field.
+    const SHIFT_LABELS = { MORNING: 'Morning', AFTERNOON: 'Afternoon', EVENING: 'Evening', NIGHT: 'Night', GENERAL: 'General' };
+    const toIntervals = (s) => {
+      const start = s.startHour * 60 + s.startMin;
+      const end = s.endHour * 60 + s.endMin;
+      if (start === end) return []; // zero-length window — nothing to enforce
+      if (end > start) return [[start, end]];
+      return [[start, 1440], [0, end]]; // wraps midnight
+    };
+    const overlap = (a, b) => a[0] < b[1] && b[0] < a[1];
+    const cleaningShifts = shifts.filter(s => s.shift !== 'GENERAL' && s.isActive !== false);
+    for (let i = 0; i < cleaningShifts.length; i++) {
+      for (let j = i + 1; j < cleaningShifts.length; j++) {
+        const a = cleaningShifts[i];
+        const b = cleaningShifts[j];
+        const ai = toIntervals(a);
+        const bi = toIntervals(b);
+        for (const x of ai) {
+          for (const y of bi) {
+            if (overlap(x, y)) {
+              const pad = (n) => (n < 10 ? '0' + n : '' + n);
+              const fmt = (s) => pad(s.startHour) + ':' + pad(s.startMin) + '–' + pad(s.endHour) + ':' + pad(s.endMin);
+              return reply.code(400).send({
+                error: 'SHIFT_OVERLAP',
+                message: `${SHIFT_LABELS[a.shift]} (${fmt(a)}) overlaps with ${SHIFT_LABELS[b.shift]} (${fmt(b)}). Cleaning rounds must occupy disjoint time windows.`,
+                shifts: [a.shift, b.shift]
+              });
+            }
+          }
+        }
+      }
+    }
+
     const results = [];
     for (const s of shifts) {
       const { shift, ...updateFields } = s;

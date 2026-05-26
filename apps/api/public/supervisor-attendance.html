@@ -2199,8 +2199,15 @@ async function loadSelfCheckin() {
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
         '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.68rem;color:var(--text-muted)">(You)</span></div>' +
         buildSupervisorFloorPills() +
-        '<div class="self-checkin-sub">Mark your own attendance (selfie required)</div></div>' +
-        '<button class="self-checkin-btn" onclick="markSelfPresent()">📷 Present</button></div>';
+        '<div class="self-checkin-sub">Present is default \u2014 use other options if needed (selfie only for Present)</div></div>' +
+        '<div style="display:flex;flex-direction:column;gap:.35rem;align-items:stretch;min-width:140px">' +
+          '<button class="self-checkin-btn" onclick="markSelfPresent()">\uD83D\uDCF7 Present</button>' +
+          '<div style="display:flex;gap:.3rem">' +
+            '<button class="btn btn-outline" style="flex:1;font-size:.68rem;padding:.35rem .3rem" onclick="markSelfWithStatus(\'HALF_DAY\')">Half Day</button>' +
+            '<button class="btn btn-outline" style="flex:1;font-size:.68rem;padding:.35rem .3rem" onclick="markSelfWithStatus(\'LEAVE\')">Leave</button>' +
+            '<button class="btn btn-outline" style="flex:1;font-size:.68rem;padding:.35rem .3rem" onclick="markSelfWithStatus(\'ABSENT\')">Absent</button>' +
+          '</div>' +
+        '</div></div>';
     }
     card.style.display = 'block';
   } catch(e) {
@@ -2291,6 +2298,71 @@ async function markSelfPresent() {
     }
 
     App.toast('Your attendance marked ✓', 'success');
+    await loadSelfCheckin();
+  } catch(e) {
+    App.toast('Failed to mark attendance', 'error');
+  }
+}
+
+// Mark self with a non-Present status (HALF_DAY / LEAVE / ABSENT). Mirrors
+// the worker-row radio flow but for the supervisor's own attendance.
+// Selfie is intentionally skipped — only PRESENT requires it.
+async function markSelfWithStatus(status) {
+  if (!myWorker) return;
+  if (!['HALF_DAY','LEAVE','ABSENT'].includes(status)) return;
+  var date = $('dateSelect').value, shift = getShiftEnum();
+  if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
+  try {
+    var preselected = getSelectedWorkShift();
+    var pickedWs = await pickWorkShiftDialog({
+      title: ({ HALF_DAY:'Mark yourself Half Day', LEAVE:'Mark yourself on Leave', ABSENT:'Mark yourself Absent' })[status],
+      subtitle: 'Pick the work shift this attendance applies to.',
+      defaultId: preselected ? preselected.id : ''
+    });
+    if (!pickedWs) return;
+    syncTopShiftSelectorToWorkShift(pickedWs.id);
+    shift = getShiftEnum();
+
+    var halfDayType = null;
+    if (status === 'HALF_DAY') {
+      halfDayType = await new Promise(function(resolve) {
+        if (!App.choiceDialog) {
+          // Fallback: simple confirm — true = first half, false = second half, dismissed = null.
+          var pick = window.prompt('Which half? Type "1" for First Half or "2" for Second Half', '1');
+          if (pick === '1') resolve('FIRST_HALF');
+          else if (pick === '2') resolve('SECOND_HALF');
+          else resolve(null);
+          return;
+        }
+        App.choiceDialog({
+          title: 'Half Day',
+          options: [
+            { value: 'FIRST_HALF', label: 'First Half' },
+            { value: 'SECOND_HALF', label: 'Second Half' }
+          ]
+        }).then(resolve, function() { resolve(null); });
+      });
+      if (!halfDayType) return;
+    }
+
+    var record = { workerId: myWorker.id, status: status, workShiftId: pickedWs.id };
+    if (halfDayType) record.halfDayType = halfDayType;
+    var selfMarkPayload = { date: date, shift: shift, records: [record] };
+    if (currentRoster && currentRoster.id) selfMarkPayload.rosterId = currentRoster.id;
+    var res = await App.supFetch('/attendance/bulk', {
+      method: 'POST',
+      body: JSON.stringify(selfMarkPayload)
+    });
+    if (!res) return;
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); return; }
+
+    var doneMsg = ({
+      HALF_DAY: 'Marked Half Day \u2713',
+      LEAVE:    'Marked on Leave \u2713',
+      ABSENT:   'Marked Absent \u2713'
+    })[status];
+    App.toast(doneMsg, 'success');
     await loadSelfCheckin();
   } catch(e) {
     App.toast('Failed to mark attendance', 'error');
