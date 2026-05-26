@@ -293,10 +293,14 @@ function renderLocationCard(attBodyHtml) {
 
 async function loadAttendanceContext() {
   try {
-    // The self-attendance flow always writes shift=GENERAL (cleaning bucket is irrelevant here),
-    // so query for that exact shift to detect prior self-attendance correctly. Querying without
-    // a shift would return any random row (e.g. an older roster-bound MORNING entry).
-    var meRes = App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr) + '&shift=GENERAL');
+    // Detect ANY attendance row for today for this supervisor, regardless of
+    // which shift bucket it was written to. The self-attendance flow writes
+    // shift=GENERAL, but admins (or the supervisor via the Attendance page on
+    // a work-shift) may write to any shift. We treat the existence of any row
+    // as 'already marked' so the QR-scan screen never re-prompts a supervisor
+    // who's already done attendance for the day (PRESENT, HALF_DAY, LEAVE or
+    // ABSENT all count).
+    var meRes = App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
     var wsRes = App.supFetch('/attendance/work-shifts');
     var meR = await meRes;
     var wsR = await wsRes;
@@ -304,7 +308,7 @@ async function loadAttendanceContext() {
     var wsData = (wsR && wsR.ok) ? await wsR.json() : null;
     myWorker = meData && meData.worker ? meData.worker : null;
     workShifts = (wsData && Array.isArray(wsData.shifts)) ? wsData.shifts : [];
-    var alreadyMarked = !!(meData && meData.attendance && meData.attendance.status === 'PRESENT');
+    var alreadyMarked = !!(meData && meData.attendance && meData.attendance.status);
     renderAttendanceSection(alreadyMarked, meData && meData.attendance);
   } catch (e) {
     renderAttendanceSection(false, null, 'Could not load shifts. Please retry.');
@@ -325,8 +329,19 @@ function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
     return;
   }
   if (alreadyMarked) {
+    var st = (attendance && attendance.status) || 'PRESENT';
+    var label = ({
+      PRESENT:  '✓ You are already marked Present for today',
+      HALF_DAY: '✓ You are already marked Half Day for today',
+      LEAVE:    '✓ You are marked on Leave for today',
+      ABSENT:   '✓ You are marked Absent for today'
+    })[st] || ('✓ Attendance already recorded for today (' + st + ')');
+    var wsLine = '';
+    if (attendance && attendance.workShift && attendance.workShift.name) {
+      wsLine = '<div style="font-size:.7rem;color:var(--text-muted);margin-top:.2rem">Shift: ' + esc(attendance.workShift.name) + '</div>';
+    }
     holder.innerHTML = '<div class="att-section-label">My Attendance</div>' +
-      '<div class="att-status-msg">✓ You are already marked Present for today</div>';
+      '<div class="att-status-msg">' + label + '</div>' + wsLine;
     return;
   }
   if (!workShifts.length) {
