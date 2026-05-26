@@ -58,6 +58,19 @@
   .entry{padding:.7rem}
   .entry-thumb{width:48px;height:48px}
 }
+
+/* Range tabs */
+.range-toggle{display:flex;gap:.3rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:.25rem;margin-bottom:1rem}
+.range-tab{flex:1;font-size:.74rem;font-weight:600;padding:.4rem .3rem;border:none;background:transparent;color:var(--text-muted);border-radius:var(--radius-sm);cursor:pointer;transition:background .15s,color .15s}
+.range-tab:hover{color:var(--text)}
+.range-tab.active{background:var(--primary);color:#fff}
+
+/* Date group (used in multi-day range view) */
+.date-group{margin-bottom:1rem}
+.date-group-head{font-size:.78rem;font-weight:700;color:var(--text);margin:.4rem 0 .35rem;padding:.35rem .55rem;background:color-mix(in srgb,var(--primary) 8%,var(--bg));border-radius:var(--radius-sm);display:flex;justify-content:space-between;align-items:center}
+.date-group-head .count{font-size:.66rem;color:var(--text-muted);font-weight:600}
+.shift-group{margin:.35rem 0 .55rem .25rem;border-left:2px solid color-mix(in srgb,var(--primary) 20%,var(--border));padding-left:.55rem}
+.shift-group-head{font-size:.68rem;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:.04em;margin-bottom:.25rem}
 </style>
 </head>
 <body>
@@ -81,6 +94,15 @@
   <div class="day-header">
     <h2 id="dayLabel">Today's Work</h2>
     <input type="date" id="dayPicker" />
+  </div>
+
+  <!-- Range toggle: lets supervisor expand the view from "this single day" up
+       to "last 30 days". Default = 1 day (today). When >1 day is picked, the
+       date input above is treated as the *end* of the range. -->
+  <div class="range-toggle" id="rangeToggle" role="tablist">
+    <button type="button" class="range-tab active" data-days="1">Today</button>
+    <button type="button" class="range-tab" data-days="7">Last 7 days</button>
+    <button type="button" class="range-tab" data-days="30">Last 30 days</button>
   </div>
 
   <div class="summary-row">
@@ -134,6 +156,23 @@ $('dayPicker').max = TODAY;
   var minStr = d.getUTCFullYear() + '-' + String(d.getUTCMonth()+1).padStart(2,'0') + '-' + String(d.getUTCDate()).padStart(2,'0');
   $('dayPicker').min = minStr;
 })();
+
+// Active range — 1 (today), 7 (last week), 30 (last month). Defaults to 1.
+var _rangeDays = 1;
+
+// Range-tab clicks: switch the active range and reload.
+document.querySelectorAll('#rangeToggle .range-tab').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    var n = parseInt(btn.getAttribute('data-days'), 10) || 1;
+    if (n === _rangeDays) return;
+    _rangeDays = n;
+    document.querySelectorAll('#rangeToggle .range-tab').forEach(function(b) {
+      b.classList.toggle('active', b === btn);
+    });
+    load($('dayPicker').value || TODAY);
+  });
+});
+
 $('dayPicker').addEventListener('change', function() {
   var v = $('dayPicker').value;
   if (!v) return;
@@ -148,6 +187,33 @@ function fmtTime(iso) {
   return (h % 12 || 12) + ':' + String(m).padStart(2,'0') + ' ' + ap;
 }
 
+// Format an IST YYYY-MM-DD string from an ISO timestamp (records are returned
+// in UTC; their cleaning date is the IST calendar day).
+function istDateKey(iso) {
+  if (!iso) return '';
+  var d = new Date(new Date(iso).getTime() + (5.5 * 60 * 60 * 1000));
+  return d.getUTCFullYear() + '-' + String(d.getUTCMonth()+1).padStart(2,'0') + '-' + String(d.getUTCDate()).padStart(2,'0');
+}
+
+// Pretty label for a date key — "Today", "Yesterday", or "Mon, 5 Nov".
+function prettyDateLabel(key) {
+  if (key === TODAY) return 'Today';
+  var t = new Date(TODAY + 'T00:00:00+05:30');
+  t.setUTCDate(t.getUTCDate() - 1);
+  var yKey = t.getUTCFullYear() + '-' + String(t.getUTCMonth()+1).padStart(2,'0') + '-' + String(t.getUTCDate()).padStart(2,'0');
+  if (key === yKey) return 'Yesterday';
+  var d = new Date(key + 'T00:00:00+05:30');
+  var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  return days[d.getUTCDay()] + ', ' + d.getUTCDate() + ' ' + months[d.getUTCMonth()];
+}
+
+var _shiftOrder = { MORNING:1, AFTERNOON:2, EVENING:3, NIGHT:4, GENERAL:5 };
+function shiftLabel(s) {
+  if (!s) return '';
+  return s.charAt(0) + s.slice(1).toLowerCase();
+}
+
 function thumbsHTML(urls) {
   if (!urls || !urls.length) return '';
   return '<div class="entry-thumbs">' + urls.map(function(u) {
@@ -159,76 +225,139 @@ function thumbsHTML(urls) {
 
 function renderClean(records) {
   if (!records.length) { $('cleanList').innerHTML = '<div class="empty-msg">No cleaning records submitted on this date.</div>'; return; }
-  $('cleanList').innerHTML = records.map(function(r) {
-    var loc = r.location || {};
-    var parent = loc.parent && loc.parent.name ? loc.parent.name : '';
-    var shift = r.shift ? r.shift.charAt(0) + r.shift.slice(1).toLowerCase() : '';
-    var imgs = (r.images || []).map(function(im) { return im.imageUrl; });
-    var workerNames = (r.workers || []).map(function(w) { return w.name || ''; }).filter(Boolean);
-    var workerCount = workerNames.length || ((r._count && r._count.workers) || 0);
-    var imgCount = (r._count && r._count.images) || imgs.length;
-    var statusOk = r.status !== 'FLAGGED';
-    var html = '<div class="entry">' +
-      '<div class="entry-head">' +
-        '<div style="flex:1;min-width:0"><div class="entry-loc">' + esc(loc.name || 'Location') + '</div>' +
-        (parent ? '<div class="entry-parent">' + esc(parent) + '</div>' : '') +
-        '</div>' +
-        '<div class="entry-time">' + fmtTime(r.cleanedAt) + '</div>' +
-      '</div>' +
-      '<div class="entry-meta">' +
-        (shift ? '<span class="entry-badge shift">' + esc(shift) + '</span>' : '') +
-        '<span class="entry-badge">📸 ' + imgCount + '</span>' +
-        '<span class="entry-badge">👷 ' + workerCount + '</span>' +
-        (r.isLate ? '<span class="entry-badge late">Late</span>' : '') +
-        (statusOk ? '<span class="entry-badge ok">✓ Submitted</span>' : '<span class="entry-badge flag">⚑ Flagged</span>') +
-      '</div>' +
-      (workerNames.length ? '<div class="entry-workers">👥 ' + esc(workerNames.join(', ')) + '</div>' : '') +
-      thumbsHTML(imgs) +
-      (r.isLate && r.lateReason ? '<div class="entry-note" style="border-left-color:var(--warning)"><b>Late:</b> ' + esc(r.lateReason) + '</div>' : '') +
-      (r.status === 'FLAGGED' && r.flagReason ? '<div class="entry-note" style="border-left-color:var(--danger)"><b>Flagged:</b> ' + esc(r.flagReason) + '</div>' : '') +
-      (r.notes ? '<div class="entry-note">' + esc(r.notes) + '</div>' : '') +
+  // Single-day mode → flat list (original behavior).
+  if (_rangeDays === 1) {
+    $('cleanList').innerHTML = records.map(cleanEntryHtml).join('');
+    return;
+  }
+  // Multi-day mode → group by IST date (desc), then within each date by shift order.
+  var groups = {}; // dateKey → shift → records[]
+  for (var i = 0; i < records.length; i++) {
+    var r = records[i];
+    var dk = istDateKey(r.cleanedAt);
+    if (!dk) continue;
+    if (!groups[dk]) groups[dk] = {};
+    var sh = r.shift || 'GENERAL';
+    if (!groups[dk][sh]) groups[dk][sh] = [];
+    groups[dk][sh].push(r);
+  }
+  var dateKeys = Object.keys(groups).sort(function(a, b) { return b < a ? -1 : b > a ? 1 : 0; });
+  $('cleanList').innerHTML = dateKeys.map(function(dk) {
+    var shiftMap = groups[dk];
+    var totalForDate = 0;
+    Object.keys(shiftMap).forEach(function(s) { totalForDate += shiftMap[s].length; });
+    var shiftKeys = Object.keys(shiftMap).sort(function(a, b) { return (_shiftOrder[a] || 99) - (_shiftOrder[b] || 99); });
+    var inner = shiftKeys.map(function(sh) {
+      var list = shiftMap[sh];
+      return '<div class="shift-group">' +
+        '<div class="shift-group-head">' + esc(shiftLabel(sh)) + ' · ' + list.length + ' record' + (list.length > 1 ? 's' : '') + '</div>' +
+        list.map(cleanEntryHtml).join('') +
       '</div>';
-    return html;
+    }).join('');
+    return '<div class="date-group">' +
+      '<div class="date-group-head"><span>' + esc(prettyDateLabel(dk)) + '</span><span class="count">' + totalForDate + ' record' + (totalForDate > 1 ? 's' : '') + '</span></div>' +
+      inner +
+    '</div>';
   }).join('');
+}
+
+function cleanEntryHtml(r) {
+  var loc = r.location || {};
+  var parent = loc.parent && loc.parent.name ? loc.parent.name : '';
+  var shift = r.shift ? r.shift.charAt(0) + r.shift.slice(1).toLowerCase() : '';
+  var imgs = (r.images || []).map(function(im) { return im.imageUrl; });
+  var workerNames = (r.workers || []).map(function(w) { return w.name || ''; }).filter(Boolean);
+  var workerCount = workerNames.length || ((r._count && r._count.workers) || 0);
+  var imgCount = (r._count && r._count.images) || imgs.length;
+  var statusOk = r.status !== 'FLAGGED';
+  return '<div class="entry">' +
+    '<div class="entry-head">' +
+      '<div style="flex:1;min-width:0"><div class="entry-loc">' + esc(loc.name || 'Location') + '</div>' +
+      (parent ? '<div class="entry-parent">' + esc(parent) + '</div>' : '') +
+      '</div>' +
+      '<div class="entry-time">' + fmtTime(r.cleanedAt) + '</div>' +
+    '</div>' +
+    '<div class="entry-meta">' +
+      (shift ? '<span class="entry-badge shift">' + esc(shift) + '</span>' : '') +
+      '<span class="entry-badge">📸 ' + imgCount + '</span>' +
+      '<span class="entry-badge">👷 ' + workerCount + '</span>' +
+      (r.isLate ? '<span class="entry-badge late">Late</span>' : '') +
+      (statusOk ? '<span class="entry-badge ok">✓ Submitted</span>' : '<span class="entry-badge flag">⚑ Flagged</span>') +
+    '</div>' +
+    (workerNames.length ? '<div class="entry-workers">👥 ' + esc(workerNames.join(', ')) + '</div>' : '') +
+    thumbsHTML(imgs) +
+    (r.isLate && r.lateReason ? '<div class="entry-note" style="border-left-color:var(--warning)"><b>Late:</b> ' + esc(r.lateReason) + '</div>' : '') +
+    (r.status === 'FLAGGED' && r.flagReason ? '<div class="entry-note" style="border-left-color:var(--danger)"><b>Flagged:</b> ' + esc(r.flagReason) + '</div>' : '') +
+    (r.notes ? '<div class="entry-note">' + esc(r.notes) + '</div>' : '') +
+    '</div>';
 }
 
 function renderTickets(records) {
   if (!records.length) { $('ticketList').innerHTML = '<div class="empty-msg">No tickets worked on this date.</div>'; return; }
-  $('ticketList').innerHTML = records.map(function(t) {
-    var loc = t.location || {};
-    var imgs = [];
-    if (t.resolvedImageUrl) imgs.push(t.resolvedImageUrl);
-    if (t.imageUrls && t.imageUrls.length) imgs = imgs.concat(t.imageUrls);
-    else if (t.imageUrl) imgs.push(t.imageUrl);
+  if (_rangeDays === 1) {
+    $('ticketList').innerHTML = records.map(ticketEntryHtml).join('');
+    return;
+  }
+  // Multi-day: group by date (desc).
+  var groups = {};
+  for (var i = 0; i < records.length; i++) {
+    var t = records[i];
     var when = t.resolvedAt || t.updatedAt;
-    var statusLabel = t.status === 'RESOLVED' ? '✓ Resolved' : t.status === 'CLOSED' ? '✓ Closed' : t.status === 'IN_PROGRESS' ? '⌛ In Progress' : t.status;
-    var statusCls = (t.status === 'RESOLVED' || t.status === 'CLOSED') ? 'ok' : 'shift';
-    var html = '<div class="entry">' +
-      '<div class="entry-head">' +
-        '<div style="flex:1;min-width:0"><div class="entry-loc">' + esc(t.title || 'Ticket') + '</div>' +
-        (loc.name ? '<div class="entry-parent">📍 ' + esc(loc.name) + '</div>' : '') +
-        '</div>' +
-        '<div class="entry-time">' + fmtTime(when) + '</div>' +
-      '</div>' +
-      '<div class="entry-meta">' +
-        '<span class="entry-badge ' + statusCls + '">' + statusLabel + '</span>' +
-        '<span class="entry-badge tk-pri-' + esc(t.priority || 'NORMAL') + '">' + esc(t.priority || 'NORMAL') + '</span>' +
-        (imgs.length ? '<span class="entry-badge">📸 ' + imgs.length + '</span>' : '') +
-      '</div>' +
-      thumbsHTML(imgs) +
-      (t.resolvedNote ? '<div class="entry-note">' + esc(t.resolvedNote) + '</div>' : '') +
-      '</div>';
-    return html;
+    var dk = istDateKey(when);
+    if (!dk) continue;
+    if (!groups[dk]) groups[dk] = [];
+    groups[dk].push(t);
+  }
+  var dateKeys = Object.keys(groups).sort(function(a, b) { return b < a ? -1 : b > a ? 1 : 0; });
+  $('ticketList').innerHTML = dateKeys.map(function(dk) {
+    var list = groups[dk];
+    return '<div class="date-group">' +
+      '<div class="date-group-head"><span>' + esc(prettyDateLabel(dk)) + '</span><span class="count">' + list.length + ' ticket' + (list.length > 1 ? 's' : '') + '</span></div>' +
+      list.map(ticketEntryHtml).join('') +
+    '</div>';
   }).join('');
 }
 
+function ticketEntryHtml(t) {
+  var loc = t.location || {};
+  var imgs = [];
+  if (t.resolvedImageUrl) imgs.push(t.resolvedImageUrl);
+  if (t.imageUrls && t.imageUrls.length) imgs = imgs.concat(t.imageUrls);
+  else if (t.imageUrl) imgs.push(t.imageUrl);
+  var when = t.resolvedAt || t.updatedAt;
+  var statusLabel = t.status === 'RESOLVED' ? '✓ Resolved' : t.status === 'CLOSED' ? '✓ Closed' : t.status === 'IN_PROGRESS' ? '⌛ In Progress' : t.status;
+  var statusCls = (t.status === 'RESOLVED' || t.status === 'CLOSED') ? 'ok' : 'shift';
+  return '<div class="entry">' +
+    '<div class="entry-head">' +
+      '<div style="flex:1;min-width:0"><div class="entry-loc">' + esc(t.title || 'Ticket') + '</div>' +
+      (loc.name ? '<div class="entry-parent">📍 ' + esc(loc.name) + '</div>' : '') +
+      '</div>' +
+      '<div class="entry-time">' + fmtTime(when) + '</div>' +
+    '</div>' +
+    '<div class="entry-meta">' +
+      '<span class="entry-badge ' + statusCls + '">' + statusLabel + '</span>' +
+      '<span class="entry-badge tk-pri-' + esc(t.priority || 'NORMAL') + '">' + esc(t.priority || 'NORMAL') + '</span>' +
+      (imgs.length ? '<span class="entry-badge">📸 ' + imgs.length + '</span>' : '') +
+    '</div>' +
+    thumbsHTML(imgs) +
+    (t.resolvedNote ? '<div class="entry-note">' + esc(t.resolvedNote) + '</div>' : '') +
+    '</div>';
+}
+
 async function load(dateStr) {
-  if (dateStr === TODAY) $('dayLabel').textContent = "Today's Work";
-  else $('dayLabel').textContent = 'Work on ' + dateStr;
+  // Header label depends on range. Single-day → "Today's Work" / "Work on X";
+  // multi-day → "Last 7/30 Days of Work".
+  if (_rangeDays === 1) {
+    if (dateStr === TODAY) $('dayLabel').textContent = "Today's Work";
+    else $('dayLabel').textContent = 'Work on ' + dateStr;
+  } else {
+    $('dayLabel').textContent = 'Last ' + _rangeDays + ' Days of Work';
+  }
   $('cleanList').innerHTML = '<div class="empty-msg">Loading…</div>';
   $('ticketList').innerHTML = '<div class="empty-msg">Loading…</div>';
   try {
-    var res = await App.supFetch('/my-day?date=' + encodeURIComponent(dateStr));
+    var url = '/my-day?date=' + encodeURIComponent(dateStr) + '&days=' + _rangeDays;
+    var res = await App.supFetch(url);
     if (!res || !res.ok) {
       $('cleanList').innerHTML = '<div class="empty-msg">Failed to load. Please try again.</div>';
       $('ticketList').innerHTML = '';
@@ -237,8 +366,16 @@ async function load(dateStr) {
     var data = await res.json();
     $('sumClean').textContent = data.cleaning.count;
     $('sumTickets').textContent = data.tickets.count;
-    $('sumCleanSub').textContent = dateStr === TODAY ? 'submitted today' : 'on ' + dateStr;
-    $('sumTicketsSub').textContent = dateStr === TODAY ? 'resolved / in progress' : 'on ' + dateStr;
+    var subLabel;
+    if (_rangeDays === 1) {
+      subLabel = dateStr === TODAY ? 'submitted today' : 'on ' + dateStr;
+    } else {
+      subLabel = 'in last ' + _rangeDays + ' days';
+    }
+    $('sumCleanSub').textContent = subLabel;
+    $('sumTicketsSub').textContent = _rangeDays === 1
+      ? (dateStr === TODAY ? 'resolved / in progress' : 'on ' + dateStr)
+      : 'in last ' + _rangeDays + ' days';
     renderClean(data.cleaning.records || []);
     renderTickets(data.tickets.records || []);
   } catch(e) {

@@ -2152,6 +2152,17 @@ async function loadSelfCheckin() {
         wsPill +
         '<div class="self-checkin-status">✓ Marked ' + esc(statusLabel) + '</div>' +
         (att.photoUrl ? '<div class="att-photo-preview" style="display:block;margin-top:.35rem"><img src="' + esc(App.imgUrl(att.photoUrl)) + '" alt="Selfie"></div>' : '') +
+        // Change-status row — supervisor can correct or update their own
+        // status for the day (e.g. left early ⇒ Half Day). Re-uses
+        // markSelfPresent / markSelfWithStatus which POST to /attendance/bulk
+        // and rely on the (workerId, date, shift) upsert to update in place.
+        '<div style="display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;margin-top:.4rem">' +
+          '<span style="font-size:.62rem;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em">Change to:</span>' +
+          (att.status !== 'PRESENT'  ? '<button type="button" class="att-chip-btn" style="padding:.18rem .5rem;font-size:.62rem" onclick="markSelfPresent()">Present</button>' : '') +
+          (att.status !== 'HALF_DAY' ? '<button type="button" class="att-chip-btn" style="padding:.18rem .5rem;font-size:.62rem" onclick="markSelfWithStatus(\'HALF_DAY\')">Half Day</button>' : '') +
+          (att.status !== 'LEAVE'    ? '<button type="button" class="att-chip-btn" style="padding:.18rem .5rem;font-size:.62rem" onclick="markSelfWithStatus(\'LEAVE\')">Leave</button>' : '') +
+          (att.status !== 'ABSENT'   ? '<button type="button" class="att-chip-btn" style="padding:.18rem .5rem;font-size:.62rem" onclick="markSelfWithStatus(\'ABSENT\')">Absent</button>' : '') +
+        '</div>' +
         '</div>' +
         '<span class="self-checkin-btn done">✓ Done</span></div>';
 

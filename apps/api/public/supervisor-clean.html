@@ -460,12 +460,38 @@ $('photoInput').addEventListener('change', function(e) {
   var files = Array.from(e.target.files);
   var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
   var maxLabel = App.getImageUploadLimitLabel ? App.getImageUploadLimitLabel() : '20MB';
-  for (var i = 0; i < files.length && photos.length < 5; i++) {
-    if (_allowedTypes.indexOf(files[i].type) === -1) { App.toast('Only JPEG, PNG and WebP photos are allowed', 'error'); continue; }
-    if (files[i].size > maxBytes) { App.toast('Photo too large (max ' + maxLabel + ')', 'error'); continue; }
+  // Track how many were successfully added vs rejected so we can show a
+  // clear, per-batch confirmation. Users may add photos one-at-a-time OR
+  // pick many at once — both flows produce a single accurate toast.
+  var addedThisBatch = 0;
+  var rejectedThisBatch = 0;
+  for (var i = 0; i < files.length; i++) {
+    if (photos.length >= 5) {
+      App.toast('Maximum 5 photos. Remove one to add more.', 'warning');
+      rejectedThisBatch += (files.length - i);
+      break;
+    }
+    if (_allowedTypes.indexOf(files[i].type) === -1) {
+      App.toast('"' + (files[i].name || 'file') + '" is not a JPEG/PNG/WebP photo', 'error');
+      rejectedThisBatch++;
+      continue;
+    }
+    if (files[i].size > maxBytes) {
+      App.toast('"' + (files[i].name || 'file') + '" is too large (max ' + maxLabel + ')', 'error');
+      rejectedThisBatch++;
+      continue;
+    }
     photos.push(files[i]);
+    addedThisBatch++;
   }
   renderPhotos();
+  // Per-batch confirmation. We avoid a separate toast per file (would spam
+  // users picking 5 at once) but still confirm exactly how many landed.
+  if (addedThisBatch === 1 && rejectedThisBatch === 0) {
+    App.toast('Photo added (' + photos.length + '/5)', 'success');
+  } else if (addedThisBatch > 1) {
+    App.toast(addedThisBatch + ' photos added (' + photos.length + '/5 total)', 'success');
+  }
   e.target.value = '';
 });
 
@@ -544,6 +570,16 @@ $('cleanForm').addEventListener('submit', async function(e) {
     App.toast('Cleaning record submitted successfully!', 'success');
     // Populate success screen details so supervisor sees confirmation of exactly what was uploaded
     try {
+      var resp = await res.clone().json().catch(function() { return {}; });
+      // Server returns `record.images: [...]` — use that as the source of
+      // truth for actual stored photo count (it may be < photos.length if
+      // any R2 upload failed silently and the backend kept the rest).
+      var savedCount = (resp && resp.images && resp.images.length)
+        || (resp && resp.record && resp.record.images && resp.record.images.length)
+        || photos.length;
+      if (savedCount < photos.length) {
+        App.toast((photos.length - savedCount) + ' photo(s) failed to upload, ' + savedCount + ' saved', 'warning');
+      }
       var nowStr = (function(){ var d = new Date(); var h = d.getHours(), m = d.getMinutes(); var ap = h>=12?'PM':'AM'; return (h%12||12)+':'+String(m).padStart(2,'0')+' '+ap; })();
       var shiftSel = $('shift');
       var shiftLabel = shiftSel && shiftSel.options[shiftSel.selectedIndex] ? shiftSel.options[shiftSel.selectedIndex].text : '';
@@ -551,7 +587,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
         '<div><b>📍 Location:</b> ' + esc(decodeURIComponent(locName) || 'Location') + '</div>' +
         '<div><b>🕒 Time:</b> ' + esc(nowStr) + '</div>' +
         (shiftLabel ? '<div><b>🔁 Round:</b> ' + esc(shiftLabel) + '</div>' : '') +
-        '<div><b>📸 Photos:</b> ' + photos.length + '</div>' +
+        '<div><b>📸 Photos uploaded:</b> ' + savedCount + ' of ' + photos.length + '</div>' +
         '<div><b>👷 Workers:</b> ' + workerIds.length + '</div>';
     } catch(e) {}
     $('formView').style.display = 'none';

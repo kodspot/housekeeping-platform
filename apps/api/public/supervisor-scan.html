@@ -349,8 +349,14 @@ function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
     if (attendance && attendance.workShift && attendance.workShift.name) {
       wsLine = '<div style="font-size:.7rem;color:var(--text-muted);margin-top:.2rem">Shift: ' + esc(attendance.workShift.name) + '</div>';
     }
+    // A "Change" link lets the supervisor switch status (e.g. left early →
+    // Half Day) or correct a wrong mark for the same day. The backend
+    // upserts on (workerId, date, shift) so re-submission updates in place.
     holder.innerHTML = '<div class="att-section-label">My Attendance</div>' +
-      '<div class="att-status-msg">' + label + '</div>' + wsLine;
+      '<div class="att-status-msg">' + label + '</div>' + wsLine +
+      '<div style="text-align:center;margin-top:.4rem">' +
+        '<button type="button" class="btn btn-outline" style="font-size:.72rem;padding:.3rem .65rem" onclick="reopenSelfAttendance()">✎ Change my attendance</button>' +
+      '</div>';
     return;
   }
   if (!workShifts.length) {
@@ -390,6 +396,41 @@ function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
 // Status currently selected in the self-attendance picker.
 var _selfStatus = 'PRESENT';
 var _selfHalf = 'FIRST_HALF';
+
+// Re-open the status picker for a supervisor who has already marked their
+// attendance for today. Pre-fills with the existing status / half-day
+// type / work shift so they can correct or update with one tap. The
+// backend's /attendance/bulk upserts on (workerId, date, shift), so this
+// flow updates in place (no duplicate row).
+window.reopenSelfAttendance = async function() {
+  try {
+    var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+    var meData = meRes && meRes.ok ? await meRes.json() : null;
+    var att = meData && meData.attendance ? meData.attendance : null;
+    // Render the picker UI (alreadyMarked=false branch)
+    renderAttendanceSection(false, null);
+    if (!att) return;
+    // Pre-fill status chip
+    _selfStatus = att.status || 'PRESENT';
+    if (typeof onSelfStatusChange === 'function') onSelfStatusChange(_selfStatus);
+    // Pre-fill half-day choice
+    if (att.status === 'HALF_DAY' && att.halfDayType) {
+      _selfHalf = att.halfDayType;
+      if (typeof onSelfHalfChange === 'function') onSelfHalfChange(_selfHalf);
+    }
+    // Pre-fill work shift dropdown
+    if (att.workShift && att.workShift.id) {
+      var sel = $('attShiftSelect');
+      if (sel) {
+        sel.value = att.workShift.id;
+        if (typeof onShiftChange === 'function') onShiftChange();
+      }
+    }
+  } catch (e) {
+    // Fall back to a clean picker if the refetch fails
+    renderAttendanceSection(false, null);
+  }
+};
 
 function onSelfStatusChange(status) {
   _selfStatus = status;

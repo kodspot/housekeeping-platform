@@ -579,8 +579,10 @@ async function cleaningRoutes(fastify, opts) {
   });
 
   // ── My Day: supervisor's own cleaning records + ticket activity for a given date (default today, IST) ──
-  // GET /api/my-day?date=YYYY-MM-DD
-  // Returns { date, cleaning: { count, records }, tickets: { count, records } }
+  // GET /api/my-day?date=YYYY-MM-DD&days=N
+  //   - days=1 (default): single-day view, returns records for `date`
+  //   - days=2..30: range view, returns records for the last N IST days ending at `date`
+  // Returns { date, days, from, cleaning: { count, records }, tickets: { count, records } }
   fastify.get('/my-day', {
     preHandler: [requireRole('SUPERVISOR', 'ADMIN')]
   }, async (request) => {
@@ -600,8 +602,23 @@ async function cleaningRoutes(fastify, opts) {
       const d = String(ist.getUTCDate()).padStart(2, '0');
       dateStr = `${y}-${m}-${d}`;
     }
-    const dayStart = new Date(dateStr + 'T00:00:00+05:30');
+
+    // Clamp `days` to [1, 30]. Anything outside this range is treated as 1.
+    // 30 matches the photo retention window — older records have no images.
+    let days = parseInt(request.query.days, 10);
+    if (!Number.isFinite(days) || days < 1) days = 1;
+    if (days > 30) days = 30;
+
     const dayEnd   = new Date(dateStr + 'T23:59:59.999+05:30');
+    // Range start = dateStr - (days-1) days at 00:00 IST.
+    const fromDateObj = new Date(dateStr + 'T00:00:00+05:30');
+    fromDateObj.setUTCDate(fromDateObj.getUTCDate() - (days - 1));
+    const dayStart = fromDateObj;
+    // Format `from` as YYYY-MM-DD (IST) for the client to display.
+    const fromY = fromDateObj.getUTCFullYear();
+    const fromM = String(fromDateObj.getUTCMonth() + 1).padStart(2, '0');
+    const fromD = String(fromDateObj.getUTCDate()).padStart(2, '0');
+    const fromStr = `${fromY}-${fromM}-${fromD}`;
 
     // Clamp to 30-day retention window. Older days have no visible photos
     // and aren't meaningful in the supervisor "My Work" view.
@@ -610,6 +627,8 @@ async function cleaningRoutes(fastify, opts) {
     if (dayEnd < minAllowed) {
       return {
         date: dateStr,
+        days,
+        from: fromStr,
         cleaning: { count: 0, records: [] },
         tickets:  { count: 0, records: [] },
         truncated: true
@@ -678,6 +697,8 @@ async function cleaningRoutes(fastify, opts) {
 
     return {
       date: dateStr,
+      days,
+      from: fromStr,
       cleaning: { count: cleaningRecords.length, records: cleaningRecords },
       tickets:  { count: ticketRecords.length,   records: ticketRecords }
     };
