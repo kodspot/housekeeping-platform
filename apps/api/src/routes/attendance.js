@@ -423,6 +423,39 @@ async function attendanceRoutes(fastify, opts) {
       rosterLocationId = data.locationId;
     }
 
+    // ── Self-attendance bucket consolidation ──
+    // When a supervisor marks themselves (single record where workerId matches
+    // their linked Worker), redirect the upsert into any existing attendance
+    // row for that worker+date — regardless of which shift bucket it lives in.
+    // This prevents the duplicate-row data corruption where the supervisor
+    // self-marks PRESENT in GENERAL while an admin-marked HALF_DAY/LEAVE row
+    // already exists in MORNING (or any other bucket). Without this, both
+    // rows survive and downstream dedupers ("best status wins") can hide the
+    // admin's override behind a fresh PRESENT.
+    // Scope: SUPERVISOR role only, single record, the record's workerId must
+    // resolve to the supervisor's own linked worker. Admin bulk marking is
+    // untouched — admins may legitimately use different shift buckets.
+    if (request.user.role === 'SUPERVISOR' && data.records.length === 1) {
+      const selfRec = data.records[0];
+      const selfWorker = await prisma.worker.findFirst({
+        where: { linkedUserId: request.user.id, orgId, isActive: true },
+        select: { id: true }
+      });
+      if (selfWorker && selfWorker.id === selfRec.workerId) {
+        const existingSelf = await prisma.attendance.findFirst({
+          where: { orgId, workerId: selfWorker.id, date: dateObj },
+          orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+          select: { id: true, shift: true }
+        });
+        const incomingShift = selfRec.shift || data.shift;
+        if (existingSelf && existingSelf.shift !== incomingShift) {
+          // Redirect the record into the existing bucket so the upsert hits the
+          // same composite key (workerId, date, shift) and updates in place.
+          selfRec.shift = existingSelf.shift;
+        }
+      }
+    }
+
     // Upsert all records in a transaction for atomicity
     const source = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
     let results;
@@ -1502,7 +1535,13 @@ async function attendanceRoutes(fastify, opts) {
       });
     }
 
-    // Check if already marked for selected day/shift (defaults to today in IST)
+    // Check if already marked for selected day/shift (defaults to today in IST).
+    // When no shift is provided we deliberately look across ALL shift buckets so
+    // any existing attendance (admin-marked LEAVE/HALF_DAY in MORNING, supervisor
+    // self-marked PRESENT in GENERAL, etc.) is surfaced. Order by updatedAt desc
+    // so the freshest row wins when multiple buckets exist for the same date —
+    // this is what every consumer (scan screen, attendance page, dashboard)
+    // expects: "what is this supervisor's *current* status today?".
     const dateStr = (typeof date === 'string' && isValidDateStr(date)) ? date : getISTDateStr();
     const dateObj = new Date(dateStr + 'T00:00:00Z');
     const where = { orgId, workerId: worker.id, date: dateObj };
@@ -1510,10 +1549,13 @@ async function attendanceRoutes(fastify, opts) {
 
     const existing = await prisma.attendance.findFirst({
       where,
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
       select: {
         id: true, status: true, shift: true, photoUrl: true,
+        halfDayType: true, note: true, source: true,
         workShiftId: true,
-        workShift: { select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true } }
+        workShift: { select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true } },
+        updatedAt: true
       }
     });
 

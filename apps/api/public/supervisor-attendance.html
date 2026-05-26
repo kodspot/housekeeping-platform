@@ -2102,10 +2102,12 @@ async function loadSelfCheckin() {
   if (!card) return;
   try {
     var date = $('dateSelect').value;
-    var shift = getShiftEnum();
+    // Look across ALL shift buckets — passing &shift=GENERAL here used to
+    // hide admin-marked HALF_DAY/LEAVE/ABSENT rows that admins typically
+    // write into a non-GENERAL bucket. Server now orders by updatedAt desc,
+    // so the freshest status is what's surfaced.
     var myUrl = '/attendance/my-worker';
     if (date) myUrl += '?date=' + encodeURIComponent(date);
-    if (shift) myUrl += (myUrl.indexOf('?') >= 0 ? '&' : '?') + 'shift=' + encodeURIComponent(shift);
     var res = await App.supFetch(myUrl);
     if (!res) { card.style.display = 'none'; return; }
     var data = await res.json();
