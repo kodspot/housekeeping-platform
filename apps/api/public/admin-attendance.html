@@ -525,26 +525,18 @@ async function loadShifts() {
     var configs = await res.json();
     if (!configs || !configs.length) throw new Error('no shifts returned');
     var html = '<option value="">All Rounds</option>';
-    var now = new Date();
-    var curMin = now.getHours() * 60 + now.getMinutes();
-    var detected = '';
 
     for (var i = 0; i < configs.length; i++) {
       var s = configs[i];
-      var startMin = s.startHour * 60 + s.startMin;
-      var endMin = s.endHour * 60 + s.endMin;
       var label = s.shift.charAt(0) + s.shift.slice(1).toLowerCase();
       var startH = s.startHour % 12 || 12;
       var endH = s.endHour % 12 || 12;
       label += ' (' + startH + ':' + String(s.startMin).padStart(2, '0') + (s.startHour < 12 ? ' AM' : ' PM') + ' – ' + endH + ':' + String(s.endMin).padStart(2, '0') + (s.endHour < 12 ? ' AM' : ' PM') + ')';
       html += '<option value="' + s.shift + '">' + label + '</option>';
-
-      if (endMin > startMin) { if (curMin >= startMin && curMin < endMin) detected = s.shift; }
-      else { if (curMin >= startMin || curMin < endMin) detected = s.shift; }
     }
 
     $('dailyShift').innerHTML = html;
-    if (detected) $('dailyShift').value = detected;
+    $('dailyShift').value = '';
   } catch(e) {
     console.error('loadShifts error:', e);
     $('dailyShift').innerHTML = '<option value="">All Rounds</option><option value="MORNING">Morning</option><option value="AFTERNOON">Afternoon</option><option value="EVENING">Evening</option><option value="NIGHT">Night</option><option value="GENERAL">General</option>';
