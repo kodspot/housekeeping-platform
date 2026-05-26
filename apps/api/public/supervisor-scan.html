@@ -57,6 +57,15 @@
 .att-action-row{display:flex;gap:.4rem;margin-top:.55rem}
 .att-action-row .btn{flex:1}
 
+/* Status chips for self-attendance */
+.att-status-chips{display:flex;gap:.35rem;margin-bottom:.55rem;flex-wrap:wrap}
+.att-chip{flex:1;min-width:72px;font-size:.74rem;font-weight:600;padding:.45rem .3rem;border-radius:var(--radius);border:1.5px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;text-align:center;transition:border-color .15s,background .15s,color .15s;min-height:var(--touch-min)}
+.att-chip:hover{border-color:var(--primary)}
+.att-chip.active{background:var(--primary);border-color:var(--primary);color:#fff}
+.att-halfday-row{display:none;gap:.35rem;margin-bottom:.55rem}
+.att-halfday-row.show{display:flex}
+.att-halfday-row .att-chip{font-size:.7rem;flex:1}
+
 /* Selfie camera modal */
 .selfie-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:1000;padding:1rem}
 .selfie-backdrop.show{display:flex}
@@ -356,13 +365,59 @@ function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
     var label = s.name + ' (' + pad(s.startHour) + ':' + pad(s.startMin) + '–' + pad(s.endHour) + ':' + pad(s.endMin) + ')';
     opts += '<option value="' + esc(s.id) + '">' + esc(label) + '</option>';
   }
+  // PRESENT is preselected by default — the everyday case. Supervisors can
+  // switch to HALF_DAY / LEAVE / ABSENT without leaving this screen. Selfie
+  // is only required for PRESENT (matches the worker-side rules).
   holder.innerHTML =
     '<div class="att-section-label">Mark My Attendance</div>' +
+    '<div class="att-status-chips" id="attStatusChips">' +
+      '<button type="button" class="att-chip active" data-status="PRESENT" onclick="onSelfStatusChange(\'PRESENT\')">Present</button>' +
+      '<button type="button" class="att-chip" data-status="HALF_DAY" onclick="onSelfStatusChange(\'HALF_DAY\')">Half Day</button>' +
+      '<button type="button" class="att-chip" data-status="LEAVE" onclick="onSelfStatusChange(\'LEAVE\')">Leave</button>' +
+      '<button type="button" class="att-chip" data-status="ABSENT" onclick="onSelfStatusChange(\'ABSENT\')">Absent</button>' +
+    '</div>' +
+    '<div class="att-halfday-row" id="attHalfDayRow">' +
+      '<button type="button" class="att-chip active" data-half="FIRST_HALF" onclick="onSelfHalfChange(\'FIRST_HALF\')">First Half</button>' +
+      '<button type="button" class="att-chip" data-half="SECOND_HALF" onclick="onSelfHalfChange(\'SECOND_HALF\')">Second Half</button>' +
+    '</div>' +
     '<select class="att-shift-select" id="attShiftSelect" onchange="onShiftChange()">' + opts + '</select>' +
     '<button type="button" class="att-mark-btn" id="attMarkBtn" disabled onclick="startSelfAttendance()">' +
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>' +
-      'Take Selfie & Mark Present' +
+      '<span id="attMarkBtnLabel">Take Selfie & Mark Present</span>' +
     '</button>';
+}
+
+// Status currently selected in the self-attendance picker.
+var _selfStatus = 'PRESENT';
+var _selfHalf = 'FIRST_HALF';
+
+function onSelfStatusChange(status) {
+  _selfStatus = status;
+  var chips = document.querySelectorAll('#attStatusChips .att-chip');
+  for (var i = 0; i < chips.length; i++) {
+    chips[i].classList.toggle('active', chips[i].getAttribute('data-status') === status);
+  }
+  var halfRow = $('attHalfDayRow');
+  if (halfRow) halfRow.classList.toggle('show', status === 'HALF_DAY');
+  var lbl = $('attMarkBtnLabel');
+  if (lbl) {
+    lbl.textContent = ({
+      PRESENT:  'Take Selfie & Mark Present',
+      HALF_DAY: 'Mark Half Day',
+      LEAVE:    'Mark on Leave',
+      ABSENT:   'Mark Absent'
+    })[status] || 'Mark Attendance';
+  }
+  // Re-evaluate submit button enablement (workshift still required).
+  onShiftChange();
+}
+
+function onSelfHalfChange(half) {
+  _selfHalf = half;
+  var chips = document.querySelectorAll('#attHalfDayRow .att-chip');
+  for (var i = 0; i < chips.length; i++) {
+    chips[i].classList.toggle('active', chips[i].getAttribute('data-half') === half);
+  }
 }
 
 function onShiftChange() {
@@ -434,32 +489,42 @@ async function startSelfAttendance() {
   if (!sel || !sel.value) { App.toast('Please select a work shift first', 'error'); return; }
   if (!myWorker || !currentLoc) { App.toast('Missing context, please rescan', 'error'); return; }
   var workShiftId = sel.value;
+  var status = _selfStatus || 'PRESENT';
+  var halfDayType = (status === 'HALF_DAY') ? (_selfHalf || 'FIRST_HALF') : null;
 
   btn.disabled = true;
   var originalLabel = btn.innerHTML;
-  btn.innerHTML = 'Opening camera…';
 
-  var blob = await openSelfieCamera();
-  if (!blob) {
-    App.toast('Selfie is required to mark attendance', 'error');
-    btn.disabled = false;
-    btn.innerHTML = originalLabel;
-    return;
+  // Selfie is mandatory only for PRESENT — same rule as the worker-side flow.
+  var blob = null;
+  if (status === 'PRESENT') {
+    btn.innerHTML = 'Opening camera…';
+    blob = await openSelfieCamera();
+    if (!blob) {
+      App.toast('Selfie is required to mark Present', 'error');
+      btn.disabled = false;
+      btn.innerHTML = originalLabel;
+      return;
+    }
   }
 
   btn.innerHTML = 'Marking attendance…';
   try {
     // Cleaning shift bucket is intentionally GENERAL — this flow is driven by the
-    // selected work shift, not by cleaning round timings.
+    // selected work shift, not by cleaning round timings. The server's
+    // self-attendance bucket-consolidation logic in /attendance/bulk will
+    // redirect to an existing row's bucket if one already exists.
+    var record = {
+      workerId: myWorker.id,
+      status: status,
+      workShiftId: workShiftId
+    };
+    if (halfDayType) record.halfDayType = halfDayType;
     var payload = {
       date: todayStr,
       shift: 'GENERAL',
       locationId: currentLoc.id,
-      records: [{
-        workerId: myWorker.id,
-        status: 'PRESENT',
-        workShiftId: workShiftId
-      }]
+      records: [record]
     };
     var res = await App.supFetch('/attendance/bulk', {
       method: 'POST',
@@ -473,20 +538,28 @@ async function startSelfAttendance() {
       return;
     }
 
-    // Look up the attendance record we just created/updated so we can attach the selfie.
-    var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr) + '&shift=GENERAL');
-    var meData = meRes && meRes.ok ? await meRes.json() : null;
-    var attId = meData && meData.attendance && meData.attendance.id;
-    if (attId) {
-      var form = new FormData();
-      form.append('photo', blob, 'selfie.jpg');
-      var upRes = await App.supFetch('/attendance/' + attId + '/photo', { method: 'POST', body: form });
-      if (!upRes || !upRes.ok) {
-        App.toast('Attendance marked but selfie upload failed. Please retry from Attendance page.', 'warning');
+    // For PRESENT, attach the selfie. For other statuses there's no selfie.
+    if (blob) {
+      var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr) + '&shift=GENERAL');
+      var meData = meRes && meRes.ok ? await meRes.json() : null;
+      var attId = meData && meData.attendance && meData.attendance.id;
+      if (attId) {
+        var form = new FormData();
+        form.append('photo', blob, 'selfie.jpg');
+        var upRes = await App.supFetch('/attendance/' + attId + '/photo', { method: 'POST', body: form });
+        if (!upRes || !upRes.ok) {
+          App.toast('Attendance marked but selfie upload failed. Please retry from Attendance page.', 'warning');
+        }
       }
     }
 
-    App.toast('Attendance marked ✓', 'success');
+    var doneMsg = ({
+      PRESENT:  'Marked Present ✓',
+      HALF_DAY: 'Marked Half Day ✓',
+      LEAVE:    'Marked on Leave ✓',
+      ABSENT:   'Marked Absent ✓'
+    })[status] || 'Attendance marked ✓';
+    App.toast(doneMsg, 'success');
     // Refresh the panel to show the success state and a link to continue.
     await loadAttendanceContext();
   } catch (e) {

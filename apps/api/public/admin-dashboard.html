@@ -1322,6 +1322,39 @@ async function openShiftConfig() {
 
 function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 
+// ── Cleaning-round overlap detector ──
+// Mirror of the server-side guard in attendance.js. Catches misconfigurations
+// in the UI before the round-trip so the admin sees a friendly inline message
+// rather than a generic 400. Touching boundaries are allowed (end is exclusive).
+function _shiftToIntervals(cfg) {
+  var start = cfg.startHour * 60 + cfg.startMin;
+  var end = cfg.endHour * 60 + cfg.endMin;
+  if (start === end) return [];
+  if (end > start) return [[start, end]];
+  return [[start, 1440], [0, end]]; // wraps midnight
+}
+function _intervalsOverlap(a, b) { return a[0] < b[1] && b[0] < a[1]; }
+function findShiftOverlap(configs) {
+  var cleaning = configs.filter(function(c) { return c.shift !== 'GENERAL'; });
+  for (var i = 0; i < cleaning.length; i++) {
+    for (var j = i + 1; j < cleaning.length; j++) {
+      var ai = _shiftToIntervals(cleaning[i]);
+      var bi = _shiftToIntervals(cleaning[j]);
+      for (var x = 0; x < ai.length; x++) {
+        for (var y = 0; y < bi.length; y++) {
+          if (_intervalsOverlap(ai[x], bi[y])) {
+            return { a: cleaning[i], b: cleaning[j] };
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+function formatShiftWindow(cfg) {
+  return pad2(cfg.startHour) + ':' + pad2(cfg.startMin) + '–' + pad2(cfg.endHour) + ':' + pad2(cfg.endMin);
+}
+
 async function saveShiftConfig() {
   var shifts = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
   var configs = [];
@@ -1351,6 +1384,20 @@ async function saveShiftConfig() {
     }
     configs.push(cfg);
   }
+
+  // Block save when two cleaning rounds collide — prevents downstream
+  // SHIFT_MISMATCH errors in the field.
+  var overlap = findShiftOverlap(configs);
+  if (overlap) {
+    var labels = _shiftLabels;
+    App.toast(
+      (labels[overlap.a.shift] || overlap.a.shift) + ' (' + formatShiftWindow(overlap.a) + ') overlaps with ' +
+      (labels[overlap.b.shift] || overlap.b.shift) + ' (' + formatShiftWindow(overlap.b) + '). Adjust the timings so they don\u2019t collide.',
+      'error'
+    );
+    return;
+  }
+
   var btn = $('saveShiftBtn');
   btn.disabled = true;
   btn.textContent = 'Saving…';
