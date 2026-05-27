@@ -110,16 +110,17 @@
 .empty-state-icon { font-size: 2.5rem; margin-bottom: .5rem; opacity: .5; }
 
 /* QR Modal */
-.qr-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: .75rem; }
-.qr-card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: .75rem; text-align: center; }
+.qr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .75rem; }
+.qr-card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: .75rem; text-align: center; min-width: 0; }
 .qr-card-title { font-size: .78rem; font-weight: 600; color: var(--text); margin-bottom: .15rem; }
 .qr-card-sub { font-size: .68rem; color: var(--text-muted); margin-bottom: .5rem; }
 .qr-card svg { width: 100%; max-width: 160px; height: auto; display: block; margin: 0 auto .5rem; }
-.qr-card-url { font-size: .62rem; color: var(--text-light); word-break: break-all; font-family: monospace; background: var(--surface); padding: .25rem .4rem; border-radius: var(--radius-sm); }
+.qr-card-url { font-size: .62rem; color: var(--text-light); word-break: break-word; overflow-wrap: anywhere; line-height: 1.35; font-family: monospace; background: var(--surface); padding: .25rem .4rem; border-radius: var(--radius-sm); }
 .qr-mod-section { margin-bottom: 1.25rem; }
 .qr-mod-label { font-size: .85rem; font-weight: 600; color: var(--sa); margin-bottom: .6rem; display: flex; align-items: center; gap: .4rem; }
 .qr-print-bar { display: flex; justify-content: flex-end; gap: .5rem; margin-bottom: .75rem; }
-@media (max-width: 480px) { .qr-card { padding: .5rem; } .qr-card-title { font-size: .72rem; } .qr-card-sub { font-size: .62rem; margin-bottom: .35rem; } }
+@media (max-width: 640px) { .qr-grid { grid-template-columns: 1fr; } .qr-print-bar { justify-content: flex-start; } }
+@media (max-width: 480px) { .qr-card { padding: .5rem; } .qr-card-title { font-size: .72rem; } .qr-card-sub { font-size: .62rem; margin-bottom: .35rem; } .qr-card-url { font-size: .66rem; padding: .3rem .45rem; } }
 @media print {
   body > *:not(#loginQrModal) { display: none !important; }
   #loginQrModal { position: static; background: #fff; }
@@ -545,7 +546,7 @@
 
 <!-- Login QR Modal -->
 <div class="modal-overlay" id="loginQrModal">
-  <div class="modal" style="max-width:620px">
+  <div class="modal" style="max-width:min(620px,calc(100vw - .75rem))">
     <h2 class="modal-title" id="qrModalTitle">Login QR Codes</h2>
     <div class="qr-print-bar">
       <button class="btn btn-sm btn-outline" onclick="window.print()">🖨 Print</button>
