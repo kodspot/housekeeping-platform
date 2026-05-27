@@ -107,6 +107,8 @@ html {
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   scroll-behavior: smooth;
+  width: 100%;
+  overflow-x: hidden;
 }
 body {
   font-family: var(--font);
@@ -115,6 +117,8 @@ body {
   line-height: 1.5;
   min-height: 100vh;
   min-height: 100dvh;
+  width: 100%;
+  max-width: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
@@ -144,6 +148,7 @@ button { font-family: var(--font); }
   color: #fff;
   padding: 0 var(--sp-lg);
   height: 56px;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -611,6 +616,8 @@ tr:hover td { background: rgba(14,165,164,.02); }
   transition: opacity .2s ease;
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .modal-overlay.show { display: flex; opacity: 1; }
 .modal {
@@ -1078,6 +1085,8 @@ tr:hover td { background: rgba(14,165,164,.02); }
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  padding: max(.5rem, env(safe-area-inset-top, .5rem)) max(.5rem, env(safe-area-inset-right, .5rem)) max(.5rem, env(safe-area-inset-bottom, .5rem)) max(.5rem, env(safe-area-inset-left, .5rem));
+  overflow: hidden;
   opacity: 0;
   transition: opacity .2s ease;
 }
@@ -1105,10 +1114,15 @@ tr:hover td { background: rgba(14,165,164,.02); }
 }
 .lightbox-close:hover { background: rgba(255,255,255,.2); }
 .lightbox-img {
+  display: block;
+  margin: 0 auto;
   max-width: 92vw;
   max-height: 82vh;
   max-height: 82dvh;
+  width: auto;
+  height: auto;
   object-fit: contain;
+  object-position: center;
   border-radius: var(--radius);
   box-shadow: 0 4px 30px rgba(0,0,0,.5);
 }
@@ -1118,6 +1132,8 @@ tr:hover td { background: rgba(14,165,164,.02); }
   margin-top: .75rem;
   font-size: .82rem;
   opacity: .8;
+  max-width: min(100%, calc(100vw - 1rem));
+  overflow-wrap: anywhere;
 }
 .lightbox-nav {
   position: absolute;
@@ -1316,7 +1332,7 @@ tr:hover td { background: rgba(14,165,164,.02); }
   .trend-chart { height: 90px; }
   .pager { gap: .25rem; }
   .pager button { padding: .25rem .5rem; font-size: .75rem; }
-  .lightbox-img { max-width: 98vw; max-height: 75dvh; border-radius: var(--radius-sm); }
+  .lightbox-img { max-width: calc(100vw - 1rem); max-height: calc(100dvh - 7rem); border-radius: var(--radius-sm); }
   .lightbox-nav { padding: .5rem; font-size: 1.2rem; }
   .lightbox-nav.lb-prev { left: .25rem; }
   .lightbox-nav.lb-next { right: .25rem; }

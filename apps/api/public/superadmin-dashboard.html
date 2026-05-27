@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Super Admin — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=16">
+<link rel="stylesheet" href="/css/design-system.css?v=17">
 <script src="/js/modules.js?v=1"></script>
 <style>
 :root { --sa: #4338CA; --sa-hover: #3730A3; --sa-light: #EEF2FF; --sa-border: #C7D2FE; }
@@ -121,6 +121,7 @@
 .qr-print-bar { display: flex; justify-content: flex-end; gap: .5rem; margin-bottom: .75rem; }
 @media (max-width: 640px) { .qr-grid { grid-template-columns: 1fr; } .qr-print-bar { justify-content: flex-start; } }
 @media (max-width: 480px) { .qr-card { padding: .5rem; } .qr-card-title { font-size: .72rem; } .qr-card-sub { font-size: .62rem; margin-bottom: .35rem; } .qr-card-url { font-size: .66rem; padding: .3rem .45rem; } }
+@media (max-width: 640px) { #loginQrModal { align-items: flex-end; padding: 0; } #loginQrModal .modal { width: 100%; max-width: 100%; max-height: 88dvh; border-radius: 16px 16px 0 0; padding: 1rem; } }
 @media print {
   body > *:not(#loginQrModal) { display: none !important; }
   #loginQrModal { position: static; background: #fff; }
