@@ -69,7 +69,15 @@ function drawReportSignatories(doc, signatories, opts) {
   const cols = list.length === 1 ? 1 : (list.length === 2 ? 2 : 3);
   const gap = 10;
   const cardW = (innerW - (cols - 1) * gap) / cols;
-  const cardH = 56;
+  // Keep enough vertical room for an actual hand signature above the line.
+  const signatureAreaHeight = Math.max(16, Number(opts.signatureAreaHeight) || 24);
+  const lineTopPadding = 12;
+  const nameTopGap = 12;
+  const designationGap = 13;
+  const cardH = Math.max(
+    68,
+    Number(opts.cardH) || (lineTopPadding + signatureAreaHeight + nameTopGap + designationGap + 12)
+  );
 
   const rows = Math.ceil(list.length / cols);
   const totalH = 26 + rows * (cardH + 10);
@@ -91,7 +99,7 @@ function drawReportSignatories(doc, signatories, opts) {
       doc.roundedRect(x, y, cardW, cardH, 4)
         .lineWidth(0.5).strokeColor('#e2e8f0').stroke();
 
-      const lineY = y + 16;
+      const lineY = y + lineTopPadding + signatureAreaHeight;
       doc.moveTo(x + 8, lineY).lineTo(x + cardW - 8, lineY)
         .lineWidth(0.8).strokeColor('#94a3b8').stroke();
 
@@ -100,11 +108,11 @@ function drawReportSignatories(doc, signatories, opts) {
           { width: cardW - 16, align: 'right', lineBreak: false });
 
       doc.fontSize(9).font('Helvetica-Bold').fillColor('#0f172a')
-        .text(row.name || ' ', x + 8, lineY + 6,
+        .text(row.name || ' ', x + 8, lineY + nameTopGap,
           { width: cardW - 16, align: 'center', lineBreak: false, ellipsis: true });
 
       doc.fontSize(7.5).font('Helvetica').fillColor('#475569')
-        .text(row.designation || ' ', x + 8, lineY + 19,
+        .text(row.designation || ' ', x + 8, lineY + nameTopGap + designationGap,
           { width: cardW - 16, align: 'center', lineBreak: false, ellipsis: true });
     }
     doc.y = y + cardH + 10;
