@@ -1187,7 +1187,6 @@ async function attendanceRoutes(fastify, opts) {
     const ws = await resolveReportWorkShift(orgId, workShiftId, reply);
     if (!ws.ok) return;
     const selectedWorkShiftId = ws.id;
-    const reportSignatories = await getOrgReportSignatories(prisma, orgId);
 
     const { workerIdFilter, normalizedType } = await resolveReportWorkerIds(orgId, fromDate, toDate, {
       workerId,
@@ -1346,6 +1345,7 @@ async function attendanceRoutes(fastify, opts) {
     const ws = await resolveReportWorkShift(orgId, workShiftId, reply);
     if (!ws.ok) return;
     const selectedWorkShiftId = ws.id;
+    const reportSignatories = await getOrgReportSignatories(prisma, orgId);
 
     const { workerIdFilter, normalizedType } = await resolveReportWorkerIds(orgId, fromDate, toDate, {
       workerId,
