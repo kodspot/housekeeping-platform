@@ -1341,8 +1341,71 @@ function clearAll() {
 
 function updateSubmitBar() {
   var c = Object.keys(changes).length;
-  $('submitBar').style.display = c > 0 ? 'flex' : 'none';
-  $('changedCount').textContent = c + ' change' + (c !== 1 ? 's' : '');
+  var p = Object.keys(workerPhotos).length;
+  var hasPending = c > 0 || p > 0;
+  $('submitBar').style.display = hasPending ? 'flex' : 'none';
+
+  var labelParts = [];
+  if (c > 0) labelParts.push(c + ' attendance change' + (c !== 1 ? 's' : ''));
+  if (p > 0) labelParts.push(p + ' photo' + (p !== 1 ? 's' : ''));
+  $('changedCount').textContent = labelParts.length ? labelParts.join(' • ') : '0 changes';
+
+  var btn = $('submitBtn');
+  if (btn) {
+    btn.textContent = c > 0 ? 'Save Attendance' : 'Upload Photos';
+  }
+}
+
+async function uploadPendingAttendancePhotos(date, shift) {
+  var attUrl = '/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift);
+  if (currentRoster && currentRoster.id) attUrl += '&rosterId=' + encodeURIComponent(currentRoster.id);
+
+  var attRes = await App.supFetch(attUrl);
+  if (!attRes) {
+    return { uploaded: 0, failed: Object.keys(workerPhotos).length, unmatched: 0, fetchFailed: true };
+  }
+
+  var attData = await attRes.json();
+  var attRecords = attData.records || [];
+  var attendanceByWorker = {};
+  for (var ai = 0; ai < attRecords.length; ai++) {
+    var ar = attRecords[ai];
+    if (ar && ar.attendanceId && ar.worker && ar.worker.id) attendanceByWorker[ar.worker.id] = ar.attendanceId;
+  }
+
+  var pendingWorkerIds = Object.keys(workerPhotos);
+  var uploadTargets = [];
+  var unmatched = 0;
+  for (var wi = 0; wi < pendingWorkerIds.length; wi++) {
+    var wid = pendingWorkerIds[wi];
+    var attendanceId = attendanceByWorker[wid];
+    if (!attendanceId) {
+      unmatched++;
+      continue;
+    }
+    uploadTargets.push({ workerId: wid, attendanceId: attendanceId, blob: workerPhotos[wid] });
+  }
+
+  if (!uploadTargets.length) {
+    return { uploaded: 0, failed: 0, unmatched: unmatched, fetchFailed: false };
+  }
+
+  var results = await Promise.allSettled(uploadTargets.map(function(t) {
+    return uploadAttPhoto(t.attendanceId, t.blob);
+  }));
+
+  var uploaded = 0;
+  var failed = 0;
+  for (var ri = 0; ri < results.length; ri++) {
+    if (results[ri].status === 'fulfilled' && results[ri].value && results[ri].value.ok) {
+      uploaded++;
+      delete workerPhotos[uploadTargets[ri].workerId];
+    } else {
+      failed++;
+    }
+  }
+
+  return { uploaded: uploaded, failed: failed, unmatched: unmatched, fetchFailed: false };
 }
 
 // ── Submit attendance ──
@@ -1368,7 +1431,11 @@ async function submitAttendance() {
       records.push(rec);
     }
   }
-  if (!records.length) { App.toast('No attendance to save', 'error'); return; }
+  var pendingPhotoCount = Object.keys(workerPhotos).length;
+  if (!records.length && pendingPhotoCount === 0) {
+    App.toast('No attendance or photos to save', 'error');
+    return;
+  }
 
   // Validate HALF_DAY records have a halfDayType selected
   for (var vi = 0; vi < records.length; vi++) {
@@ -1417,61 +1484,48 @@ async function submitAttendance() {
     else if (records[ri].status === 'LEAVE') lCnt++;
     else if (records[ri].status === 'HALF_DAY') hCnt++;
   }
-  var summary = 'Save attendance for ' + records.length + ' worker' + (records.length !== 1 ? 's' : '') + '?\n\n';
-  if (pCnt) summary += '✅ Present: ' + pCnt + '\n';
-  if (aCnt) summary += '❌ Absent: ' + aCnt + '\n';
-  if (lCnt) summary += '📋 Leave: ' + lCnt + '\n';
-  if (hCnt) summary += '½ Half Day: ' + hCnt + '\n';
+  var summary = '';
+  if (records.length > 0) {
+    summary = 'Save attendance for ' + records.length + ' worker' + (records.length !== 1 ? 's' : '') + '?\n\n';
+    if (pCnt) summary += '✅ Present: ' + pCnt + '\n';
+    if (aCnt) summary += '❌ Absent: ' + aCnt + '\n';
+    if (lCnt) summary += '📋 Leave: ' + lCnt + '\n';
+    if (hCnt) summary += '½ Half Day: ' + hCnt + '\n';
+    if (pendingPhotoCount > 0) summary += '\n📸 Photos to upload: ' + pendingPhotoCount;
+  } else {
+    summary = 'Upload ' + pendingPhotoCount + ' pending photo' + (pendingPhotoCount !== 1 ? 's' : '') + '?';
+  }
   if (!(await App.confirmDialog(summary))) return;
 
   var btn = $('submitBtn');
   btn.disabled = true; btn.textContent = 'Saving…';
 
   try {
-    var bulkPayload = { date: date, shift: shift, records: records };
-    if (currentRoster && currentRoster.id) bulkPayload.rosterId = currentRoster.id;
-    var res = await App.supFetch('/attendance/bulk', {
-      method: 'POST', body: JSON.stringify(bulkPayload)
-    });
-    if (!res) { btn.disabled = false; btn.textContent = 'Save Attendance'; return; }
-    var data = await res.json();
-    if (data.error) { App.toast(data.error, 'error'); btn.disabled = false; btn.textContent = 'Save Attendance'; return; }
+    if (records.length > 0) {
+      var bulkPayload = { date: date, shift: shift, records: records };
+      if (currentRoster && currentRoster.id) bulkPayload.rosterId = currentRoster.id;
+      var res = await App.supFetch('/attendance/bulk', {
+        method: 'POST', body: JSON.stringify(bulkPayload)
+      });
+      if (!res) { btn.disabled = false; updateSubmitBar(); return; }
+      var data = await res.json();
+      if (data.error) { App.toast(data.error, 'error'); btn.disabled = false; updateSubmitBar(); return; }
+    }
 
     // Upload photos in advanced mode (after bulk save)
     if (advancedMode && Object.keys(workerPhotos).length > 0) {
       btn.textContent = 'Uploading photos…';
-      // Need attendance IDs — re-fetch to get them
-      var attRes = await App.supFetch('/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + (currentRoster ? '&rosterId=' + encodeURIComponent(currentRoster.id) : ''));
-      if (attRes) {
-        var attData = await attRes.json();
-        var attRecords = attData.records || [];
-        var photoUploads = [];
-        for (var pi = 0; pi < attRecords.length; pi++) {
-          var ar = attRecords[pi];
-          if (ar.attendanceId && workerPhotos[ar.worker.id]) {
-            photoUploads.push(uploadAttPhoto(ar.attendanceId, workerPhotos[ar.worker.id]));
-          }
-        }
-        if (photoUploads.length) {
-          var photoWorkerIds = [];
-          for (var pw = 0; pw < attRecords.length; pw++) {
-            if (attRecords[pw].attendanceId && workerPhotos[attRecords[pw].worker.id]) photoWorkerIds.push(attRecords[pw].worker.id);
-          }
-          var results = await Promise.allSettled(photoUploads);
-          var uploaded = 0, failed = 0;
-          for (var pr = 0; pr < results.length; pr++) {
-            if (results[pr].status === 'fulfilled' && results[pr].value && results[pr].value.ok) {
-              uploaded++;
-              if (photoWorkerIds[pr]) delete workerPhotos[photoWorkerIds[pr]];
-            } else { failed++; }
-          }
-          if (uploaded > 0) App.toast(uploaded + ' photo(s) uploaded' + (failed > 0 ? ', ' + failed + ' failed — retry by saving again' : ''), uploaded > 0 && failed === 0 ? 'success' : 'warning');
-          else if (failed > 0) App.toast(failed + ' photo upload(s) failed — retry by saving again', 'error');
-        } else if (Object.keys(workerPhotos).length > 0) {
-          App.toast('Could not match photos to attendance records', 'warning');
-        }
-      } else {
+      var photoResult = await uploadPendingAttendancePhotos(date, shift);
+      if (photoResult.fetchFailed) {
         App.toast('Could not fetch attendance records for photo upload', 'error');
+      }
+      if (photoResult.uploaded > 0) {
+        App.toast(photoResult.uploaded + ' photo(s) uploaded' + (photoResult.failed > 0 ? ', ' + photoResult.failed + ' failed — retry by saving again' : ''), photoResult.failed === 0 ? 'success' : 'warning');
+      } else if (photoResult.failed > 0) {
+        App.toast(photoResult.failed + ' photo upload(s) failed — retry by saving again', 'error');
+      }
+      if (photoResult.unmatched > 0) {
+        App.toast(photoResult.unmatched + ' photo(s) skipped: mark attendance first, then upload photo.', 'warning');
       }
       if (Object.keys(workerPhotos).length === 0) workerPhotos = {};
     }
@@ -1482,10 +1536,15 @@ async function submitAttendance() {
       await loadAttendance();
     } else {
       showView('success');
-      $('successMsg').textContent = 'Marked attendance for ' + records.length + ' worker' + (records.length !== 1 ? 's' : '');
+      if (records.length > 0) {
+        $('successMsg').textContent = 'Marked attendance for ' + records.length + ' worker' + (records.length !== 1 ? 's' : '');
+      } else {
+        $('successMsg').textContent = 'Uploaded attendance photos successfully';
+      }
     }
   } catch (e) { App.toast('Failed to save', 'error'); }
-  btn.disabled = false; btn.textContent = 'Save Attendance';
+  btn.disabled = false;
+  updateSubmitBar();
 }
 
 async function uploadAttPhoto(attendanceId, blob) {
