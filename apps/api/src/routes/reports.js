@@ -184,20 +184,134 @@ function renderTable(doc, columns, rows, opts) {
 
 function addFooter(doc, orgName) {
   // Footer on each page: org name + page X of Y.
+  // We must temporarily zero the bottom margin while drawing — otherwise
+  // PDFKit will auto-insert a new blank page because the y coordinate falls
+  // inside the bottom-margin guard band (this caused the 6 blank pages bug).
   const range = doc.bufferedPageRange();
   for (let i = 0; i < range.count; i++) {
     doc.switchToPage(range.start + i);
-    const y = doc.page.height - 28;
-    doc.fontSize(7).font('Helvetica').fillColor('#94a3b8')
-      .text(orgName, doc.page.margins.left, y, {
-        width: doc.page.width - doc.page.margins.left - doc.page.margins.right,
-        align: 'left', lineBreak: false
-      });
-    doc.text('Page ' + (i + 1) + ' of ' + range.count, doc.page.margins.left, y, {
-      width: doc.page.width - doc.page.margins.left - doc.page.margins.right,
-      align: 'right', lineBreak: false
-    });
+    const origBottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    const y = doc.page.height - 22;
+    const left = doc.page.margins.left;
+    const innerW = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const halfW = innerW / 2;
+    doc.fontSize(7).font('Helvetica').fillColor('#94a3b8');
+    doc.text(orgName, left, y, { width: halfW, align: 'left', lineBreak: false });
+    doc.text('Page ' + (i + 1) + ' of ' + range.count, left + halfW, y,
+      { width: halfW, align: 'right', lineBreak: false });
+    doc.page.margins.bottom = origBottom;
   }
+}
+
+// ── Chart primitives ───────────────────────────────────────────────────────
+
+function barChart(doc, data, opts) {
+  // Simple vertical-bar chart inside the current text flow.
+  // data: [{ label, value }]  opts: { height, color, yLabel }
+  if (!data || !data.length) {
+    doc.fillColor('#94a3b8').font('Helvetica-Oblique').fontSize(8)
+      .text('No data to chart.', doc.page.margins.left, doc.y);
+    doc.moveDown(0.4);
+    return;
+  }
+  const innerW = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+  const height = (opts && opts.height) || 110;
+  const color = (opts && opts.color) || '#2563eb';
+  const labelH = 14;
+  const valueH = 10;
+  const totalH = height + labelH + valueH + 6;
+  ensureSpace(doc, totalH + 6);
+
+  const top = doc.y;
+  const left = doc.page.margins.left;
+  const chartBottom = top + height;
+  const barCount = data.length;
+  const gap = barCount > 30 ? 1 : (barCount > 15 ? 2 : 4);
+  const barW = Math.max(2, (innerW - gap * (barCount - 1)) / barCount);
+  const maxVal = Math.max(1, ...data.map(d => Number(d.value) || 0));
+
+  // Baseline
+  doc.moveTo(left, chartBottom).lineTo(left + innerW, chartBottom)
+    .lineWidth(0.5).strokeColor('#cbd5e1').stroke();
+
+  // Bars + value labels
+  for (let i = 0; i < data.length; i++) {
+    const v = Number(data[i].value) || 0;
+    const h = (v / maxVal) * (height - 4);
+    const x = left + i * (barW + gap);
+    const y = chartBottom - h;
+    doc.rect(x, y, barW, h).fillColor(color).fill();
+    // value label above bar (only if bar is wide enough or count is small)
+    if (barCount <= 20) {
+      doc.fillColor('#475569').font('Helvetica').fontSize(6)
+        .text(String(v), x, y - valueH, { width: barW, align: 'center', lineBreak: false });
+    }
+  }
+
+  // X labels — only show every Nth label to avoid overlap.
+  const labelStride = Math.max(1, Math.ceil(barCount / 12));
+  for (let i = 0; i < data.length; i++) {
+    if (i % labelStride !== 0 && i !== data.length - 1) continue;
+    const x = left + i * (barW + gap);
+    doc.fillColor('#475569').font('Helvetica').fontSize(6)
+      .text(String(data[i].label), x - 8, chartBottom + 2,
+        { width: barW + 16, align: 'center', lineBreak: false });
+  }
+
+  doc.y = chartBottom + labelH + 6;
+  doc.fillColor('#0f172a');
+}
+
+function stackedBar(doc, segments, opts) {
+  // Horizontal stacked bar — used for status breakdowns (attendance, tickets).
+  // segments: [{ label, value, color }]
+  const innerW = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+  const height = (opts && opts.height) || 18;
+  const legendH = 14;
+  const totalH = height + legendH + 8;
+  ensureSpace(doc, totalH);
+
+  const total = segments.reduce((s, x) => s + (Number(x.value) || 0), 0);
+  const top = doc.y;
+  const left = doc.page.margins.left;
+
+  if (total <= 0) {
+    doc.rect(left, top, innerW, height).fillColor('#e2e8f0').fill();
+    doc.fillColor('#94a3b8').font('Helvetica-Oblique').fontSize(7)
+      .text('No data', left, top + 5, { width: innerW, align: 'center', lineBreak: false });
+    doc.y = top + height + 8;
+    doc.fillColor('#0f172a');
+    return;
+  }
+
+  let cursor = left;
+  for (const seg of segments) {
+    const v = Number(seg.value) || 0;
+    if (v <= 0) continue;
+    const w = (v / total) * innerW;
+    doc.rect(cursor, top, w, height).fillColor(seg.color).fill();
+    if (w > 22) {
+      doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(7)
+        .text(String(v), cursor, top + 5, { width: w, align: 'center', lineBreak: false });
+    }
+    cursor += w;
+  }
+
+  // Legend row
+  let lx = left;
+  const ly = top + height + 4;
+  doc.font('Helvetica').fontSize(7);
+  for (const seg of segments) {
+    const txt = seg.label + ': ' + (seg.value || 0);
+    doc.rect(lx, ly + 1, 8, 8).fillColor(seg.color).fill();
+    doc.fillColor('#334155').text(txt, lx + 12, ly, { lineBreak: false });
+    lx += 12 + doc.widthOfString(txt) + 14;
+    if (lx > left + innerW - 60) { lx = left; doc.y = ly + 12; }
+  }
+
+  doc.y = top + height + legendH + 6;
+  doc.fillColor('#0f172a');
 }
 
 // ── Data gatherers (read-only) ─────────────────────────────────────────────
@@ -332,6 +446,66 @@ async function gatherReportData(orgId, fromDate, toDate) {
     });
   } catch (_) { /* attendance optional */ }
 
+  // Shift progress (today): how many scheduled vs completed per shift.
+  let shiftProgress = null;
+  try {
+    const [schedules, todayRecs] = await Promise.all([
+      prisma.cleaningSchedule.findMany({
+        where: { orgId, isActive: true },
+        select: { locationId: true, shifts: true }
+      }),
+      prisma.cleaningRecord.findMany({
+        where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } },
+        select: { locationId: true, shift: true }
+      })
+    ]);
+    const completed = new Set(todayRecs.map(r => r.locationId + '|' + r.shift));
+    const req = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
+    const done = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
+    for (const s of schedules) {
+      for (const sh of s.shifts) {
+        req[sh] = (req[sh] || 0) + 1;
+        if (completed.has(s.locationId + '|' + sh)) done[sh] = (done[sh] || 0) + 1;
+      }
+    }
+    shiftProgress = { req, done };
+  } catch (_) { /* optional */ }
+
+  // Overdue cleanings today (locations × shifts whose window has passed without a record).
+  let overdueToday = 0;
+  try {
+    if (shiftProgress) {
+      // Coarse approximation: required − done across all shifts. Accurate enough
+      // for a one-line KPI; the dashboard endpoint does the time-window filtering.
+      const reqTotal = Object.values(shiftProgress.req).reduce((s, n) => s + n, 0);
+      const doneTotal = Object.values(shiftProgress.done).reduce((s, n) => s + n, 0);
+      overdueToday = Math.max(0, reqTotal - doneTotal);
+    }
+  } catch (_) { /* optional */ }
+
+  // Problem locations: combine ticket count + flagged count per location across the period.
+  let problemLocations = [];
+  try {
+    const ticketGroups = await prisma.ticket.groupBy({
+      by: ['locationId'],
+      where: { orgId, createdAt: { gte: fromDate, lte: toDate }, locationId: { not: null } },
+      _count: true
+    });
+    const ticketByLoc = new Map(ticketGroups.map(g => [g.locationId, g._count]));
+    problemLocations = locations.map(l => {
+      const flagged = l.cleaningRecords.filter(r => r.status === 'FLAGGED').length;
+      const tickets = ticketByLoc.get(l.id) || 0;
+      const score = flagged * 2 + tickets;
+      return {
+        name: (l.parent ? l.parent.name + ' → ' : '') + safe(l.name, 28),
+        type: l.type,
+        flagged,
+        tickets,
+        score
+      };
+    }).filter(r => r.score > 0).sort((a, b) => b.score - a.score);
+  } catch (_) { /* optional */ }
+
   return {
     orgName: org?.name || 'Organization',
     activeWorkers,
@@ -342,13 +516,16 @@ async function gatherReportData(orgId, fromDate, toDate) {
     openTickets,
     ticketsInPeriod,
     overdueCount,
+    overdueToday,
     trendRows,
     workerRows,
     supervisorRows,
     locationRows,
     ticketStatusGroups,
     ticketPriorityGroups,
-    attendanceGroups
+    attendanceGroups,
+    shiftProgress,
+    problemLocations
   };
 }
 
@@ -393,70 +570,147 @@ function buildReportPDF(data, fromStr, toStr) {
     { label: 'Flagged Cleanings', value: data.overdueCount, sub: 'In selected period' }
   ]);
 
-  // 2. Cleaning Trend.
+  // 2. Cleaning Trend — bar chart + table.
   sectionHeader(doc, '2. Cleaning Trend (Daily)');
-  const trend = (data.trendRows || []).map(r => ({
+  // Sort chronologically (ascending) for the chart, dates compressed to MM-DD.
+  const trendAsc = (data.trendRows || []).map(r => ({
     date: typeof r.date === 'string' ? r.date.slice(0, 10) : new Date(r.date).toISOString().slice(0, 10),
-    count: r.count
-  }));
+    count: Number(r.count) || 0
+  })).sort((a, b) => a.date.localeCompare(b.date));
+  barChart(doc, trendAsc.map(r => ({ label: r.date.slice(5), value: r.count })), {
+    height: 110, color: '#2563eb'
+  });
+  // Also include a compact table (most recent first) for raw values.
+  const trendDesc = trendAsc.slice().reverse();
   renderTable(doc, [
     { key: 'date', label: 'Date', width: 2 },
     { key: 'count', label: 'Cleanings', width: 1, align: 'right' }
-  ], trend, { maxRows: 31 });
+  ], trendDesc, { maxRows: 14 });
 
-  // 3. Top Workers.
-  sectionHeader(doc, '3. Worker Performance');
+  // 3. Today's Shift Progress.
+  sectionHeader(doc, '3. Today\u2019s Shift Progress');
+  if (data.shiftProgress) {
+    const sp = data.shiftProgress;
+    const order = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
+    const progressRows = order
+      .filter(k => (sp.req[k] || 0) > 0)
+      .map(k => {
+        const req = sp.req[k] || 0;
+        const done = sp.done[k] || 0;
+        const pct = req > 0 ? Math.round((done / req) * 100) : 0;
+        return { shift: k, required: req, completed: done, percent: pct + '%' };
+      });
+    if (progressRows.length) {
+      // Chart by % done per shift.
+      barChart(doc, progressRows.map(r => ({ label: r.shift.slice(0, 3), value: parseInt(r.percent) })), {
+        height: 80, color: '#0ea5e9'
+      });
+      renderTable(doc, [
+        { key: 'shift', label: 'Shift', width: 2 },
+        { key: 'required', label: 'Required', width: 1, align: 'right' },
+        { key: 'completed', label: 'Completed', width: 1, align: 'right' },
+        { key: 'percent', label: 'Done %', width: 1, align: 'right' }
+      ], progressRows);
+      doc.fontSize(7).font('Helvetica-Oblique').fillColor('#94a3b8')
+        .text('Overdue (required \u2212 completed) so far today: ' + data.overdueToday);
+      doc.fillColor('#0f172a');
+    } else {
+      doc.fontSize(8).font('Helvetica-Oblique').fillColor('#94a3b8')
+        .text('No active cleaning schedules configured.');
+      doc.fillColor('#0f172a');
+    }
+  } else {
+    doc.fontSize(8).font('Helvetica-Oblique').fillColor('#94a3b8')
+      .text('Shift progress data not available.');
+    doc.fillColor('#0f172a');
+  }
+
+  // 4. Top Workers.
+  sectionHeader(doc, '4. Worker Performance');
   renderTable(doc, [
     { key: 'name', label: 'Name', width: 3 },
     { key: 'employeeId', label: 'Emp ID', width: 1.2 },
     { key: 'cleanings', label: 'Cleanings', width: 1, align: 'right' },
     { key: 'flagged', label: 'Flagged', width: 1, align: 'right' },
     { key: 'score', label: 'Score', width: 1, align: 'right' }
-  ], data.workerRows, { maxRows: 25 });
+  ], data.workerRows, { maxRows: 30 });
 
-  // 4. Supervisor Activity.
-  sectionHeader(doc, '4. Supervisor Activity');
+  // 5. Supervisor Activity.
+  sectionHeader(doc, '5. Supervisor Activity');
   renderTable(doc, [
     { key: 'name', label: 'Name', width: 2.2 },
     { key: 'email', label: 'Email', width: 3 },
     { key: 'records', label: 'Cleanings Logged', width: 1.4, align: 'right' }
-  ], data.supervisorRows, { maxRows: 20 });
+  ], data.supervisorRows, { maxRows: 25 });
 
-  // 5. Top Locations.
-  sectionHeader(doc, '5. Location Activity');
+  // 6. Top Locations.
+  sectionHeader(doc, '6. Location Activity');
   renderTable(doc, [
     { key: 'name', label: 'Location', width: 3.5 },
     { key: 'type', label: 'Type', width: 1.2 },
     { key: 'cleanings', label: 'Cleanings', width: 1, align: 'right' },
     { key: 'flagged', label: 'Flagged', width: 1, align: 'right' }
-  ], data.locationRows, { maxRows: 25 });
+  ], data.locationRows, { maxRows: 30 });
 
-  // 6. Tickets summary.
-  sectionHeader(doc, '6. Tickets Summary');
+  // 7. Problem Locations (flagged cleanings + tickets).
+  sectionHeader(doc, '7. Problem Locations');
+  if (data.problemLocations && data.problemLocations.length) {
+    renderTable(doc, [
+      { key: 'name', label: 'Location', width: 3.5 },
+      { key: 'type', label: 'Type', width: 1.2 },
+      { key: 'flagged', label: 'Flagged', width: 1, align: 'right' },
+      { key: 'tickets', label: 'Tickets', width: 1, align: 'right' },
+      { key: 'score', label: 'Risk', width: 1, align: 'right' }
+    ], data.problemLocations, { maxRows: 20 });
+  } else {
+    doc.fontSize(8).font('Helvetica-Oblique').fillColor('#94a3b8')
+      .text('No problem locations in this period \u2014 nothing flagged or ticketed.');
+    doc.fillColor('#0f172a');
+  }
+
+  // 8. Tickets summary — stacked bar + breakdown tables.
+  sectionHeader(doc, '8. Tickets Summary');
   const statusRows = (data.ticketStatusGroups || []).map(g => ({
     status: g.status, count: g._count
   }));
   const priorityRows = (data.ticketPriorityGroups || []).map(g => ({
     priority: g.priority, count: g._count
   }));
+  const ticketColors = {
+    OPEN: '#ef4444', IN_PROGRESS: '#f59e0b', RESOLVED: '#10b981', CLOSED: '#64748b'
+  };
+  if (statusRows.length) {
+    stackedBar(doc, statusRows.map(r => ({
+      label: r.status, value: r.count, color: ticketColors[r.status] || '#94a3b8'
+    })), { height: 16 });
+  }
   doc.fontSize(8.5).font('Helvetica-Bold').fillColor('#334155').text('By Status');
+  doc.moveDown(0.15);
   renderTable(doc, [
     { key: 'status', label: 'Status', width: 2 },
     { key: 'count', label: 'Count', width: 1, align: 'right' }
   ], statusRows);
   doc.moveDown(0.3);
   doc.fontSize(8.5).font('Helvetica-Bold').fillColor('#334155').text('By Priority');
+  doc.moveDown(0.15);
   renderTable(doc, [
     { key: 'priority', label: 'Priority', width: 2 },
     { key: 'count', label: 'Count', width: 1, align: 'right' }
   ], priorityRows);
 
-  // 7. Attendance summary (optional).
-  sectionHeader(doc, '7. Attendance Summary');
+  // 9. Attendance summary — stacked bar + table.
+  sectionHeader(doc, '9. Attendance Summary');
   if (!data.attendanceGroups || data.attendanceGroups.length === 0) {
     doc.fontSize(8).font('Helvetica-Oblique').fillColor('#94a3b8')
       .text('Attendance data not available for the selected period.');
+    doc.fillColor('#0f172a');
   } else {
+    const attColors = {
+      PRESENT: '#10b981', HALF_DAY: '#f59e0b', LEAVE: '#3b82f6', ABSENT: '#ef4444'
+    };
+    stackedBar(doc, data.attendanceGroups.map(g => ({
+      label: g.status, value: g._count, color: attColors[g.status] || '#94a3b8'
+    })), { height: 16 });
     const attRows = data.attendanceGroups.map(g => ({ status: g.status, count: g._count }));
     renderTable(doc, [
       { key: 'status', label: 'Status', width: 2 },
