@@ -239,6 +239,7 @@
     <div class="period-info">
       <span id="periodLabel"></span>
       <span id="lastRefresh"></span>
+      <button class="period-btn" id="exportPdfBtn" onclick="exportFullReport()" title="Download a complete PDF report for the selected period">📄 Export PDF</button>
     </div>
   </div>
 
@@ -416,7 +417,9 @@ function sectionError(elId, msg) {
 }
 
 // ── Main data loader ──
+var _currentFrom = null, _currentTo = null;
 async function loadReport(from, to) {
+  _currentFrom = from; _currentTo = to;
   // Show loading
   $('sumGrid').innerHTML = '<div class="skeleton" style="height:70px;grid-column:1/-1;border-radius:10px"></div>'.repeat(3);
   App.showSkeleton('floorCoverage');
@@ -1145,6 +1148,39 @@ document.addEventListener('keydown', function(e) {
   if (e.key === 'ArrowLeft') navAnLb(-1);
   if (e.key === 'ArrowRight') navAnLb(1);
 });
+
+// ── Export Full Organization PDF Report (uses currently selected period) ──
+async function exportFullReport() {
+  var btn = $('exportPdfBtn');
+  if (!btn || btn.disabled) return;
+  var from = _currentFrom, to = _currentTo;
+  if (!from || !to) { App.toast('Select a period first', 'warning'); return; }
+  var orig = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = 'Generating…';
+  try {
+    var res = await App.apiFetch('/reports/full?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to));
+    if (!res || !res.ok) {
+      var msg = 'Failed to generate report';
+      try { var j = await res.json(); if (j && j.message) msg = j.message; } catch(e) {}
+      App.toast(msg, 'error');
+      return;
+    }
+    var blob = await res.blob();
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'organization-report-' + from + '-to-' + to + '.pdf';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+    App.toast('Report downloaded', 'success');
+  } catch (e) {
+    App.toast('Failed to download report', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = orig;
+  }
+}
 
 // ── Initial load ──
 var init = periods.today();

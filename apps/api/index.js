@@ -46,6 +46,7 @@ const timePunchRoutes = require('./src/routes/time-punch');
 const leaveRoutes = require('./src/routes/leave');
 const workShiftRoutes = require('./src/routes/work-shifts');
 const nabhRoutes = require('./src/routes/nabh');
+const reportsRoutes = require('./src/routes/reports');
 const pageRoutes = require('./src/routes/pages');
 
 // Services
@@ -94,6 +95,7 @@ async function start() {
       api.register(leaveRoutes);
       api.register(workShiftRoutes);
       api.register(nabhRoutes);
+      api.register(reportsRoutes);
     }, { prefix: '/api' });
 
     // Page-serving routes (org-scoped URLs, short QR, etc.)

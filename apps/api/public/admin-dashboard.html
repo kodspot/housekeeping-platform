@@ -341,6 +341,7 @@
   <div class="dash-refresh" id="refreshBar">
     <span id="lastRefresh"></span>
     <button onclick="showAdminQR()" title="Share login QR codes">📱 Share QR</button>
+    <button onclick="exportFullReport()" id="exportPdfBtn" title="Download a complete organization PDF report (last 30 days)">📄 Export PDF</button>
     <button onclick="manualRefresh()" id="refreshBtn">↻ Refresh</button>
   </div>
 
@@ -1211,6 +1212,41 @@ function manualRefresh() {
   var btn = $('refreshBtn');
   if (btn) btn.classList.add('refreshing');
   loadAll().finally(function() { if (btn) btn.classList.remove('refreshing'); });
+}
+
+// ── Export Full Organization PDF Report ──
+// Triggers server-side PDF generation that aggregates KPIs, cleaning trend,
+// worker/supervisor activity, location summary, tickets and attendance for
+// the last 30 days. Single source of truth — see apps/api/src/routes/reports.js.
+async function exportFullReport() {
+  var btn = $('exportPdfBtn');
+  if (!btn || btn.disabled) return;
+  var orig = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = 'Generating…';
+  try {
+    var res = await App.apiFetch('/reports/full');
+    if (!res || !res.ok) {
+      var msg = 'Failed to generate report';
+      try { var j = await res.json(); if (j && j.message) msg = j.message; } catch(e) {}
+      App.toast(msg, 'error');
+      return;
+    }
+    var blob = await res.blob();
+    var today = new Date().toISOString().slice(0, 10);
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'organization-report-' + today + '.pdf';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+    App.toast('Report downloaded', 'success');
+  } catch (e) {
+    App.toast('Failed to download report', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = orig;
+  }
 }
 initImageGallery();
 loadAll();
