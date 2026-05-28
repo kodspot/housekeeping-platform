@@ -1,5 +1,11 @@
 'use strict';
 
+const DEFAULT_REPORT_SIGNATORIES = Object.freeze([
+  { name: '', designation: 'Incharge Housekeeping', signatureLabel: 'Signature' },
+  { name: '', designation: 'Coordinator Housekeeping', signatureLabel: 'Signature' },
+  { name: '', designation: 'Principal', signatureLabel: 'Signature' }
+]);
+
 function normalizeReportSignatories(raw) {
   let list = raw;
   if (!Array.isArray(list)) {
@@ -26,6 +32,16 @@ function normalizeReportSignatories(raw) {
   return out;
 }
 
+function getEffectiveReportSignatories(raw) {
+  const normalized = normalizeReportSignatories(raw);
+  if (normalized.length) return normalized;
+  // Always keep signature spaces available in generated reports, even when
+  // an organization has not configured custom signatories yet.
+  return DEFAULT_REPORT_SIGNATORIES.map(function (row) {
+    return { name: row.name, designation: row.designation, signatureLabel: row.signatureLabel };
+  });
+}
+
 async function getOrgReportSignatories(prisma, orgId) {
   const org = await prisma.organization.findFirst({
     where: { id: orgId },
@@ -41,7 +57,7 @@ function ensureSpaceWithReserve(doc, needed, reserveBottom) {
 }
 
 function drawReportSignatories(doc, signatories, opts) {
-  const list = normalizeReportSignatories(signatories);
+  const list = getEffectiveReportSignatories(signatories);
   if (!list.length) return false;
 
   opts = opts || {};
@@ -99,7 +115,9 @@ function drawReportSignatories(doc, signatories, opts) {
 }
 
 module.exports = {
+  DEFAULT_REPORT_SIGNATORIES,
   normalizeReportSignatories,
+  getEffectiveReportSignatories,
   getOrgReportSignatories,
   drawReportSignatories
 };

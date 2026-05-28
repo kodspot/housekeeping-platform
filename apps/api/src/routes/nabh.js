@@ -3,6 +3,7 @@
 const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 
 // ── Date / IST helpers (UTC server, India users) ──
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -289,9 +290,10 @@ async function nabhRoutes(fastify) {
     if (days > 400) return reply.code(400).send({ error: 'Date range cannot exceed 400 days' });
 
     const data = await computeComplianceReport(orgId, from, to);
+    const reportSignatories = await getOrgReportSignatories(prisma, orgId);
     let buffer;
     try {
-      buffer = await renderNabhPdf(data);
+      buffer = await renderNabhPdf(data, reportSignatories);
     } catch (err) {
       request.log && request.log.error({ err }, 'NABH PDF render failed');
       return reply.code(500).send({ error: 'Failed to render NABH PDF report' });
@@ -309,7 +311,7 @@ async function nabhRoutes(fastify) {
 // ─────────────────────────────────────────────────────────────────────────────
 //  PDF rendering — positive, professional layout for NABH presentation
 // ─────────────────────────────────────────────────────────────────────────────
-function renderNabhPdf(data) {
+function renderNabhPdf(data, reportSignatories) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margins: { top: 40, bottom: 50, left: 40, right: 40 }, bufferPages: true });
     const chunks = [];
@@ -558,13 +560,11 @@ function renderNabhPdf(data) {
       40, doc.y, { width: pageW, align: 'justify' });
     doc.moveDown(1.6);
 
-    // Signature lines
-    const sigY = doc.y;
-    const sigW = (pageW - 30) / 2;
-    doc.moveTo(40, sigY).lineTo(40 + sigW, sigY).strokeColor(C.borderAlt).lineWidth(0.8).stroke();
-    doc.moveTo(40 + sigW + 30, sigY).lineTo(40 + pageW, sigY).strokeColor(C.borderAlt).lineWidth(0.8).stroke();
-    doc.fontSize(7.5).font('Helvetica').fillColor(C.sub).text('Housekeeping Manager', 40, sigY + 4, { width: sigW, align: 'left' });
-    doc.text('Quality / NABH Coordinator', 40 + sigW + 30, sigY + 4, { width: sigW, align: 'left' });
+    // Organization-configurable signatories (shared with dashboard/analytics/attendance reports).
+    drawReportSignatories(doc, reportSignatories, {
+      title: 'Authorized Signatories',
+      reserveBottom: 20
+    });
 
     // Footer on every page — capture the real page count BEFORE the loop and zero
     // the bottom margin per page so writing at page.height - 25 cannot trigger
