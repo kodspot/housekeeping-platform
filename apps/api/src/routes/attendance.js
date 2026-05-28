@@ -1345,7 +1345,13 @@ async function attendanceRoutes(fastify, opts) {
     const ws = await resolveReportWorkShift(orgId, workShiftId, reply);
     if (!ws.ok) return;
     const selectedWorkShiftId = ws.id;
-    const reportSignatories = await getOrgReportSignatories(prisma, orgId);
+    let reportSignatories = [];
+    try {
+      reportSignatories = await getOrgReportSignatories(prisma, orgId);
+    } catch (err) {
+      request.log && request.log.warn({ err, orgId }, 'attendance.report.pdf.signatories.load_failed');
+      reportSignatories = [];
+    }
 
     const { workerIdFilter, normalizedType } = await resolveReportWorkerIds(orgId, fromDate, toDate, {
       workerId,
