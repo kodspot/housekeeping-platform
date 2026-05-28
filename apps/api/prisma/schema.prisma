@@ -31,6 +31,9 @@ model Organization {
   // Cleaning settings
   allowDuplicateCleaning Boolean @default(false)
 
+  // Report sign-off block shown at end of exported PDFs (admin-editable)
+  reportSignatories Json? @default("[]")
+
   // NABH Compliance Reports (managed by superadmin only). Default ON.
   nabhEnabled Boolean @default(true)
 

@@ -14,6 +14,7 @@
 const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { normalizeReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 function istNow() { return new Date(Date.now() + IST_OFFSET_MS); }
@@ -333,7 +334,10 @@ async function gatherReportData(orgId, fromDate, toDate) {
     ticketsInPeriod,
     overdueCount
   ] = await Promise.all([
-    prisma.organization.findFirst({ where: { id: orgId }, select: { name: true } }),
+    prisma.organization.findFirst({
+      where: { id: orgId },
+      select: { name: true, reportSignatories: true }
+    }),
     prisma.worker.count({ where: { orgId, isActive: true, type: 'WORKER' } }),
     prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }),
     prisma.location.count({ where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } }),
@@ -508,6 +512,7 @@ async function gatherReportData(orgId, fromDate, toDate) {
 
   return {
     orgName: org?.name || 'Organization',
+    signatories: normalizeReportSignatories(org?.reportSignatories || []),
     activeWorkers,
     activeSupervisors,
     activeLocations,
@@ -718,6 +723,14 @@ function buildReportPDF(data, fromStr, toStr) {
     ], attRows);
   }
 
+  // 10. Sign-off block (admin-configurable per organization).
+  sectionHeader(doc, '10. Sign-off');
+  if (!drawReportSignatories(doc, data.signatories, { title: 'Authorized Signatories' })) {
+    doc.fontSize(8).font('Helvetica-Oblique').fillColor('#94a3b8')
+      .text('No signatories configured. Admin can set them from dashboard/analytics export settings.');
+    doc.fillColor('#0f172a');
+  }
+
   // Footer on every page.
   addFooter(doc, data.orgName);
 
@@ -730,6 +743,41 @@ function buildReportPDF(data, fromStr, toStr) {
 async function reportsRoutes(fastify, _opts) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('ADMIN'));
+
+  // Get organization-level signatories used in exported PDFs.
+  fastify.get('/reports/signatories', async (request, reply) => {
+    try {
+      const orgId = request.user.orgId;
+      const org = await prisma.organization.findFirst({
+        where: { id: orgId },
+        select: { reportSignatories: true }
+      });
+      return { signatories: normalizeReportSignatories(org?.reportSignatories || []) };
+    } catch (err) {
+      request.log.error({ err }, 'reports.signatories.get failed');
+      return reply.code(500).send({ error: 'SIGNATORIES_FETCH_FAILED', message: 'Failed to load signatories' });
+    }
+  });
+
+  // Update organization-level signatories used in exported PDFs.
+  fastify.put('/reports/signatories', async (request, reply) => {
+    try {
+      const orgId = request.user.orgId;
+      const body = request.body || {};
+      if (!Array.isArray(body.signatories)) {
+        return reply.code(400).send({ error: 'INVALID_SIGNATORIES', message: 'signatories must be an array' });
+      }
+      const signatories = normalizeReportSignatories(body.signatories);
+      await prisma.organization.update({
+        where: { id: orgId },
+        data: { reportSignatories: signatories }
+      });
+      return { ok: true, signatories };
+    } catch (err) {
+      request.log.error({ err }, 'reports.signatories.put failed');
+      return reply.code(500).send({ error: 'SIGNATORIES_SAVE_FAILED', message: 'Failed to save signatories' });
+    }
+  });
 
   // GET /reports/full?from=YYYY-MM-DD&to=YYYY-MM-DD
   // Returns an organization-wide multi-section PDF.

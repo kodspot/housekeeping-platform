@@ -9,6 +9,7 @@ const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { audit, auditCtx } = require('../lib/audit');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
+const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 
 const VALID_STATUSES = ['PRESENT', 'ABSENT', 'LEAVE', 'HALF_DAY'];
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
@@ -1186,6 +1187,7 @@ async function attendanceRoutes(fastify, opts) {
     const ws = await resolveReportWorkShift(orgId, workShiftId, reply);
     if (!ws.ok) return;
     const selectedWorkShiftId = ws.id;
+    const reportSignatories = await getOrgReportSignatories(prisma, orgId);
 
     const { workerIdFilter, normalizedType } = await resolveReportWorkerIds(orgId, fromDate, toDate, {
       workerId,
@@ -1383,6 +1385,7 @@ async function attendanceRoutes(fastify, opts) {
         doc.fontSize(16).font('Helvetica-Bold').text('Attendance Report', { align: 'center' });
         doc.moveDown(0.6);
         doc.fontSize(10).font('Helvetica').text(`No ${workerLabel.toLowerCase()} found for selected filters.`, { align: 'center' });
+        drawReportSignatories(doc, reportSignatories, { title: 'Authorized Signatories' });
         doc.end();
 
         const buffer = await pdfReady;
@@ -1793,10 +1796,19 @@ async function attendanceRoutes(fastify, opts) {
       }
     }
 
+    // Admin-configurable sign-off block at report end.
+    drawReportSignatories(doc, reportSignatories, {
+      title: 'Authorized Signatories',
+      reserveBottom: 18
+    });
+
     // Footer on last page
     const now = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+    const origBottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
     doc.fontSize(7).font('Helvetica').fillColor('#999999');
     doc.text('Generated on ' + now + '  |  ' + orgName, 40, doc.page.height - 35, { width: pageW, align: 'center' });
+    doc.page.margins.bottom = origBottom;
 
     doc.end();
 

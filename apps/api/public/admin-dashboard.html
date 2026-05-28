@@ -342,6 +342,7 @@
     <span id="lastRefresh"></span>
     <button onclick="showAdminQR()" title="Share login QR codes">📱 Share QR</button>
     <button onclick="exportFullReport()" id="exportPdfBtn" title="Download a complete organization PDF report (last 30 days)">📄 Export PDF</button>
+    <button onclick="App.reportSignatories && App.reportSignatories.openEditor()" id="signatoriesBtn" title="Manage names/designations/signature labels printed in exported PDFs">🖊 Signatories</button>
     <button onclick="manualRefresh()" id="refreshBtn">↻ Refresh</button>
   </div>
 
@@ -531,6 +532,7 @@
 </div>
 
 <script src="/js/app.js?v=23"></script>
+<script src="/js/report-signatories.js?v=1"></script>
 <script>
 if (!App.initAdmin('dashboard')) throw '';
 App.initNotifications(App.apiFetch);

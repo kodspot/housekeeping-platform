@@ -240,6 +240,7 @@
       <span id="periodLabel"></span>
       <span id="lastRefresh"></span>
       <button class="period-btn" id="exportPdfBtn" onclick="exportFullReport()" title="Download a complete PDF report for the selected period">📄 Export PDF</button>
+      <button class="period-btn" id="signatoriesBtn" onclick="App.reportSignatories && App.reportSignatories.openEditor()" title="Manage names/designations/signature labels printed in exported PDFs">🖊 Signatories</button>
     </div>
   </div>
 
@@ -356,6 +357,7 @@
 </div>
 
 <script src="/js/app.js?v=23"></script>
+<script src="/js/report-signatories.js?v=1"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('analytics')) throw '';
