@@ -46,7 +46,7 @@
 .worker-item.worker-present{background:color-mix(in srgb, var(--success) 10%, var(--bg));border-color:color-mix(in srgb, var(--success) 30%, var(--border))}
 
 /* Submit button */
-.submit-section{position:sticky;bottom:0;background:var(--bg);padding:.75rem 0 .25rem;z-index:5}
+.submit-section{position:sticky;bottom:0;background:var(--bg);padding:.75rem 0 calc(.25rem + env(safe-area-inset-bottom));z-index:5}
 
 /* Success screen */
 .success-screen{text-align:center;padding:3rem 1rem;display:none}
@@ -103,6 +103,7 @@
         <label class="form-label" style="font-size:.78rem;margin-bottom:.2rem">Reason for late / cross-round submission <span style="color:var(--danger)">*</span></label>
         <textarea class="form-textarea" id="lateReason" rows="2" placeholder="Explain why you are submitting this record outside the round window…" maxlength="500" style="font-size:.82rem"></textarea>
       </div>
+      <div id="shiftInfo" style="display:none;margin-top:.45rem;padding:.5rem .65rem;background:color-mix(in srgb, var(--primary) 10%, var(--bg));border:1px solid color-mix(in srgb, var(--primary) 28%, var(--border));border-radius:var(--radius-sm);font-size:.76rem;color:var(--text)"></div>
     </div>
 
     <!-- Photos -->
@@ -192,6 +193,23 @@ $('locName').textContent = decodeURIComponent(locName);
 var _shiftConfigs = {}; // { MORNING: {startHour,startMin,endHour,endMin}, ... }
 var _roomShifts = null; // array of required shifts for this room, or null if no schedule
 var shiftLabels = {}; // built dynamically
+var _shiftInfoText = '';
+
+function resetCleanFormForFreshEntry() {
+  // Browsers can restore this page from bfcache with success view still visible.
+  // Force the editable form view when page is revisited.
+  if ($('formView')) $('formView').style.display = '';
+  if ($('successView')) $('successView').style.display = 'none';
+  if ($('submitBtn')) {
+    $('submitBtn').disabled = false;
+    $('submitBtn').innerHTML = _submitLabel;
+  }
+  App.hideError('formError');
+}
+
+window.addEventListener('pageshow', function(e) {
+  if (e && e.persisted) resetCleanFormForFreshEntry();
+});
 
 function fmtTime(h, m) { var ap = h >= 12 ? 'PM' : 'AM'; var hh = h % 12 || 12; return hh + (m > 0 ? ':' + ('0'+m).slice(-2) : '') + ap; }
 
@@ -256,6 +274,11 @@ function hasShiftStarted(shift) {
 
 function checkShiftMismatch() {
   var selected = $('shift').value;
+  if (!selected) {
+    $('shiftWarning').style.display = 'none';
+    $('lateReasonWrap').style.display = 'none';
+    return;
+  }
   var expected = getExpectedShift();
   var isMismatch = selected !== 'GENERAL' && selected !== expected;
   $('shiftWarning').style.display = isMismatch ? '' : 'none';
@@ -319,6 +342,13 @@ async function loadShiftConfig() {
   // Populate dropdown — only shifts that have started (no future shifts)
   var allShifts = _roomShifts || ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
   var shiftsToShow = allShifts.filter(function(s) { return hasShiftStarted(s); });
+  _shiftInfoText = '';
+  if (!shiftsToShow.length) {
+    // If none of the scheduled rounds has started yet, allow GENERAL so the
+    // supervisor is never blocked from submitting urgent cleaning updates.
+    shiftsToShow = ['GENERAL'];
+    _shiftInfoText = 'No configured round has started yet. Using General round for this submission.';
+  }
   var sel = $('shift');
   sel.innerHTML = '';
   for (var j = 0; j < shiftsToShow.length; j++) {
@@ -335,6 +365,16 @@ async function loadShiftConfig() {
     sel.value = expected;
   } else if (shiftsToShow.length > 0) {
     sel.value = shiftsToShow[0];
+  }
+  var info = $('shiftInfo');
+  if (info) {
+    if (_shiftInfoText) {
+      info.textContent = _shiftInfoText;
+      info.style.display = '';
+    } else {
+      info.style.display = 'none';
+      info.textContent = '';
+    }
   }
   checkShiftMismatch();
   loadWorkers();
@@ -455,7 +495,22 @@ function updateWorkerCount() {
 }
 
 // Photo handling
-var _allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+var _allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+
+function inferImageType(file) {
+  if (!file) return '';
+  var t = (file.type || '').toLowerCase();
+  if (t === 'image/jpg') t = 'image/jpeg';
+  if (t) return t;
+  var n = (file.name || '').toLowerCase();
+  if (n.endsWith('.jpeg') || n.endsWith('.jpg')) return 'image/jpeg';
+  if (n.endsWith('.png')) return 'image/png';
+  if (n.endsWith('.webp')) return 'image/webp';
+  if (n.endsWith('.heic')) return 'image/heic';
+  if (n.endsWith('.heif')) return 'image/heif';
+  return '';
+}
+
 $('photoInput').addEventListener('change', function(e) {
   var files = Array.from(e.target.files);
   var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
@@ -471,8 +526,9 @@ $('photoInput').addEventListener('change', function(e) {
       rejectedThisBatch += (files.length - i);
       break;
     }
-    if (_allowedTypes.indexOf(files[i].type) === -1) {
-      App.toast('"' + (files[i].name || 'file') + '" is not a JPEG/PNG/WebP photo', 'error');
+    var imageType = inferImageType(files[i]);
+    if (!imageType || _allowedTypes.indexOf(imageType) === -1) {
+      App.toast('"' + (files[i].name || 'file') + '" is not a supported image (JPG/PNG/WebP/HEIC)', 'error');
       rejectedThisBatch++;
       continue;
     }
@@ -512,6 +568,88 @@ window.removePhoto = function(idx) {
   renderPhotos();
 };
 
+function buildCleaningPayload(workerIds, lateVal) {
+  return {
+    locationId: locationId,
+    shift: $('shift').value,
+    notes: $('notes').value.trim(),
+    workerIds: workerIds.slice(),
+    lateReason: lateVal || '',
+    photos: photos.slice(),
+    locationName: decodeURIComponent(locName) || 'Location'
+  };
+}
+
+function buildCleaningFormData(payload) {
+  var fd = new FormData();
+  fd.append('locationId', payload.locationId);
+  fd.append('shift', payload.shift);
+  fd.append('notes', payload.notes || '');
+  fd.append('workerIds', JSON.stringify(payload.workerIds || []));
+  if (payload.lateReason) fd.append('lateReason', payload.lateReason);
+  (payload.photos || []).forEach(function(file) { fd.append('image', file); });
+  return fd;
+}
+
+function isRetryableSubmitError(err) {
+  if (!err) return true;
+  if (!err.status) return true;
+  return err.status >= 500 || err.status === 429;
+}
+
+async function submitCleaningPayload(payload) {
+  var res = await App.supFetch('/cleaning-records', { method: 'POST', body: buildCleaningFormData(payload) });
+  if (!res) {
+    var noResErr = new Error('No response from server');
+    noResErr.code = 'NO_RESPONSE';
+    throw noResErr;
+  }
+  if (!res.ok) {
+    var d = await res.json().catch(function() { return {}; });
+    var err = new Error((d && d.error) || 'Failed to submit');
+    err.status = res.status;
+    err.code = d && d.code;
+    err.data = d || {};
+    throw err;
+  }
+  var resp = await res.clone().json().catch(function() { return {}; });
+  var savedCount = (resp && resp.images && resp.images.length)
+    || (resp && resp.record && resp.record.images && resp.record.images.length)
+    || (payload.photos || []).length;
+  return { data: resp, savedCount: savedCount };
+}
+
+function applySuccessView(payload, savedCount, queued) {
+  var now = new Date();
+  var nowStr = (now.getHours() % 12 || 12) + ':' + String(now.getMinutes()).padStart(2, '0') + ' ' + (now.getHours() >= 12 ? 'PM' : 'AM');
+  var shiftLabel = shiftLabels[payload.shift] || payload.shift || 'General';
+
+  $('successDetails').innerHTML =
+    '<div><b>📍 Location:</b> ' + esc(payload.locationName) + '</div>' +
+    '<div><b>🕒 Time:</b> ' + esc(nowStr) + '</div>' +
+    '<div><b>🔁 Round:</b> ' + esc(shiftLabel) + '</div>' +
+    '<div><b>📸 Photos uploaded:</b> ' + savedCount + ' of ' + (payload.photos || []).length + '</div>' +
+    '<div><b>👷 Workers:</b> ' + (payload.workerIds || []).length + '</div>' +
+    (queued ? '<div style="margin-top:.35rem;color:var(--success)"><b>Synced:</b> queued offline submission uploaded successfully.</div>' : '');
+
+  $('formView').style.display = 'none';
+  $('successView').style.display = 'block';
+  window.scrollTo(0, 0);
+}
+
+function showSubmitError(err) {
+  var data = err && err.data ? err.data : {};
+  if (data.code === 'DUPLICATE_CLEANING') {
+    App.showError('formError', '⚠️ ' + data.error + ' If you need to re-clean, ask your admin to enable duplicate cleaning in Settings.');
+    return;
+  }
+  if (data.code === 'UPLOAD_FAILED') {
+    App.showError('formError', '📷 ' + (data.error || 'Image upload failed'));
+    return;
+  }
+  App.showError('formError', (data && data.error) || (err && err.message) || 'Failed to submit');
+}
+
 // Submit
 $('cleanForm').addEventListener('submit', async function(e) {
   e.preventDefault();
@@ -541,60 +679,41 @@ $('cleanForm').addEventListener('submit', async function(e) {
   // Confirmation before submit
   if (!(await App.confirmDialog('Submit cleaning record?\n\n📍 ' + (decodeURIComponent(locName) || 'Location') + '\n📸 ' + photos.length + ' photo(s)\n👷 ' + workerIds.length + ' worker(s)'))) return;
 
-  var fd = new FormData();
-  fd.append('locationId', locationId);
-  fd.append('shift', $('shift').value);
-  fd.append('notes', $('notes').value.trim());
-  fd.append('workerIds', JSON.stringify(workerIds));
-  if (lateVal) fd.append('lateReason', lateVal);
-  for (var j = 0; j < photos.length; j++) fd.append('image', photos[j]);
+  var payload = buildCleaningPayload(workerIds, lateVal);
 
   $('submitBtn').disabled = true;
   $('submitBtn').textContent = 'Submitting…';
   try {
-    var res = await App.supFetch('/cleaning-records', { method: 'POST', body: fd });
-    if (!res) { $('submitBtn').disabled = false; $('submitBtn').innerHTML = _submitLabel; return; }
-    if (!res.ok) {
-      var d = await res.json().catch(function() { return {}; });
-      if (d.code === 'DUPLICATE_CLEANING') {
-        App.showError('formError', '⚠️ ' + d.error + ' If you need to re-clean, ask your admin to enable duplicate cleaning in Settings.');
-      } else if (d.code === 'UPLOAD_FAILED') {
-        App.showError('formError', '📷 ' + d.error);
-      } else {
-        App.showError('formError', d.error || 'Failed to submit');
-      }
-      $('submitBtn').disabled = false;
-      $('submitBtn').innerHTML = _submitLabel;
-      return;
+    var out = await submitCleaningPayload(payload);
+    var savedCount = out.savedCount;
+    if (savedCount < (payload.photos || []).length) {
+      App.toast(((payload.photos || []).length - savedCount) + ' photo(s) failed to upload, ' + savedCount + ' saved', 'warning');
     }
     App.toast('Cleaning record submitted successfully!', 'success');
-    // Populate success screen details so supervisor sees confirmation of exactly what was uploaded
-    try {
-      var resp = await res.clone().json().catch(function() { return {}; });
-      // Server returns `record.images: [...]` — use that as the source of
-      // truth for actual stored photo count (it may be < photos.length if
-      // any R2 upload failed silently and the backend kept the rest).
-      var savedCount = (resp && resp.images && resp.images.length)
-        || (resp && resp.record && resp.record.images && resp.record.images.length)
-        || photos.length;
-      if (savedCount < photos.length) {
-        App.toast((photos.length - savedCount) + ' photo(s) failed to upload, ' + savedCount + ' saved', 'warning');
-      }
-      var nowStr = (function(){ var d = new Date(); var h = d.getHours(), m = d.getMinutes(); var ap = h>=12?'PM':'AM'; return (h%12||12)+':'+String(m).padStart(2,'0')+' '+ap; })();
-      var shiftSel = $('shift');
-      var shiftLabel = shiftSel && shiftSel.options[shiftSel.selectedIndex] ? shiftSel.options[shiftSel.selectedIndex].text : '';
-      $('successDetails').innerHTML =
-        '<div><b>📍 Location:</b> ' + esc(decodeURIComponent(locName) || 'Location') + '</div>' +
-        '<div><b>🕒 Time:</b> ' + esc(nowStr) + '</div>' +
-        (shiftLabel ? '<div><b>🔁 Round:</b> ' + esc(shiftLabel) + '</div>' : '') +
-        '<div><b>📸 Photos uploaded:</b> ' + savedCount + ' of ' + photos.length + '</div>' +
-        '<div><b>👷 Workers:</b> ' + workerIds.length + '</div>';
-    } catch(e) {}
-    $('formView').style.display = 'none';
-    $('successView').style.display = 'block';
-    window.scrollTo(0, 0);
+    applySuccessView(payload, savedCount, false);
   } catch (err) {
-    App.showError('formError', 'Network error. Please try again.');
+    if (isRetryableSubmitError(err)) {
+      App.enqueueRetry(function() {
+        return submitCleaningPayload(payload).then(function(queuedResult) {
+          var queuedSaved = queuedResult.savedCount;
+          App.toast('Queued cleaning submission synced successfully', 'success');
+          if (document.visibilityState === 'visible' && $('formView') && $('successView')) {
+            applySuccessView(payload, queuedSaved, true);
+          }
+        }).catch(function(queueErr) {
+          if (!isRetryableSubmitError(queueErr)) {
+            App.toast('Queued submission cancelled: ' + ((queueErr && queueErr.message) || 'invalid request'), 'error', 7000);
+            return { skipSuccessToast: true };
+          }
+          throw queueErr;
+        });
+      });
+      App.showError('formError', navigator.onLine
+        ? 'Temporary network issue. Submission queued and will retry automatically.'
+        : 'You are offline. Submission queued and will sync automatically when online.');
+    } else {
+      showSubmitError(err);
+    }
     $('submitBtn').disabled = false;
     $('submitBtn').innerHTML = _submitLabel;
   }

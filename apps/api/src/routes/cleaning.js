@@ -3,10 +3,51 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { uploadToR2 } = require('../lib/r2');
+const sharp = require('sharp');
 const { audit, auditCtx } = require('../lib/audit');
 const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
+
+function normalizeImageMime(file) {
+  const raw = (file && file.mimetype ? String(file.mimetype) : '').toLowerCase().trim();
+  if (raw === 'image/jpg') return 'image/jpeg';
+  if (raw === 'image/jpeg' || raw === 'image/png' || raw === 'image/webp' || raw === 'image/heic' || raw === 'image/heif') {
+    return raw;
+  }
+
+  const name = (file && file.filename ? String(file.filename) : '').toLowerCase();
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+  if (name.endsWith('.png')) return 'image/png';
+  if (name.endsWith('.webp')) return 'image/webp';
+  if (name.endsWith('.heic')) return 'image/heic';
+  if (name.endsWith('.heif')) return 'image/heif';
+  return null;
+}
+
+async function normalizeImageBufferForUpload(buffer, mime) {
+  // Fast path for natively accepted formats with valid signatures.
+  if (mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp') {
+    if (!validateImageBuffer(buffer, mime)) return null;
+    return { buffer, mimetype: mime };
+  }
+
+  // HEIC/HEIF fallback — convert to JPEG for consistent downstream handling.
+  if (mime === 'image/heic' || mime === 'image/heif') {
+    try {
+      const converted = await sharp(buffer)
+        .rotate() // respect EXIF orientation
+        .jpeg({ quality: 88, mozjpeg: true })
+        .toBuffer();
+      if (!validateImageBuffer(converted, 'image/jpeg')) return null;
+      return { buffer: converted, mimetype: 'image/jpeg' };
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
 
 async function cleaningRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
@@ -211,23 +252,23 @@ async function cleaningRoutes(fastify, opts) {
     let uploadFailures = 0;
 
     for (const file of files) {
-      if (!file.mimetype) continue;
-      const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
-      if (!allowedTypes.includes(file.mimetype)) {
-        return reply.code(400).send({ error: 'Invalid image type. Only JPG, PNG, WebP allowed.' });
+      const normalizedMime = normalizeImageMime(file);
+      if (!normalizedMime) {
+        return reply.code(400).send({ error: 'Invalid image type. Only JPG, PNG, WebP, HEIC allowed.' });
       }
 
-      const buffer = await file.toBuffer();
-      if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) {
+      const rawBuffer = await file.toBuffer();
+      if (rawBuffer.length > MAX_IMAGE_UPLOAD_BYTES) {
         return reply.code(400).send({ error: 'Image too large. Max ' + MAX_IMAGE_UPLOAD_MB + 'MB per file.' });
       }
 
-      if (!validateImageBuffer(buffer, file.mimetype)) {
-        return reply.code(400).send({ error: 'Invalid image file' });
+      const normalized = await normalizeImageBufferForUpload(rawBuffer, normalizedMime);
+      if (!normalized) {
+        return reply.code(400).send({ error: 'Invalid image file. Please upload a valid JPG, PNG, WebP, or HEIC image.' });
       }
 
       try {
-        const url = await uploadToR2(buffer, file.mimetype, orgId);
+        const url = await uploadToR2(normalized.buffer, normalized.mimetype, orgId);
         uploadedUrls.push(url);
       } catch (uploadErr) {
         uploadFailures++;

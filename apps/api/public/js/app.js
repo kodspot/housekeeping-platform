@@ -968,9 +968,11 @@ window.App = (function () {
   function _processQueue() {
     if (retryQueue.length === 0) return;
     var fn = retryQueue[0];
-    fn().then(function () {
+    Promise.resolve().then(function () { return fn(); }).then(function (result) {
       retryQueue.shift();
-      toast('Queued submission completed', 'success');
+      if (!(result && result.skipSuccessToast)) {
+        toast('Queued submission completed', 'success');
+      }
       _processQueue();
     }).catch(function () { /* will retry on next online event */ });
   }
