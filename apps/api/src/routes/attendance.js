@@ -144,6 +144,21 @@ async function resolveReportWorkShift(orgId, workShiftId, reply) {
   return { ok: true, id: ws.id, name: ws.name || null };
 }
 
+async function resolveOrgDefaultWorkShiftId(orgId) {
+  const org = await prisma.organization.findUnique({
+    where: { id: orgId },
+    select: { defaultWorkShiftId: true }
+  });
+  const defaultWorkShiftId = org?.defaultWorkShiftId || null;
+  if (!defaultWorkShiftId) return null;
+
+  const ws = await prisma.workShift.findFirst({
+    where: { id: defaultWorkShiftId, orgId, isActive: true },
+    select: { id: true }
+  });
+  return ws ? ws.id : null;
+}
+
 function applyAttendanceWorkShiftFilter(where, workShiftId) {
   if (!workShiftId) return;
   where.AND = where.AND || [];
@@ -363,17 +378,72 @@ async function attendanceRoutes(fastify, opts) {
     // Merge: workers with records + workers without records (unmarked)
     const result = [];
     const recordMap = {};
+    const workerTimeAgg = {};
     const STATUS_PRIO = { PRESENT: 4, HALF_DAY: 3, LEAVE: 2, ABSENT: 1 };
+
+    const toEpoch = (v) => {
+      if (!v) return null;
+      const ts = new Date(v).getTime();
+      return Number.isFinite(ts) ? ts : null;
+    };
+
     for (const r of records) {
       const existing = recordMap[r.workerId];
-      if (!existing || (STATUS_PRIO[r.status] || 0) > (STATUS_PRIO[existing.status] || 0)) {
+      if (!existing) {
         recordMap[r.workerId] = r;
+      } else {
+        const existingPrio = STATUS_PRIO[existing.status] || 0;
+        const nextPrio = STATUS_PRIO[r.status] || 0;
+        if (nextPrio > existingPrio) {
+          recordMap[r.workerId] = r;
+        } else if (nextPrio === existingPrio) {
+          const existingTimeScore = (existing.firstIn ? 1 : 0) + (existing.lastOut ? 1 : 0);
+          const nextTimeScore = (r.firstIn ? 1 : 0) + (r.lastOut ? 1 : 0);
+          if (nextTimeScore > existingTimeScore) {
+            recordMap[r.workerId] = r;
+          } else if (nextTimeScore === existingTimeScore) {
+            const existingTs = toEpoch(existing.updatedAt || existing.createdAt) || 0;
+            const nextTs = toEpoch(r.updatedAt || r.createdAt) || 0;
+            if (nextTs > existingTs) recordMap[r.workerId] = r;
+          }
+        }
       }
+
+      const agg = workerTimeAgg[r.workerId] || {
+        firstIn: null,
+        lastOut: null,
+        totalWorkMins: 0,
+        overtimeMins: 0,
+        shortfallMins: 0,
+        hasTotalWorkMins: false
+      };
+
+      const rFirstInTs = toEpoch(r.firstIn);
+      const aggFirstInTs = toEpoch(agg.firstIn);
+      if (rFirstInTs !== null && (aggFirstInTs === null || rFirstInTs < aggFirstInTs)) {
+        agg.firstIn = r.firstIn;
+      }
+
+      const rLastOutTs = toEpoch(r.lastOut);
+      const aggLastOutTs = toEpoch(agg.lastOut);
+      if (rLastOutTs !== null && (aggLastOutTs === null || rLastOutTs > aggLastOutTs)) {
+        agg.lastOut = r.lastOut;
+      }
+
+      if (r.totalWorkMins != null) {
+        agg.totalWorkMins += r.totalWorkMins;
+        agg.hasTotalWorkMins = true;
+      }
+      if (r.overtimeMins != null) agg.overtimeMins += r.overtimeMins;
+      if (r.shortfallMins != null) agg.shortfallMins += r.shortfallMins;
+
+      workerTimeAgg[r.workerId] = agg;
     }
 
     for (const w of allWorkers) {
       if (recordMap[w.id]) {
         const r = recordMap[w.id];
+        const agg = !shift ? workerTimeAgg[w.id] : null;
         result.push({
           attendanceId: r.id,
           worker: w,
@@ -386,6 +456,11 @@ async function attendanceRoutes(fastify, opts) {
           photoUrl: r.photoUrl || null,
           source: r.source || null,
           fraudFlags: r.fraudFlags || [],
+          firstIn: agg ? (agg.firstIn || null) : (r.firstIn || null),
+          lastOut: agg ? (agg.lastOut || null) : (r.lastOut || null),
+          totalWorkMins: agg ? (agg.hasTotalWorkMins ? agg.totalWorkMins : null) : (r.totalWorkMins ?? null),
+          overtimeMins: agg ? agg.overtimeMins : (r.overtimeMins || 0),
+          shortfallMins: agg ? agg.shortfallMins : (r.shortfallMins || 0),
           createdAt: r.createdAt
         });
       } else {
@@ -401,6 +476,11 @@ async function attendanceRoutes(fastify, opts) {
           photoUrl: null,
           source: null,
           fraudFlags: [],
+          firstIn: null,
+          lastOut: null,
+          totalWorkMins: null,
+          overtimeMins: 0,
+          shortfallMins: 0,
           createdAt: null
         });
       }
@@ -409,6 +489,7 @@ async function attendanceRoutes(fastify, opts) {
     // Also add records for workers not in the allWorkers list (edge case: unassigned but marked)
     for (const r of records) {
       if (!allWorkers.find(w => w.id === r.workerId)) {
+        const agg = !shift ? workerTimeAgg[r.workerId] : null;
         result.push({
           attendanceId: r.id,
           worker: r.worker,
@@ -421,6 +502,11 @@ async function attendanceRoutes(fastify, opts) {
           photoUrl: r.photoUrl || null,
           source: r.source || null,
           fraudFlags: r.fraudFlags || [],
+          firstIn: agg ? (agg.firstIn || null) : (r.firstIn || null),
+          lastOut: agg ? (agg.lastOut || null) : (r.lastOut || null),
+          totalWorkMins: agg ? (agg.hasTotalWorkMins ? agg.totalWorkMins : null) : (r.totalWorkMins ?? null),
+          overtimeMins: agg ? agg.overtimeMins : (r.overtimeMins || 0),
+          shortfallMins: agg ? agg.shortfallMins : (r.shortfallMins || 0),
           createdAt: r.createdAt
         });
       }
@@ -530,6 +616,7 @@ async function attendanceRoutes(fastify, opts) {
     }
     const workerShiftMap = {};
     for (const w of workers) workerShiftMap[w.id] = w.workShiftId || null;
+    const orgDefaultWorkShiftId = await resolveOrgDefaultWorkShiftId(orgId);
 
     // If any record provides an explicit workShiftId, verify each one belongs to this org
     // before we let it land on the Attendance row (defence against cross-tenant FK abuse).
@@ -641,10 +728,10 @@ async function attendanceRoutes(fastify, opts) {
         data.records.map(rec => {
           const recShift = rec.shift || data.shift;
           // Explicit per-record workShiftId wins (e.g. supervisor selects a work shift on QR scan);
-          // otherwise fall back to the worker's default workShiftId.
+          // otherwise fall back to the worker's default workShiftId, then org default.
           const recWorkShiftId = (rec.workShiftId !== undefined && rec.workShiftId !== null)
             ? rec.workShiftId
-            : (workerShiftMap[rec.workerId] || null);
+            : (workerShiftMap[rec.workerId] || orgDefaultWorkShiftId || null);
           const createData = {
             orgId,
             workerId: rec.workerId,
@@ -706,7 +793,7 @@ async function attendanceRoutes(fastify, opts) {
           date: data.date,
           shift: data.shift,
           count: data.records.length,
-          records: data.records.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, workShiftId: (r.workShiftId !== undefined && r.workShiftId !== null) ? r.workShiftId : (workerShiftMap[r.workerId] || null), status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
+          records: data.records.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, workShiftId: (r.workShiftId !== undefined && r.workShiftId !== null) ? r.workShiftId : (workerShiftMap[r.workerId] || orgDefaultWorkShiftId || null), status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
         }
       }
     }).catch(() => {});
@@ -943,10 +1030,11 @@ async function attendanceRoutes(fastify, opts) {
       }
     }
 
+    const orgDefaultWorkShiftId = await resolveOrgDefaultWorkShiftId(orgId);
     const sourceShift = existingAttendance ? existingAttendance.shift : data.targetShift;
     const effectiveWorkShiftId = data.workShiftId !== undefined
       ? (data.workShiftId || null)
-      : ((existingAttendance?.workShiftId || worker.workShiftId) || null);
+      : ((existingAttendance?.workShiftId || worker.workShiftId || orgDefaultWorkShiftId) || null);
 
     const auditShifts = Array.from(new Set([sourceShift, data.targetShift].filter(Boolean)));
     const oldPunches = await prisma.timePunch.findMany({
@@ -2636,15 +2724,24 @@ async function attendanceRoutes(fastify, opts) {
   // ── Get active work shifts (supervisor-accessible) ──
   fastify.get('/attendance/work-shifts', async (request) => {
     const orgId = request.user.orgId;
-    const shifts = await prisma.workShift.findMany({
-      where: { orgId, isActive: true },
-      select: {
-        id: true, name: true, startHour: true, startMin: true,
-        endHour: true, endMin: true, breaks: true, graceMinutes: true
-      },
-      orderBy: [{ startHour: 'asc' }, { startMin: 'asc' }]
-    });
-    return { shifts };
+    const [shifts, defaultWorkShiftId] = await Promise.all([
+      prisma.workShift.findMany({
+        where: { orgId, isActive: true },
+        select: {
+          id: true, name: true, startHour: true, startMin: true,
+          endHour: true, endMin: true, breaks: true, graceMinutes: true
+        },
+        orderBy: [{ startHour: 'asc' }, { startMin: 'asc' }]
+      }),
+      resolveOrgDefaultWorkShiftId(orgId)
+    ]);
+    const effectiveDefaultWorkShiftId = shifts.some(s => s.id === defaultWorkShiftId)
+      ? defaultWorkShiftId
+      : null;
+    return {
+      shifts: shifts.map(s => ({ ...s, isDefault: effectiveDefaultWorkShiftId === s.id })),
+      defaultWorkShiftId: effectiveDefaultWorkShiftId
+    };
   });
 
   // ── Assign/clear a worker's WorkShift from supervisor attendance context ──

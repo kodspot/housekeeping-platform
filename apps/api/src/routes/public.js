@@ -991,7 +991,7 @@ async function publicRoutes(fastify, opts) {
       where: { qrCode: code },
       select: { id: true, name: true, orgId: true, isActive: true,
         parent: { select: { name: true } },
-        org: { select: { name: true, status: true, attendanceMode: true } }
+        org: { select: { name: true, status: true, attendanceMode: true, defaultWorkShiftId: true } }
       }
     });
 
@@ -1016,6 +1016,7 @@ async function publicRoutes(fastify, opts) {
       auditPublicAttendance(orgId, 'public_attendance_workers_failed', { reason: 'no_active_work_shifts', locationCode: code }, 'Attendance', null, request);
       return reply.code(403).send({ error: 'No active work shifts configured' });
     }
+    const orgDefaultWorkShiftId = location.org.defaultWorkShiftId || null;
     let selectedWorkShift = null;
     if (requestedWorkShiftId) {
       selectedWorkShift = workShifts.find((w) => w.id === requestedWorkShiftId) || null;
@@ -1040,7 +1041,10 @@ async function publicRoutes(fastify, opts) {
         }, 'Attendance', null, request);
       }
     } else {
-      selectedWorkShift = detectCurrentWorkShift(workShifts);
+      if (orgDefaultWorkShiftId) {
+        selectedWorkShift = workShifts.find((w) => w.id === orgDefaultWorkShiftId) || null;
+      }
+      if (!selectedWorkShift) selectedWorkShift = detectCurrentWorkShift(workShifts);
     }
     if (!selectedWorkShift) selectedWorkShift = detectCurrentWorkShift(workShifts);
 

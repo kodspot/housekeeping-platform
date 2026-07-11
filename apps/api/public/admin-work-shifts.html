@@ -17,8 +17,10 @@
 .ws-card-hdr{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:.5rem}
 .ws-card-name{font-size:.95rem;font-weight:700;color:var(--text)}
 .ws-card-badge{font-size:.65rem;padding:.15rem .45rem;border-radius:var(--radius-sm);font-weight:600}
+.ws-card-badge-row{display:flex;gap:.35rem;align-items:center}
 .ws-card-active{background:rgba(16,185,129,.1);color:#059669}
 .ws-card-inactive{background:rgba(225,29,72,.08);color:var(--danger)}
+.ws-card-default{background:rgba(14,116,144,.12);color:#0e7490}
 .ws-card-time{font-size:.82rem;color:var(--text-muted);margin-bottom:.4rem;display:flex;align-items:center;gap:.35rem}
 .ws-card-time svg{width:14px;height:14px;opacity:.5}
 .ws-card-breaks{display:flex;flex-wrap:wrap;gap:.3rem;margin-bottom:.4rem}
@@ -116,6 +118,9 @@
       <div class="form-group">
         <label class="form-check"><input type="checkbox" id="sActive" checked> Active</label>
       </div>
+      <div class="form-group">
+        <label class="form-check"><input type="checkbox" id="sDefault"> Set as default work shift</label>
+      </div>
       <div class="modal-actions">
         <button type="button" class="btn btn-outline" onclick="App.closeModal('shiftModal')">Cancel</button>
         <button type="submit" class="btn btn-primary" id="shiftSaveBtn">Save</button>
@@ -145,6 +150,7 @@ App.initNotifications(App.apiFetch);
 var esc = App.esc, $ = App.$;
 
 var _shifts = [];
+var _defaultWorkShiftId = '';
 var _assignShiftId = '';
 var _allWorkers = [];
 
@@ -154,6 +160,12 @@ async function loadShifts() {
   if (!res || !res.ok) { $('shiftGrid').innerHTML = '<div class="ws-empty">Failed to load shifts</div>'; return; }
   var data = await res.json();
   _shifts = data.shifts || [];
+  _defaultWorkShiftId = data.defaultWorkShiftId || '';
+  if (!_defaultWorkShiftId) {
+    for (var di = 0; di < _shifts.length; di++) {
+      if (_shifts[di].isDefault) { _defaultWorkShiftId = _shifts[di].id; break; }
+    }
+  }
 
   if (!_shifts.length) {
     $('shiftGrid').innerHTML = '<div class="ws-empty">No work shifts configured yet<div class="ws-empty-sub">Click "+ Add Shift" to create your first work shift</div></div>';
@@ -166,6 +178,11 @@ async function loadShifts() {
     var workerCount = s._count ? s._count.workers : 0;
     var statusCls = s.isActive ? 'ws-card-active' : 'ws-card-inactive';
     var statusText = s.isActive ? 'Active' : 'Inactive';
+    var isDefault = !!s.isDefault;
+    var defaultBadge = isDefault ? '<span class="ws-card-badge ws-card-default">Default</span>' : '';
+    var defaultBtn = isDefault
+      ? '<button class="btn btn-sm btn-outline" disabled>Default</button>'
+      : '<button class="btn btn-sm btn-outline" onclick="setDefaultShift(\'' + s.id + '\',\'' + esc(s.name).replace(/'/g,"\\'") + '\')">Set Default</button>';
 
     var breakHtml = '';
     if (s.breaks && s.breaks.length) {
@@ -180,7 +197,7 @@ async function loadShifts() {
     return '<div class="ws-card">' +
       '<div class="ws-card-hdr">' +
         '<span class="ws-card-name">' + esc(s.name) + '</span>' +
-        '<span class="ws-card-badge ' + statusCls + '">' + statusText + '</span>' +
+        '<span class="ws-card-badge-row">' + defaultBadge + '<span class="ws-card-badge ' + statusCls + '">' + statusText + '</span></span>' +
       '</div>' +
       '<div class="ws-card-time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> ' + startStr + ' – ' + endStr + '</div>' +
       breakHtml +
@@ -189,6 +206,7 @@ async function loadShifts() {
         '<span>' + (s.autoDeductBreaks ? 'Auto-deduct' : 'Manual breaks') + '</span>' +
       '</div>' +
       '<div class="ws-card-actions">' +
+        defaultBtn +
         '<button class="btn btn-sm btn-outline" onclick="openEdit(\'' + s.id + '\')">Edit</button>' +
         '<button class="btn btn-sm btn-outline" onclick="openAssign(\'' + s.id + '\',\'' + esc(s.name).replace(/'/g,"\\'") + '\')">Assign Workers</button>' +
         '<button class="btn btn-sm btn-danger" onclick="deleteShift(\'' + s.id + '\',\'' + esc(s.name).replace(/'/g,"\\'") + '\')">Delete</button>' +
@@ -209,6 +227,7 @@ function openAdd() {
   $('shiftForm').reset();
   $('sId').value = '';
   $('sActive').checked = true;
+  $('sDefault').checked = !_defaultWorkShiftId;
   $('sAutoDeduct').checked = true;
   $('sGrace').value = 10;
   $('breakRows').innerHTML = '';
@@ -228,6 +247,7 @@ async function openEdit(id) {
   $('sGrace').value = s.graceMinutes != null ? s.graceMinutes : 10;
   $('sAutoDeduct').checked = s.autoDeductBreaks !== false;
   $('sActive').checked = s.isActive !== false;
+  $('sDefault').checked = !!s.isDefault;
 
   $('breakRows').innerHTML = '';
   if (s.breaks && s.breaks.length) {
@@ -290,6 +310,7 @@ $('shiftForm').addEventListener('submit', async function(e) {
     graceMinutes: parseInt($('sGrace').value) || 10,
     autoDeductBreaks: $('sAutoDeduct').checked,
     isActive: $('sActive').checked,
+    isDefault: $('sDefault').checked,
     breaks: breaks
   };
 
@@ -317,6 +338,21 @@ $('shiftForm').addEventListener('submit', async function(e) {
   btn.disabled = false;
   btn.textContent = 'Save';
 });
+
+async function setDefaultShift(id, name) {
+  if (!confirm('Set shift "' + name + '" as default?')) return;
+  var res = await App.apiFetch('/work-shifts/' + id, {
+    method: 'PATCH',
+    body: JSON.stringify({ isDefault: true })
+  });
+  if (!res || !res.ok) {
+    var d = res ? await res.json().catch(function() { return {}; }) : {};
+    App.toast(d.error || 'Failed to set default shift', 'error');
+    return;
+  }
+  App.toast('Default shift updated', 'success');
+  loadShifts();
+}
 
 // ── Delete ──
 async function deleteShift(id, name) {

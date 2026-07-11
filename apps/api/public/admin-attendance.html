@@ -403,6 +403,7 @@ var attendanceDisabled = false;
 var _dailyRecordMap = {}; // row edit context map (marked + unmarked)
 var _editAttendanceCtx = null;
 var _workShiftCache = [];
+var _defaultWorkShiftId = '';
 var _editShiftOptions = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
 // ── Init ──
@@ -647,6 +648,12 @@ async function loadWorkShifts() {
     var data = await res.json();
     var shifts = data.shifts || [];
     _workShiftCache = shifts;
+    _defaultWorkShiftId = data.defaultWorkShiftId || '';
+    if (!_defaultWorkShiftId) {
+      for (var dsi = 0; dsi < shifts.length; dsi++) {
+        if (shifts[dsi].isDefault) { _defaultWorkShiftId = shifts[dsi].id; break; }
+      }
+    }
     var curDaily = $('dailyWorkShift').value;
     var curReport = $('reportWorkShift') ? $('reportWorkShift').value : '';
     var html = '<option value="">All Work Shifts</option>';
@@ -655,6 +662,7 @@ async function loadWorkShifts() {
       var startH = s.startHour % 12 || 12;
       var endH = s.endHour % 12 || 12;
       var label = (s.name || 'Shift') + ' (' + startH + ':' + String(s.startMin || 0).padStart(2, '0') + (s.startHour < 12 ? ' AM' : ' PM') + ' – ' + endH + ':' + String(s.endMin || 0).padStart(2, '0') + (s.endHour < 12 ? ' AM' : ' PM') + ')';
+      if (_defaultWorkShiftId && s.id === _defaultWorkShiftId) label += ' [Default]';
       html += '<option value="' + esc(s.id) + '">' + esc(label) + '</option>';
     }
     $('dailyWorkShift').innerHTML = html;
@@ -666,6 +674,7 @@ async function loadWorkShifts() {
   } catch(e) {
     console.error('loadWorkShifts error:', e);
     _workShiftCache = [];
+    _defaultWorkShiftId = '';
     $('dailyWorkShift').innerHTML = '<option value="">All Work Shifts</option>';
     if ($('reportWorkShift')) $('reportWorkShift').innerHTML = '<option value="">All Work Shifts</option>';
   }
@@ -1100,10 +1109,11 @@ function setEditWorkShiftOptions(selectedId) {
     var startH = ws.startHour % 12 || 12;
     var endH = ws.endHour % 12 || 12;
     var label = (ws.name || 'Shift') + ' (' + startH + ':' + String(ws.startMin || 0).padStart(2, '0') + (ws.startHour < 12 ? ' AM' : ' PM') + ' – ' + endH + ':' + String(ws.endMin || 0).padStart(2, '0') + (ws.endHour < 12 ? ' AM' : ' PM') + ')';
+    if (_defaultWorkShiftId && ws.id === _defaultWorkShiftId) label += ' [Default]';
     html += '<option value="' + esc(ws.id) + '">' + esc(label) + '</option>';
   }
   $('editAttWorkShift').innerHTML = html;
-  $('editAttWorkShift').value = selectedId || '';
+  $('editAttWorkShift').value = selectedId || _defaultWorkShiftId || '';
 }
 
 function clearEditTimingFields() {

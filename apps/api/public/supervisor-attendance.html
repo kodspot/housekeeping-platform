@@ -453,14 +453,18 @@ async function loadShifts() {
   var curMin = istNow.getUTCHours()*60 + istNow.getUTCMinutes(), detected = '';
 
   if (workShifts.length > 0) {
+    var defaultOpt = '';
     for (var i = 0; i < workShifts.length; i++) {
       var ws = workShifts[i];
       var label = ws.name + ' (' + fmtTime(ws.startHour, ws.startMin) + ' – ' + fmtTime(ws.endHour, ws.endMin) + ')';
       sel.innerHTML += '<option value="ws_' + ws.id + '">' + esc(label) + '</option>';
+      if (ws.isDefault) defaultOpt = 'ws_' + ws.id;
       var sM = ws.startHour*60 + ws.startMin, eM = ws.endHour*60 + ws.endMin;
       if (eM > sM ? (curMin >= sM && curMin < eM) : (curMin >= sM || curMin < eM)) detected = 'ws_' + ws.id;
     }
-    if (detected) sel.value = detected;
+    if (defaultOpt) sel.value = defaultOpt;
+    else if (detected) sel.value = detected;
+    else if (sel.options.length) sel.selectedIndex = 0;
   } else {
     for (var j = 0; j < shiftConfigs.length; j++) {
       var s = shiftConfigs[j];

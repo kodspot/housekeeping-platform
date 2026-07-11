@@ -23,6 +23,9 @@ model Organization {
   // Attendance mode: "off" | "basic" | "semi" | "advanced"
   attendanceMode String @default("basic")
 
+  // Default work/attendance shift used when a worker does not have an explicit assignment.
+  defaultWorkShiftId String?
+
   // Attendance thresholds (semi/advanced mode)
   weeklyOffDays    Int[] @default([0]) // 0=Sun,1=Mon..6=Sat. Empty = no fixed off
   presentThreshold Float @default(0.75) // >= this ratio of expected hours = PRESENT
@@ -85,6 +88,7 @@ model Organization {
   updatedAt DateTime @updatedAt
 
   @@index([status])
+  @@index([defaultWorkShiftId])
 }
 
 model User {

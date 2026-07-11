@@ -364,12 +364,14 @@ function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
       '<div style="font-size:.78rem;color:var(--text-muted);text-align:center">No active work shifts configured. Ask your admin to set up work shifts before marking attendance.</div>';
     return;
   }
+  var defaultShiftId = '';
   var opts = '<option value="">Select your work shift…</option>';
   for (var i = 0; i < workShifts.length; i++) {
     var s = workShifts[i];
     var pad = function(n) { return n < 10 ? '0' + n : '' + n; };
     var label = s.name + ' (' + pad(s.startHour) + ':' + pad(s.startMin) + '–' + pad(s.endHour) + ':' + pad(s.endMin) + ')';
-    opts += '<option value="' + esc(s.id) + '">' + esc(label) + '</option>';
+    if (s.isDefault && !defaultShiftId) defaultShiftId = s.id;
+    opts += '<option value="' + esc(s.id) + '"' + (s.isDefault ? ' selected' : '') + '>' + esc(label) + '</option>';
   }
   // PRESENT is preselected by default — the everyday case. Supervisors can
   // switch to HALF_DAY / LEAVE / ABSENT without leaving this screen. Selfie
@@ -391,6 +393,12 @@ function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>' +
       '<span id="attMarkBtnLabel">Take Selfie & Mark Present</span>' +
     '</button>';
+
+  if (defaultShiftId) {
+    var defaultSel = $('attShiftSelect');
+    if (defaultSel) defaultSel.value = defaultShiftId;
+  }
+  onShiftChange();
 }
 
 // Status currently selected in the self-attendance picker.
