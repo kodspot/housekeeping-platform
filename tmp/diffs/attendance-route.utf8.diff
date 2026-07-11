@@ -1,0 +1,68 @@
+﻿diff --git a/apps/api/src/routes/attendance.js b/apps/api/src/routes/attendance.js
+index 61c5bfc..f645e9f 100644
+--- a/apps/api/src/routes/attendance.js
++++ b/apps/api/src/routes/attendance.js
+@@ -703,10 +703,12 @@ async function attendanceRoutes(fastify, opts) {
+     const schema = z.object({
+       status: z.enum(VALID_STATUSES).optional(),
+       halfDayType: z.enum(['FIRST_HALF', 'SECOND_HALF']).optional().nullable(),
+-      note: z.string().max(500).optional().nullable()
++      note: z.string().max(500).optional().nullable(),
++      editReason: z.string().max(500).optional().nullable()
+     });
+ 
+     const data = schema.parse(request.body);
++    const editReason = data.editReason?.trim() || null;
+ 
+     const record = await prisma.attendance.findFirst({ where: { id, orgId } });
+     if (!record) return reply.code(404).send({ error: 'Attendance record not found' });
+@@ -725,6 +727,7 @@ async function attendanceRoutes(fastify, opts) {
+       return reply.code(400).send({ error: 'halfDayType (FIRST_HALF or SECOND_HALF) is required when status is HALF_DAY' });
+     }
+ 
++    const editorSource = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
+     const updateData = {};
+     if (data.status) updateData.status = data.status;
+     if (data.note !== undefined) updateData.note = data.note?.trim() || null;
+@@ -735,6 +738,8 @@ async function attendanceRoutes(fastify, opts) {
+       updateData.halfDayType = data.halfDayType || null;
+     }
+     updateData.markedById = request.user.id;
++    // PATCH reflects an intentional manual change, so store an explicit manual source.
++    updateData.source = editorSource;
+ 
+     const updated = await prisma.attendance.update({
+       where: { id },
+@@ -745,7 +750,31 @@ async function attendanceRoutes(fastify, opts) {
+       }
+     });
+ 
+-    audit({ ...auditCtx(request), action: 'attendance_updated', entityType: 'Attendance', entityId: id, oldValue: { status: record.status, halfDayType: record.halfDayType, note: record.note }, newValue: { status: updated.status, halfDayType: updated.halfDayType, note: updated.note, workerName: updated.worker?.name } });
++    const isAdminEditor = request.user.role === 'ADMIN' || request.user.role === 'SUPER_ADMIN';
++    audit({
++      ...auditCtx(request),
++      action: isAdminEditor ? 'attendance_admin_edited' : 'attendance_updated',
++      entityType: 'Attendance',
++      entityId: id,
++      oldValue: {
++        status: record.status,
++        halfDayType: record.halfDayType,
++        note: record.note,
++        source: record.source,
++        markedById: record.markedById
++      },
++      newValue: {
++        status: updated.status,
++        halfDayType: updated.halfDayType,
++        note: updated.note,
++        source: updated.source,
++        workerName: updated.worker?.name,
++        editorId: request.user.id,
++        editorName: request.user.name || null,
++        editedAt: new Date().toISOString(),
++        editReason
++      }
++    });
+ 
+     return updated;
+   });

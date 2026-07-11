@@ -129,6 +129,17 @@
 .hol-add-form input,.hol-add-form select{font-size:.82rem;height:34px;padding:0 .5rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text)}
 .hol-add-form input[type=text]{flex:1;min-width:100px}
 .hol-add-form input[type=date]{min-width:120px}
+
+/* Row edit action */
+.att-edit-btn{font-size:.68rem;font-weight:600;padding:.2rem .45rem;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);cursor:pointer;min-height:28px}
+.att-edit-btn:hover{border-color:var(--primary);color:var(--primary)}
+
+/* Edit modal */
+.att-edit-form label{display:block;font-size:.72rem;font-weight:600;color:var(--text-muted);margin:.35rem 0 .2rem}
+.att-edit-form select,.att-edit-form textarea{width:100%;font-size:.82rem;padding:.45rem .55rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text)}
+.att-edit-form textarea{resize:vertical;min-height:86px}
+.att-edit-meta{font-size:.74rem;color:var(--text-muted);margin-bottom:.25rem}
+.att-edit-help{font-size:.7rem;color:var(--text-muted);margin-top:.2rem}
 </style>
 </head>
 <body>
@@ -309,15 +320,52 @@
   </div>
 </main>
 
+<!-- Attendance Edit Modal -->
+<div class="modal-overlay" id="editAttendanceModal" style="display:none" onclick="if(event.target===this) closeAttendanceEditModal()">
+  <div class="modal" style="max-width:430px">
+    <h2 class="modal-title">Edit Attendance</h2>
+    <div class="att-edit-meta">Worker: <b id="editAttWorker">—</b></div>
+    <div class="att-edit-form">
+      <label for="editAttStatus">Status</label>
+      <select id="editAttStatus" onchange="onAdminEditStatusChange()">
+        <option value="PRESENT">Present</option>
+        <option value="ABSENT">Absent</option>
+        <option value="LEAVE">Leave</option>
+        <option value="HALF_DAY">Half Day</option>
+      </select>
+
+      <div id="editHalfDayWrap" style="display:none">
+        <label for="editAttHalfDay">Half Day Type</label>
+        <select id="editAttHalfDay">
+          <option value="">Select half</option>
+          <option value="FIRST_HALF">First Half</option>
+          <option value="SECOND_HALF">Second Half</option>
+        </select>
+      </div>
+
+      <label for="editAttReason">Edit Reason</label>
+      <textarea id="editAttReason" maxlength="500" placeholder="Why was this attendance edited?"></textarea>
+      <div class="att-edit-help">Reason is stored in audit logs for traceability.</div>
+    </div>
+    <div class="modal-actions" style="margin-top:.75rem">
+      <button class="btn btn-outline" onclick="closeAttendanceEditModal()">Cancel</button>
+      <button class="btn btn-primary" id="editAttSaveBtn" onclick="saveAttendanceEdit()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
 <script src="/js/app.js?v=23"></script>
 <script>
 if (!App.initAdmin('admin-attendance')) throw '';
 App.initNotifications(App.apiFetch);
 var esc = App.esc, $ = App.$;
+function escJs(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\"/g, '\\"'); }
 var activeTab = 'daily';
 var advancedAtt = false;
 var attendanceMode = 'basic';
 var attendanceDisabled = false;
+var _dailyRecordMap = {}; // attendanceId -> record snapshot for row-level edit
+var _editAttendanceCtx = null;
 
 // ── Init ──
 (async function init() {
@@ -607,7 +655,7 @@ async function loadDaily() {
   if (!date) return;
 
   var allShifts = !shift;
-  var baseCols = allShifts ? 7 : 6;
+  var baseCols = allShifts ? 8 : 7;
   var colSpan = advancedAtt ? baseCols + 1 : baseCols;
   // Update table header dynamically
   var thead = document.querySelector('#dailyScroll .att-tbl thead tr');
@@ -616,11 +664,12 @@ async function loadDaily() {
   if (allShifts) hdr += '<th>Shift</th>';
   if (advancedAtt) hdr += '<th>Source</th>';
   hdr += '<th>First In</th><th>Last Out</th><th>Work</th>';
-  hdr += '<th>Marked By</th><th>Time</th>';
+  hdr += '<th>Marked By</th><th>Time</th><th>Action</th>';
   colSpan += 4; // for # column + 3 new time columns
   thead.innerHTML = hdr;
   $('dailyBody').innerHTML = '<tr><td colspan="' + colSpan + '" style="text-align:center;padding:1.5rem"><div class="skeleton skeleton-text" style="width:60%;margin:0 auto"></div></td></tr>';
   $('dailyEmpty').style.display = 'none';
+  _dailyRecordMap = {};
 
   var url = '/attendance?date=' + encodeURIComponent(date);
   if (shift) url += '&shift=' + encodeURIComponent(shift);
@@ -734,6 +783,17 @@ async function loadDaily() {
     html += '<td style="font-size:.75rem">' + workStr + '</td>';
     html += '<td style="font-size:.75rem">' + markedBy + '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + time + '</td>';
+    if (r.attendanceId) {
+      _dailyRecordMap[r.attendanceId] = {
+        id: r.attendanceId,
+        workerName: r.worker && r.worker.name ? r.worker.name : 'Worker',
+        status: r.status || 'PRESENT',
+        halfDayType: r.halfDayType || null
+      };
+      html += '<td><button class="att-edit-btn" onclick="openAttendanceEditModal(\'' + escJs(r.attendanceId) + '\')">Edit</button></td>';
+    } else {
+      html += '<td style="font-size:.75rem;color:var(--text-muted)">—</td>';
+    }
     html += '</tr>';
   }
   $('dailyBody').innerHTML = html;
@@ -971,6 +1031,87 @@ async function downloadCSV() {
 
   btn.disabled = false;
   btn.innerHTML = origHTML;
+}
+
+// ── Admin attendance edit modal ──
+function openAttendanceEditModal(attendanceId) {
+  var rec = _dailyRecordMap[attendanceId];
+  if (!rec) {
+    App.toast('Attendance record not available for edit', 'error');
+    return;
+  }
+  _editAttendanceCtx = rec;
+  $('editAttWorker').textContent = rec.workerName || 'Worker';
+  $('editAttStatus').value = rec.status || 'PRESENT';
+  $('editAttHalfDay').value = rec.halfDayType || '';
+  $('editAttReason').value = '';
+  onAdminEditStatusChange();
+  $('editAttendanceModal').style.display = 'flex';
+}
+
+function closeAttendanceEditModal() {
+  $('editAttendanceModal').style.display = 'none';
+  _editAttendanceCtx = null;
+}
+
+function onAdminEditStatusChange() {
+  var status = $('editAttStatus').value;
+  $('editHalfDayWrap').style.display = status === 'HALF_DAY' ? 'block' : 'none';
+  if (status !== 'HALF_DAY') $('editAttHalfDay').value = '';
+}
+
+async function saveAttendanceEdit() {
+  if (!_editAttendanceCtx || !_editAttendanceCtx.id) return;
+
+  var status = $('editAttStatus').value;
+  var halfDayType = status === 'HALF_DAY' ? $('editAttHalfDay').value : null;
+  var reason = $('editAttReason').value.trim();
+
+  if (status === 'HALF_DAY' && !halfDayType) {
+    App.toast('Select First Half or Second Half', 'error');
+    return;
+  }
+  if (reason.length < 3) {
+    App.toast('Edit reason must be at least 3 characters', 'error');
+    return;
+  }
+
+  var btn = $('editAttSaveBtn');
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+
+  try {
+    var payload = {
+      status: status,
+      editReason: reason
+    };
+    if (status === 'HALF_DAY') payload.halfDayType = halfDayType;
+    else payload.halfDayType = null;
+
+    var res = await App.apiFetch('/attendance/' + encodeURIComponent(_editAttendanceCtx.id), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    if (!res || !res.ok) {
+      var err = null;
+      try { err = await res.json(); } catch(e) {}
+      App.toast((err && err.error) || 'Failed to update attendance', 'error');
+      btn.disabled = false;
+      btn.textContent = 'Save Changes';
+      return;
+    }
+
+    closeAttendanceEditModal();
+    await Promise.all([loadDaily(), loadTodayStats()]);
+    App.toast('Attendance updated');
+  } catch (e) {
+    App.toast('Failed to update attendance', 'error');
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Save Changes';
 }
 
 // ── Shift Settings ──

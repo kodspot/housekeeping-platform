@@ -307,6 +307,27 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
 
   const dateObj = new Date(dateStr + 'T00:00:00Z');
 
+  // Preserve explicit manual admin edits: recalc should continue updating
+  // time metrics, but must not silently revert admin-decided attendance status.
+  const existingAttendance = await prisma.attendance.findUnique({
+    where: { workerId_date_shift: { workerId, date: dateObj, shift } },
+    select: {
+      id: true,
+      status: true,
+      halfDayType: true,
+      source: true,
+      markedBy: { select: { role: true } }
+    }
+  });
+  const preserveManualAdminStatus = !!(
+    existingAttendance &&
+    existingAttendance.source === 'admin' &&
+    (existingAttendance.markedBy?.role === 'ADMIN' || existingAttendance.markedBy?.role === 'SUPER_ADMIN')
+  );
+  const statusForPersist = preserveManualAdminStatus ? existingAttendance.status : summary.autoStatus;
+  const sourceForPersist = preserveManualAdminStatus ? (existingAttendance.source || 'admin') : 'auto';
+  const halfDayTypeForPersist = preserveManualAdminStatus ? (existingAttendance.halfDayType || null) : null;
+
   // In semi mode, generate auto-break punches
   const org = await prisma.organization.findUnique({
     where: { id: orgId },
@@ -384,7 +405,9 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
       ...attendanceData
     },
     update: {
-      status: summary.autoStatus,
+      status: statusForPersist,
+      source: sourceForPersist,
+      halfDayType: halfDayTypeForPersist,
       workShiftId: workShiftId || undefined,
       ...attendanceData
     },
@@ -393,7 +416,7 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
     }
   });
 
-  return { attendance: result, summary };
+  return { attendance: result, summary, preservedManualAdminStatus };
 }
 
 module.exports = {
