@@ -10,9 +10,11 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { audit, auditCtx } = require('../lib/audit');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
+const { recalculateAndPersist } = require('../services/attendance-calc');
 
 const VALID_STATUSES = ['PRESENT', 'ABSENT', 'LEAVE', 'HALF_DAY'];
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
+const TIME_STR_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 function isValidDateStr(s) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -104,6 +106,23 @@ function intersectIds(a, b) {
 
 function isUuid(v) {
   return typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+}
+
+function normalizeTimeInput(v) {
+  if (v === undefined || v === null) return null;
+  const s = String(v).trim();
+  return s || null;
+}
+
+function parseISTTimeToUtc(dateStr, timeStr, previousDate) {
+  const m = TIME_STR_RE.exec(timeStr || '');
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  const dt = new Date(dateStr + 'T00:00:00Z');
+  dt.setUTCHours(hh - 5, mm - 30, 0, 0);
+  if (previousDate && dt <= previousDate) dt.setUTCDate(dt.getUTCDate() + 1);
+  return dt;
 }
 
 async function resolveReportWorkShift(orgId, workShiftId, reply) {
@@ -777,6 +796,436 @@ async function attendanceRoutes(fastify, opts) {
     });
 
     return updated;
+  });
+
+  // ── Admin full attendance edit (supports unmarked + shift/work-shift + timing edits) ──
+  fastify.post('/attendance/admin-edit-full', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const orgId = request.user.orgId;
+
+    const schema = z.object({
+      attendanceId: z.string().uuid().optional().nullable(),
+      workerId: z.string().uuid(),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      currentShift: z.enum(VALID_SHIFTS).optional().nullable(),
+      targetShift: z.enum(VALID_SHIFTS),
+      status: z.enum(VALID_STATUSES),
+      halfDayType: z.enum(['FIRST_HALF', 'SECOND_HALF']).optional().nullable(),
+      workShiftId: z.string().uuid().optional().nullable(),
+      checkInTime: z.string().regex(TIME_STR_RE).optional().nullable(),
+      checkOutTime: z.string().regex(TIME_STR_RE).optional().nullable(),
+      teaBreakStart: z.string().regex(TIME_STR_RE).optional().nullable(),
+      teaBreakEnd: z.string().regex(TIME_STR_RE).optional().nullable(),
+      lunchBreakStart: z.string().regex(TIME_STR_RE).optional().nullable(),
+      lunchBreakEnd: z.string().regex(TIME_STR_RE).optional().nullable(),
+      editReason: z.string().min(3).max(500)
+    });
+
+    const data = schema.parse(request.body);
+    const editReason = data.editReason.trim();
+
+    if (!isValidDateStr(data.date)) {
+      return reply.code(400).send({ error: 'Invalid date' });
+    }
+
+    if (data.status === 'HALF_DAY' && !data.halfDayType) {
+      return reply.code(400).send({ error: 'halfDayType (FIRST_HALF or SECOND_HALF) is required when status is HALF_DAY' });
+    }
+
+    const normalizedTimes = {
+      checkInTime: normalizeTimeInput(data.checkInTime),
+      checkOutTime: normalizeTimeInput(data.checkOutTime),
+      teaBreakStart: normalizeTimeInput(data.teaBreakStart),
+      teaBreakEnd: normalizeTimeInput(data.teaBreakEnd),
+      lunchBreakStart: normalizeTimeInput(data.lunchBreakStart),
+      lunchBreakEnd: normalizeTimeInput(data.lunchBreakEnd)
+    };
+    const hasTimingEdit = Object.values(normalizedTimes).some(Boolean);
+
+    if ((normalizedTimes.teaBreakStart && !normalizedTimes.teaBreakEnd) || (!normalizedTimes.teaBreakStart && normalizedTimes.teaBreakEnd)) {
+      return reply.code(400).send({ error: 'Tea break requires both start and end times' });
+    }
+    if ((normalizedTimes.lunchBreakStart && !normalizedTimes.lunchBreakEnd) || (!normalizedTimes.lunchBreakStart && normalizedTimes.lunchBreakEnd)) {
+      return reply.code(400).send({ error: 'Lunch break requires both start and end times' });
+    }
+    if ((normalizedTimes.checkInTime && !normalizedTimes.checkOutTime) || (!normalizedTimes.checkInTime && normalizedTimes.checkOutTime)) {
+      return reply.code(400).send({ error: 'Check-in and check-out must be provided together' });
+    }
+    if (hasTimingEdit && (!normalizedTimes.checkInTime || !normalizedTimes.checkOutTime)) {
+      return reply.code(400).send({ error: 'Timing edits require both check-in and check-out times' });
+    }
+
+    const dateObj = new Date(data.date + 'T00:00:00Z');
+
+    const worker = await prisma.worker.findFirst({
+      where: { id: data.workerId, orgId, isActive: true },
+      select: { id: true, name: true, workShiftId: true }
+    });
+    if (!worker) {
+      return reply.code(404).send({ error: 'Worker not found or inactive' });
+    }
+
+    if (data.workShiftId) {
+      const ws = await prisma.workShift.findFirst({
+        where: { id: data.workShiftId, orgId, isActive: true },
+        select: { id: true }
+      });
+      if (!ws) {
+        return reply.code(404).send({ error: 'Work shift not found' });
+      }
+    }
+
+    const attendanceSelect = {
+      id: true,
+      workerId: true,
+      date: true,
+      shift: true,
+      status: true,
+      halfDayType: true,
+      note: true,
+      source: true,
+      workShiftId: true,
+      locationId: true,
+      markedById: true
+    };
+
+    let existingAttendance = null;
+    if (data.attendanceId) {
+      existingAttendance = await prisma.attendance.findFirst({
+        where: { id: data.attendanceId, orgId },
+        select: attendanceSelect
+      });
+      if (!existingAttendance) {
+        return reply.code(404).send({ error: 'Attendance record not found' });
+      }
+    }
+    if (!existingAttendance && data.currentShift) {
+      existingAttendance = await prisma.attendance.findFirst({
+        where: {
+          orgId,
+          workerId: data.workerId,
+          date: dateObj,
+          shift: data.currentShift
+        },
+        select: attendanceSelect
+      });
+    }
+    if (!existingAttendance) {
+      existingAttendance = await prisma.attendance.findFirst({
+        where: {
+          orgId,
+          workerId: data.workerId,
+          date: dateObj,
+          shift: data.targetShift
+        },
+        select: attendanceSelect
+      });
+    }
+
+    if (existingAttendance && existingAttendance.workerId !== data.workerId) {
+      return reply.code(400).send({ error: 'Worker mismatch for attendance record' });
+    }
+
+    if (existingAttendance && existingAttendance.shift !== data.targetShift) {
+      const conflict = await prisma.attendance.findFirst({
+        where: {
+          orgId,
+          workerId: data.workerId,
+          date: dateObj,
+          shift: data.targetShift,
+          id: { not: existingAttendance.id }
+        },
+        select: { id: true }
+      });
+      if (conflict) {
+        return reply.code(409).send({ error: 'Target shift already has attendance for this worker' });
+      }
+    }
+
+    const sourceShift = existingAttendance ? existingAttendance.shift : data.targetShift;
+    const effectiveWorkShiftId = data.workShiftId !== undefined
+      ? (data.workShiftId || null)
+      : ((existingAttendance?.workShiftId || worker.workShiftId) || null);
+
+    const auditShifts = Array.from(new Set([sourceShift, data.targetShift].filter(Boolean)));
+    const oldPunches = await prisma.timePunch.findMany({
+      where: {
+        orgId,
+        workerId: data.workerId,
+        date: dateObj,
+        shift: { in: auditShifts },
+        isAutoBreak: false
+      },
+      orderBy: { punchTime: 'asc' },
+      select: {
+        id: true,
+        shift: true,
+        punchType: true,
+        punchTime: true,
+        note: true,
+        workShiftId: true
+      }
+    });
+
+    let synthesizedPunches = [];
+    if (hasTimingEdit) {
+      const checkInAt = parseISTTimeToUtc(data.date, normalizedTimes.checkInTime, null);
+      if (!checkInAt) {
+        return reply.code(400).send({ error: 'Invalid check-in time' });
+      }
+
+      const events = [{ punchType: 'IN', punchTime: checkInAt, note: null }];
+      let cursor = checkInAt;
+
+      if (normalizedTimes.teaBreakStart && normalizedTimes.teaBreakEnd) {
+        const teaOutAt = parseISTTimeToUtc(data.date, normalizedTimes.teaBreakStart, cursor);
+        const teaInAt = parseISTTimeToUtc(data.date, normalizedTimes.teaBreakEnd, teaOutAt);
+        if (!teaOutAt || !teaInAt || teaInAt <= teaOutAt) {
+          return reply.code(400).send({ error: 'Invalid tea break timing' });
+        }
+        events.push({ punchType: 'OUT', punchTime: teaOutAt, note: 'Tea Break' });
+        events.push({ punchType: 'IN', punchTime: teaInAt, note: 'Tea Break' });
+        cursor = teaInAt;
+      }
+
+      if (normalizedTimes.lunchBreakStart && normalizedTimes.lunchBreakEnd) {
+        const lunchOutAt = parseISTTimeToUtc(data.date, normalizedTimes.lunchBreakStart, cursor);
+        const lunchInAt = parseISTTimeToUtc(data.date, normalizedTimes.lunchBreakEnd, lunchOutAt);
+        if (!lunchOutAt || !lunchInAt || lunchInAt <= lunchOutAt) {
+          return reply.code(400).send({ error: 'Invalid lunch break timing' });
+        }
+        events.push({ punchType: 'OUT', punchTime: lunchOutAt, note: 'Lunch Break' });
+        events.push({ punchType: 'IN', punchTime: lunchInAt, note: 'Lunch Break' });
+        cursor = lunchInAt;
+      }
+
+      const checkOutAt = parseISTTimeToUtc(data.date, normalizedTimes.checkOutTime, cursor);
+      if (!checkOutAt || checkOutAt <= cursor) {
+        return reply.code(400).send({ error: 'Invalid check-out time' });
+      }
+      if ((checkOutAt.getTime() - checkInAt.getTime()) > (36 * 60 * 60 * 1000)) {
+        return reply.code(400).send({ error: 'Shift duration is too large' });
+      }
+      events.push({ punchType: 'OUT', punchTime: checkOutAt, note: null });
+
+      for (let i = 1; i < events.length; i++) {
+        if (events[i].punchTime <= events[i - 1].punchTime) {
+          return reply.code(400).send({ error: 'Invalid punch sequence' });
+        }
+      }
+
+      synthesizedPunches = events.map((e) => ({
+        orgId,
+        workerId: data.workerId,
+        punchTime: e.punchTime,
+        punchType: e.punchType,
+        date: dateObj,
+        shift: data.targetShift,
+        workShiftId: effectiveWorkShiftId,
+        source: 'admin',
+        markedById: request.user.id,
+        note: e.note
+      }));
+    }
+
+    let txResult;
+    try {
+      txResult = await prisma.$transaction(async (tx) => {
+        let attendance = existingAttendance;
+        if (!attendance && data.currentShift && data.currentShift !== data.targetShift) {
+          attendance = await tx.attendance.findFirst({
+            where: {
+              orgId,
+              workerId: data.workerId,
+              date: dateObj,
+              shift: data.currentShift
+            },
+            select: attendanceSelect
+          });
+        }
+        if (!attendance) {
+          attendance = await tx.attendance.findFirst({
+            where: {
+              orgId,
+              workerId: data.workerId,
+              date: dateObj,
+              shift: data.targetShift
+            },
+            select: attendanceSelect
+          });
+        }
+
+        if (attendance && attendance.shift !== data.targetShift) {
+          const conflict = await tx.attendance.findFirst({
+            where: {
+              orgId,
+              workerId: data.workerId,
+              date: dateObj,
+              shift: data.targetShift,
+              id: { not: attendance.id }
+            },
+            select: { id: true }
+          });
+          if (conflict) {
+            const err = new Error('Target shift already has attendance for this worker');
+            err.code = 'ATTENDANCE_SHIFT_CONFLICT';
+            throw err;
+          }
+        }
+
+        const halfDayType = data.status === 'HALF_DAY' ? (data.halfDayType || null) : null;
+        let updatedAttendance;
+        if (attendance) {
+          updatedAttendance = await tx.attendance.update({
+            where: { id: attendance.id },
+            data: {
+              shift: data.targetShift,
+              status: data.status,
+              halfDayType,
+              markedById: request.user.id,
+              source: 'admin',
+              workShiftId: effectiveWorkShiftId
+            }
+          });
+        } else {
+          updatedAttendance = await tx.attendance.create({
+            data: {
+              orgId,
+              workerId: data.workerId,
+              markedById: request.user.id,
+              date: dateObj,
+              shift: data.targetShift,
+              status: data.status,
+              halfDayType,
+              source: 'admin',
+              workShiftId: effectiveWorkShiftId
+            }
+          });
+        }
+
+        if (hasTimingEdit) {
+          const shiftsToReplace = Array.from(new Set([sourceShift, data.targetShift].filter(Boolean)));
+          await tx.timePunch.deleteMany({
+            where: {
+              orgId,
+              workerId: data.workerId,
+              date: dateObj,
+              shift: { in: shiftsToReplace }
+            }
+          });
+          if (synthesizedPunches.length > 0) {
+            await tx.timePunch.createMany({ data: synthesizedPunches });
+          }
+        } else if (sourceShift && sourceShift !== data.targetShift) {
+          await tx.timePunch.updateMany({
+            where: {
+              orgId,
+              workerId: data.workerId,
+              date: dateObj,
+              shift: sourceShift
+            },
+            data: {
+              shift: data.targetShift,
+              workShiftId: effectiveWorkShiftId
+            }
+          });
+        } else {
+          await tx.timePunch.updateMany({
+            where: {
+              orgId,
+              workerId: data.workerId,
+              date: dateObj,
+              shift: data.targetShift
+            },
+            data: {
+              workShiftId: effectiveWorkShiftId
+            }
+          });
+        }
+
+        return {
+          attendanceId: updatedAttendance.id,
+          created: !attendance
+        };
+      });
+    } catch (err) {
+      if (err && err.code === 'ATTENDANCE_SHIFT_CONFLICT') {
+        return reply.code(409).send({ error: err.message });
+      }
+      throw err;
+    }
+
+    let recalcResult = null;
+    try {
+      recalcResult = await recalculateAndPersist(orgId, data.workerId, data.date, data.targetShift, request.user.id, effectiveWorkShiftId);
+    } catch (recalcErr) {
+      fastify.log.error({ err: recalcErr, workerId: data.workerId, date: data.date, shift: data.targetShift }, 'recalculateAndPersist failed (admin full edit)');
+    }
+
+    const [updatedAttendance, newPunches] = await Promise.all([
+      prisma.attendance.findFirst({
+        where: { id: txResult.attendanceId, orgId },
+        include: {
+          worker: { select: { id: true, name: true, employeeId: true, type: true } },
+          markedBy: { select: { id: true, name: true } },
+          workShift: { select: { id: true, name: true, startHour: true, startMin: true, endHour: true, endMin: true } }
+        }
+      }),
+      prisma.timePunch.findMany({
+        where: {
+          orgId,
+          workerId: data.workerId,
+          date: dateObj,
+          shift: data.targetShift,
+          isAutoBreak: false
+        },
+        orderBy: { punchTime: 'asc' },
+        select: {
+          id: true,
+          shift: true,
+          punchType: true,
+          punchTime: true,
+          note: true,
+          workShiftId: true
+        }
+      })
+    ]);
+
+    audit({
+      ...auditCtx(request),
+      action: 'attendance_admin_full_edited',
+      entityType: 'Attendance',
+      entityId: txResult.attendanceId,
+      oldValue: {
+        attendance: existingAttendance,
+        punches: oldPunches
+      },
+      newValue: {
+        attendanceId: txResult.attendanceId,
+        workerId: data.workerId,
+        date: data.date,
+        fromShift: sourceShift,
+        toShift: data.targetShift,
+        status: data.status,
+        halfDayType: data.status === 'HALF_DAY' ? (data.halfDayType || null) : null,
+        workShiftId: effectiveWorkShiftId,
+        editReason,
+        created: txResult.created,
+        timings: normalizedTimes,
+        punches: newPunches,
+        recalculated: !!recalcResult,
+        preservedManualAdminStatus: !!(recalcResult && recalcResult.preservedManualAdminStatus)
+      }
+    });
+
+    return {
+      success: true,
+      created: txResult.created,
+      recalculated: !!recalcResult,
+      preservedManualAdminStatus: !!(recalcResult && recalcResult.preservedManualAdminStatus),
+      attendance: updatedAttendance
+    };
   });
 
   // ── Upload photo for an attendance record (supervisor/admin) ──

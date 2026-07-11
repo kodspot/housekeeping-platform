@@ -136,8 +136,9 @@
 
 /* Edit modal */
 .att-edit-form label{display:block;font-size:.72rem;font-weight:600;color:var(--text-muted);margin:.35rem 0 .2rem}
-.att-edit-form select,.att-edit-form textarea{width:100%;font-size:.82rem;padding:.45rem .55rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text)}
+.att-edit-form select,.att-edit-form textarea,.att-edit-form input{width:100%;font-size:.82rem;padding:.45rem .55rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text)}
 .att-edit-form textarea{resize:vertical;min-height:86px}
+.att-edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
 .att-edit-meta{font-size:.74rem;color:var(--text-muted);margin-bottom:.25rem}
 .att-edit-help{font-size:.7rem;color:var(--text-muted);margin-top:.2rem}
 </style>
@@ -322,9 +323,10 @@
 
 <!-- Attendance Edit Modal -->
 <div class="modal-overlay" id="editAttendanceModal" style="display:none" onclick="if(event.target===this) closeAttendanceEditModal()">
-  <div class="modal" style="max-width:430px">
+  <div class="modal" style="max-width:560px">
     <h2 class="modal-title">Edit Attendance</h2>
     <div class="att-edit-meta">Worker: <b id="editAttWorker">—</b></div>
+    <div class="att-edit-meta">Date: <b id="editAttDate">—</b></div>
     <div class="att-edit-form">
       <label for="editAttStatus">Status</label>
       <select id="editAttStatus" onchange="onAdminEditStatusChange()">
@@ -342,6 +344,40 @@
           <option value="SECOND_HALF">Second Half</option>
         </select>
       </div>
+
+      <label for="editAttShift">Shift</label>
+      <select id="editAttShift" onchange="onAdminEditShiftChange()"></select>
+
+      <label for="editAttWorkShift">Work Shift</label>
+      <select id="editAttWorkShift"></select>
+
+      <div class="att-edit-grid">
+        <div>
+          <label for="editAttCheckIn">Check-In Time</label>
+          <input type="time" id="editAttCheckIn">
+        </div>
+        <div>
+          <label for="editAttCheckOut">Check-Out Time</label>
+          <input type="time" id="editAttCheckOut">
+        </div>
+        <div>
+          <label for="editAttTeaStart">Tea Break Start</label>
+          <input type="time" id="editAttTeaStart">
+        </div>
+        <div>
+          <label for="editAttTeaEnd">Tea Break End</label>
+          <input type="time" id="editAttTeaEnd">
+        </div>
+        <div>
+          <label for="editAttLunchStart">Lunch Break Start</label>
+          <input type="time" id="editAttLunchStart">
+        </div>
+        <div>
+          <label for="editAttLunchEnd">Lunch Break End</label>
+          <input type="time" id="editAttLunchEnd">
+        </div>
+      </div>
+      <div class="att-edit-help">To edit break timings, provide check-in and check-out too.</div>
 
       <label for="editAttReason">Edit Reason</label>
       <textarea id="editAttReason" maxlength="500" placeholder="Why was this attendance edited?"></textarea>
@@ -364,8 +400,10 @@ var activeTab = 'daily';
 var advancedAtt = false;
 var attendanceMode = 'basic';
 var attendanceDisabled = false;
-var _dailyRecordMap = {}; // attendanceId -> record snapshot for row-level edit
+var _dailyRecordMap = {}; // row edit context map (marked + unmarked)
 var _editAttendanceCtx = null;
+var _workShiftCache = [];
+var _editShiftOptions = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
 // ── Init ──
 (async function init() {
@@ -608,6 +646,7 @@ async function loadWorkShifts() {
     if (!res || !res.ok) throw new Error('work-shifts fetch failed');
     var data = await res.json();
     var shifts = data.shifts || [];
+    _workShiftCache = shifts;
     var curDaily = $('dailyWorkShift').value;
     var curReport = $('reportWorkShift') ? $('reportWorkShift').value : '';
     var html = '<option value="">All Work Shifts</option>';
@@ -626,6 +665,7 @@ async function loadWorkShifts() {
     }
   } catch(e) {
     console.error('loadWorkShifts error:', e);
+    _workShiftCache = [];
     $('dailyWorkShift').innerHTML = '<option value="">All Work Shifts</option>';
     if ($('reportWorkShift')) $('reportWorkShift').innerHTML = '<option value="">All Work Shifts</option>';
   }
@@ -783,17 +823,19 @@ async function loadDaily() {
     html += '<td style="font-size:.75rem">' + workStr + '</td>';
     html += '<td style="font-size:.75rem">' + markedBy + '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + time + '</td>';
-    if (r.attendanceId) {
-      _dailyRecordMap[r.attendanceId] = {
-        id: r.attendanceId,
-        workerName: r.worker && r.worker.name ? r.worker.name : 'Worker',
-        status: r.status || 'PRESENT',
-        halfDayType: r.halfDayType || null
-      };
-      html += '<td><button class="att-edit-btn" onclick="openAttendanceEditModal(\'' + escJs(r.attendanceId) + '\')">Edit</button></td>';
-    } else {
-      html += '<td style="font-size:.75rem;color:var(--text-muted)">—</td>';
-    }
+    var editKey = (r.attendanceId ? 'att:' + r.attendanceId : 'new:' + r.worker.id);
+    _dailyRecordMap[editKey] = {
+      editKey: editKey,
+      attendanceId: r.attendanceId || null,
+      workerId: r.worker && r.worker.id ? r.worker.id : null,
+      workerName: r.worker && r.worker.name ? r.worker.name : 'Worker',
+      date: date,
+      currentShift: r.shift || shift || null,
+      status: r.status || null,
+      halfDayType: r.halfDayType || null,
+      workShiftId: (r.workShift && r.workShift.id) ? r.workShift.id : (r.worker && r.worker.workShiftId ? r.worker.workShiftId : null)
+    };
+    html += '<td><button class="att-edit-btn" onclick="openAttendanceEditModal(\'' + escJs(editKey) + '\')">Edit</button></td>';
     html += '</tr>';
   }
   $('dailyBody').innerHTML = html;
@@ -1034,18 +1076,134 @@ async function downloadCSV() {
 }
 
 // ── Admin attendance edit modal ──
-function openAttendanceEditModal(attendanceId) {
-  var rec = _dailyRecordMap[attendanceId];
-  if (!rec) {
+function toTimeInputValue(ts) {
+  if (!ts) return '';
+  var d = new Date(ts);
+  if (isNaN(d.getTime())) return '';
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function setEditShiftOptions(selectedShift) {
+  var html = '<option value="">Select Shift</option>';
+  for (var i = 0; i < _editShiftOptions.length; i++) {
+    var sh = _editShiftOptions[i];
+    html += '<option value="' + sh + '">' + sh.charAt(0) + sh.slice(1).toLowerCase() + '</option>';
+  }
+  $('editAttShift').innerHTML = html;
+  $('editAttShift').value = selectedShift || '';
+}
+
+function setEditWorkShiftOptions(selectedId) {
+  var html = '<option value="">No Work Shift</option>';
+  for (var i = 0; i < _workShiftCache.length; i++) {
+    var ws = _workShiftCache[i];
+    var startH = ws.startHour % 12 || 12;
+    var endH = ws.endHour % 12 || 12;
+    var label = (ws.name || 'Shift') + ' (' + startH + ':' + String(ws.startMin || 0).padStart(2, '0') + (ws.startHour < 12 ? ' AM' : ' PM') + ' – ' + endH + ':' + String(ws.endMin || 0).padStart(2, '0') + (ws.endHour < 12 ? ' AM' : ' PM') + ')';
+    html += '<option value="' + esc(ws.id) + '">' + esc(label) + '</option>';
+  }
+  $('editAttWorkShift').innerHTML = html;
+  $('editAttWorkShift').value = selectedId || '';
+}
+
+function clearEditTimingFields() {
+  $('editAttCheckIn').value = '';
+  $('editAttCheckOut').value = '';
+  $('editAttTeaStart').value = '';
+  $('editAttTeaEnd').value = '';
+  $('editAttLunchStart').value = '';
+  $('editAttLunchEnd').value = '';
+}
+
+async function loadEditTimingFields() {
+  clearEditTimingFields();
+  if (!_editAttendanceCtx || !_editAttendanceCtx.workerId || !_editAttendanceCtx.date) return;
+  _editAttendanceCtx.loadedTimes = {
+    checkInTime: '',
+    checkOutTime: '',
+    teaBreakStart: '',
+    teaBreakEnd: '',
+    lunchBreakStart: '',
+    lunchBreakEnd: ''
+  };
+  var targetShift = $('editAttShift').value;
+  if (!targetShift) return;
+
+  var url = '/time-punch?date=' + encodeURIComponent(_editAttendanceCtx.date)
+    + '&shift=' + encodeURIComponent(targetShift)
+    + '&workerId=' + encodeURIComponent(_editAttendanceCtx.workerId)
+    + '&includeAutoBreaks=false';
+
+  try {
+    var res = await App.apiFetch(url);
+    if (!res || !res.ok) return;
+    var data = await res.json();
+    var punches = (data.punches || []).slice().sort(function(a, b) {
+      return new Date(a.punchTime).getTime() - new Date(b.punchTime).getTime();
+    });
+    if (!punches.length) return;
+
+    var mainIn = null;
+    var mainOut = null;
+    var teaOut = null;
+    var teaIn = null;
+    var lunchOut = null;
+    var lunchIn = null;
+
+    for (var i = 0; i < punches.length; i++) {
+      var p = punches[i];
+      var note = (p.note || '').trim();
+      if (note === 'Tea Break') {
+        if (p.punchType === 'OUT' && !teaOut) teaOut = p;
+        if (p.punchType === 'IN') teaIn = p;
+        continue;
+      }
+      if (note === 'Lunch Break') {
+        if (p.punchType === 'OUT' && !lunchOut) lunchOut = p;
+        if (p.punchType === 'IN') lunchIn = p;
+        continue;
+      }
+      if (p.punchType === 'IN' && !mainIn) mainIn = p;
+      if (p.punchType === 'OUT') mainOut = p;
+    }
+
+    var loaded = {
+      checkInTime: mainIn ? toTimeInputValue(mainIn.punchTime) : '',
+      checkOutTime: mainOut ? toTimeInputValue(mainOut.punchTime) : '',
+      teaBreakStart: teaOut ? toTimeInputValue(teaOut.punchTime) : '',
+      teaBreakEnd: teaIn ? toTimeInputValue(teaIn.punchTime) : '',
+      lunchBreakStart: lunchOut ? toTimeInputValue(lunchOut.punchTime) : '',
+      lunchBreakEnd: lunchIn ? toTimeInputValue(lunchIn.punchTime) : ''
+    };
+    $('editAttCheckIn').value = loaded.checkInTime;
+    $('editAttCheckOut').value = loaded.checkOutTime;
+    $('editAttTeaStart').value = loaded.teaBreakStart;
+    $('editAttTeaEnd').value = loaded.teaBreakEnd;
+    $('editAttLunchStart').value = loaded.lunchBreakStart;
+    $('editAttLunchEnd').value = loaded.lunchBreakEnd;
+    _editAttendanceCtx.loadedTimes = loaded;
+  } catch (e) {
+    console.error('loadEditTimingFields error:', e);
+  }
+}
+
+async function openAttendanceEditModal(editKey) {
+  var rec = _dailyRecordMap[editKey];
+  if (!rec || !rec.workerId) {
     App.toast('Attendance record not available for edit', 'error');
     return;
   }
   _editAttendanceCtx = rec;
   $('editAttWorker').textContent = rec.workerName || 'Worker';
+  $('editAttDate').textContent = rec.date || '—';
   $('editAttStatus').value = rec.status || 'PRESENT';
   $('editAttHalfDay').value = rec.halfDayType || '';
   $('editAttReason').value = '';
+  setEditShiftOptions(rec.currentShift || $('dailyShift').value || '');
+  setEditWorkShiftOptions(rec.workShiftId || '');
+  _editAttendanceCtx.loadedTimes = null;
   onAdminEditStatusChange();
+  await loadEditTimingFields();
   $('editAttendanceModal').style.display = 'flex';
   $('editAttendanceModal').classList.add('show');
 }
@@ -1053,6 +1211,7 @@ function openAttendanceEditModal(attendanceId) {
 function closeAttendanceEditModal() {
   $('editAttendanceModal').classList.remove('show');
   $('editAttendanceModal').style.display = 'none';
+  clearEditTimingFields();
   _editAttendanceCtx = null;
 }
 
@@ -1062,15 +1221,69 @@ function onAdminEditStatusChange() {
   if (status !== 'HALF_DAY') $('editAttHalfDay').value = '';
 }
 
-async function saveAttendanceEdit() {
-  if (!_editAttendanceCtx || !_editAttendanceCtx.id) return;
+async function onAdminEditShiftChange() {
+  await loadEditTimingFields();
+}
 
+async function saveAttendanceEdit() {
+  if (!_editAttendanceCtx || !_editAttendanceCtx.workerId) return;
+
+  var targetShift = $('editAttShift').value;
   var status = $('editAttStatus').value;
   var halfDayType = status === 'HALF_DAY' ? $('editAttHalfDay').value : null;
+  var workShiftId = $('editAttWorkShift').value || null;
+  var timingInputs = {
+    checkInTime: $('editAttCheckIn').value || '',
+    checkOutTime: $('editAttCheckOut').value || '',
+    teaBreakStart: $('editAttTeaStart').value || '',
+    teaBreakEnd: $('editAttTeaEnd').value || '',
+    lunchBreakStart: $('editAttLunchStart').value || '',
+    lunchBreakEnd: $('editAttLunchEnd').value || ''
+  };
+  var baseline = _editAttendanceCtx.loadedTimes || {
+    checkInTime: '',
+    checkOutTime: '',
+    teaBreakStart: '',
+    teaBreakEnd: '',
+    lunchBreakStart: '',
+    lunchBreakEnd: ''
+  };
+  var timingChanged = false;
+  var timingKeys = Object.keys(timingInputs);
+  for (var tki = 0; tki < timingKeys.length; tki++) {
+    var tk = timingKeys[tki];
+    if ((timingInputs[tk] || '') !== (baseline[tk] || '')) {
+      timingChanged = true;
+      break;
+    }
+  }
+
+  var checkInTime = timingChanged ? (timingInputs.checkInTime || null) : null;
+  var checkOutTime = timingChanged ? (timingInputs.checkOutTime || null) : null;
+  var teaBreakStart = timingChanged ? (timingInputs.teaBreakStart || null) : null;
+  var teaBreakEnd = timingChanged ? (timingInputs.teaBreakEnd || null) : null;
+  var lunchBreakStart = timingChanged ? (timingInputs.lunchBreakStart || null) : null;
+  var lunchBreakEnd = timingChanged ? (timingInputs.lunchBreakEnd || null) : null;
   var reason = $('editAttReason').value.trim();
 
+  if (!targetShift) {
+    App.toast('Select a shift', 'error');
+    return;
+  }
   if (status === 'HALF_DAY' && !halfDayType) {
     App.toast('Select First Half or Second Half', 'error');
+    return;
+  }
+  if ((checkInTime && !checkOutTime) || (!checkInTime && checkOutTime)) {
+    App.toast('Check-in and check-out must be provided together', 'error');
+    return;
+  }
+  if ((teaBreakStart && !teaBreakEnd) || (!teaBreakStart && teaBreakEnd)) {
+    App.toast('Tea break needs both start and end', 'error');
+    return;
+  }
+  if ((lunchBreakStart && !lunchBreakEnd) || (!lunchBreakStart && lunchBreakEnd)) {
+    App.toast('Lunch break needs both start and end', 'error');
     return;
   }
   if (reason.length < 3) {
@@ -1084,14 +1297,25 @@ async function saveAttendanceEdit() {
 
   try {
     var payload = {
+      attendanceId: _editAttendanceCtx.attendanceId || null,
+      workerId: _editAttendanceCtx.workerId,
+      date: _editAttendanceCtx.date,
+      currentShift: _editAttendanceCtx.currentShift || null,
+      targetShift: targetShift,
       status: status,
+      halfDayType: status === 'HALF_DAY' ? halfDayType : null,
+      workShiftId: workShiftId,
+      checkInTime: checkInTime,
+      checkOutTime: checkOutTime,
+      teaBreakStart: teaBreakStart,
+      teaBreakEnd: teaBreakEnd,
+      lunchBreakStart: lunchBreakStart,
+      lunchBreakEnd: lunchBreakEnd,
       editReason: reason
     };
-    if (status === 'HALF_DAY') payload.halfDayType = halfDayType;
-    else payload.halfDayType = null;
 
-    var res = await App.apiFetch('/attendance/' + encodeURIComponent(_editAttendanceCtx.id), {
-      method: 'PATCH',
+    var res = await App.apiFetch('/attendance/admin-edit-full', {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
@@ -1105,9 +1329,11 @@ async function saveAttendanceEdit() {
       return;
     }
 
+    var out = await res.json();
+
     closeAttendanceEditModal();
     await Promise.all([loadDaily(), loadTodayStats()]);
-    App.toast('Attendance updated');
+    App.toast(out && out.created ? 'Attendance created and updated' : 'Attendance updated');
   } catch (e) {
     App.toast('Failed to update attendance', 'error');
   }
