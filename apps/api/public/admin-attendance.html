@@ -1047,9 +1047,11 @@ function openAttendanceEditModal(attendanceId) {
   $('editAttReason').value = '';
   onAdminEditStatusChange();
   $('editAttendanceModal').style.display = 'flex';
+  $('editAttendanceModal').classList.add('show');
 }
 
 function closeAttendanceEditModal() {
+  $('editAttendanceModal').classList.remove('show');
   $('editAttendanceModal').style.display = 'none';
   _editAttendanceCtx = null;
 }
