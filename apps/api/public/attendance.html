@@ -85,6 +85,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   var root = document.getElementById('root');
   var ATT_OFFLINE_KEY = 'kodspot_att_queue';
   var _activeStream = null; // track active camera for cleanup
+  var _attCaptureCleanup = null;
 
   // Extract QR code from URL: /a/{code}
   var pathParts = location.pathname.split('/');
@@ -186,6 +187,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     var selectedWorker = null;
     var selectedWorkShiftId = '';
     var capturedBlob = null;
+    var attCaptureInProgress = false;
+    var attPreviewObjectUrl = null;
+    var ATT_CAPTURE_MAX_DIM = 1280;
     var cameraStream = null;
     var video = document.getElementById('attVideo');
     var canvas = document.getElementById('attCanvas');
@@ -197,6 +201,34 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     var retakeBtn = document.getElementById('attRetakeBtn');
     var attError = document.getElementById('attError');
     var workerListEl = document.getElementById('attWorkerList');
+
+    function clearAttPreviewUrl() {
+      if (attPreviewObjectUrl) {
+        URL.revokeObjectURL(attPreviewObjectUrl);
+        attPreviewObjectUrl = null;
+      }
+      if (previewImg) previewImg.removeAttribute('src');
+    }
+
+    function clearCapturedBlob() {
+      capturedBlob = null;
+      clearAttPreviewUrl();
+    }
+
+    _attCaptureCleanup = clearCapturedBlob;
+
+    function getBoundedCaptureSize(srcW, srcH) {
+      var w = srcW || 0;
+      var h = srcH || 0;
+      if (!w || !h) return { width: 0, height: 0 };
+      var longest = Math.max(w, h);
+      if (longest <= ATT_CAPTURE_MAX_DIM) return { width: w, height: h };
+      var scale = ATT_CAPTURE_MAX_DIM / longest;
+      return {
+        width: Math.max(1, Math.round(w * scale)),
+        height: Math.max(1, Math.round(h * scale))
+      };
+    }
 
     // Bind once to avoid duplicate listeners when loadAttWorkers re-renders repeatedly.
     workerListEl.onclick = function(e) {
@@ -236,7 +268,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         shiftSel.onchange = function() {
           selectedWorkShiftId = shiftSel.value || '';
           selectedWorker = null;
-          capturedBlob = null;
+          clearCapturedBlob();
           preview.style.display = 'none';
           retakeBtn.style.display = 'none';
           stopCamera();
@@ -304,17 +336,29 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         cameraStream = null;
         _activeStream = null;
       }
+      if (video) video.srcObject = null;
     }
 
     snapBtn.addEventListener('click', function() {
-      if (!cameraStream) return;
+      if (!cameraStream || attCaptureInProgress) return;
       var vw = video.videoWidth, vh = video.videoHeight;
-      canvas.width = vw; canvas.height = vh;
+      var bounded = getBoundedCaptureSize(vw, vh);
+      if (!bounded.width || !bounded.height) {
+        attError.textContent = 'Camera not ready. Please try again.';
+        attError.style.display = 'block';
+        return;
+      }
+
+      attCaptureInProgress = true;
+      snapBtn.disabled = true;
+
+      canvas.width = bounded.width;
+      canvas.height = bounded.height;
       var ctx = canvas.getContext('2d');
 
-      ctx.translate(vw, 0);
+      ctx.translate(bounded.width, 0);
       ctx.scale(-1, 1);
-      ctx.drawImage(video, 0, 0, vw, vh);
+      ctx.drawImage(video, 0, 0, bounded.width, bounded.height);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
 
       // Watermark: name + time + location
@@ -324,7 +368,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       var workerName = selectedWorker ? selectedWorker.name : '';
       var locName = loc.name;
 
-      var fontSize = Math.max(14, Math.floor(vw / 30));
+      var fontSize = Math.max(14, Math.floor(bounded.width / 30));
       ctx.font = '600 ' + fontSize + 'px -apple-system, BlinkMacSystemFont, sans-serif';
       ctx.textBaseline = 'bottom';
 
@@ -333,16 +377,28 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       var padding = 8;
       var bgH = lines.length * lineH + padding * 2;
       ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillRect(0, vh - bgH, vw, bgH);
+      ctx.fillRect(0, bounded.height - bgH, bounded.width, bgH);
 
       ctx.fillStyle = '#fff';
       for (var l = 0; l < lines.length; l++) {
-        ctx.fillText(lines[l], padding, vh - bgH + padding + (l + 1) * lineH);
+        ctx.fillText(lines[l], padding, bounded.height - bgH + padding + (l + 1) * lineH);
       }
 
       canvas.toBlob(function(blob) {
+        attCaptureInProgress = false;
+        snapBtn.disabled = false;
+        canvas.width = 1;
+        canvas.height = 1;
+        if (!blob) {
+          attError.textContent = 'Could not process image. Please try again.';
+          attError.style.display = 'block';
+          return;
+        }
+
         capturedBlob = blob;
-        previewImg.src = URL.createObjectURL(blob);
+        clearAttPreviewUrl();
+        attPreviewObjectUrl = URL.createObjectURL(blob);
+        previewImg.src = attPreviewObjectUrl;
         cameraWrap.style.display = 'none';
         preview.style.display = 'block';
         retakeBtn.style.display = 'inline-flex';
@@ -351,7 +407,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     });
 
     window._attRetake = function() {
-      capturedBlob = null;
+      clearCapturedBlob();
       preview.style.display = 'none';
       retakeBtn.style.display = 'none';
       if (cameraStream) { cameraWrap.style.display = 'block'; }
@@ -401,6 +457,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   }
 
   function showAttSuccess(workerName, loc, code) {
+    if (typeof _attCaptureCleanup === 'function') _attCaptureCleanup();
+    _attCaptureCleanup = null;
     root.innerHTML =
       '<div style="flex:1;display:flex;align-items:center;justify-content:center">' +
       '<div class="status-wrap">' +
@@ -458,6 +516,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       _activeStream.getTracks().forEach(function(t) { t.stop(); });
       _activeStream = null;
     }
+    if (typeof _attCaptureCleanup === 'function') _attCaptureCleanup();
+    _attCaptureCleanup = null;
   });
 })();
 </script>

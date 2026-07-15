@@ -479,10 +479,28 @@ function onShiftChange() {
 // ── Selfie camera (front-facing) for self-attendance ──
 var selfieStream = null;
 var selfieDone = null; // Promise resolver for the active capture flow
+var selfieCaptureInProgress = false;
+var SELFIE_CAPTURE_MAX_DIM = 1280;
+
+function getSelfieCaptureSize(srcW, srcH) {
+  var w = srcW || 0;
+  var h = srcH || 0;
+  if (!w || !h) return { width: 0, height: 0 };
+  var longest = Math.max(w, h);
+  if (longest <= SELFIE_CAPTURE_MAX_DIM) return { width: w, height: h };
+  var scale = SELFIE_CAPTURE_MAX_DIM / longest;
+  return {
+    width: Math.max(1, Math.round(w * scale)),
+    height: Math.max(1, Math.round(h * scale))
+  };
+}
 
 function openSelfieCamera() {
   return new Promise(function(resolve) {
     selfieDone = resolve;
+    selfieCaptureInProgress = false;
+    var captureBtn = $('selfieCaptureBtn');
+    if (captureBtn) captureBtn.disabled = false;
     $('selfieBackdrop').classList.add('show');
     var video = $('selfieVideo');
     navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
@@ -499,21 +517,40 @@ function openSelfieCamera() {
 }
 
 function captureSelfie() {
-  if (!selfieStream) return;
+  if (!selfieStream || selfieCaptureInProgress) return;
   var video = $('selfieVideo');
   if (!video.videoWidth || !video.videoHeight) {
     App.toast('Camera not ready, try again', 'error');
     return;
   }
+
+  var bounded = getSelfieCaptureSize(video.videoWidth, video.videoHeight);
+  if (!bounded.width || !bounded.height) {
+    App.toast('Could not read camera frame', 'error');
+    return;
+  }
+
+  selfieCaptureInProgress = true;
+  var captureBtn = $('selfieCaptureBtn');
+  if (captureBtn) captureBtn.disabled = true;
+
   var canvas = document.createElement('canvas');
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
+  canvas.width = bounded.width;
+  canvas.height = bounded.height;
   var ctx = canvas.getContext('2d');
   // Save the unmirrored frame (the live preview is mirrored via CSS for UX only). This
   // matches how other supervisor selfies are stored in the system.
-  ctx.drawImage(video, 0, 0);
+  ctx.drawImage(video, 0, 0, bounded.width, bounded.height);
   canvas.toBlob(function(blob) {
-    finishSelfie(blob || null);
+    selfieCaptureInProgress = false;
+    if (captureBtn) captureBtn.disabled = false;
+    canvas.width = 1;
+    canvas.height = 1;
+    if (!blob) {
+      App.toast('Could not process selfie. Please try again.', 'error');
+      return;
+    }
+    finishSelfie(blob);
   }, 'image/jpeg', 0.85);
 }
 
@@ -522,10 +559,15 @@ function cancelSelfie() {
 }
 
 function finishSelfie(blob) {
+  selfieCaptureInProgress = false;
+  var captureBtn = $('selfieCaptureBtn');
+  if (captureBtn) captureBtn.disabled = false;
   if (selfieStream) {
     selfieStream.getTracks().forEach(function(t) { t.stop(); });
     selfieStream = null;
   }
+  var video = $('selfieVideo');
+  if (video) video.srcObject = null;
   $('selfieBackdrop').classList.remove('show');
   var resolver = selfieDone;
   selfieDone = null;
@@ -626,6 +668,16 @@ async function startSelfAttendance() {
     btn.innerHTML = originalLabel;
   }
 }
+
+window.addEventListener('pagehide', function() {
+  if (selfieStream) {
+    selfieStream.getTracks().forEach(function(t) { t.stop(); });
+    selfieStream = null;
+  }
+  var video = $('selfieVideo');
+  if (video) video.srcObject = null;
+  selfieCaptureInProgress = false;
+});
 </script>
 </body>
 </html>

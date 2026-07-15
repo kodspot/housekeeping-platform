@@ -386,9 +386,24 @@ var noSelfieReasons = {}; // workerId -> reason text when attendance is marked w
 var supCamStream = null;
 var supCamTarget = null; // workerId currently capturing for
 var supCamDone = null; // optional callback(captured, blob) for mandatory capture flows
+var supCamCaptureInProgress = false;
+var SUP_CAPTURE_MAX_DIM = 1280;
 var qrStream = null; // QR scanner camera stream
 var qrScanning = false;
 var myWorker = null; // Supervisor's matching worker record
+
+function getBoundedCaptureSize(srcW, srcH, maxDim) {
+  var w = srcW || 0;
+  var h = srcH || 0;
+  if (!w || !h) return { width: 0, height: 0 };
+  var longest = Math.max(w, h);
+  if (longest <= maxDim) return { width: w, height: h };
+  var scale = maxDim / longest;
+  return {
+    width: Math.max(1, Math.round(w * scale)),
+    height: Math.max(1, Math.round(h * scale))
+  };
+}
 
 // ── Break Management State ──
 var breakStatus = {}; // workerId → [{ name, startTime, endTime, active, durationMins }]
@@ -1292,12 +1307,36 @@ function openSupCamWithCallback(workerId, doneCb, facingMode) {
 }
 
 function supCamCapture() {
-  if (!supCamStream || !supCamTarget) return;
+  if (!supCamStream || !supCamTarget || supCamCaptureInProgress) return;
   var video = $('supCamVideo');
+  if (!video.videoWidth || !video.videoHeight) {
+    App.toast('Camera not ready, try again', 'error');
+    return;
+  }
+  var bounded = getBoundedCaptureSize(video.videoWidth, video.videoHeight, SUP_CAPTURE_MAX_DIM);
+  if (!bounded.width || !bounded.height) {
+    App.toast('Could not read camera frame', 'error');
+    return;
+  }
+
+  supCamCaptureInProgress = true;
+  var snapBtn = $('supCamSnap');
+  if (snapBtn) snapBtn.disabled = true;
+
   var c = document.createElement('canvas');
-  c.width = video.videoWidth; c.height = video.videoHeight;
-  c.getContext('2d').drawImage(video, 0, 0);
+  c.width = bounded.width;
+  c.height = bounded.height;
+  c.getContext('2d').drawImage(video, 0, 0, bounded.width, bounded.height);
   c.toBlob(function(blob) {
+    supCamCaptureInProgress = false;
+    if (snapBtn) snapBtn.disabled = false;
+    c.width = 1;
+    c.height = 1;
+    if (!blob) {
+      App.toast('Could not process image. Please try again.', 'error');
+      return;
+    }
+
     workerPhotos[supCamTarget] = blob;
     var done = supCamDone;
     supCamDone = null;
@@ -1328,6 +1367,9 @@ function supCamCapture() {
 }
 
 function supCamClose(skipDoneCallback) {
+  supCamCaptureInProgress = false;
+  var snapBtn = $('supCamSnap');
+  if (snapBtn) snapBtn.disabled = false;
   if (!skipDoneCallback && supCamDone) {
     var done = supCamDone;
     supCamDone = null;
@@ -1337,6 +1379,8 @@ function supCamClose(skipDoneCallback) {
     supCamStream.getTracks().forEach(function(t) { t.stop(); });
     supCamStream = null;
   }
+  var video = $('supCamVideo');
+  if (video) video.srcObject = null;
   supCamTarget = null;
   App.closeModal('cameraModal');
 }
