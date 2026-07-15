@@ -377,10 +377,12 @@ var changes = {};
 var workShiftChanges = {}; // workerId -> workShiftId override for current draft
 var halfDayTypeChanges = {}; // workerId -> FIRST_HALF/SECOND_HALF override for current draft
 var leaveTypeChanges = {}; // workerId -> leave note override ('' or 'PAID_LEAVE')
-var attendanceDraftContextKey = ''; // date|cleaningShift|rosterId
+var attendanceDraftContextKey = ''; // date|rosterShift|rosterId|selectedWorkShift
 var punchStatus = {}; // workerId → { lastPunchType, lastPunchTime, punchCount }
 var shiftConfigs = [];
 var workShifts = []; // WorkShift objects from /attendance/work-shifts
+var selectedTopWorkShiftId = '';
+var activeRosterShift = 'GENERAL'; // DutyRoster/Attendance shift bucket (enum)
 var selectedLocId = '';
 var allWorkersCache = [];
 var modalWorkerSelection = {}; // workerId -> true while worker modal is open
@@ -483,6 +485,21 @@ function renderPerWorkerWorkShiftOptions(selectedWorkShiftId) {
   return html;
 }
 
+function getSelectedWorkShiftId() {
+  var sel = $('shiftSelect');
+  if (!sel) return selectedTopWorkShiftId || '';
+  return sel.value || selectedTopWorkShiftId || '';
+}
+
+function getSelectedWorkShift() {
+  var id = getSelectedWorkShiftId();
+  if (!id) return null;
+  for (var i = 0; i < workShifts.length; i++) {
+    if (workShifts[i].id === id) return workShifts[i];
+  }
+  return null;
+}
+
 // ── Break Management State ──
 var breakStatus = {}; // workerId → [{ name, startTime, endTime, active, durationMins }]
 var breakConfig = []; // from WorkShift: [{ name, startHour, startMin, durationMins }]
@@ -515,6 +532,8 @@ function setDefaultDate() {
 
 function onDateShiftChange() {
   currentRoster = null;
+  selectedTopWorkShiftId = getSelectedWorkShiftId();
+  activeRosterShift = 'GENERAL';
   attendanceDraftContextKey = '';
   clearDraftChanges();
   noSelfieReasons = {};
@@ -523,12 +542,14 @@ function onDateShiftChange() {
 
 // ── Load shifts ──
 async function loadShifts() {
-  // Employee work shifts are loaded for per-worker attendance assignment controls.
+  // Employee work shifts power the supervisor attendance selector.
+  var defaultWorkShiftId = '';
   try {
     var wsRes = await App.supFetch('/attendance/work-shifts');
     if (wsRes && wsRes.ok) {
       var wsData = await wsRes.json();
       workShifts = wsData.shifts || [];
+      defaultWorkShiftId = wsData.defaultWorkShiftId || '';
     }
   } catch(e) { workShifts = []; }
 
@@ -545,18 +566,32 @@ async function loadShifts() {
   var istNow = getISTNow();
   var curMin = istNow.getUTCHours()*60 + istNow.getUTCMinutes(), detected = '';
 
-  for (var j = 0; j < shiftConfigs.length; j++) {
-    var s = shiftConfigs[j];
-    sel.innerHTML += '<option value="' + s.shift + '">' + formatShiftLabel(s) + '</option>';
-    var ssM = s.startHour*60 + s.startMin, seM = s.endHour*60 + s.endMin;
-    if (seM > ssM ? (curMin >= ssM && curMin < seM) : (curMin >= ssM || curMin < seM)) detected = s.shift;
+  for (var i = 0; i < workShifts.length; i++) {
+    var ws = workShifts[i];
+    sel.innerHTML += '<option value="' + ws.id + '">' + esc(formatShiftLabel(ws)) + '</option>';
+    var wsStart = ws.startHour*60 + ws.startMin;
+    var wsEnd = ws.endHour*60 + ws.endMin;
+    var inRange = wsEnd > wsStart ? (curMin >= wsStart && curMin < wsEnd) : (curMin >= wsStart || curMin < wsEnd);
+    if (inRange) detected = ws.id;
+    if (!defaultWorkShiftId && ws.isDefault) defaultWorkShiftId = ws.id;
   }
-  if (detected) sel.value = detected;
+
+  var hasSavedSelection = false;
+  if (selectedTopWorkShiftId) {
+    for (var si = 0; si < workShifts.length; si++) {
+      if (workShifts[si].id === selectedTopWorkShiftId) { hasSavedSelection = true; break; }
+    }
+  }
+
+  if (hasSavedSelection) sel.value = selectedTopWorkShiftId;
+  else if (defaultWorkShiftId) sel.value = defaultWorkShiftId;
+  else if (detected) sel.value = detected;
   else if (sel.options.length) sel.selectedIndex = 0;
+  selectedTopWorkShiftId = sel.value || '';
 
   if (sel.options.length === 0) {
-    sel.innerHTML = '<option value="">No shifts configured</option>';
-    App.toast('No shifts configured for your organization. Contact admin.', 'error');
+    sel.innerHTML = '<option value="">No work shifts configured</option>';
+    App.toast('No active work shifts found. Ask admin to configure Work Shifts.', 'error');
   }
 }
 
@@ -572,13 +607,23 @@ function formatShiftLabel(s) {
   return s.shift.charAt(0) + s.shift.slice(1).toLowerCase() + ' (' + fmtTime(s.startHour, s.startMin) + ' – ' + fmtTime(s.endHour, s.endMin) + ')';
 }
 
-// Cleaning shift bucket used for roster and attendance APIs.
+// Duty-roster/attendance bucket used for APIs that still use Shift enum.
 function getShiftEnum() {
-  return $('shiftSelect').value || '';
+  return activeRosterShift || 'GENERAL';
 }
 
-// Get cleaning shift timing for early punch detection.
+// Prefer selected work shift timing for early punch detection.
 function getShiftTiming() {
+  var ws = getSelectedWorkShift();
+  if (ws) {
+    return {
+      startHour: ws.startHour,
+      startMin: ws.startMin,
+      endHour: ws.endHour,
+      endMin: ws.endMin,
+      graceMinutes: ws.graceMinutes || 10
+    };
+  }
   var shift = getShiftEnum();
   for (var i = 0; i < shiftConfigs.length; i++) {
     if (shiftConfigs[i].shift === shift) {
@@ -589,8 +634,10 @@ function getShiftTiming() {
   return null;
 }
 
-// Get the display label for currently selected shift
+// Get the display label for currently selected work shift
 function getSelectedShiftLabel() {
+  var ws = getSelectedWorkShift();
+  if (ws) return formatShiftLabel(ws);
   var shift = getShiftEnum();
   for (var i = 0; i < shiftConfigs.length; i++) {
     if (shiftConfigs[i].shift === shift) return formatShiftLabel(shiftConfigs[i]);
@@ -610,19 +657,49 @@ function showView(v) {
   $('successView').style.display = v === 'success' ? 'block' : 'none';
 }
 
+async function fetchRosterByShift(date, shift) {
+  if (!date || !shift) return null;
+  var res = await App.supFetch('/duty-roster/mine?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+  if (!res || !res.ok) return null;
+  var data = await res.json();
+  return (data && data.id) ? data : null;
+}
+
+function pickRosterCandidate(rosters) {
+  if (!rosters || !rosters.length) return null;
+  var preferredShift = getShiftEnum();
+  for (var i = 0; i < rosters.length; i++) {
+    if (rosters[i].shift === preferredShift) return rosters[i];
+  }
+  for (var j = 0; j < rosters.length; j++) {
+    if (rosters[j].shift === 'GENERAL') return rosters[j];
+  }
+  return rosters[0];
+}
+
+async function findExistingRosterByDate(date) {
+  var exact = await fetchRosterByShift(date, getShiftEnum());
+  if (exact) return exact;
+
+  var listRes = await App.supFetch('/duty-roster?date=' + encodeURIComponent(date));
+  if (!listRes || !listRes.ok) return null;
+  var listData = await listRes.json();
+  var candidate = pickRosterCandidate((listData && listData.rosters) || []);
+  if (!candidate || !candidate.shift) return null;
+  return await fetchRosterByShift(date, candidate.shift);
+}
+
 // ── Check for existing roster ──
 async function checkRoster() {
-  var date = $('dateSelect').value, shift = getShiftEnum();
-  if (!date || !shift) return;
+  var date = $('dateSelect').value;
+  if (!date) return;
   showView('none');
 
   try {
-    var res = await App.supFetch('/duty-roster/mine?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
-    if (!res || !res.ok) { showSetup(); return; }
-
-    var data = await res.json();
+    var data = await findExistingRosterByDate(date);
     if (data && data.id) {
       currentRoster = data;
+      activeRosterShift = data.shift || activeRosterShift || 'GENERAL';
       if (!data.workers || !data.workers.length) {
         showAttendView();
         openWorkerModal();
@@ -631,9 +708,11 @@ async function checkRoster() {
       }
     } else {
       currentRoster = null;
+      activeRosterShift = 'GENERAL';
       showSetup();
     }
   } catch(e) {
+    currentRoster = null;
     showSetup();
   }
 }
@@ -695,7 +774,7 @@ function selectLocation(el, locId) {
 async function createRoster() {
   if (!selectedLocId) return;
   var date = $('dateSelect').value, shift = getShiftEnum();
-  if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
+  if (!date || !shift) { App.toast('Select date and work shift', 'error'); return; }
 
   var btn = $('startRosterBtn');
   btn.disabled = true; btn.textContent = 'Creating…';
@@ -718,6 +797,7 @@ async function createRoster() {
     if (data.error) { App.toast(data.error, 'error'); return; }
 
     currentRoster = data;
+    activeRosterShift = data.shift || shift || 'GENERAL';
     // Optional one-step helper: mark supervisor PRESENT + punch IN after floor/shift selection.
     await maybeAutoSelfCheckinAndPunch();
     if (!data.workers || !data.workers.length) {
@@ -747,8 +827,9 @@ async function loadAttendance() {
   if (!currentRoster) return;
   showAttendView();
   var date = $('dateSelect').value, shift = getShiftEnum();
+  var selectedWorkShiftId = getSelectedWorkShiftId();
   App.showSkeletonCards('workerList', 4);
-  var nextDraftContext = date + '|' + shift + '|' + (currentRoster.id || '');
+  var nextDraftContext = date + '|' + shift + '|' + (currentRoster.id || '') + '|' + selectedWorkShiftId;
   if (attendanceDraftContextKey !== nextDraftContext) {
     attendanceDraftContextKey = nextDraftContext;
     clearDraftChanges();
@@ -757,10 +838,42 @@ async function loadAttendance() {
   punchStatus = {};
 
   try {
-    var url = '/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id);
+    var url = '/attendance?date=' + encodeURIComponent(date) + '&rosterId=' + encodeURIComponent(currentRoster.id) + '&shift=' + encodeURIComponent(shift);
+    if (selectedWorkShiftId) url += '&workShiftId=' + encodeURIComponent(selectedWorkShiftId);
     var res = await App.supFetch(url);
     if (!res) { renderWorkers(); return; }
     var data = await res.json();
+
+    // Backward compatibility: older records may live in a different enum shift bucket.
+    // If the active-bucket fetch is fully unmarked, retry across all buckets.
+    var markedCount = 0;
+    var firstPass = data.records || [];
+    for (var mi = 0; mi < firstPass.length; mi++) {
+      if (firstPass[mi].status) markedCount++;
+    }
+    if (shift && markedCount === 0) {
+      var fallbackUrl = '/attendance?date=' + encodeURIComponent(date) + '&rosterId=' + encodeURIComponent(currentRoster.id);
+      if (selectedWorkShiftId) fallbackUrl += '&workShiftId=' + encodeURIComponent(selectedWorkShiftId);
+      var fRes = await App.supFetch(fallbackUrl);
+      if (fRes && fRes.ok) {
+        var fData = await fRes.json();
+        var fallbackMarked = 0;
+        var fallbackRecords = fData.records || [];
+        for (var fi = 0; fi < fallbackRecords.length; fi++) {
+          if (fallbackRecords[fi].status) fallbackMarked++;
+        }
+        if (fallbackMarked > 0) {
+          data = fData;
+          for (var fs = 0; fs < fallbackRecords.length; fs++) {
+            if (fallbackRecords[fs].status && fallbackRecords[fs].shift) {
+              activeRosterShift = fallbackRecords[fs].shift;
+              break;
+            }
+          }
+        }
+      }
+    }
+
     workers = data.records || [];
     pruneDraftChanges();
     updateStats(data.summary || {});
@@ -1021,7 +1134,7 @@ async function punchWorker(workerId, punchType, opts) {
   var lockKey = 'punch_' + workerId;
   if (_actionLock[lockKey]) return;
   var date = $('dateSelect').value, shift = getShiftEnum();
-  if (!date || !shift) { App.toast('Select date and shift first', 'error'); return; }
+  if (!date || !shift) { App.toast('Select date and work shift first', 'error'); return; }
 
   // Find worker name for confirmation
   var workerName = '';
@@ -1188,7 +1301,8 @@ function updateSubmitBar() {
 // ── Submit attendance ──
 async function submitAttendance() {
   var date = $('dateSelect').value, shift = getShiftEnum();
-  if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
+  var selectedWorkShiftId = getSelectedWorkShiftId();
+  if (!date || !shift) { App.toast('Select date and work shift', 'error'); return; }
 
   var records = [];
   for (var i = 0; i < workers.length; i++) {
@@ -1198,6 +1312,7 @@ async function submitAttendance() {
       var workShiftEl = document.getElementById('workShift_' + wId);
       var rec = { workerId: wId, shift: shift, status: r.value };
       if (workShiftEl && workShiftEl.value) rec.workShiftId = workShiftEl.value;
+      else if (selectedWorkShiftId) rec.workShiftId = selectedWorkShiftId;
       if (r.value === 'HALF_DAY') {
         var hd = document.querySelector('input[name="hd_' + wId + '"]:checked');
         if (hd) rec.halfDayType = hd.value;
@@ -1659,13 +1774,13 @@ async function resolveQrAndStart(code) {
     var date = $('dateSelect').value, shift = getShiftEnum();
     if (!date || !shift) { await checkRoster(); return; }
 
-    // Check existing roster for this supervisor at this date/shift
-    var rosterRes = await App.supFetch('/duty-roster/mine?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
-    var rosterData = rosterRes ? await rosterRes.json() : null;
+    // Prefer existing roster for this date (fallback across enum shift buckets)
+    var rosterData = await findExistingRosterByDate(date);
 
     if (rosterData && rosterData.id && rosterData.locationId === loc.id) {
       // Roster already exists for this location
       currentRoster = rosterData;
+      activeRosterShift = rosterData.shift || shift || 'GENERAL';
     } else if (rosterData && rosterData.id && rosterData.locationId !== loc.id) {
       // Roster exists but for different location — update the location
       var updateRes = await App.supFetch('/duty-roster/' + encodeURIComponent(rosterData.id), {
@@ -1673,8 +1788,13 @@ async function resolveQrAndStart(code) {
       });
       if (updateRes) {
         var updateData = await updateRes.json();
-        if (!updateData.error) currentRoster = updateData;
-        else { currentRoster = rosterData; }
+        if (!updateData.error) {
+          currentRoster = updateData;
+          activeRosterShift = updateData.shift || rosterData.shift || shift || 'GENERAL';
+        } else {
+          currentRoster = rosterData;
+          activeRosterShift = rosterData.shift || shift || 'GENERAL';
+        }
       }
     } else {
       // No roster — create one
@@ -1683,7 +1803,10 @@ async function resolveQrAndStart(code) {
       });
       if (createRes) {
         var createData = await createRes.json();
-        if (!createData.error) currentRoster = createData;
+        if (!createData.error) {
+          currentRoster = createData;
+          activeRosterShift = createData.shift || shift || 'GENERAL';
+        }
       }
     }
 
@@ -1719,10 +1842,8 @@ async function loadSelfCheckin() {
   if (!card) return;
   try {
     var date = $('dateSelect').value;
-    var shift = getShiftEnum();
     var myUrl = '/attendance/my-worker';
     if (date) myUrl += '?date=' + encodeURIComponent(date);
-    if (shift) myUrl += (myUrl.indexOf('?') >= 0 ? '&' : '?') + 'shift=' + encodeURIComponent(shift);
     var res = await App.supFetch(myUrl);
     if (!res) { card.style.display = 'none'; return; }
     var data = await res.json();
@@ -1808,10 +1929,9 @@ async function loadSelfCheckin() {
 
 async function loadPunchStateForWorker(workerId) {
   var date = $('dateSelect').value;
-  var shift = getShiftEnum();
-  if (!workerId || !date || !shift) return;
+  if (!workerId || !date) return;
   try {
-    var res = await App.supFetch('/time-punch?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&workerId=' + encodeURIComponent(workerId));
+    var res = await App.supFetch('/time-punch?date=' + encodeURIComponent(date) + '&workerId=' + encodeURIComponent(workerId));
     if (!res || !res.ok) return;
     var data = await res.json();
     var punches = data.punches || [];
@@ -1828,11 +1948,12 @@ async function loadPunchStateForWorker(workerId) {
 async function markSelfPresent() {
   if (!myWorker) return;
   var date = $('dateSelect').value, shift = getShiftEnum();
-  if (!date || !shift) { App.toast('Select date and shift', 'error'); return; }
+  var selectedWorkShiftId = getSelectedWorkShiftId();
+  if (!date || !shift) { App.toast('Select date and work shift', 'error'); return; }
   try {
     var selfBlob = null;
     if (advancedMode) {
-      var selfNow = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+      var selfNow = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date));
       var selfData = selfNow ? await selfNow.json() : null;
       var alreadyPhoto = !!(selfData && selfData.attendance && selfData.attendance.photoUrl);
       if (!alreadyPhoto) {
@@ -1849,16 +1970,19 @@ async function markSelfPresent() {
       }
     }
 
+    var selfRecord = { workerId: myWorker.id, status: 'PRESENT' };
+    if (selectedWorkShiftId) selfRecord.workShiftId = selectedWorkShiftId;
+
     var res = await App.supFetch('/attendance/bulk', {
       method: 'POST',
-      body: JSON.stringify({ date: date, shift: shift, records: [{ workerId: myWorker.id, status: 'PRESENT' }] })
+      body: JSON.stringify({ date: date, shift: shift, records: [selfRecord] })
     });
     if (!res) return;
     var data = await res.json();
     if (data.error) { App.toast(data.error, 'error'); return; }
 
     if (advancedMode && selfBlob) {
-      var myAfter = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+      var myAfter = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date));
       var afterData = myAfter ? await myAfter.json() : null;
       var attId = afterData && afterData.attendance && afterData.attendance.id;
       if (attId) {
@@ -1881,16 +2005,17 @@ async function markSelfPresent() {
 async function maybeAutoSelfCheckinAndPunch() {
   if (!advancedMode) return;
   var date = $('dateSelect').value, shift = getShiftEnum();
+  var selectedWorkShiftId = getSelectedWorkShiftId();
   if (!date || !shift) return;
 
   try {
-    var res = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+    var res = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date));
     if (!res || !res.ok) return;
     var data = await res.json();
     if (!data || !data.worker) return;
     myWorker = data.worker;
 
-    var alreadyPresent = !!(data.attendance && data.attendance.status === 'PRESENT' && data.attendance.shift === shift);
+    var alreadyPresent = !!(data.attendance && data.attendance.status === 'PRESENT');
     await loadPunchStateForWorker(myWorker.id);
     var alreadyIn = !!(punchStatus[myWorker.id] && punchStatus[myWorker.id].lastPunchType === 'IN');
     if (alreadyPresent && alreadyIn) return;
@@ -1913,9 +2038,11 @@ async function maybeAutoSelfCheckinAndPunch() {
     }
 
     if (!alreadyPresent) {
+      var autoSelfRecord = { workerId: myWorker.id, status: 'PRESENT' };
+      if (selectedWorkShiftId) autoSelfRecord.workShiftId = selectedWorkShiftId;
       var markRes = await App.supFetch('/attendance/bulk', {
         method: 'POST',
-        body: JSON.stringify({ date: date, shift: shift, records: [{ workerId: myWorker.id, status: 'PRESENT' }] })
+        body: JSON.stringify({ date: date, shift: shift, records: [autoSelfRecord] })
       });
       if (!markRes) return;
       var markData = await markRes.json();
@@ -1923,7 +2050,7 @@ async function maybeAutoSelfCheckinAndPunch() {
     }
 
     if (selfieBlob) {
-      var myAfter = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+      var myAfter = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date));
       var afterData = myAfter ? await myAfter.json() : null;
       var attId = afterData && afterData.attendance && afterData.attendance.id;
       if (!attId) {
