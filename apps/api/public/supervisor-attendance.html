@@ -374,6 +374,10 @@ function escJs(s) { return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"  )
 var currentRoster = null; // { id, locationId, location, workers }
 var workers = [];
 var changes = {};
+var workShiftChanges = {}; // workerId -> workShiftId override for current draft
+var halfDayTypeChanges = {}; // workerId -> FIRST_HALF/SECOND_HALF override for current draft
+var leaveTypeChanges = {}; // workerId -> leave note override ('' or 'PAID_LEAVE')
+var attendanceDraftContextKey = ''; // date|cleaningShift|rosterId
 var punchStatus = {}; // workerId → { lastPunchType, lastPunchTime, punchCount }
 var shiftConfigs = [];
 var workShifts = []; // WorkShift objects from /attendance/work-shifts
@@ -403,6 +407,80 @@ function getBoundedCaptureSize(srcW, srcH, maxDim) {
     width: Math.max(1, Math.round(w * scale)),
     height: Math.max(1, Math.round(h * scale))
   };
+}
+
+function clearDraftChanges() {
+  changes = {};
+  workShiftChanges = {};
+  halfDayTypeChanges = {};
+  leaveTypeChanges = {};
+}
+
+function getWorkerById(workerId) {
+  for (var i = 0; i < workers.length; i++) {
+    if (workers[i].worker && workers[i].worker.id === workerId) return workers[i];
+  }
+  return null;
+}
+
+function getAssignedWorkShiftId(workerRow) {
+  return (workerRow && workerRow.worker && workerRow.worker.workShiftId) ? workerRow.worker.workShiftId : '';
+}
+
+function getEffectiveWorkShiftIdForWorker(workerRow) {
+  var wId = workerRow && workerRow.worker ? workerRow.worker.id : '';
+  if (wId && Object.prototype.hasOwnProperty.call(workShiftChanges, wId)) return workShiftChanges[wId] || '';
+  return getAssignedWorkShiftId(workerRow);
+}
+
+function getEffectiveHalfDayTypeForWorker(workerRow) {
+  var wId = workerRow && workerRow.worker ? workerRow.worker.id : '';
+  if (wId && Object.prototype.hasOwnProperty.call(halfDayTypeChanges, wId)) return halfDayTypeChanges[wId] || '';
+  return workerRow && workerRow.halfDayType ? workerRow.halfDayType : '';
+}
+
+function getEffectiveLeaveTypeForWorker(workerRow) {
+  var wId = workerRow && workerRow.worker ? workerRow.worker.id : '';
+  if (wId && Object.prototype.hasOwnProperty.call(leaveTypeChanges, wId)) return leaveTypeChanges[wId] || '';
+  return workerRow && workerRow.note ? workerRow.note : '';
+}
+
+function pruneDraftChanges() {
+  var present = {};
+  for (var i = 0; i < workers.length; i++) {
+    if (workers[i].worker && workers[i].worker.id) present[workers[i].worker.id] = true;
+  }
+  [changes, workShiftChanges, halfDayTypeChanges, leaveTypeChanges].forEach(function(map) {
+    for (var k in map) {
+      if (!present[k]) delete map[k];
+    }
+  });
+}
+
+function onWorkerWorkShiftChange(workerId, workShiftId) {
+  var row = getWorkerById(workerId);
+  var assigned = getAssignedWorkShiftId(row);
+  var next = workShiftId || '';
+  if (next === assigned) delete workShiftChanges[workerId];
+  else workShiftChanges[workerId] = next;
+  updateSubmitBar();
+}
+
+function renderPerWorkerWorkShiftOptions(selectedWorkShiftId) {
+  var selected = selectedWorkShiftId || '';
+  var html = '<option value="">— Unassigned —</option>';
+  var found = !selected;
+  for (var i = 0; i < workShifts.length; i++) {
+    var ws = workShifts[i];
+    var label = ws.name + ' (' + fmtTime(ws.startHour, ws.startMin) + ' – ' + fmtTime(ws.endHour, ws.endMin) + ')';
+    if (ws.isDefault) label += ' [Default]';
+    if (selected === ws.id) found = true;
+    html += '<option value="' + esc(ws.id) + '"' + (selected === ws.id ? ' selected' : '') + '>' + esc(label) + '</option>';
+  }
+  if (selected && !found) {
+    html += '<option value="' + esc(selected) + '" selected>Assigned shift (inactive)</option>';
+  }
+  return html;
 }
 
 // ── Break Management State ──
@@ -437,15 +515,15 @@ function setDefaultDate() {
 
 function onDateShiftChange() {
   currentRoster = null;
-  changes = {};
+  attendanceDraftContextKey = '';
+  clearDraftChanges();
   noSelfieReasons = {};
   checkRoster();
 }
 
 // ── Load shifts ──
 async function loadShifts() {
-  // Prefer attendance work shifts for supervisor view (e.g., 9-5, 8-4).
-  // Fall back to enum shift config only when no work shifts are configured.
+  // Employee work shifts are loaded for per-worker attendance assignment controls.
   try {
     var wsRes = await App.supFetch('/attendance/work-shifts');
     if (wsRes && wsRes.ok) {
@@ -454,7 +532,7 @@ async function loadShifts() {
     }
   } catch(e) { workShifts = []; }
 
-  // Enum shift config fallback
+  // Cleaning day-round shifts power roster lookup and attendance bucket selection.
   try {
     var scRes = await App.supFetch('/shift-config');
     if (scRes && scRes.ok) {
@@ -467,28 +545,14 @@ async function loadShifts() {
   var istNow = getISTNow();
   var curMin = istNow.getUTCHours()*60 + istNow.getUTCMinutes(), detected = '';
 
-  if (workShifts.length > 0) {
-    var defaultOpt = '';
-    for (var i = 0; i < workShifts.length; i++) {
-      var ws = workShifts[i];
-      var label = ws.name + ' (' + fmtTime(ws.startHour, ws.startMin) + ' – ' + fmtTime(ws.endHour, ws.endMin) + ')';
-      sel.innerHTML += '<option value="ws_' + ws.id + '">' + esc(label) + '</option>';
-      if (ws.isDefault) defaultOpt = 'ws_' + ws.id;
-      var sM = ws.startHour*60 + ws.startMin, eM = ws.endHour*60 + ws.endMin;
-      if (eM > sM ? (curMin >= sM && curMin < eM) : (curMin >= sM || curMin < eM)) detected = 'ws_' + ws.id;
-    }
-    if (defaultOpt) sel.value = defaultOpt;
-    else if (detected) sel.value = detected;
-    else if (sel.options.length) sel.selectedIndex = 0;
-  } else {
-    for (var j = 0; j < shiftConfigs.length; j++) {
-      var s = shiftConfigs[j];
-      sel.innerHTML += '<option value="' + s.shift + '">' + formatShiftLabel(s) + '</option>';
-      var ssM = s.startHour*60 + s.startMin, seM = s.endHour*60 + s.endMin;
-      if (seM > ssM ? (curMin >= ssM && curMin < seM) : (curMin >= ssM || curMin < seM)) detected = s.shift;
-    }
-    if (detected) sel.value = detected;
+  for (var j = 0; j < shiftConfigs.length; j++) {
+    var s = shiftConfigs[j];
+    sel.innerHTML += '<option value="' + s.shift + '">' + formatShiftLabel(s) + '</option>';
+    var ssM = s.startHour*60 + s.startMin, seM = s.endHour*60 + s.endMin;
+    if (seM > ssM ? (curMin >= ssM && curMin < seM) : (curMin >= ssM || curMin < seM)) detected = s.shift;
   }
+  if (detected) sel.value = detected;
+  else if (sel.options.length) sel.selectedIndex = 0;
 
   if (sel.options.length === 0) {
     sel.innerHTML = '<option value="">No shifts configured</option>';
@@ -508,30 +572,13 @@ function formatShiftLabel(s) {
   return s.shift.charAt(0) + s.shift.slice(1).toLowerCase() + ' (' + fmtTime(s.startHour, s.startMin) + ' – ' + fmtTime(s.endHour, s.endMin) + ')';
 }
 
-// Get the Shift enum value for API calls (GENERAL if work shift selected)
+// Cleaning shift bucket used for roster and attendance APIs.
 function getShiftEnum() {
-  var v = $('shiftSelect').value;
-  if (!v) return '';
-  if (v.startsWith('ws_')) return 'GENERAL';
-  return v; // Already a Shift enum
+  return $('shiftSelect').value || '';
 }
 
-// Get the selected WorkShift object (if work shifts are in use)
-function getSelectedWorkShift() {
-  var v = $('shiftSelect').value;
-  if (v && v.startsWith('ws_')) {
-    var wsId = v.substring(3);
-    for (var i = 0; i < workShifts.length; i++) {
-      if (workShifts[i].id === wsId) return workShifts[i];
-    }
-  }
-  return null;
-}
-
-// Get shift timing for early punch detection (work shift preferred, fall back to cleaning shift)
+// Get cleaning shift timing for early punch detection.
 function getShiftTiming() {
-  var ws = getSelectedWorkShift();
-  if (ws) return { startHour: ws.startHour, startMin: ws.startMin, endHour: ws.endHour, endMin: ws.endMin, graceMinutes: ws.graceMinutes || 10 };
   var shift = getShiftEnum();
   for (var i = 0; i < shiftConfigs.length; i++) {
     if (shiftConfigs[i].shift === shift) {
@@ -544,8 +591,6 @@ function getShiftTiming() {
 
 // Get the display label for currently selected shift
 function getSelectedShiftLabel() {
-  var ws = getSelectedWorkShift();
-  if (ws) return formatShiftLabel(ws);
   var shift = getShiftEnum();
   for (var i = 0; i < shiftConfigs.length; i++) {
     if (shiftConfigs[i].shift === shift) return formatShiftLabel(shiftConfigs[i]);
@@ -556,16 +601,6 @@ function getSelectedShiftLabel() {
 function shiftLabelFromEnum(shift) {
   if (!shift) return '—';
   return shift.charAt(0) + shift.slice(1).toLowerCase();
-}
-
-function renderPerWorkerShiftOptions(selectedShift) {
-  var valid = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
-  var html = '';
-  for (var i = 0; i < valid.length; i++) {
-    var s = valid[i];
-    html += '<option value="' + s + '"' + (selectedShift === s ? ' selected' : '') + '>' + shiftLabelFromEnum(s) + '</option>';
-  }
-  return html;
 }
 
 // ── View management ──
@@ -713,9 +748,13 @@ async function loadAttendance() {
   showAttendView();
   var date = $('dateSelect').value, shift = getShiftEnum();
   App.showSkeletonCards('workerList', 4);
-  changes = {};
+  var nextDraftContext = date + '|' + shift + '|' + (currentRoster.id || '');
+  if (attendanceDraftContextKey !== nextDraftContext) {
+    attendanceDraftContextKey = nextDraftContext;
+    clearDraftChanges();
+    noSelfieReasons = {};
+  }
   punchStatus = {};
-  noSelfieReasons = {};
 
   try {
     var url = '/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id);
@@ -723,6 +762,7 @@ async function loadAttendance() {
     if (!res) { renderWorkers(); return; }
     var data = await res.json();
     workers = data.records || [];
+    pruneDraftChanges();
     updateStats(data.summary || {});
   } catch(e) {
     workers = [];
@@ -825,9 +865,9 @@ function renderWorkers() {
     html += '<div class="att-worker-info">';
     html += '<div class="att-worker-name">' + esc(wk.name) + (isPresent ? ' <span class="att-active-badge">● Active</span>' : '') + (myWorker && wk.id === myWorker.id ? ' <span class="att-you-badge">👤 You</span>' : '') + '</div>';
     html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
-    var workerShiftVal = (w.shift || getShiftEnum() || 'GENERAL');
-    html += '<div style="margin-top:.28rem"><label style="font-size:.62rem;color:var(--text-muted);font-weight:600">Attendance Shift</label>' +
-      '<select id="attShift_' + wId + '" style="display:block;margin-top:.12rem;width:100%;max-width:150px;padding:.2rem .3rem;border:1px solid var(--border);border-radius:6px;font-size:.68rem;background:#fff">' + renderPerWorkerShiftOptions(workerShiftVal) + '</select></div>';
+    var workerWorkShiftVal = getEffectiveWorkShiftIdForWorker(w);
+    html += '<div style="margin-top:.28rem"><label style="font-size:.62rem;color:var(--text-muted);font-weight:600">Employee Work Shift</label>' +
+      '<select id="workShift_' + wId + '" onchange="onWorkerWorkShiftChange(\'' + wId + '\', this.value)" style="display:block;margin-top:.12rem;width:100%;max-width:220px;padding:.2rem .3rem;border:1px solid var(--border);border-radius:6px;font-size:.68rem;background:#fff">' + renderPerWorkerWorkShiftOptions(workerWorkShiftVal) + '</select></div>';
     html += '</div></div>';
     html += '<div class="att-options">';
     html += radioOpt(wId, 'PRESENT', 'Present', 'present', curStatus);
@@ -837,14 +877,14 @@ function renderWorkers() {
     html += '</div>';
     // Leave type sub-options (regular/paid) — show when LEAVE selected
     var lvVisible = (curStatus === 'LEAVE') ? 'flex' : 'none';
-    var lvNote = w.note || '';
+    var lvNote = getEffectiveLeaveTypeForWorker(w);
     html += '<div class="att-leave-sub" id="leaveSub_' + wId + '" style="display:' + lvVisible + ';gap:.3rem;margin-top:.35rem">';
     html += '<label class="' + (curStatus === 'LEAVE' && lvNote !== 'PAID_LEAVE' ? 'sel' : '') + '"><input type="radio" name="lv_' + wId + '" value="" style="display:none"' + (lvNote !== 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')">' + 'Regular Leave</label>';
     html += '<label class="' + (lvNote === 'PAID_LEAVE' ? 'sel' : '') + '"><input type="radio" name="lv_' + wId + '" value="PAID_LEAVE" style="display:none"' + (lvNote === 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')">' + '💰 Paid Leave</label>';
     html += '</div>';
     // Half-day sub-options (first/second half)
     var hdVisible = curStatus === 'HALF_DAY' ? 'flex' : 'none';
-    var hdType = w.halfDayType || '';
+    var hdType = getEffectiveHalfDayTypeForWorker(w);
     html += '<div class="att-half-sub" id="halfSub_' + wId + '" style="display:' + hdVisible + ';gap:.3rem;margin-top:.35rem">';
     html += '<label style="flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s' + (hdType === 'FIRST_HALF' ? ';background:#3b82f6;border-color:#3b82f6;color:#fff' : '') + '"><input type="radio" name="hd_' + wId + '" value="FIRST_HALF" style="display:none"' + (hdType === 'FIRST_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')">1st Half</label>';
     html += '<label style="flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s' + (hdType === 'SECOND_HALF' ? ';background:#3b82f6;border-color:#3b82f6;color:#fff' : '') + '"><input type="radio" name="hd_' + wId + '" value="SECOND_HALF" style="display:none"' + (hdType === 'SECOND_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')">2nd Half</label>';
@@ -926,12 +966,11 @@ function getInitials(name) {
 }
 
 function onStatusChange(workerId, status) {
-  var orig = null;
-  var origHalf = null;
-  for (var i = 0; i < workers.length; i++) {
-    if (workers[i].worker.id === workerId) { orig = workers[i].status; origHalf = workers[i].halfDayType; break; }
-  }
+  var row = getWorkerById(workerId);
+  var orig = row ? row.status : null;
   if (status === orig) delete changes[workerId]; else changes[workerId] = status;
+  if (status !== 'HALF_DAY') delete halfDayTypeChanges[workerId];
+  if (status !== 'LEAVE') delete leaveTypeChanges[workerId];
   // Show/hide half-day sub-options
   var halfSub = $('halfSub_' + workerId);
   if (halfSub) halfSub.style.display = status === 'HALF_DAY' ? 'flex' : 'none';
@@ -942,34 +981,38 @@ function onStatusChange(workerId, status) {
 }
 
 function onHalfChange(workerId) {
-  // Check if the selected half-day type differs from DB
-  var origHalf = null, origStatus = null;
-  for (var i = 0; i < workers.length; i++) {
-    if (workers[i].worker.id === workerId) { origStatus = workers[i].status; origHalf = workers[i].halfDayType; break; }
-  }
+  var row = getWorkerById(workerId);
+  var origStatus = row ? row.status : null;
+  var origHalf = row && row.halfDayType ? row.halfDayType : '';
   var hd = document.querySelector('input[name="hd_' + workerId + '"]:checked');
-  var curHalf = hd ? hd.value : null;
-  if (origStatus === 'HALF_DAY' && curHalf === origHalf) {
-    delete changes[workerId];
-  } else {
-    changes[workerId] = 'HALF_DAY';
-  }
+  var curHalf = hd ? hd.value : '';
+  var effectiveStatus = changes[workerId] || origStatus || null;
+  var statusChanged = effectiveStatus !== origStatus;
+  var halfChanged = curHalf !== origHalf;
+
+  if (halfChanged) halfDayTypeChanges[workerId] = curHalf;
+  else delete halfDayTypeChanges[workerId];
+
+  if (!statusChanged && !halfChanged) delete changes[workerId];
+  else changes[workerId] = 'HALF_DAY';
   updateSubmitBar();
 }
 
 function onLeaveTypeChange(workerId) {
-  // Check if the selected leave type differs from DB
-  var origNote = null, origStatus = null;
-  for (var i = 0; i < workers.length; i++) {
-    if (workers[i].worker.id === workerId) { origStatus = workers[i].status; origNote = workers[i].note; break; }
-  }
+  var row = getWorkerById(workerId);
+  var origStatus = row ? row.status : null;
+  var origNote = row && row.note ? row.note : '';
   var lv = document.querySelector('input[name="lv_' + workerId + '"]:checked');
-  var curNote = lv && lv.value ? lv.value : null;
-  if (origStatus === 'LEAVE' && curNote === origNote) {
-    delete changes[workerId];
-  } else {
-    changes[workerId] = 'LEAVE';
-  }
+  var curNote = lv && lv.value ? lv.value : '';
+  var effectiveStatus = changes[workerId] || origStatus || null;
+  var statusChanged = effectiveStatus !== origStatus;
+  var leaveChanged = curNote !== origNote;
+
+  if (leaveChanged) leaveTypeChanges[workerId] = curNote;
+  else delete leaveTypeChanges[workerId];
+
+  if (!statusChanged && !leaveChanged) delete changes[workerId];
+  else changes[workerId] = 'LEAVE';
   updateSubmitBar();
 }
 
@@ -1097,8 +1140,10 @@ function clearAll() {
         lvRadios[k].checked = lvRadios[k].value === origNote;
       }
     }
+    var wsEl = document.getElementById('workShift_' + wId);
+    if (wsEl) wsEl.value = getAssignedWorkShiftId(workers[i]);
   }
-  changes = {};
+  clearDraftChanges();
   updateSubmitBar();
 }
 
@@ -1115,15 +1160,26 @@ function countPendingDefaultPresent() {
 }
 
 function updateSubmitBar() {
-  var c = Object.keys(changes).length;
+  var statusChanges = Object.keys(changes).length;
+  var wsChanges = Object.keys(workShiftChanges).length;
+  var c = statusChanges + wsChanges;
   var pendingDefaults = countPendingDefaultPresent();
   var pendingTotal = c + pendingDefaults;
   $('submitBar').style.display = pendingTotal > 0 ? 'flex' : 'none';
 
-  if (c > 0 && pendingDefaults > 0) {
-    $('changedCount').textContent = c + ' change' + (c !== 1 ? 's' : '') + ' + ' + pendingDefaults + ' default present';
-  } else if (c > 0) {
-    $('changedCount').textContent = c + ' change' + (c !== 1 ? 's' : '');
+  var changesLabel = '';
+  if (statusChanges > 0 && wsChanges > 0) {
+    changesLabel = statusChanges + ' attendance change' + (statusChanges !== 1 ? 's' : '') + ' + ' + wsChanges + ' work shift change' + (wsChanges !== 1 ? 's' : '');
+  } else if (statusChanges > 0) {
+    changesLabel = statusChanges + ' attendance change' + (statusChanges !== 1 ? 's' : '');
+  } else if (wsChanges > 0) {
+    changesLabel = wsChanges + ' work shift change' + (wsChanges !== 1 ? 's' : '');
+  }
+
+  if (changesLabel && pendingDefaults > 0) {
+    $('changedCount').textContent = changesLabel + ' + ' + pendingDefaults + ' default present';
+  } else if (changesLabel) {
+    $('changedCount').textContent = changesLabel;
   } else {
     $('changedCount').textContent = pendingDefaults + ' default present';
   }
@@ -1139,8 +1195,9 @@ async function submitAttendance() {
     var wId = workers[i].worker.id;
     var r = document.querySelector('input[name="att_' + wId + '"]:checked');
     if (r) {
-      var shiftEl = document.getElementById('attShift_' + wId);
-      var rec = { workerId: wId, shift: (shiftEl && shiftEl.value) || shift, status: r.value };
+      var workShiftEl = document.getElementById('workShift_' + wId);
+      var rec = { workerId: wId, shift: shift, status: r.value };
+      if (workShiftEl && workShiftEl.value) rec.workShiftId = workShiftEl.value;
       if (r.value === 'HALF_DAY') {
         var hd = document.querySelector('input[name="hd_' + wId + '"]:checked');
         if (hd) rec.halfDayType = hd.value;
@@ -1260,7 +1317,7 @@ async function submitAttendance() {
 
     if (Object.keys(workerPhotos).length > 0) {
       // Some photos failed — stay on attendance view so supervisor can retry
-      changes = {};
+      clearDraftChanges();
       await loadAttendance();
     } else {
       showView('success');
@@ -1385,15 +1442,16 @@ function supCamClose(skipDoneCallback) {
   App.closeModal('cameraModal');
 }
 
-function resetAfterSave() { changes = {}; workerPhotos = {}; checkRoster(); }
+function resetAfterSave() { clearDraftChanges(); attendanceDraftContextKey = ''; workerPhotos = {}; checkRoster(); }
 function refreshAll() { currentRoster ? loadAttendance() : checkRoster(); }
 async function changeFloor() {
-  var hasChanges = Object.keys(changes).length > 0;
+  var hasChanges = Object.keys(changes).length > 0 || Object.keys(workShiftChanges).length > 0;
   var hasPhotos = Object.keys(workerPhotos).length > 0;
   if (hasChanges || hasPhotos) {
     var msg = 'You have unsaved ' + (hasChanges && hasPhotos ? 'attendance changes and photos' : hasChanges ? 'attendance changes' : 'photos') + '. Switch floor anyway?';
     if (!(await App.confirmDialog(msg))) return;
-    changes = {};
+    clearDraftChanges();
+    attendanceDraftContextKey = '';
     workerPhotos = {};
   }
   if (breakTimerInterval) { clearInterval(breakTimerInterval); breakTimerInterval = null; }
@@ -2115,7 +2173,7 @@ async function toggleBreak(workerId, breakName) {
 
 // Clean up camera on page unload
 window.addEventListener('beforeunload', function(e) {
-  if (Object.keys(changes).length > 0 || Object.keys(workerPhotos).length > 0) {
+  if (Object.keys(changes).length > 0 || Object.keys(workShiftChanges).length > 0 || Object.keys(workerPhotos).length > 0) {
     e.preventDefault();
     e.returnValue = '';
   }
