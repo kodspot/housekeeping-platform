@@ -297,10 +297,15 @@ async function attendanceRoutes(fastify, opts) {
         select: { workerId: true }
       });
       rosterWorkerIds = rosterWorkers.map(rw => rw.workerId);
-    } else if (locationId && shift) {
-      // Get workers from duty roster(s) for this location/date/shift
+    } else if (locationId) {
+      rosterLocationId = locationId;
+      // Get workers from duty roster(s) for this location/date.
+      // If shift is omitted, include all shift buckets for the selected date.
+      const rosterWhere = { orgId, date: dateObj, locationId };
+      if (shift && VALID_SHIFTS.includes(shift)) rosterWhere.shift = shift;
+
       const rosters = await prisma.dutyRoster.findMany({
-        where: { orgId, date: dateObj, shift, locationId },
+        where: rosterWhere,
         select: { id: true }
       });
       if (rosters.length > 0) {
@@ -310,13 +315,16 @@ async function attendanceRoutes(fastify, opts) {
         });
         rosterWorkerIds = rosterWorkers.map(rw => rw.workerId);
       } else {
-        // Location selected but no rosters — empty result
+        // Keep empty list so we can still surface direct location-tagged records
+        // (for example supervisor self-check-ins) below.
         rosterWorkerIds = [];
       }
     }
 
-    // If roster/location was requested but resolved to zero workers, return empty
-    if (rosterWorkerIds !== null && rosterWorkerIds.length === 0) {
+    // If a specific roster was requested and it has no workers, return empty.
+    // For location-level queries we still query attendance rows tagged with locationId
+    // so admin/supervisor can see direct location-marked records.
+    if (rosterId && rosterWorkerIds !== null && rosterWorkerIds.length === 0) {
       return {
         records: [],
         summary: { present: 0, absent: 0, leave: 0, halfDay: 0, unmarked: 0, total: 0 }
@@ -325,12 +333,30 @@ async function attendanceRoutes(fastify, opts) {
 
     // Filter attendance by roster workers if available
     if (rosterWorkerIds && rosterWorkerIds.length > 0) {
-      where.OR = [{ workerId: { in: rosterWorkerIds } }];
+      // Roster-scoped fetch: constrain to roster worker IDs.
+      // For location-scoped reads, keep rows tied to the selected location (or legacy null)
+      // so records from another floor do not leak into this floor's view.
+      if (rosterLocationId && !rosterId) {
+        where.OR = [
+          {
+            AND: [
+              { workerId: { in: rosterWorkerIds } },
+              { OR: [{ locationId: rosterLocationId }, { locationId: null }] }
+            ]
+          },
+          { locationId: rosterLocationId }
+        ];
+      } else {
+        where.OR = [{ workerId: { in: rosterWorkerIds } }];
+      }
       // Only add locationId fallback when fetching by location (not by specific roster).
       // When a rosterId is given we must not pull in the supervisor's own self-attendance
       // record (which carries the same locationId) — that would make the supervisor appear
       // as an unassigned worker in the list, duplicating their self-check-in card.
-      if (rosterLocationId && !rosterId) where.OR.push({ locationId: rosterLocationId });
+    } else if (rosterLocationId && !rosterId) {
+      // Location filter with no roster workers for the selected date/shift scope.
+      // Still include direct location-tagged attendance rows.
+      where.locationId = rosterLocationId;
     }
 
     // Get existing attendance records (gracefully handle missing workShift migration)
@@ -798,7 +824,16 @@ async function attendanceRoutes(fastify, opts) {
       }
     }).catch(() => {});
 
-    return { success: true, count: results.length };
+    const attendanceIdsByWorker = {};
+    for (let i = 0; i < data.records.length; i++) {
+      const rec = data.records[i];
+      const out = results[i];
+      if (rec && rec.workerId && out && out.id) {
+        attendanceIdsByWorker[rec.workerId] = out.id;
+      }
+    }
+
+    return { success: true, count: results.length, attendanceIdsByWorker };
   });
 
   // ── Update single attendance record ──

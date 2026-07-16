@@ -338,8 +338,10 @@
     <video id="supCamVideo" class="sup-camera-video" autoplay playsinline muted></video>
     <div class="sup-camera-actions">
       <button class="btn btn-primary" id="supCamSnap" onclick="supCamCapture()">📸 Capture</button>
+      <button class="btn btn-outline" onclick="openSupCamFilePicker()">🖼 Select Image</button>
       <button class="btn btn-outline" onclick="supCamClose()">Cancel</button>
     </div>
+    <input type="file" id="supCamFileInput" accept="image/*" style="display:none" onchange="onSupCamFileSelected(event)">
   </div>
 </div>
 
@@ -845,25 +847,24 @@ async function loadAttendance() {
     var data = await res.json();
 
     // Backward compatibility: older records may live in a different enum shift bucket.
-    // If the active-bucket fetch is fully unmarked, retry across all buckets.
-    var markedCount = 0;
+    // If some roster workers are unmarked in the active bucket, merge missing rows
+    // from a cross-bucket fetch so historical statuses/photos remain visible.
     var firstPass = data.records || [];
+    var hasUnmarked = false;
     for (var mi = 0; mi < firstPass.length; mi++) {
-      if (firstPass[mi].status) markedCount++;
+      if (!firstPass[mi].status) { hasUnmarked = true; break; }
     }
-    if (shift && markedCount === 0) {
+    if (shift && hasUnmarked) {
       var fallbackUrl = '/attendance?date=' + encodeURIComponent(date) + '&rosterId=' + encodeURIComponent(currentRoster.id);
       if (selectedWorkShiftId) fallbackUrl += '&workShiftId=' + encodeURIComponent(selectedWorkShiftId);
       var fRes = await App.supFetch(fallbackUrl);
       if (fRes && fRes.ok) {
         var fData = await fRes.json();
-        var fallbackMarked = 0;
         var fallbackRecords = fData.records || [];
-        for (var fi = 0; fi < fallbackRecords.length; fi++) {
-          if (fallbackRecords[fi].status) fallbackMarked++;
-        }
-        if (fallbackMarked > 0) {
-          data = fData;
+        var mergedCount = mergeMissingAttendanceFromFallback(firstPass, fallbackRecords);
+        if (mergedCount > 0) {
+          data.records = firstPass;
+          data.summary = buildSummaryFromRecords(firstPass);
           for (var fs = 0; fs < fallbackRecords.length; fs++) {
             if (fallbackRecords[fs].status && fallbackRecords[fs].shift) {
               activeRosterShift = fallbackRecords[fs].shift;
@@ -916,6 +917,64 @@ async function loadAttendance() {
   renderWorkers();
   renderBreakPanel();
   startBreakTimers();
+}
+
+function buildSummaryFromRecords(records) {
+  var summary = { present: 0, absent: 0, leave: 0, halfDay: 0, unmarked: 0, total: 0 };
+  var list = records || [];
+  summary.total = list.length;
+  for (var i = 0; i < list.length; i++) {
+    var st = list[i] && list[i].status;
+    if (!st) summary.unmarked++;
+    else if (st === 'PRESENT') summary.present++;
+    else if (st === 'ABSENT') summary.absent++;
+    else if (st === 'LEAVE') summary.leave++;
+    else if (st === 'HALF_DAY') summary.halfDay++;
+  }
+  return summary;
+}
+
+function mergeMissingAttendanceFromFallback(primaryRecords, fallbackRecords) {
+  var primary = primaryRecords || [];
+  var fallback = fallbackRecords || [];
+  var byWorkerId = {};
+  var merged = 0;
+
+  for (var i = 0; i < primary.length; i++) {
+    var pr = primary[i];
+    var pWid = pr && pr.worker ? pr.worker.id : null;
+    if (pWid) byWorkerId[pWid] = pr;
+  }
+
+  for (var j = 0; j < fallback.length; j++) {
+    var fr = fallback[j];
+    var fWid = fr && fr.worker ? fr.worker.id : null;
+    if (!fWid) continue;
+
+    var target = byWorkerId[fWid];
+    if (!target) continue;
+    if (target.status || !fr.status) continue;
+
+    target.attendanceId = target.attendanceId || fr.attendanceId || null;
+    target.status = fr.status;
+    target.halfDayType = fr.halfDayType || null;
+    target.shift = fr.shift || target.shift || null;
+    target.workShift = target.workShift || fr.workShift || null;
+    target.note = fr.note || null;
+    target.markedBy = fr.markedBy || null;
+    target.photoUrl = target.photoUrl || fr.photoUrl || null;
+    target.source = fr.source || null;
+    target.fraudFlags = (fr.fraudFlags && fr.fraudFlags.slice) ? fr.fraudFlags.slice() : (fr.fraudFlags || []);
+    target.firstIn = fr.firstIn || null;
+    target.lastOut = fr.lastOut || null;
+    target.totalWorkMins = fr.totalWorkMins != null ? fr.totalWorkMins : null;
+    target.overtimeMins = fr.overtimeMins || 0;
+    target.shortfallMins = fr.shortfallMins || 0;
+    target.createdAt = fr.createdAt || target.createdAt || null;
+    merged++;
+  }
+
+  return merged;
 }
 
 function updateStats(s) {
@@ -1394,39 +1453,57 @@ async function submitAttendance() {
     // Upload photos in advanced mode (after bulk save)
     if (advancedMode && Object.keys(workerPhotos).length > 0) {
       btn.textContent = 'Uploading photos…';
-      // Need attendance IDs — re-fetch to get them
-      var attRes = await App.supFetch('/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + (currentRoster ? '&rosterId=' + encodeURIComponent(currentRoster.id) : ''));
-      if (attRes) {
-        var attData = await attRes.json();
-        var attRecords = attData.records || [];
-        var photoUploads = [];
-        for (var pi = 0; pi < attRecords.length; pi++) {
-          var ar = attRecords[pi];
-          if (ar.attendanceId && workerPhotos[ar.worker.id]) {
-            photoUploads.push(uploadAttPhoto(ar.attendanceId, workerPhotos[ar.worker.id]));
-          }
-        }
-        if (photoUploads.length) {
-          var photoWorkerIds = [];
-          for (var pw = 0; pw < attRecords.length; pw++) {
-            if (attRecords[pw].attendanceId && workerPhotos[attRecords[pw].worker.id]) photoWorkerIds.push(attRecords[pw].worker.id);
-          }
-          var results = await Promise.allSettled(photoUploads);
-          var uploaded = 0, failed = 0;
-          for (var pr = 0; pr < results.length; pr++) {
-            if (results[pr].status === 'fulfilled' && results[pr].value && results[pr].value.ok) {
-              uploaded++;
-              if (photoWorkerIds[pr]) delete workerPhotos[photoWorkerIds[pr]];
-            } else { failed++; }
-          }
-          if (uploaded > 0) App.toast(uploaded + ' photo(s) uploaded' + (failed > 0 ? ', ' + failed + ' failed — retry by saving again' : ''), uploaded > 0 && failed === 0 ? 'success' : 'warning');
-          else if (failed > 0) App.toast(failed + ' photo upload(s) failed — retry by saving again', 'error');
-        } else if (Object.keys(workerPhotos).length > 0) {
-          App.toast('Could not match photos to attendance records', 'warning');
-        }
-      } else {
-        App.toast('Could not fetch attendance records for photo upload', 'error');
+      var pendingPhotoWorkerIds = Object.keys(workerPhotos);
+      var attendanceIdByWorker = {};
+      var bulkIdMap = (data && data.attendanceIdsByWorker && typeof data.attendanceIdsByWorker === 'object') ? data.attendanceIdsByWorker : {};
+      var unresolvedWorkerIds = [];
+      for (var pm = 0; pm < pendingPhotoWorkerIds.length; pm++) {
+        var pWid = pendingPhotoWorkerIds[pm];
+        if (bulkIdMap[pWid]) attendanceIdByWorker[pWid] = bulkIdMap[pWid];
+        else unresolvedWorkerIds.push(pWid);
       }
+      if (unresolvedWorkerIds.length) {
+        var resolvedIds = await resolveAttendanceIdsForWorkers(unresolvedWorkerIds, date, shift, currentRoster ? currentRoster.id : null);
+        for (var rk in resolvedIds) {
+          if (resolvedIds[rk]) attendanceIdByWorker[rk] = resolvedIds[rk];
+        }
+      }
+      var uploaded = 0, failed = 0, unmatched = 0;
+
+      for (var upi = 0; upi < pendingPhotoWorkerIds.length; upi++) {
+        var wid = pendingPhotoWorkerIds[upi];
+        var attId = attendanceIdByWorker[wid];
+        if (!attId) {
+          unmatched++;
+          failed++;
+          continue;
+        }
+
+        var upRes = null;
+        try {
+          upRes = await uploadAttPhoto(attId, workerPhotos[wid]);
+        } catch (uploadErr) {
+          upRes = null;
+        }
+
+        if (upRes && upRes.ok) {
+          uploaded++;
+          delete workerPhotos[wid];
+        } else {
+          failed++;
+        }
+      }
+
+      if (uploaded > 0) {
+        var msg = uploaded + ' photo(s) uploaded';
+        if (failed > 0) msg += ', ' + failed + ' failed — retry by saving again';
+        App.toast(msg, failed === 0 ? 'success' : 'warning');
+      } else if (failed > 0) {
+        var failMsg = failed + ' photo upload(s) failed';
+        if (unmatched > 0) failMsg += ' (' + unmatched + ' not matched to attendance rows)';
+        App.toast(failMsg + ' — retry by saving again', 'error');
+      }
+
       if (Object.keys(workerPhotos).length === 0) workerPhotos = {};
     }
 
@@ -1455,10 +1532,120 @@ async function uploadAttPhoto(attendanceId, blob) {
   return res;
 }
 
+async function resolveAttendanceIdsForWorkers(workerIds, date, shift, rosterId) {
+  var wanted = {};
+  for (var i = 0; i < workerIds.length; i++) wanted[workerIds[i]] = true;
+  var found = {};
+
+  function collect(records) {
+    for (var r = 0; r < records.length; r++) {
+      var rec = records[r];
+      var wid = rec && rec.worker ? rec.worker.id : null;
+      if (!wid || !wanted[wid]) continue;
+      if (!rec.attendanceId) continue;
+      if (!found[wid]) found[wid] = rec.attendanceId;
+    }
+  }
+
+  var primaryUrl = '/attendance?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift);
+  if (rosterId) primaryUrl += '&rosterId=' + encodeURIComponent(rosterId);
+  var primaryRes = await App.supFetch(primaryUrl);
+  if (primaryRes && primaryRes.ok) {
+    var primaryData = await primaryRes.json();
+    collect(primaryData.records || []);
+  }
+
+  var missing = [];
+  for (var k in wanted) {
+    if (!found[k]) missing.push(k);
+  }
+  if (!missing.length) return found;
+
+  // Backward compatibility: in older data, worker rows may exist in a different shift bucket.
+  var fallbackUrl = '/attendance?date=' + encodeURIComponent(date);
+  if (rosterId) fallbackUrl += '&rosterId=' + encodeURIComponent(rosterId);
+  var fallbackRes = await App.supFetch(fallbackUrl);
+  if (fallbackRes && fallbackRes.ok) {
+    var fallbackData = await fallbackRes.json();
+    collect(fallbackData.records || []);
+  }
+
+  return found;
+}
+
 // ── Supervisor Camera ──
 function openSupCam(workerId) {
   // Worker attendance capture should use back camera.
   openSupCamWithCallback(workerId, null, 'environment');
+}
+
+function setSupCamCaptureEnabled(enabled) {
+  var snapBtn = $('supCamSnap');
+  if (snapBtn) snapBtn.disabled = !enabled;
+}
+
+function applyPhotoBlobForTarget(blob) {
+  if (!blob || !supCamTarget) return;
+  var targetId = supCamTarget;
+
+  workerPhotos[targetId] = blob;
+  var done = supCamDone;
+  supCamDone = null;
+  supCamClose(true);
+
+  var btn = $('photoBtn_' + targetId);
+  if (btn) {
+    btn.classList.add('has-photo');
+    btn.textContent = '✓ Photo taken';
+  }
+
+  var prev = $('photoPreview_' + targetId);
+  if (prev) {
+    var oldImg = prev.querySelector('img');
+    if (oldImg && oldImg.src && oldImg.src.indexOf('blob:') === 0) URL.revokeObjectURL(oldImg.src);
+    if (!oldImg) {
+      oldImg = document.createElement('img');
+      prev.innerHTML = '';
+      prev.appendChild(oldImg);
+    }
+    prev.style.display = 'block';
+    oldImg.src = URL.createObjectURL(blob);
+  } else {
+    var card = $('aw-' + targetId);
+    if (card && btn) {
+      var div = document.createElement('div');
+      div.className = 'att-photo-preview';
+      div.id = 'photoPreview_' + targetId;
+      div.style.display = 'block';
+      div.innerHTML = '<img src="' + URL.createObjectURL(blob) + '">';
+      btn.after(div);
+    }
+  }
+
+  updateSubmitBar();
+  if (done) done(true, blob);
+}
+
+function tryStartSupCamera(facingMode) {
+  var camFacing = facingMode === 'user' ? 'user' : 'environment';
+  var attempts = [
+    { video: { facingMode: { ideal: camFacing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+    { video: { facingMode: camFacing, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false },
+    { video: { width: { ideal: 640 }, height: { ideal: 480 } }, audio: false },
+    { video: true, audio: false }
+  ];
+
+  return new Promise(function(resolve, reject) {
+    var idx = 0;
+    function next(lastErr) {
+      if (idx >= attempts.length) {
+        reject(lastErr || new Error('Camera unavailable'));
+        return;
+      }
+      navigator.mediaDevices.getUserMedia(attempts[idx++]).then(resolve).catch(next);
+    }
+    next(null);
+  });
 }
 
 function openSupCamWithCallback(workerId, doneCb, facingMode) {
@@ -1466,16 +1653,93 @@ function openSupCamWithCallback(workerId, doneCb, facingMode) {
   supCamDone = typeof doneCb === 'function' ? doneCb : null;
   App.openModal('cameraModal');
   var video = $('supCamVideo');
-  var camFacing = facingMode === 'user' ? 'user' : 'environment';
-  navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: camFacing }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+  var fileInput = $('supCamFileInput');
+  if (fileInput) fileInput.value = '';
+
+  setSupCamCaptureEnabled(false);
+  if (video) video.srcObject = null;
+  if (supCamStream) {
+    supCamStream.getTracks().forEach(function(t) { t.stop(); });
+    supCamStream = null;
+  }
+
+  tryStartSupCamera(facingMode)
     .then(function(stream) {
       supCamStream = stream;
-      video.srcObject = stream;
+      if (video) video.srcObject = stream;
+      setSupCamCaptureEnabled(true);
     })
     .catch(function() {
-      App.toast('Camera access denied', 'error');
-      supCamClose();
+      setSupCamCaptureEnabled(false);
+      App.toast('Camera unavailable. Use "Select Image".', 'warning');
     });
+}
+
+function openSupCamFilePicker() {
+  var input = $('supCamFileInput');
+  if (!input) return;
+  input.value = '';
+  input.click();
+}
+
+function normalizeSelectedImageToBlob(file) {
+  return new Promise(function(resolve, reject) {
+    if (!file || !file.type || file.type.indexOf('image/') !== 0) {
+      reject(new Error('Please select a valid image file'));
+      return;
+    }
+
+    var imageUrl = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function() {
+      URL.revokeObjectURL(imageUrl);
+      var bounded = getBoundedCaptureSize(img.naturalWidth || img.width, img.naturalHeight || img.height, SUP_CAPTURE_MAX_DIM);
+      if (!bounded.width || !bounded.height) {
+        reject(new Error('Could not read selected image'));
+        return;
+      }
+
+      var c = document.createElement('canvas');
+      c.width = bounded.width;
+      c.height = bounded.height;
+      var ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, bounded.width, bounded.height);
+      c.toBlob(function(blob) {
+        c.width = 1;
+        c.height = 1;
+        if (!blob) {
+          reject(new Error('Could not process selected image'));
+          return;
+        }
+        resolve(blob);
+      }, 'image/jpeg', 0.85);
+    };
+    img.onerror = function() {
+      URL.revokeObjectURL(imageUrl);
+      reject(new Error('Selected image format is not supported'));
+    };
+    img.src = imageUrl;
+  });
+}
+
+async function onSupCamFileSelected(event) {
+  var input = event && event.target ? event.target : $('supCamFileInput');
+  var file = input && input.files && input.files[0] ? input.files[0] : null;
+  if (!file) return;
+  if (!supCamTarget) {
+    App.toast('Please select a worker first', 'error');
+    if (input) input.value = '';
+    return;
+  }
+
+  try {
+    var blob = await normalizeSelectedImageToBlob(file);
+    applyPhotoBlobForTarget(blob);
+  } catch (err) {
+    App.toast(err && err.message ? err.message : 'Failed to use selected image', 'error');
+  } finally {
+    if (input) input.value = '';
+  }
 }
 
 function supCamCapture() {
@@ -1509,39 +1773,13 @@ function supCamCapture() {
       return;
     }
 
-    workerPhotos[supCamTarget] = blob;
-    var done = supCamDone;
-    supCamDone = null;
-    supCamClose(true);
-    // Update UI
-    var btn = $('photoBtn_' + supCamTarget);
-    if (btn) { btn.classList.add('has-photo'); btn.textContent = '✓ Photo taken'; }
-    var prev = $('photoPreview_' + supCamTarget);
-    if (prev) {
-      var oldImg = prev.querySelector('img');
-      if (oldImg && oldImg.src.startsWith('blob:')) URL.revokeObjectURL(oldImg.src);
-      prev.style.display = 'block'; oldImg.src = URL.createObjectURL(blob);
-    }
-    else {
-      var card = $('aw-' + supCamTarget);
-      if (card && btn) {
-        var div = document.createElement('div');
-        div.className = 'att-photo-preview';
-        div.id = 'photoPreview_' + supCamTarget;
-        div.style.display = 'block';
-        div.innerHTML = '<img src="' + URL.createObjectURL(blob) + '">';
-        btn.after(div);
-      }
-    }
-    updateSubmitBar();
-    if (done) done(true, blob);
+    applyPhotoBlobForTarget(blob);
   }, 'image/jpeg', 0.85);
 }
 
 function supCamClose(skipDoneCallback) {
   supCamCaptureInProgress = false;
-  var snapBtn = $('supCamSnap');
-  if (snapBtn) snapBtn.disabled = false;
+  setSupCamCaptureEnabled(true);
   if (!skipDoneCallback && supCamDone) {
     var done = supCamDone;
     supCamDone = null;
@@ -1553,6 +1791,8 @@ function supCamClose(skipDoneCallback) {
   }
   var video = $('supCamVideo');
   if (video) video.srcObject = null;
+  var fileInput = $('supCamFileInput');
+  if (fileInput) fileInput.value = '';
   supCamTarget = null;
   App.closeModal('cameraModal');
 }
