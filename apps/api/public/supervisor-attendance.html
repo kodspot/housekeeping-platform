@@ -428,6 +428,10 @@ function getWorkerById(workerId) {
 }
 
 function getAssignedWorkShiftId(workerRow) {
+  // Prefer the work shift stored on the day's attendance record so a supervisor's
+  // per-day change (e.g. 9-5 → 8-4, a non-default shift) is reflected after save/reload.
+  // Fall back to the worker's assigned work shift when the day is still unmarked.
+  if (workerRow && workerRow.workShift && workerRow.workShift.id) return workerRow.workShift.id;
   return (workerRow && workerRow.worker && workerRow.worker.workShiftId) ? workerRow.worker.workShiftId : '';
 }
 
@@ -840,8 +844,12 @@ async function loadAttendance() {
   punchStatus = {};
 
   try {
+    // Do NOT filter by workShiftId here. The roster defines which workers appear.
+    // Filtering by work shift hides roster workers assigned to a different work
+    // shift and hides their marked status/photos once a per-worker shift is set to
+    // a non-default value. The selected work shift is only the default applied to
+    // newly-marked attendance (see submitAttendance).
     var url = '/attendance?date=' + encodeURIComponent(date) + '&rosterId=' + encodeURIComponent(currentRoster.id) + '&shift=' + encodeURIComponent(shift);
-    if (selectedWorkShiftId) url += '&workShiftId=' + encodeURIComponent(selectedWorkShiftId);
     var res = await App.supFetch(url);
     if (!res) { renderWorkers(); return; }
     var data = await res.json();
@@ -856,7 +864,6 @@ async function loadAttendance() {
     }
     if (shift && hasUnmarked) {
       var fallbackUrl = '/attendance?date=' + encodeURIComponent(date) + '&rosterId=' + encodeURIComponent(currentRoster.id);
-      if (selectedWorkShiftId) fallbackUrl += '&workShiftId=' + encodeURIComponent(selectedWorkShiftId);
       var fRes = await App.supFetch(fallbackUrl);
       if (fRes && fRes.ok) {
         var fData = await fRes.json();
