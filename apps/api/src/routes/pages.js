@@ -10,7 +10,7 @@ const MODULE_PAGES = [
   'admin-login', 'admin-dashboard', 'admin-analytics', 'admin-locations',
   'admin-workers', 'admin-supervisors', 'admin-cleaning', 'admin-tickets',
   'admin-audit-logs', 'admin-qr-print', 'admin-attendance', 'admin-ai',
-  'admin-work-shifts', 'admin-nabh',
+  'admin-work-shifts', 'admin-nabh', 'admin-employee',
   'supervisor-login', 'supervisor-scan', 'supervisor-clean', 'supervisor-tickets',
   'supervisor-attendance', 'supervisor-my-day'
 ];

@@ -430,7 +430,8 @@ async function loadWorkers(page) {
       '<button class="btn btn-sm btn-outline" onclick="viewWorker(\'' + w.id + '\')" title="View details">View</button>' +
       '<button class="btn btn-sm btn-outline" onclick="openEdit(\'' + w.id + '\')" title="Edit worker">Edit</button>' +
       '<button class="btn btn-sm btn-outline" onclick="openFloors(\'' + w.id + '\',\'' + esc(w.name).replace(/'/g, "\\'") + '\')" title="Floor assignments">Floors</button>' +
-      '<button class="btn btn-sm btn-outline" onclick="showStats(\'' + w.id + '\',\'' + esc(w.name).replace(/'/g, "\\'") + '\')" title="Cleaning stats">Stats</button>';
+      '<button class="btn btn-sm btn-outline" onclick="showStats(\'' + w.id + '\',\'' + esc(w.name).replace(/'/g, "\\'") + '\')" title="Cleaning stats">Stats</button>' +
+      '<button class="btn btn-sm btn-primary" onclick="open360(\'' + w.id + '\')" title="Employee 360 profile">360</button>';
 
     if (w.isActive !== false) {
       actions += '<button class="btn btn-sm btn-danger" onclick="deactivateWorker(\'' + w.id + '\',\'' + esc(w.name).replace(/'/g, "\\'") + '\')" title="Deactivate worker">Deactivate</button>';
@@ -634,6 +635,11 @@ async function permanentDelete(id, name) {
     return;
   }
   App.toast('Worker permanently deleted', 'success'); loadWorkers(currentPage);
+}
+
+/* ── Employee 360 ── */
+function open360(id) {
+  location.href = App.orgPath('admin-employee') + '?id=' + encodeURIComponent(id) + '&type=worker';
 }
 
 /* ── Stats ── */

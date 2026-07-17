@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#1a7f64">
+<title>Employee 360 — Kodspot</title>
+<link rel="stylesheet" href="/css/design-system.css?v=17">
+<style>
+.e360{max-width:1100px;margin:0 auto;padding:1.1rem 1.25rem}
+.e360-back{display:inline-flex;align-items:center;gap:.35rem;font-size:.8rem;color:var(--text-muted);cursor:pointer;margin-bottom:.6rem}
+.e360-back:hover{color:var(--text)}
+
+/* Header */
+.e360-hero{display:flex;gap:1rem;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1rem 1.15rem;box-shadow:var(--shadow-sm);flex-wrap:wrap}
+.e360-avatar{width:64px;height:64px;border-radius:50%;background:linear-gradient(135deg,var(--primary),#14b8a6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.4rem;font-weight:700;flex-shrink:0}
+.e360-idwrap{flex:1;min-width:200px}
+.e360-name{font-size:1.25rem;font-weight:700;color:var(--text);line-height:1.2}
+.e360-sub{font-size:.82rem;color:var(--text-muted);margin-top:.15rem}
+.e360-badges{display:flex;gap:.4rem;margin-top:.4rem;flex-wrap:wrap}
+.e360-badge{font-size:.64rem;font-weight:700;padding:.15rem .5rem;border-radius:20px;text-transform:uppercase;letter-spacing:.03em}
+.e360-badge.active{background:rgba(16,185,129,.12);color:#10b981}
+.e360-badge.inactive{background:rgba(148,163,184,.15);color:#64748b}
+.e360-badge.role{background:rgba(139,92,246,.12);color:#8b5cf6}
+.e360-badge.shift{background:rgba(14,165,164,.12);color:#0ea5a4}
+.e360-actions{display:flex;gap:.4rem;flex-wrap:wrap}
+
+/* Period selector */
+.e360-period{display:flex;gap:.3rem;margin:.9rem 0 .3rem}
+.e360-period button{font-size:.75rem;font-weight:600;padding:.35rem .7rem;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface);color:var(--text-muted);cursor:pointer}
+.e360-period button.active{background:var(--primary);color:#fff;border-color:var(--primary)}
+
+/* KPI grid */
+.e360-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.65rem;margin:.7rem 0 1rem}
+.e360-kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:.8rem .9rem;box-shadow:var(--shadow-sm);position:relative;overflow:hidden}
+.e360-kpi::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+.e360-kpi.k1::before{background:#10b981}.e360-kpi.k2::before{background:#0ea5a4}
+.e360-kpi.k3::before{background:#3b82f6}.e360-kpi.k4::before{background:#f59e0b}
+.e360-kpi.k5::before{background:#8b5cf6}
+.e360-kpi-val{font-size:1.5rem;font-weight:700;color:var(--text);line-height:1.1}
+.e360-kpi-lbl{font-size:.68rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-top:.15rem}
+.e360-kpi-sub{font-size:.64rem;color:var(--text-light);margin-top:.15rem}
+
+/* Section */
+.e360-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1rem}
+@media(max-width:760px){.e360-grid{grid-template-columns:1fr}}
+.e360-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1rem 1.1rem;box-shadow:var(--shadow-sm)}
+.e360-card h3{font-size:.9rem;font-weight:700;margin:0 0 .7rem;display:flex;align-items:center;gap:.4rem}
+.e360-row{display:flex;justify-content:space-between;align-items:center;padding:.35rem 0;border-top:1px solid var(--border-light);font-size:.82rem}
+.e360-row:first-of-type{border-top:none}
+.e360-row b{font-weight:700;color:var(--text)}
+.e360-muted{color:var(--text-muted)}
+
+/* Bar chart (inline svg) */
+.e360-chart{width:100%;height:150px;display:block}
+.e360-legend{display:flex;gap:.9rem;font-size:.68rem;color:var(--text-muted);margin-top:.4rem;flex-wrap:wrap}
+.e360-legend span{display:inline-flex;align-items:center;gap:.25rem}
+.e360-dot{width:9px;height:9px;border-radius:2px;display:inline-block}
+
+/* Timeline */
+.e360-tl{position:relative;padding-left:1.1rem}
+.e360-tl-item{position:relative;padding:.4rem 0 .4rem .3rem;border-left:2px solid var(--border);margin-left:.2rem}
+.e360-tl-item::before{content:'';position:absolute;left:-5px;top:.7rem;width:8px;height:8px;border-radius:50%;background:var(--primary)}
+.e360-tl-item.k-cleaning::before{background:#0ea5a4}.e360-tl-item.k-ticket::before{background:#f59e0b}
+.e360-tl-item.k-leave::before{background:#8b5cf6}.e360-tl-item.k-attendance::before{background:#10b981}
+.e360-tl-title{font-size:.8rem;font-weight:600;color:var(--text)}
+.e360-tl-sub{font-size:.68rem;color:var(--text-muted)}
+.e360-tl-ts{font-size:.64rem;color:var(--text-light)}
+
+/* Photos */
+.e360-photos{display:flex;gap:.5rem;flex-wrap:wrap}
+.e360-photo{width:72px;height:72px;border-radius:var(--radius);object-fit:cover;border:1px solid var(--border);cursor:pointer;transition:transform .12s}
+.e360-photo:hover{transform:scale(1.06)}
+.e360-photo-ov{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:999;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.e360-photo-ov img{max-width:92vw;max-height:85vh;border-radius:var(--radius-lg)}
+
+.e360-empty{text-align:center;color:var(--text-muted);font-size:.8rem;padding:1rem}
+.e360-loading{text-align:center;color:var(--text-muted);padding:3rem}
+.mini-bar{height:8px;border-radius:4px;background:var(--bg);overflow:hidden;flex:1;margin:0 .5rem}
+.mini-bar>i{display:block;height:100%;border-radius:4px}
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="topbar-left">
+    <button class="nav-toggle" id="nav-toggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg></button>
+    <span class="topbar-brand">Kodspot</span>
+    <div class="topbar-nav" id="topbar-nav"></div>
+  </div>
+  <div class="topbar-right">
+    <span class="topbar-user" id="userName"></span>
+    <button class="btn btn-sm btn-ghost" onclick="App.logout()">Logout</button>
+  </div>
+</nav>
+
+<main class="e360">
+  <div class="e360-back" id="backLink"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg> Back</div>
+  <div id="content"><div class="e360-loading">Loading employee 360…</div></div>
+</main>
+
+<script src="/js/app.js?v=19"></script>
+<script>
+if (!App.initAdmin()) throw '';
+var esc = App.esc, $ = App.$;
+var params = new URLSearchParams(location.search);
+var empId = params.get('id');
+var empType = params.get('type') === 'supervisor' ? 'supervisor' : 'worker';
+var period = 90;
+var lastData = null;
+
+$('backLink').onclick = function(){
+  location.href = App.orgPath(empType === 'supervisor' ? 'admin-supervisors' : 'admin-workers');
+};
+
+if (!empId) {
+  $('content').innerHTML = '<div class="e360-empty">No employee selected.</div>';
+} else {
+  load();
+}
+
+function fmtMins(m){ if(m==null) return '—'; var h=Math.floor(m/60), mm=m%60; return h+'h'+(mm?(' '+mm+'m'):''); }
+function initials(n){ var p=(n||'').trim().split(/\s+/); return (p.length>1?(p[0][0]+p[p.length-1][0]):(p[0]||'?').slice(0,2)).toUpperCase(); }
+function relTs(ts){ if(!ts) return ''; var d=new Date(ts); return d.toLocaleDateString('en-IN',{day:'2-digit',month:'short'})+' '+d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); }
+
+async function load(){
+  $('content').innerHTML = '<div class="e360-loading">Loading employee 360…</div>';
+  var url = '/employee360/' + encodeURIComponent(empId) + '?type=' + empType + '&from=' + fromForPeriod() + '&to=' + todayStr();
+  var res = await App.apiFetch(url);
+  if (!res || !res.ok) {
+    var err = null; try { err = await res.json(); } catch(e){}
+    $('content').innerHTML = '<div class="e360-empty">Failed to load: ' + esc((err && err.error) || 'error') + '</div>';
+    return;
+  }
+  lastData = await res.json();
+  render(lastData);
+}
+
+function todayStr(){ var d=new Date(Date.now()+5.5*3600*1000); return d.toISOString().split('T')[0]; }
+function fromForPeriod(){ var d=new Date(Date.now()+5.5*3600*1000); d.setDate(d.getDate()-(period-1)); return d.toISOString().split('T')[0]; }
+
+function render(d){
+  var e = d.employee;
+  var html = '';
+
+  // Hero
+  html += '<div class="e360-hero">';
+  html += '<div class="e360-avatar">' + esc(initials(e.name)) + '</div>';
+  html += '<div class="e360-idwrap">';
+  html += '<div class="e360-name">' + esc(e.name) + '</div>';
+  html += '<div class="e360-sub">' + esc(e.employeeId || '—') + (e.designation ? ' · ' + esc(e.designation) : '') + (e.department ? ' · ' + esc(e.department) : '') + '</div>';
+  html += '<div class="e360-badges">';
+  html += '<span class="e360-badge ' + (e.active ? 'active' : 'inactive') + '">' + (e.active ? 'Active' : 'Inactive') + '</span>';
+  if (e.isSupervisor) html += '<span class="e360-badge role">Supervisor</span>';
+  if (e.workShift) html += '<span class="e360-badge shift">' + esc(e.workShift.name) + '</span>';
+  if (e.joinDate) html += '<span class="e360-badge" style="background:var(--bg);color:var(--text-muted)">Joined ' + new Date(e.joinDate).toLocaleDateString('en-IN',{month:'short',year:'numeric'}) + '</span>';
+  html += '</div></div>';
+  html += '<div class="e360-actions">';
+  if (e.linkedWorkerId) html += '<button class="btn btn-sm btn-outline" id="pdfBtn" onclick="downloadReport()">📄 Attendance PDF</button>';
+  html += '<button class="btn btn-sm btn-outline" onclick="load()">↻ Refresh</button>';
+  html += '</div></div>';
+
+  // Period
+  html += '<div class="e360-period">';
+  [[30,'30 days'],[90,'90 days'],[365,'1 year']].forEach(function(p){
+    html += '<button class="' + (period===p[0]?'active':'') + '" onclick="setPeriod(' + p[0] + ')">' + p[1] + '</button>';
+  });
+  html += '</div>';
+
+  // KPIs
+  var att = d.attendance, hrs = d.hours, cl = d.cleaning, tk = d.tickets;
+  html += '<div class="e360-kpis">';
+  html += kpi('k1', att.attendancePercent + '%', 'Attendance', att.present + 'P · ' + att.absent + 'A · ' + att.leave + 'L · ' + att.halfDay + 'H');
+  html += kpi('k2', fmtMins(hrs.avgWorkMins), 'Avg / day', 'OT ' + fmtMins(hrs.overtimeMins) + ' · short ' + fmtMins(hrs.shortfallMins));
+  html += kpi('k3', cl.total, 'Cleanings', cl.flagged + ' flagged · ' + cl.late + ' late');
+  if (e.isSupervisor) html += kpi('k4', tk.resolved + '/' + tk.assigned, 'Tickets resolved', tk.open + ' open');
+  else html += kpi('k4', d.punctuality.lateDays, 'Late arrivals', 'early-out ' + d.punctuality.earlyOutDays);
+  var lb = (d.leave.balances||[]).reduce(function(s,b){return s+(b.balance||0);},0);
+  html += kpi('k5', lb, 'Leave balance', d.leave.year + ' (' + (d.leave.balances||[]).length + ' policies)');
+  html += '</div>';
+
+  // Row 1: attendance trend + hours
+  html += '<div class="e360-grid">';
+  html += '<div class="e360-card"><h3>📊 Attendance trend</h3>' + attendanceChart(d.trends.months) + '</div>';
+  html += '<div class="e360-card"><h3>⏱ Working hours</h3>' + hoursSection(d) + '</div>';
+  html += '</div>';
+
+  // Row 2: cleaning + (tickets or punctuality) 
+  html += '<div class="e360-grid">';
+  html += '<div class="e360-card"><h3>🧹 Cleaning performance</h3>' + cleaningSection(cl) + '</div>';
+  if (e.isSupervisor) html += '<div class="e360-card"><h3>🎫 Tickets</h3>' + ticketSection(tk) + '</div>';
+  else html += '<div class="e360-card"><h3>🌴 Leave balances</h3>' + leaveSection(d.leave) + '</div>';
+  html += '</div>';
+
+  // Row 3: timeline + photos/leave
+  html += '<div class="e360-grid">';
+  html += '<div class="e360-card"><h3>🕑 Recent activity</h3>' + timelineSection(d.timeline) + '</div>';
+  if (e.isSupervisor) html += '<div class="e360-card"><h3>🌴 Leave balances</h3>' + leaveSection(d.leave) + '</div>';
+  else html += '<div class="e360-card"><h3>📷 Photos</h3>' + photosSection(d.photos) + '</div>';
+  html += '</div>';
+
+  if (e.isSupervisor) {
+    html += '<div class="e360-card" style="margin-bottom:1rem"><h3>📷 Photos</h3>' + photosSection(d.photos) + '</div>';
+  }
+
+  $('content').innerHTML = html;
+}
+
+function kpi(cls,val,lbl,sub){
+  return '<div class="e360-kpi ' + cls + '"><div class="e360-kpi-val">' + esc(String(val)) + '</div><div class="e360-kpi-lbl">' + esc(lbl) + '</div><div class="e360-kpi-sub">' + esc(sub||'') + '</div></div>';
+}
+
+function attendanceChart(months){
+  if (!months || !months.length) return '<div class="e360-empty">No attendance in this period.</div>';
+  var W=100, gap=2, n=months.length, bw=(W-(n-1)*gap)/n;
+  var maxTot=1;
+  months.forEach(function(m){ maxTot=Math.max(maxTot, m.present+m.absent+m.leave+m.halfDay); });
+  var svg='<svg class="e360-chart" viewBox="0 0 100 100" preserveAspectRatio="none">';
+  months.forEach(function(m,i){
+    var x=i*(bw+gap), tot=m.present+m.absent+m.leave+m.halfDay;
+    var h=tot/maxTot*88, y=95-h;
+    var segs=[['#10b981',m.present],['#3b82f6',m.halfDay],['#f59e0b',m.leave],['#ef4444',m.absent]];
+    var cy=95;
+    segs.forEach(function(s){
+      if(!s[1])return; var sh=s[1]/maxTot*88; cy-=sh;
+      svg+='<rect x="'+x.toFixed(2)+'" y="'+cy.toFixed(2)+'" width="'+bw.toFixed(2)+'" height="'+sh.toFixed(2)+'" fill="'+s[0]+'"/>';
+    });
+  });
+  svg+='</svg>';
+  var labels='<div class="e360-legend"><span><i class="e360-dot" style="background:#10b981"></i>Present</span><span><i class="e360-dot" style="background:#3b82f6"></i>Half</span><span><i class="e360-dot" style="background:#f59e0b"></i>Leave</span><span><i class="e360-dot" style="background:#ef4444"></i>Absent</span></div>';
+  var monthLabels='<div class="e360-legend" style="justify-content:space-between">'+months.map(function(m){return '<span>'+m.month.slice(5)+'</span>';}).join('')+'</div>';
+  return svg+labels+monthLabels;
+}
+
+function hoursSection(d){
+  var h=d.hours;
+  var html='';
+  html+='<div class="e360-row"><span class="e360-muted">Total worked</span><b>'+fmtMins(h.totalWorkMins)+'</b></div>';
+  html+='<div class="e360-row"><span class="e360-muted">Average / working day</span><b>'+fmtMins(h.avgWorkMins)+'</b></div>';
+  html+='<div class="e360-row"><span class="e360-muted">Overtime</span><b style="color:#f59e0b">'+fmtMins(h.overtimeMins)+'</b></div>';
+  html+='<div class="e360-row"><span class="e360-muted">Shortfall</span><b style="color:#ef4444">'+fmtMins(h.shortfallMins)+'</b></div>';
+  html+='<div class="e360-row"><span class="e360-muted">Days with tracked hours</span><b>'+h.daysWithHours+'</b></div>';
+  html+='<div class="e360-row"><span class="e360-muted">Late arrivals · early-outs</span><b>'+d.punctuality.lateDays+' · '+d.punctuality.earlyOutDays+'</b></div>';
+  if(!h.daysWithHours) html+='<div class="e360-empty" style="padding:.5rem">No time-punch hours in this period (basic mode or no punches).</div>';
+  return html;
+}
+
+function cleaningSection(cl){
+  if(!cl.total) return '<div class="e360-empty">No cleaning records in this period.</div>';
+  var html='';
+  html+='<div class="e360-row"><span class="e360-muted">Total records</span><b>'+cl.total+'</b></div>';
+  html+='<div class="e360-row"><span class="e360-muted">Flagged</span><b style="color:#ef4444">'+cl.flagged+'</b></div>';
+  html+='<div class="e360-row"><span class="e360-muted">Late submissions</span><b style="color:#f59e0b">'+cl.late+'</b></div>';
+  if(cl.topLocations && cl.topLocations.length){
+    html+='<div style="margin-top:.5rem;font-size:.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em">Top locations</div>';
+    cl.topLocations.forEach(function(l){ html+='<div class="e360-row"><span>'+esc(l.name)+'</span><b>'+l.count+'</b></div>'; });
+  }
+  return html;
+}
+
+function ticketSection(tk){
+  var html='';
+  html+='<div class="e360-row"><span class="e360-muted">Assigned</span><b>'+tk.assigned+'</b></div>';
+  html+='<div class="e360-row"><span class="e360-muted">Resolved</span><b style="color:#10b981">'+tk.resolved+'</b></div>';
+  html+='<div class="e360-row"><span class="e360-muted">Open</span><b style="color:#f59e0b">'+tk.open+'</b></div>';
+  var rate=tk.assigned>0?Math.round(tk.resolved/tk.assigned*100):0;
+  html+='<div class="e360-row"><span class="e360-muted">Resolution rate</span><b>'+rate+'%</b></div>';
+  return html;
+}
+
+function leaveSection(lv){
+  if(!lv.balances || !lv.balances.length) return '<div class="e360-empty">No leave balances for '+lv.year+'.</div>';
+  var html='';
+  lv.balances.forEach(function(b){
+    html+='<div class="e360-row"><span>'+esc(b.policy)+' <span class="e360-muted">('+esc(b.code||'')+')</span></span><b>'+b.balance+' <span class="e360-muted" style="font-weight:400">/ '+b.credited+' credited · '+b.used+' used</span></b></div>';
+  });
+  return html;
+}
+
+function timelineSection(tl){
+  if(!tl || !tl.length) return '<div class="e360-empty">No recent activity.</div>';
+  var html='<div class="e360-tl">';
+  tl.forEach(function(it){
+    html+='<div class="e360-tl-item k-'+esc(it.kind)+'"><div class="e360-tl-title">'+esc(it.title)+'</div><div class="e360-tl-sub">'+esc(it.subtitle||'')+'</div><div class="e360-tl-ts">'+esc(relTs(it.ts))+'</div></div>';
+  });
+  html+='</div>';
+  return html;
+}
+
+function photosSection(ph){
+  if(!ph || !ph.length) return '<div class="e360-empty">No photos in this period.</div>';
+  var html='<div class="e360-photos">';
+  ph.forEach(function(p){
+    var u=App.imgUrl(p.url);
+    html+='<img class="e360-photo" src="'+esc(u)+'" alt="'+esc(p.caption||'')+'" onclick="openPhoto(\''+esc(u).replace(/'/g,"\\'")+'\')">';
+  });
+  html+='</div>';
+  return html;
+}
+
+function openPhoto(u){
+  var ov=document.createElement('div'); ov.className='e360-photo-ov';
+  ov.innerHTML='<img src="'+esc(u)+'">'; ov.onclick=function(){document.body.removeChild(ov);};
+  document.body.appendChild(ov);
+}
+
+function setPeriod(p){ period=p; load(); }
+
+async function downloadReport(){
+  if (!lastData || !lastData.employee.linkedWorkerId) { App.toast('No attendance record for this employee', 'warning'); return; }
+  var btn=$('pdfBtn'); if(btn){btn.disabled=true;btn.textContent='Generating…';}
+  try{
+    var url='/attendance/report/pdf?from='+fromForPeriod()+'&to='+todayStr()+'&workerId='+encodeURIComponent(lastData.employee.linkedWorkerId);
+    var res=await App.apiFetch(url);
+    if(!res||!res.ok){ App.toast('Failed to generate report','error'); }
+    else{
+      var blob=await res.blob(); var a=document.createElement('a');
+      a.href=URL.createObjectURL(blob); a.download='employee-'+lastData.employee.name.replace(/\s+/g,'-')+'-'+fromForPeriod()+'-to-'+todayStr()+'.pdf';
+      a.click(); setTimeout(function(){URL.revokeObjectURL(a.href);},5000);
+    }
+  }catch(e){ App.toast('Failed to download','error'); }
+  if(btn){btn.disabled=false;btn.textContent='📄 Attendance PDF';}
+}
+</script>
+</body>
+</html>

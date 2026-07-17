@@ -402,7 +402,8 @@ async function loadSupervisors(page) {
       '<button class="btn btn-sm btn-outline" onclick="viewSupervisor(\'' + s.id + '\')" title="View details">View</button>' +
       '<button class="btn btn-sm btn-outline" onclick="openEdit(\'' + s.id + '\')" title="Edit">Edit</button>' +
       '<button class="btn btn-sm btn-outline" onclick="openPwReset(\'' + s.id + '\')" title="Reset password">PW</button>' +
-      '<button class="btn btn-sm btn-outline" onclick="showStats(\'' + s.id + '\',\'' + esc(s.name).replace(/'/g, "\\'") + '\')" title="Analytics">Stats</button>';
+      '<button class="btn btn-sm btn-outline" onclick="showStats(\'' + s.id + '\',\'' + esc(s.name).replace(/'/g, "\\'") + '\')" title="Analytics">Stats</button>' +
+      '<button class="btn btn-sm btn-primary" onclick="open360(\'' + s.id + '\')" title="Employee 360 profile">360</button>';
 
     if (s.isActive !== false) {
       actions += '<button class="btn btn-sm btn-danger" onclick="deactivateSup(\'' + s.id + '\',\'' + esc(s.name).replace(/'/g, "\\'") + '\')" title="Deactivate">Deactivate</button>';
@@ -634,6 +635,11 @@ async function permanentDeleteSup(id, name) {
     return;
   }
   App.toast('Supervisor permanently deleted', 'success'); loadSupervisors(currentPage);
+}
+
+/* ── Employee 360 ── */
+function open360(id) {
+  location.href = App.orgPath('admin-employee') + '?id=' + encodeURIComponent(id) + '&type=supervisor';
 }
 
 /* ── Stats ── */
