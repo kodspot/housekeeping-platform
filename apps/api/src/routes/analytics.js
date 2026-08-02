@@ -2,6 +2,14 @@
 
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+// Single authority for effective attendance — see services/attendance-calendar.js
+const {
+  calculateCalendar,
+  resolveExpectedPopulation,
+  buildEffectiveStatusResolver,
+  pickBestStatus,
+  getISTDateStr
+} = require('../services/attendance-calendar');
 
 // IST helpers — server runs in UTC, users are in India (UTC+05:30)
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -74,13 +82,23 @@ async function buildFloorCoverageSummary(orgId, fromDate, toDate) {
   const supervisorWorkerIds = [...new Set(rosters.map(r => r.supervisor?.linkedWorkerProfile?.id).filter(Boolean))];
   const shifts = [...new Set(rosters.map(r => r.shift))];
 
-  const [attendanceRows, supervisorAttendanceRows] = await Promise.all([
+  // Effective attendance for rostered workers.
+  //
+  // Two deliberate corrections, both required for the platform-wide "effective
+  // attendance" interpretation (services/attendance-calendar.js):
+  //   1. A worker marked in a DIFFERENT shift bucket on the same day is no
+  //      longer counted as unmarked — the platform rule is best-status-per-day.
+  //      Without this, aligning to auto-absent would report a genuinely present
+  //      worker as ABSENT purely because the bucket differed.
+  //   2. A rostered worker with no attendance on an ENDED business day is now
+  //      ABSENT rather than unmarked (R1–R4, incl. the inactive-worker bound).
+  const allRosteredIds = [...new Set([...workerIds, ...supervisorWorkerIds])];
+  const [attendanceRows, supervisorAttendanceRows, coverageCalendar, coveragePopulation] = await Promise.all([
     workerIds.length ? prisma.attendance.findMany({
       where: {
         orgId,
         workerId: { in: workerIds },
-        date: { gte: fromDate, lte: toDate },
-        shift: { in: shifts }
+        date: { gte: fromDate, lte: toDate }
       },
       select: { workerId: true, date: true, shift: true, status: true }
     }) : [],
@@ -88,21 +106,44 @@ async function buildFloorCoverageSummary(orgId, fromDate, toDate) {
       where: {
         orgId,
         workerId: { in: supervisorWorkerIds },
-        date: { gte: fromDate, lte: toDate },
-        shift: { in: shifts }
+        date: { gte: fromDate, lte: toDate }
       },
       select: { workerId: true, date: true, shift: true, status: true }
-    }) : []
+    }) : [],
+    calculateCalendar(orgId, fromDate, toDate),
+    allRosteredIds.length
+      ? resolveExpectedPopulation(orgId, { workerIds: allRosteredIds, observedWorkerIds: allRosteredIds })
+      : Promise.resolve([])
   ]);
 
+  // Exact (worker|date|shift) hits keep their original precedence; the
+  // per-day best status is the fallback across buckets.
   const attendanceByKey = new Map();
-  for (const row of attendanceRows) {
-    attendanceByKey.set(row.workerId + '|' + isoDateKey(row.date) + '|' + row.shift, row.status);
-  }
   const supervisorAttendanceByKey = new Map();
-  for (const row of supervisorAttendanceRows) {
-    supervisorAttendanceByKey.set(row.workerId + '|' + isoDateKey(row.date) + '|' + row.shift, row.status);
-  }
+  const bestByWorkerDay = new Map();
+  const lastSeenByWorker = new Map();
+  const noteRow = (row, exactMap) => {
+    const dk = isoDateKey(row.date);
+    exactMap.set(row.workerId + '|' + dk + '|' + row.shift, row.status);
+    const dayKey = row.workerId + '|' + dk;
+    bestByWorkerDay.set(dayKey, pickBestStatus(bestByWorkerDay.get(dayKey), row.status));
+    const seen = lastSeenByWorker.get(row.workerId);
+    if (!seen || dk > seen) lastSeenByWorker.set(row.workerId, dk);
+  };
+  for (const row of attendanceRows) noteRow(row, attendanceByKey);
+  for (const row of supervisorAttendanceRows) noteRow(row, supervisorAttendanceByKey);
+
+  const resolveEffective = buildEffectiveStatusResolver({
+    calendar: coverageCalendar,
+    population: coveragePopulation,
+    markedByWorkerDay: bestByWorkerDay,
+    todayStr: getISTDateStr(),
+    lastSeenByWorker
+  });
+  // Rostered date/shift pair → effective status (R9).
+  const coverageStatus = (exactMap, workerId, dateKey, shift) =>
+    exactMap.get(workerId + '|' + dateKey + '|' + shift)
+      || resolveEffective(workerId, dateKey).status;
 
   const floorMap = new Map();
   const supervisorMap = new Map();
@@ -120,7 +161,7 @@ async function buildFloorCoverageSummary(orgId, fromDate, toDate) {
 
     for (const rosterWorker of roster.workers) {
       floor.uniqueWorkers.add(rosterWorker.workerId);
-      const status = attendanceByKey.get(rosterWorker.workerId + '|' + dateKey + '|' + roster.shift) || null;
+      const status = coverageStatus(attendanceByKey, rosterWorker.workerId, dateKey, roster.shift);
       applyStatusCount(floor, status);
     }
 
@@ -158,7 +199,7 @@ async function buildFloorCoverageSummary(orgId, fromDate, toDate) {
       const attendanceKey = supervisor.linkedWorkerId + '|' + dateKey + '|' + roster.shift;
       if (!supervisor.seenAttendanceKeys.has(attendanceKey)) {
         supervisor.seenAttendanceKeys.add(attendanceKey);
-        const status = supervisorAttendanceByKey.get(attendanceKey) || null;
+        const status = coverageStatus(supervisorAttendanceByKey, supervisor.linkedWorkerId, dateKey, roster.shift);
         applyStatusCount(supervisor, status);
       }
     }
@@ -609,16 +650,12 @@ async function analyticsRoutes(fastify, opts) {
         },
         select: { workerId: true, status: true, date: true }
       });
-      // Deduplicate per worker per day
+      // Deduplicate per worker per day (shared best-status rule)
       const dayBest = {};
-      const PRIO = { PRESENT: 4, HALF_DAY: 3, LEAVE: 2, ABSENT: 1 };
       for (const r of attRecords) {
         const dk = r.date.toISOString().split('T')[0];
         const key = r.workerId + '|' + dk;
-        const cur = dayBest[key];
-        if (!cur || (PRIO[r.status] || 0) > (PRIO[cur.status] || 0)) {
-          dayBest[key] = r;
-        }
+        dayBest[key] = { workerId: r.workerId, date: r.date, status: pickBestStatus(dayBest[key] && dayBest[key].status, r.status) };
       }
       for (const r of Object.values(dayBest)) {
         if (!attByWorker[r.workerId]) attByWorker[r.workerId] = { present: 0, absent: 0, leave: 0, halfDay: 0, total: 0 };
@@ -628,6 +665,37 @@ async function analyticsRoutes(fastify, opts) {
         else if (r.status === 'ABSENT') s.absent++;
         else if (r.status === 'LEAVE') s.leave++;
         else if (r.status === 'HALF_DAY') s.halfDay++;
+      }
+
+      // Effective attendance: ended business days with no record count as
+      // ABSENT (R1–R4). Only possible when the caller supplied a date range —
+      // without bounds there is no calendar to reason about.
+      if (from && to) {
+        const supCal = await calculateCalendar(orgId, istDayStart(from), istDayStart(to));
+        const supPop = await resolveExpectedPopulation(orgId, {
+          workerIds: linkedWorkerIds, observedWorkerIds: linkedWorkerIds
+        });
+        const bestMap = new Map();
+        const lastSeen = new Map();
+        for (const r of Object.values(dayBest)) {
+          const dk = r.date.toISOString().split('T')[0];
+          bestMap.set(r.workerId + '|' + dk, r.status);
+          const prev = lastSeen.get(r.workerId);
+          if (!prev || dk > prev) lastSeen.set(r.workerId, dk);
+        }
+        const resolveSup = buildEffectiveStatusResolver({
+          calendar: supCal, population: supPop, markedByWorkerDay: bestMap,
+          todayStr: getISTDateStr(), lastSeenByWorker: lastSeen
+        });
+        for (const wid of linkedWorkerIds) {
+          for (const dk of supCal.businessDates) {
+            const eff = resolveSup(wid, dk);
+            if (!eff.isAutoAbsent) continue;
+            if (!attByWorker[wid]) attByWorker[wid] = { present: 0, absent: 0, leave: 0, halfDay: 0, total: 0 };
+            attByWorker[wid].absent++;
+            attByWorker[wid].total++;
+          }
+        }
       }
     }
 

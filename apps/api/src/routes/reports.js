@@ -16,6 +16,8 @@ const { prisma } = require('../lib/prisma');
 const { getFromR2 } = require('../lib/r2');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { normalizeReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
+// Single authority for effective attendance — see services/attendance-calendar.js
+const { getEffectiveAttendance } = require('../services/attendance-calendar');
 const sharp = require('sharp');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -683,13 +685,20 @@ async function gatherReportData(orgId, fromDate, toDate) {
   } catch (_) { /* schema variations — gracefully degrade */ }
 
   // Attendance summary in period (gracefully degrade if table absent).
+  //
+  // Uses the shared effective-attendance interpretation so this report agrees
+  // with /attendance/report: ended business days with no record count as
+  // ABSENT (R1-R4). The [{ status, _count }] shape is preserved exactly so the
+  // PDF rendering below is unchanged.
   let attendanceGroups = [];
   try {
-    attendanceGroups = await prisma.attendance.groupBy({
-      by: ['status'],
-      where: { orgId, date: { gte: fromDate, lte: toDate } },
-      _count: true
-    });
+    const eff = await getEffectiveAttendance(orgId, fromDate, toDate);
+    attendanceGroups = [
+      { status: 'PRESENT', _count: eff.totals.present },
+      { status: 'ABSENT', _count: eff.totals.absent },
+      { status: 'LEAVE', _count: eff.totals.leave },
+      { status: 'HALF_DAY', _count: eff.totals.halfDay }
+    ].filter(g => g._count > 0);
   } catch (_) { /* attendance optional */ }
 
   // Shift progress (today): how many scheduled vs completed per shift.

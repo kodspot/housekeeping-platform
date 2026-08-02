@@ -4,6 +4,8 @@ const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
+// Single authority for effective attendance — see services/attendance-calendar.js
+const { getEffectiveAttendance } = require('../services/attendance-calendar');
 
 // ── Date / IST helpers (UTC server, India users) ──
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -41,7 +43,10 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   { let cur = fromStr; while (cur <= toStr) { allDates.push(cur); const nd = new Date(istDayStart(cur).getTime() + 86400000 + IST_OFFSET_MS); cur = nd.toISOString().split('T')[0]; } }
   const daysInPeriod = allDates.length;
 
-  const [org, locations, cleaningRecords, tickets, workersAgg, supervisorsAgg, attendanceRows, shiftConfigRows] = await Promise.all([
+  // Attendance is no longer fetched here — it comes from the shared
+  // getEffectiveAttendance() below, which applies the platform-wide
+  // unmarked→absent interpretation.
+  const [org, locations, cleaningRecords, tickets, workersAgg, supervisorsAgg, shiftConfigRows] = await Promise.all([
     prisma.organization.findUnique({
       where: { id: orgId },
       select: { id: true, name: true, slug: true, type: true, address: true, phone: true, email: true, logoUrl: true }
@@ -68,10 +73,6 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     }),
     prisma.worker.count({ where: { orgId, isActive: true } }),
     prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }),
-    prisma.attendance.findMany({
-      where: { orgId, date: { gte: fromDate, lte: toDate } },
-      select: { workerId: true, date: true, status: true }
-    }),
     prisma.shiftConfig.findMany({ where: { orgId }, select: { shift: true, startHour: true, startMin: true, endHour: true, endMin: true } })
   ]);
 
@@ -180,21 +181,21 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     mttrHours = Math.round((totalMs / resolvedWithTimes.length) / 36000) / 100; // hours, 2-decimal
   }
 
-  // Attendance: average per-day present rate across the period
-  const attendanceByDay = new Map(); // YYYY-MM-DD → { present, halfDay, total }
-  for (const a of attendanceRows) {
-    const dk = a.date.toISOString().split('T')[0];
-    let bucket = attendanceByDay.get(dk);
-    if (!bucket) { bucket = { present: 0, halfDay: 0, total: 0 }; attendanceByDay.set(dk, bucket); }
-    bucket.total++;
-    if (a.status === 'PRESENT') bucket.present++;
-    else if (a.status === 'HALF_DAY') bucket.halfDay++;
-  }
+  // Attendance: average per-day present rate across the period.
+  //
+  // Uses the shared effective-attendance interpretation, so a business day that
+  // ended with staff unmarked now counts those worker-days as ABSENT instead of
+  // omitting them from the denominator (R1-R4). Previously the denominator was
+  // "rows that happened to exist that day", which inflated the reported rate on
+  // days with sparse marking. Business days only — weekly offs and holidays are
+  // never counted.
+  const effectiveAttendance = await getEffectiveAttendance(orgId, fromStr, toStr);
   let attendanceRate = null;
-  if (attendanceByDay.size > 0) {
+  if (effectiveAttendance.byDay.size > 0) {
     let sum = 0, days = 0;
-    for (const b of attendanceByDay.values()) {
-      if (b.total > 0) { sum += ((b.present + b.halfDay * 0.5) / b.total) * 100; days++; }
+    for (const b of effectiveAttendance.byDay.values()) {
+      const total = b.present + b.halfDay + b.absent + b.leave;
+      if (total > 0) { sum += ((b.present + b.halfDay * 0.5) / total) * 100; days++; }
     }
     attendanceRate = days > 0 ? Math.round((sum / days) * 10) / 10 : null;
   }

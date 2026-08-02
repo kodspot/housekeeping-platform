@@ -6,6 +6,8 @@ const { prisma } = require('../lib/prisma');
 const { decryptField } = require('../lib/crypto');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { postToSlack } = require('../errors');
+// Single authority for effective attendance — see services/attendance-calendar.js
+const { getEffectiveAttendance } = require('../services/attendance-calendar');
 
 // ═══════════════════════════════════════════════════════════════════
 // IST TIMEZONE HELPERS — server may run in UTC (Docker on GCE)
@@ -674,6 +676,44 @@ setInterval(() => {
 // ~300-500 tokens instead of ~2000-3000
 // ═══════════════════════════════════════════════════════════════════
 
+// Effective attendance in the shape the AI handlers already consume
+// ([{ status, _count }]), so their downstream formatting is unchanged.
+async function effectiveStatusGroups(orgId, fromDate, toDate, opts) {
+  const eff = await getEffectiveAttendance(orgId, fromDate, toDate, opts || {});
+  return [
+    { status: 'PRESENT', _count: eff.totals.present },
+    { status: 'ABSENT', _count: eff.totals.absent },
+    { status: 'LEAVE', _count: eff.totals.leave },
+    { status: 'HALF_DAY', _count: eff.totals.halfDay }
+  ].filter(g => g._count > 0);
+}
+
+// Effective per-day rows for ONE worker, newest first — same
+// [{ date, status }] shape the AI person handler already renders.
+async function effectiveDayRows(orgId, fromDate, toDate, workerId) {
+  const eff = await getEffectiveAttendance(orgId, fromDate, toDate, { workerIds: [workerId] });
+  const out = [];
+  for (const dk of eff.calendar.businessDates) {
+    const r = eff.resolve(workerId, dk);
+    if (r.status) out.push({ date: new Date(dk + 'T00:00:00Z'), status: r.status });
+  }
+  return out.sort((a, b) => b.date - a.date);
+}
+
+// Flat effective status list for a single day — one entry per expected
+// worker-day, matching the [{ status }] shape the date-summary renders.
+async function effectiveDayStatusList(orgId, fromDate, toDate) {
+  const eff = await getEffectiveAttendance(orgId, fromDate, toDate);
+  const out = [];
+  for (const bucket of eff.byDay.values()) {
+    for (let i = 0; i < bucket.present; i++) out.push({ status: 'PRESENT' });
+    for (let i = 0; i < bucket.absent; i++) out.push({ status: 'ABSENT' });
+    for (let i = 0; i < bucket.leave; i++) out.push({ status: 'LEAVE' });
+    for (let i = 0; i < bucket.halfDay; i++) out.push({ status: 'HALF_DAY' });
+  }
+  return out;
+}
+
 async function buildOrgDataContext(orgId) {
   const now = new Date();
   const { start: todayStart, end: todayEnd } = istToday();
@@ -707,11 +747,9 @@ async function buildOrgDataContext(orgId) {
       take: 15,
       orderBy: { createdAt: 'desc' }
     }), []),
-    safe(prisma.attendance.groupBy({
-      by: ['status'],
-      where: { orgId, date: { gte: weekAgo } },
-      _count: true
-    }), [])
+    // Shared effective-attendance interpretation: ended business days with no
+    // record count as ABSENT. Same [{ status, _count }] shape as before.
+    safe(effectiveStatusGroups(orgId, weekAgo, now), [])
   ]);
 
   // Compute aggregated stats (compressed — no per-room listings)
@@ -1156,11 +1194,9 @@ async function sqlShiftAnalysis(orgId) {
 async function sqlAttendanceSummary(orgId) {
   const weekAgo = new Date(); weekAgo.setDate(weekAgo.getDate() - 7);
 
-  const data = await prisma.attendance.groupBy({
-    by: ['status'],
-    where: { orgId, date: { gte: weekAgo } },
-    _count: true
-  }).catch(() => []);
+  // Shared effective-attendance interpretation (ended unmarked business days
+  // count as ABSENT), so the assistant agrees with /attendance/report.
+  const data = await effectiveStatusGroups(orgId, weekAgo, new Date()).catch(() => []);
 
   const map = {};
   data.forEach(a => { map[a.status] = typeof a._count === 'number' ? a._count : a._count?._all || 0; });
@@ -1721,11 +1757,11 @@ async function sqlPersonInfo(orgId, message) {
           select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } } },
           orderBy: { cleanedAt: 'desc' }, take: 20
         }),
-        prisma.attendance.findMany({
-          where: { workerId: person.id, date: { gte: weekAgo } },
-          select: { date: true, status: true },
-          orderBy: { date: 'desc' }
-        })
+        // Shared effective-attendance interpretation for this one worker:
+        // ended business days with no record are reported as ABSENT (R1-R4),
+        // so per-person history has no silent gaps. Same [{ date, status }]
+        // shape, newest first, as the previous findMany.
+        effectiveDayRows(orgId, weekAgo, new Date(), person.id).catch(() => [])
       ]);
 
       const flagged7d = weekRecords.filter(r => r.status === 'FLAGGED').length;
@@ -1910,10 +1946,10 @@ async function sqlDateSummary(orgId, message) {
       select: { shift: true, isLate: true, status: true, location: { select: { name: true } }, supervisor: { select: { name: true } }, workers: { select: { name: true } } },
       orderBy: { cleanedAt: 'asc' }
     }), []),
-    safe(prisma.attendance.findMany({
-      where: { orgId, date: { gte: dayStart, lte: dayEnd } },
-      select: { status: true, worker: { select: { name: true } } }
-    }), [])
+    // Shared effective-attendance interpretation for this single day: if the
+    // day has ended, staff with no record count as ABSENT (R1-R4). Kept as a
+    // flat [{ status }] list so the rendering below is unchanged.
+    safe(effectiveDayStatusList(orgId, dayStart, dayEnd), [])
   ]);
 
   const dateLabel = targetDate.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', ...IST_TZ });

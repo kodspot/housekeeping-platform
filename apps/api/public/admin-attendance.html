@@ -237,8 +237,10 @@
           <option value="SUPERVISOR">Supervisors Only</option>
           <option value="WORKER">Workers Only</option>
         </select>
-        <select id="reportWorker" onchange="loadReport()"><option value="">All Selected People</option></select>
+        <select id="reportWorker" onchange="onReportWorkerChange()"><option value="">All Selected People</option></select>
         <button class="btn btn-sm btn-primary" onclick="loadReport()">Generate</button>
+        <button class="btn btn-sm btn-primary" id="indivBtn" style="display:none" onclick="loadIndividualReport()" title="Day-by-day record for the selected person">📋 Detailed Report</button>
+        <button class="btn btn-sm btn-outline" id="indivPdfBtn" style="display:none" onclick="downloadIndividualPDF()" title="Download the detailed day-by-day PDF">📄 Detailed PDF</button>
         <button class="btn btn-sm btn-outline" id="pdfBtn" onclick="downloadPDF()" title="Download PDF"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> PDF</button>
         <button class="btn btn-sm btn-outline" id="csvBtn" onclick="downloadCSV()" title="Download CSV"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> CSV</button>
       </div>
@@ -271,6 +273,30 @@
         </table>
       </div>
       <div class="att-empty" id="reportEmpty" style="display:none">Select a date range and click Generate</div>
+    </div>
+
+    <!-- Individual (day-by-day) report — shown only for a single selected person -->
+    <div class="att-section" id="individualSection" style="display:none">
+      <div class="att-section-title" style="justify-content:space-between">
+        <span id="indivTitle">Individual Attendance Record</span>
+        <button class="btn btn-sm btn-outline" onclick="closeIndividualReport()">Close</button>
+      </div>
+      <div id="indivMeta" style="font-size:.76rem;color:var(--text-muted);margin-bottom:.5rem"></div>
+      <div id="indivKpis" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.6rem"></div>
+      <div class="att-scroll">
+        <table class="report-tbl" id="indivTbl">
+          <thead><tr>
+            <th>Date</th><th>Day</th><th>Status</th><th>Work Shift</th><th>Round</th>
+            <th>In</th><th>Out</th><th>Hours</th><th>OT</th><th>Late</th><th>Early</th>
+            <th>Floor / Area</th><th>Rooms</th><th>Photo</th><th>Marked By</th><th>Remarks</th>
+          </tr></thead>
+          <tbody id="indivBody"></tbody>
+        </table>
+      </div>
+      <div style="font-size:.68rem;color:var(--text-muted);margin-top:.5rem">
+        Absent includes business days that ended without any attendance being marked.
+        Weekly offs, holidays and days before joining are excluded.
+      </div>
     </div>
   </div>
 
@@ -777,8 +803,13 @@ async function loadDaily() {
     }
     rowNum++;
     var r = sorted[i];
-    var statusCls = r.status ? r.status.toLowerCase().replace('_', '-') : 'unmarked';
-    var statusTxt = r.status ? r.status.replace('_', ' ') : 'UNMARKED';
+    // Once a business day has ended, an unmarked person is reported as ABSENT.
+    // `effectiveStatus` is a display-only field from the API; `r.status` stays
+    // null so the edit modal still knows nothing was actually marked.
+    var shownStatus = r.effectiveStatus || r.status;
+    var statusCls = shownStatus ? shownStatus.toLowerCase().replace('_', '-') : 'unmarked';
+    var statusTxt = shownStatus ? shownStatus.replace('_', ' ') : 'UNMARKED';
+    if (r.isAutoAbsent) statusTxt = 'ABSENT <span style="font-size:.55rem;opacity:.75">(not marked)</span>';
     if (r.status === 'HALF_DAY' && r.halfDayType) {
       statusTxt = r.halfDayType === 'FIRST_HALF' ? 'HALF DAY (1st)' : 'HALF DAY (2nd)';
     }
@@ -1036,6 +1067,182 @@ async function downloadPDF() {
 
   btn.disabled = false;
   btn.innerHTML = origHTML;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Individual (day-by-day) attendance report
+// Additive: only appears when exactly one person is selected. The monthly
+// report above is untouched.
+// ══════════════════════════════════════════════════════════════════
+function onReportWorkerChange() {
+  var hasOne = !!$('reportWorker').value;
+  $('indivBtn').style.display = hasOne ? '' : 'none';
+  $('indivPdfBtn').style.display = hasOne ? '' : 'none';
+  if (!hasOne) closeIndividualReport();
+  loadReport();
+}
+
+function closeIndividualReport() {
+  $('individualSection').style.display = 'none';
+  $('indivBody').innerHTML = '';
+}
+
+function fmtMins(m) {
+  if (m == null) return '—';
+  var h = Math.floor(m / 60), mm = m % 60;
+  return h + 'h' + (mm ? (' ' + mm + 'm') : '');
+}
+function fmtClock(ts) {
+  if (!ts) return '—';
+  var d = new Date(ts);
+  return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
+}
+function indivKpi(label, value, color) {
+  return '<div style="flex:0 0 auto;min-width:5.5rem;padding:.4rem .55rem;background:var(--bg);border:1px solid var(--border-light);border-radius:var(--radius-sm)">'
+    + '<div style="font-size:1rem;font-weight:700;color:' + color + '">' + esc(String(value)) + '</div>'
+    + '<div style="font-size:.62rem;color:var(--text-muted)">' + esc(label) + '</div></div>';
+}
+
+async function loadIndividualReport() {
+  if (attendanceDisabled) { App.toast('Attendance is disabled for this organization', 'error'); return; }
+  var workerId = $('reportWorker').value;
+  if (!workerId) { App.toast('Select a person first', 'error'); return; }
+  var range = validateReportRange(true);
+  if (!range) return;
+
+  var btn = $('indivBtn');
+  btn.disabled = true;
+  var orig = btn.innerHTML;
+  btn.innerHTML = 'Loading…';
+
+  try {
+    var url = '/attendance/report/individual?id=' + encodeURIComponent(workerId)
+      + '&from=' + encodeURIComponent(range.from) + '&to=' + encodeURIComponent(range.to);
+    var res = await App.apiFetch(url);
+    if (!res || !res.ok) {
+      var errData = null;
+      try { errData = await res.json(); } catch (e) {}
+      if (errData && errData.error === 'ATTENDANCE_DISABLED') { attendanceDisabled = true; showAttendanceDisabledState(); }
+      App.toast((errData && errData.error) || 'Failed to load detailed report', 'error');
+      btn.disabled = false; btn.innerHTML = orig;
+      return;
+    }
+    renderIndividualReport(await res.json());
+  } catch (e) {
+    App.toast('Failed to load detailed report', 'error');
+  }
+  btn.disabled = false;
+  btn.innerHTML = orig;
+}
+
+function renderIndividualReport(d) {
+  var emp = d.employee || {}, s = d.summary || {}, c = d.calendar || {}, h = d.hours || {};
+
+  $('indivTitle').textContent = 'Individual Attendance Record — ' + (emp.name || 'Employee');
+  $('indivMeta').innerHTML = [
+    emp.employeeId ? 'ID: ' + esc(emp.employeeId) : null,
+    emp.designation ? esc(emp.designation) : null,
+    emp.department ? esc(emp.department) : null,
+    emp.isSupervisor ? 'Supervisor' : 'Worker',
+    emp.workShift ? 'Work Shift: ' + esc(emp.workShift.name) : null,
+    'Period: ' + esc(d.period.from) + ' to ' + esc(d.period.to),
+    'Business Days: ' + (c.totalBusinessDays || 0) + ' (weekly offs ' + (c.sundays || 0) + ', holidays ' + (c.fullHolidays || 0) + ')'
+  ].filter(Boolean).join(' &nbsp;•&nbsp; ');
+
+  var pay = s.payableDays != null ? (s.payableDays % 1 === 0 ? s.payableDays : s.payableDays.toFixed(1)) : '—';
+  $('indivKpis').innerHTML = [
+    indivKpi('Present', s.present || 0, '#10b981'),
+    indivKpi('Absent', s.absent || 0, '#ef4444'),
+    indivKpi('Leave', s.leave || 0, '#f59e0b'),
+    indivKpi('Half Day', s.halfDay || 0, '#3b82f6'),
+    indivKpi('Unmarked', s.unmarked || 0, 'var(--text-muted)'),
+    indivKpi('Payable Days', pay, '#0d9488'),
+    indivKpi('Attendance', (s.attendancePercent || 0) + '%', 'var(--primary)'),
+    indivKpi('Worked', fmtMins(h.totalWorkMins || 0), '#0f766e'),
+    indivKpi('Overtime', fmtMins(h.overtimeMins || 0), '#0f766e'),
+    indivKpi('Late Days', (d.punctuality && d.punctuality.lateDays) || 0, '#d97706'),
+    indivKpi('Cleanings', (d.cleaning && d.cleaning.total) || 0, '#7c3aed')
+  ].join('');
+
+  var days = (d.days || []).slice().reverse(); // oldest → newest
+  var rows = '';
+  for (var i = 0; i < days.length; i++) {
+    var x = days[i];
+    var statusCls = x.status ? x.status.toLowerCase().replace('_', '-') : 'unmarked';
+    var statusTxt = x.status ? x.status.replace('_', ' ') : 'UNMARKED';
+    if (x.status === 'HALF_DAY' && x.halfDayType) {
+      statusTxt = x.halfDayType === 'FIRST_HALF' ? 'HALF DAY (1st)' : 'HALF DAY (2nd)';
+    }
+    var remarks = [];
+    if (x.note) remarks.push(esc(x.note));
+    if (x.isAutoAbsent) remarks.push('not marked');
+    if (x.holiday) remarks.push(x.holiday === 'half' ? 'half holiday' : 'holiday');
+    if (x.leave && x.leave.length) remarks.push('leave: ' + esc(x.leave.map(function (l) { return l.code || l.type; }).join(',')));
+    if (x.audit && x.audit.length) remarks.push('edited x' + x.audit.length);
+    if (x.breakMins) remarks.push('break ' + fmtMins(x.breakMins));
+
+    var roomTitle = (x.rooms && x.rooms.length) ? ' title="' + esc(x.rooms.join(', ')) + '"' : '';
+    rows += '<tr' + (x.isBusinessDay === false ? ' style="background:var(--bg)"' : '') + '>'
+      + '<td>' + esc(x.date) + '</td>'
+      + '<td>' + esc(x.dow || '') + '</td>'
+      + '<td><span class="att-status ' + statusCls + '">' + esc(statusTxt) + '</span></td>'
+      + '<td>' + esc(x.workShift || '—') + '</td>'
+      + '<td>' + esc(x.cleaningShift || '—') + '</td>'
+      + '<td>' + fmtClock(x.clockIn) + '</td>'
+      + '<td>' + fmtClock(x.clockOut) + '</td>'
+      + '<td>' + fmtMins(x.workMins || 0) + '</td>'
+      + '<td>' + (x.overtimeMins ? '+' + fmtMins(x.overtimeMins) : '—') + '</td>'
+      + '<td>' + (x.lateByMins ? x.lateByMins + 'm' : '—') + '</td>'
+      + '<td>' + (x.earlyByMins ? x.earlyByMins + 'm' : '—') + '</td>'
+      + '<td' + roomTitle + '>' + esc(x.location || (x.rooms && x.rooms.length ? x.rooms.length + ' areas' : '—')) + '</td>'
+      + '<td>' + (x.roomCount || 0) + '</td>'
+      + '<td>' + (x.attendancePhoto ? '📷' : '—') + '</td>'
+      + '<td>' + esc(x.markedBy || '—') + '</td>'
+      + '<td style="font-size:.68rem">' + (remarks.length ? remarks.join(' · ') : '—') + '</td>'
+      + '</tr>';
+  }
+  $('indivBody').innerHTML = rows || '<tr><td colspan="16" style="text-align:center;color:var(--text-muted);padding:1rem">No attendance activity in this period</td></tr>';
+  $('individualSection').style.display = '';
+  $('individualSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function downloadIndividualPDF() {
+  if (attendanceDisabled) { App.toast('Attendance is disabled for this organization', 'error'); return; }
+  var workerId = $('reportWorker').value;
+  if (!workerId) { App.toast('Select a person first', 'error'); return; }
+  var range = validateReportRange(true);
+  if (!range) return;
+
+  var btn = $('indivPdfBtn');
+  btn.disabled = true;
+  var orig = btn.innerHTML;
+  btn.innerHTML = 'Generating…';
+
+  try {
+    var url = '/attendance/report/individual/pdf?id=' + encodeURIComponent(workerId)
+      + '&from=' + encodeURIComponent(range.from) + '&to=' + encodeURIComponent(range.to);
+    var res = await App.apiFetch(url);
+    if (!res || !res.ok) {
+      var errData = null;
+      try { errData = await res.json(); } catch (e) {}
+      App.toast((errData && errData.error) || 'Failed to generate PDF', 'error');
+      btn.disabled = false; btn.innerHTML = orig;
+      return;
+    }
+    var blob = await res.blob();
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    var nameSel = $('reportWorker');
+    var label = (nameSel.options[nameSel.selectedIndex] || {}).text || 'employee';
+    a.download = 'attendance-' + label.split(' (')[0].replace(/[^a-z0-9]+/gi, '-').toLowerCase()
+      + '-' + range.from + '-to-' + range.to + '.pdf';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  } catch (e) {
+    App.toast('Failed to download PDF', 'error');
+  }
+  btn.disabled = false;
+  btn.innerHTML = orig;
 }
 
 // ── Download CSV ──
