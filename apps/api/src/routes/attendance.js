@@ -238,10 +238,15 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
 
     doc.fontSize(11).font('Helvetica-Bold').fillColor('#111111')
       .text(emp.name + (emp.employeeId ? ('   (' + emp.employeeId + ')') : ''), L, 68);
+    // Role label comes from Worker.type, not the request persona, and is
+    // suppressed when the designation already says the same thing (otherwise a
+    // supervisor reads "Supervisor | Housekeeping | Supervisor").
+    const roleLabel = emp.roleLabel || (emp.isSupervisor ? 'Supervisor' : 'Worker');
+    const designationSaysRole = (emp.designation || '').trim().toLowerCase() === roleLabel.toLowerCase();
     doc.fontSize(8).font('Helvetica').fillColor('#555555').text([
       emp.designation,
       emp.department,
-      emp.isSupervisor ? 'Supervisor' : 'Worker',
+      designationSaysRole ? null : roleLabel,
       emp.workShift ? ('Work Shift: ' + emp.workShift.name) : null,
       emp.joinDate ? ('Joined: ' + toDateKey(emp.joinDate)) : null,
       emp.active === false ? 'Inactive' : null
@@ -383,8 +388,9 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
     if (y + 16 > bottomLimit()) { doc.addPage(); y = 40; }
     y += 6;
     doc.fontSize(6.5).font('Helvetica').fillColor('#777777').text(
-      'Absent includes business days that ended without any attendance being marked. Weekly offs, holidays and days before joining are excluded. ' +
-      'Shaded rows are non-business days. Payable Days = Present + Half×0.5 + Leave + Weekly Offs + Holidays.',
+      'Absent includes business days that ended without any attendance being marked. Weekly offs, holidays, days before joining, and — for an ' +
+      'inactive employee — days after their last recorded day are excluded. Shaded rows are non-business days. ' +
+      'Payable Days = Present + Half×0.5 + Leave + Weekly Offs + Holidays, so a day worked on a weekly off counts towards both.',
       L, y, { width: pageW }
     );
     y += 18;
@@ -398,7 +404,17 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
       y += 15;
       doc.fontSize(7).font('Helvetica').fillColor('#777777')
         .text('Rooms/areas worked on each day with photo-evidence counts. Photos are retained for 30 days.', L, y, { width: pageW });
-      y += 18;
+      y += 10;
+      if (report.cleaning && report.cleaning.truncated) {
+        doc.fontSize(7).font('Helvetica-Bold').fillColor('#92400e').text(
+          'Note: this employee has ' + report.cleaning.totalCount + ' cleaning records in this period. '
+          + 'The detail below shows the most recent ' + report.cleaning.limit
+          + ' — narrow the date range to see the remainder.',
+          L, y, { width: pageW }
+        );
+        y += 10;
+      }
+      y += 8;
 
       for (const d of cleaningDays) {
         if (y + 22 > bottomLimit()) { doc.addPage(); y = 40; }
@@ -432,11 +448,12 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
       'Totals — Present ' + sum.present + '   Absent ' + sum.absent +
       (sum.autoAbsent ? (' (incl. ' + sum.autoAbsent + ' unmarked)') : '') +
       '   Leave ' + sum.leave + '   Half ' + sum.halfDay +
-      '   Payable ' + num(sum.payableDays) + ' / ' + sum.workingDays + ' business days' +
+      '   Payable ' + num(sum.payableDays) + ' days (of ' + (sum.calendarDays || cal.totalCalendarDays) + ' calendar days)' +
+      (sum.weeklyOffDaysWorked ? ('   Weekly offs worked ' + sum.weeklyOffDaysWorked) : '') +
       '   Worked ' + formatWorkMins(report.hours.totalWorkMins) +
       '   Overtime ' + formatWorkMins(report.hours.overtimeMins) +
       '   Late days ' + report.punctuality.lateDays +
-      '   Cleanings ' + report.cleaning.total,
+      '   Cleanings ' + (report.cleaning.totalCount != null ? report.cleaning.totalCount : report.cleaning.total),
       L, y, { width: pageW }
     );
 
@@ -2520,22 +2537,29 @@ async function attendanceRoutes(fastify, opts) {
     doc.y = boxY + boxH + 10;
 
     // Worker summary table
+    // Total Days / Work Days / Sun+Hol are org-level constants — identical on
+    // every row, and already stated twice above (the period sub-header and the
+    // summary box). Dropping them from this table removes 33 redundant values,
+    // widens the remaining columns enough that headers no longer wrap mid-word,
+    // and loses no information. The CSV export deliberately keeps all original
+    // columns: customers reconcile spreadsheets against it.
+    // Widths are tuned so every header fits on ONE line at 7pt bold — the
+    // previous layout wrapped "Present" and "Unmkd" mid-word. Fractions sum to
+    // 1.00 with the fixed 20pt index column netted out of the last entry.
     const cols = [
       { label: '#', width: 20 },
-      { label: 'Name', width: pageW * 0.16 },
-      { label: 'Emp ID', width: pageW * 0.07 },
-      { label: 'Type', width: pageW * 0.06 },
-      { label: 'Total\nDays', width: pageW * 0.05 },
-      { label: 'Work\nDays', width: pageW * 0.05 },
-      { label: 'Sun+\nHol', width: pageW * 0.05 },
-      { label: 'Present', width: pageW * 0.06 },
-      { label: 'Absent', width: pageW * 0.06 },
-      { label: 'Leave', width: pageW * 0.05 },
-      { label: 'Half', width: pageW * 0.05 },
-      { label: 'Unmkd', width: pageW * 0.05 },
-      { label: 'Payable\nDays', width: pageW * 0.07 },
-      { label: 'Att. %', width: pageW * 0.17 - 20 }
+      { label: 'Name', width: pageW * 0.22 },
+      { label: 'Emp ID', width: pageW * 0.09 },
+      { label: 'Type', width: pageW * 0.07 },
+      { label: 'Present', width: pageW * 0.085 },
+      { label: 'Absent', width: pageW * 0.085 },
+      { label: 'Leave', width: pageW * 0.075 },
+      { label: 'Half', width: pageW * 0.07 },
+      { label: 'Unmarked', width: pageW * 0.09 },
+      { label: 'Payable', width: pageW * 0.085 },
+      { label: 'Att. %', width: pageW * 0.13 - 20 }
     ];
+    const COL_TYPE = 3, COL_PAYABLE = 9, COL_PCT = 10;
 
     function drawTableHeader(startY) {
       doc.save();
@@ -2557,27 +2581,28 @@ async function attendanceRoutes(fastify, opts) {
       doc.moveTo(40, startY + 20).lineTo(40 + pageW, startY + 20).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
       let cx = 40;
       doc.fontSize(7.5).font('Helvetica').fillColor('#334155');
-      const paidOffs = (row.sundays || 0) + (row.paidHolidays || 0);
       const payable = row.payableDays != null ? (row.payableDays % 1 === 0 ? String(row.payableDays) : row.payableDays.toFixed(1)) : '—';
       const workerType = row.worker.type === 'SUPERVISOR' ? 'Supv' : 'Worker';
+      // Inactive staff stop accruing absences after their last recorded day, so
+      // their grid rows go blank. Mark them here and explain it in the legend.
+      const nameText = row.worker.name + (row.worker.isActive === false ? ' (I)' : '');
       const vals = [
-        String(idx + 1), row.worker.name, row.worker.employeeId || '—',
+        String(idx + 1), nameText, row.worker.employeeId || '—',
         workerType,
-        String(row.calendarDays || 0), String(row.workingDays), String(paidOffs),
         String(row.present), String(row.absent),
         String(row.leave), String(row.halfDay), String(row.unmarked),
         payable, row.attendancePercent + '%'
       ];
       for (let i = 0; i < cols.length; i++) {
         const align = i === 0 ? 'center' : 'left';
-        if (i === 13) {
+        if (i === COL_PCT) {
           const pct = row.attendancePercent;
           doc.fillColor(pct >= 80 ? '#166534' : pct >= 50 ? '#92400e' : '#991b1b');
           doc.font('Helvetica-Bold');
-        } else if (i === 12) {
+        } else if (i === COL_PAYABLE) {
           doc.fillColor('#0d9488');
           doc.font('Helvetica-Bold');
-        } else if (i === 3) {
+        } else if (i === COL_TYPE) {
           doc.fillColor(row.worker.type === 'SUPERVISOR' ? '#7c3aed' : '#0d9488');
           doc.font('Helvetica-Bold');
         } else {
@@ -2675,7 +2700,9 @@ async function attendanceRoutes(fastify, opts) {
           doc.rect(40, startY, gridW, rowH).fill('#ffffff');
           doc.moveTo(40, startY + rowH).lineTo(40 + gridW, startY + rowH).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
           doc.fontSize(fs).font('Helvetica').fillColor('#334155');
-          const nameTxt = row.worker.name + (row.worker.type === 'SUPERVISOR' ? ' (S)' : '');
+          const nameTxt = row.worker.name
+            + (row.worker.type === 'SUPERVISOR' ? ' (S)' : '')
+            + (row.worker.isActive === false ? ' (I)' : '');
           doc.text(nameTxt, 42, startY + (rowH - fs) / 2, { width: nameW - 4, ellipsis: true });
           doc.fontSize(fs - 0.5).fillColor('#94a3b8');
           doc.text(row.worker.employeeId || '\u2014', 40 + nameW + 2, startY + (rowH - fs) / 2, { width: idW - 4 });
@@ -2724,9 +2751,11 @@ async function attendanceRoutes(fastify, opts) {
           gridY += 15;
           if (gridY + 30 > doc.page.height - 60) { doc.addPage(); gridY = 50; }
           doc.fontSize(7).font('Helvetica').fillColor('#555555');
-          doc.text('P = Present    A = Absent (includes ended days left unmarked)    L = Leave    H = Half Day    (blank) = Not a business day, still open, or before joining', 40, gridY, { width: pageW });
-          gridY += 12;
-          doc.text('Highlighted columns = Sundays / Holidays (not counted as business days)', 40, gridY, { width: pageW });
+          doc.text('P = Present    A = Absent (includes ended days left unmarked)    L = Leave    H = Half Day', 40, gridY, { width: pageW });
+          gridY += 10;
+          doc.text('(blank) = Not a business day, still open, before the employee joined, or after an inactive employee’s last recorded day', 40, gridY, { width: pageW });
+          gridY += 10;
+          doc.text('(S) = Supervisor    (I) = Inactive employee    Highlighted columns = Sundays / Holidays (not counted as business days)', 40, gridY, { width: pageW });
         }
       }
     }
@@ -2830,6 +2859,19 @@ async function attendanceRoutes(fastify, opts) {
       ? calendar.businessDates.filter(d => d >= joinKey).length
       : workingDays;
 
+    // Payable days can exceed the business-day count because weekly offs and
+    // holidays are added, and a day worked ON a weekly off is counted as both.
+    // Surfacing that count makes the payable figure self-explanatory and
+    // pre-empts payroll queries. Purely informational — no formula change.
+    const businessDateSet = new Set(calendar.businessDates);
+    let weeklyOffDaysWorked = 0;
+    for (const d of data.days) {
+      if (d.status !== 'PRESENT' && d.status !== 'HALF_DAY') continue;
+      if (businessDateSet.has(d.date)) continue;              // ordinary business day
+      if (calendar.holidayMap && calendar.holidayMap[d.date]) continue; // holiday, not weekly off
+      weeklyOffDaysWorked++;
+    }
+
     return {
       employee: ctx.employee,
       period: { from, to },
@@ -2846,6 +2888,8 @@ async function attendanceRoutes(fastify, opts) {
       summary: {
         workingDays,
         businessDaysInService,
+        weeklyOffDaysWorked,
+        calendarDays: calendar.totalCalendarDays,
         present: k.present,
         absent: k.absent,
         leave: k.leave,

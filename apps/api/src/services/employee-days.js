@@ -40,6 +40,11 @@ function tsEnd(dstr) { return new Date(dstr + 'T23:59:59.999+05:30'); }
 const STATUS_PRIO = { PRESENT: 4, HALF_DAY: 3, LEAVE: 2, ABSENT: 1 };
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+// Cleaning records feeding the per-day detail are capped for memory/latency.
+// When the cap is reached the report MUST say so — silently truncating evidence
+// in a document used for NABH review is not acceptable.
+const CLEANING_RECORD_LIMIT = 500;
+
 function istDayKeyFromTs(ts) {
   return new Date(new Date(ts).getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
 }
@@ -91,6 +96,7 @@ async function resolveEmployee(orgId, id, type) {
       where: { id, orgId },
       select: {
         id: true, name: true, employeeId: true, department: true, designation: true, dateOfJoin: true, isActive: true,
+        type: true,
         workShift: { select: { id: true, name: true } }
       }
     });
@@ -98,8 +104,14 @@ async function resolveEmployee(orgId, id, type) {
   }
   const workerId = worker ? worker.id : null;
   const supervisorUserId = user ? user.id : null;
+  // The Attendance module resolves everyone from Worker rows (its picker is fed
+  // by /attendance/report/workers), so `type` alone would label a supervisor
+  // "Worker". Worker.type carries the real role — use it for the display label.
+  const isSupervisorRole = type === 'supervisor' || (worker && worker.type === 'SUPERVISOR');
   const employee = {
     id, type, isSupervisor: type === 'supervisor',
+    roleLabel: isSupervisorRole ? 'Supervisor' : 'Worker',
+    workerType: (worker && worker.type) || null,
     name: (user && user.name) || (worker && worker.name) || 'Employee',
     employeeId: (worker && worker.employeeId) || (user && user.employeeId) || null,
     department: (worker && worker.department) || (user && user.department) || null,
@@ -140,7 +152,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       orderBy: { punchTime: 'asc' }
     }) : [],
     cleaningWhere ? prisma.cleaningRecord.findMany({
-      where: cleaningWhere, orderBy: { cleanedAt: 'desc' }, take: 500,
+      where: cleaningWhere, orderBy: { cleanedAt: 'desc' }, take: CLEANING_RECORD_LIMIT,
       select: { id: true, cleanedAt: true, shift: true, status: true, isLate: true, notes: true, location: { select: { name: true, parent: { select: { name: true } } } }, images: { select: { imageUrl: true } } }
     }) : [],
     (type === 'supervisor' && supervisorUserId)
@@ -153,6 +165,12 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
 
   // Working calendar — single source of truth, shared with the monthly report.
   const calendar = await calculateCalendar(orgId, fromStr, toStr);
+
+  // Only count the full set when the cap was actually hit — no cost otherwise.
+  const cleaningTruncated = cleaningWhere ? cleaning.length >= CLEANING_RECORD_LIMIT : false;
+  const cleaningTotalCount = cleaningTruncated
+    ? await prisma.cleaningRecord.count({ where: cleaningWhere }).catch(() => cleaning.length)
+    : cleaning.length;
 
   // Resolve the floor/location stored on attendance rows into readable labels.
   const attLocIds = [...new Set(attendance.map(a => a.locationId).filter(Boolean))];
@@ -320,7 +338,10 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
 
   return {
     kpis: { present, absent, leave: leaveC, halfDay, markedDays, attendancePercent, totalWorkMins, overtimeMins, shortfallMins, avgWorkMins, lateDays, earlyOutDays, daysWithHours, autoAbsentDays },
-    cleaning: { total: cleaning.length, flagged: cFlagged, late: cLate, byShift, topLocations },
+    cleaning: {
+      total: cleaning.length, flagged: cFlagged, late: cLate, byShift, topLocations,
+      totalCount: cleaningTotalCount, truncated: cleaningTruncated, limit: CLEANING_RECORD_LIMIT
+    },
     tickets: ticketsSummary,
     leave: { year: Number(toStr.slice(0, 4)), balances: leaveBalances.map(b => ({ policy: b.policy ? b.policy.name : 'Leave', code: b.policy ? b.policy.code : '', balance: b.balance, credited: b.totalCredited, used: b.totalUsed, carriedOver: b.carriedOver })) },
     trends: { months },

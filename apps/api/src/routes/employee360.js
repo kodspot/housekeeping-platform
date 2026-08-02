@@ -59,10 +59,13 @@ function renderEmployeePdf(emp, period, data, orgName, signatories) {
     // ── 1. Header ──
     doc.fontSize(16).font('Helvetica-Bold').fillColor('#0f766e').text('Employee Attendance Report', 28, 30);
     doc.fontSize(10).font('Helvetica').fillColor('#111111').text(emp.name + (emp.employeeId ? ('   (' + emp.employeeId + ')') : ''), 28, 52);
+    // Role from Worker.type; suppressed when the designation already states it.
+    const roleLabel = emp.roleLabel || (emp.isSupervisor ? 'Supervisor' : 'Worker');
+    const designationSaysRole = (emp.designation || '').trim().toLowerCase() === roleLabel.toLowerCase();
     doc.fontSize(8).fillColor('#555555').text([
       emp.designation,
       emp.department,
-      emp.isSupervisor ? 'Supervisor' : 'Worker',
+      designationSaysRole ? null : roleLabel,
       emp.workShift ? ('Work Shift: ' + emp.workShift.name) : null,
       emp.joinDate ? ('Joined: ' + dateKeyOf(emp.joinDate)) : null,
       emp.active === false ? 'Inactive' : null
@@ -163,7 +166,17 @@ function renderEmployeePdf(emp, period, data, orgName, signatories) {
       y += 6;
       doc.fontSize(7).font('Helvetica').fillColor('#777777')
         .text('Rooms/areas worked on each day, with photo evidence counts. Photos are retained for 30 days.', 28, y + 8, { width: pageW });
-      y += 24;
+      y += 18;
+      if (data.cleaning && data.cleaning.truncated) {
+        doc.fontSize(7).font('Helvetica-Bold').fillColor('#92400e').text(
+          'Note: this employee has ' + data.cleaning.totalCount + ' cleaning records in this period. '
+          + 'The detail below shows the most recent ' + data.cleaning.limit
+          + ' — narrow the date range to see the remainder.',
+          28, y, { width: pageW }
+        );
+        y += 10;
+      }
+      y += 6;
 
       for (const d of cleaningDays) {
         if (y + 22 > bottomLimit()) { doc.addPage(); y = 40; }

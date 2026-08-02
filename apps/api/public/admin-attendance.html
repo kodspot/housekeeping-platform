@@ -1139,15 +1139,26 @@ function renderIndividualReport(d) {
   var emp = d.employee || {}, s = d.summary || {}, c = d.calendar || {}, h = d.hours || {};
 
   $('indivTitle').textContent = 'Individual Attendance Record — ' + (emp.name || 'Employee');
+  // Role comes from Worker.type via the API; hidden when the designation says it.
+  var roleLabel = emp.roleLabel || (emp.isSupervisor ? 'Supervisor' : 'Worker');
+  var roleIsDuplicate = (emp.designation || '').trim().toLowerCase() === roleLabel.toLowerCase();
   $('indivMeta').innerHTML = [
     emp.employeeId ? 'ID: ' + esc(emp.employeeId) : null,
     emp.designation ? esc(emp.designation) : null,
     emp.department ? esc(emp.department) : null,
-    emp.isSupervisor ? 'Supervisor' : 'Worker',
+    roleIsDuplicate ? null : esc(roleLabel),
+    emp.active === false ? '<b style="color:#b45309">Inactive</b>' : null,
     emp.workShift ? 'Work Shift: ' + esc(emp.workShift.name) : null,
     'Period: ' + esc(d.period.from) + ' to ' + esc(d.period.to),
-    'Business Days: ' + (c.totalBusinessDays || 0) + ' (weekly offs ' + (c.sundays || 0) + ', holidays ' + (c.fullHolidays || 0) + ')'
+    'Business Days: ' + (c.totalBusinessDays || 0) + ' (weekly offs ' + (c.sundays || 0) + ', holidays ' + (c.fullHolidays || 0) + ')',
+    s.weeklyOffDaysWorked ? 'Weekly offs worked: <b>' + s.weeklyOffDaysWorked + '</b>' : null
   ].filter(Boolean).join(' &nbsp;•&nbsp; ');
+
+  if (d.cleaning && d.cleaning.truncated) {
+    $('indivMeta').innerHTML += '<div style="margin-top:.35rem;color:#b45309;font-size:.72rem">'
+      + '⚠ This employee has ' + d.cleaning.totalCount + ' cleaning records in this period; the detail shows the most recent '
+      + d.cleaning.limit + '. Narrow the date range to see the remainder.</div>';
+  }
 
   var pay = s.payableDays != null ? (s.payableDays % 1 === 0 ? s.payableDays : s.payableDays.toFixed(1)) : '—';
   $('indivKpis').innerHTML = [
