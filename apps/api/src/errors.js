@@ -1,7 +1,16 @@
 const path = require('path');
-const { appendFile, mkdir, stat, truncate } = require('fs/promises');
+const { appendFile, mkdir, stat, rename, access } = require('fs/promises');
+const { constants: fsConstants } = require('fs');
 const { isProduction } = require('./config/env');
 const { MAX_IMAGE_UPLOAD_MB } = require('./lib/upload-limits');
+const {
+  safeRequestTarget,
+  safeErrorMessage,
+  safeStackFrames,
+  sanitizeText,
+  redactSecrets,
+  isClientAbort
+} = require('./lib/redact');
 
 // Lazy-loaded audit helper (avoids circular deps at module load time)
 let _audit;
@@ -12,8 +21,9 @@ function getAudit() {
   return _audit;
 }
 
-// Maximum error log size in bytes (50 MB) — auto-truncated to prevent disk fill
-const MAX_LOG_SIZE = 50 * 1024 * 1024;
+// Error log rotates to error.log.1 above this size (one previous file kept,
+// so disk use stays under ~2x this), instead of truncating everything.
+const MAX_LOG_SIZE = parseInt(process.env.ERROR_LOG_MAX_BYTES, 10) || 25 * 1024 * 1024;
 
 // ═══════════════════════════════════════════════════════════════════
 // SLACK WEBHOOK — shared helper with throttle + 1 retry
@@ -55,31 +65,72 @@ function postToSlack(payload) {
   });
 }
 
-/** Strip potential PII (emails, phone numbers) from error messages */
+/** Strip credentials and potential PII (emails, phone numbers) from error messages */
 function sanitizeMessage(msg) {
-  return msg
-    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[email]')
-    .replace(/(\+?\d[\d\s\-()]{7,}\d)/g, '[phone]');
+  return sanitizeText(String(msg));
+}
+
+function errorLogDir() {
+  return process.env.ERROR_LOG_DIR || path.join(__dirname, '../../../data/logs');
+}
+
+// A broken log destination (e.g. a root-owned volume) used to print a full
+// stack trace for every error. Report the first failure, then at most once
+// per window with a count, so the problem stays visible without the noise.
+const LOG_FAILURE_REPORT_MS = 10 * 60 * 1000;
+let _logFailure = { lastReportAt: 0, suppressed: 0 };
+
+function reportLogFailure(e, logPath) {
+  const now = Date.now();
+  if (now - _logFailure.lastReportAt < LOG_FAILURE_REPORT_MS) {
+    _logFailure.suppressed++;
+    return;
+  }
+  const suppressed = _logFailure.suppressed;
+  _logFailure = { lastReportAt: now, suppressed: 0 };
+  console.error(`Failed to write to error log ${logPath}: ${e.code || e.message}` +
+    (suppressed ? ` (${suppressed} more failures in the last 10 minutes)` : '') +
+    '. Errors are still written to stdout.');
 }
 
 async function logError(err) {
+  const logPath = path.join(errorLogDir(), 'error.log');
   try {
-    const logDir = path.join(__dirname, '../../../data/logs');
-    await mkdir(logDir, { recursive: true });
-    const logPath = path.join(logDir, 'error.log');
-    await appendFile(logPath, `[${new Date().toISOString()}] ${err.stack}\n\n`);
+    await mkdir(path.dirname(logPath), { recursive: true });
+    const text = err && typeof err.stack === 'string' ? err.stack : String(err && err.message !== undefined ? err.message : err);
+    await appendFile(logPath, `[${new Date().toISOString()}] ${redactSecrets(text)}\n\n`);
 
-    // Auto-rotate: if log exceeds MAX_LOG_SIZE, truncate to keep recent entries
     try {
       const s = await stat(logPath);
-      if (s.size > MAX_LOG_SIZE) {
-        await truncate(logPath, 0);
-        await appendFile(logPath, `[${new Date().toISOString()}] Log rotated — previous entries cleared (exceeded ${MAX_LOG_SIZE / 1024 / 1024}MB)\n\n`);
-      }
-    } catch { /* stat/truncate failure is non-critical */ }
+      if (s.size > MAX_LOG_SIZE) await rename(logPath, `${logPath}.1`);
+    } catch { /* rotation failure is non-critical; retried on the next write */ }
   } catch (e) {
-    console.error('Failed to write to error log:', e);
+    reportLogFailure(e, logPath);
   }
+}
+
+/** Log once at startup whether the error log can be written. */
+async function checkErrorLog(logger) {
+  const dir = errorLogDir();
+  try {
+    await mkdir(dir, { recursive: true });
+    await access(dir, fsConstants.W_OK);
+    logger.info(`error log: writing to ${path.join(dir, 'error.log')}`);
+    return true;
+  } catch (e) {
+    logger.warn(`error log: ${dir} is not writable (${e.code || e.message}); errors are written to stdout only`);
+    return false;
+  }
+}
+
+/** HTTP status the error handler responds with (mirrors the branches below). */
+function responseStatus(error) {
+  if (error.code === 'FST_REQ_FILE_TOO_LARGE' || error.code === 'FST_FILES_LIMIT' || error.code === 'FST_PARTS_LIMIT') return 413;
+  if (error.statusCode === 429) return 429;
+  if (error.name === 'ZodError') return 400;
+  if (error.code === 'P2002') return 409;
+  if (typeof error.code === 'string' && error.code.startsWith('P')) return 500;
+  return error.statusCode || 500;
 }
 
 /**
@@ -104,16 +155,19 @@ async function sendErrorAlert(error, request) {
 
     if (!slackUrl && !telegramToken && !webhookUrl) return; // alerting not configured
 
+    // Route template / path only: request.url can carry credentials (?token=).
+    const target = safeRequestTarget(request);
+
     // Debounce: don't spam alerts for the same route
-    const routeKey = `${request.method}:${request.routeOptions?.url || request.url}`;
+    const routeKey = `${request.method}:${target}`;
     const lastAlert = _alertCooldown.get(routeKey) || 0;
     if (Date.now() - lastAlert < ALERT_COOLDOWN_MS) return;
     _alertCooldown.set(routeKey, Date.now());
 
     const timestamp = new Date().toISOString();
-    const statusCode = error.statusCode || 500;
+    const statusCode = responseStatus(error);
     const env = process.env.NODE_ENV || 'unknown';
-    const rawMsg = (error.message || 'Unknown error').slice(0, 200);
+    const rawMsg = safeErrorMessage(error).slice(0, 200);
     const errMsg = sanitizeMessage(rawMsg).replace(/[_*`\[\]]/g, '\\$&');
     const orgId = request.user?.orgId || 'N/A';
 
@@ -121,7 +175,7 @@ async function sendErrorAlert(error, request) {
     const message = [
       `🚨 *Server Error ${statusCode}*`,
       `Env: \`${env}\``,
-      `Route: \`${request.method} ${request.url}\``,
+      `Route: \`${request.method} ${target}\``,
       `Error: ${errMsg}`,
       `Request ID: \`${request.id}\``,
       `Time: ${timestamp}`,
@@ -131,7 +185,7 @@ async function sendErrorAlert(error, request) {
     // Slack — Block Kit format
     if (slackUrl) {
       postToSlack({
-        text: `🚨 Server Error ${statusCode} — ${request.method} ${request.url}`,
+        text: `🚨 Server Error ${statusCode} — ${request.method} ${target}`,
         blocks: [
           {
             type: 'header',
@@ -140,7 +194,7 @@ async function sendErrorAlert(error, request) {
           {
             type: 'section',
             fields: [
-              { type: 'mrkdwn', text: `*Route:*\n\`${request.method} ${request.url}\`` },
+              { type: 'mrkdwn', text: `*Route:*\n\`${request.method} ${target}\`` },
               { type: 'mrkdwn', text: `*Env:*\n\`${env}\`` },
               { type: 'mrkdwn', text: `*Request ID:*\n\`${request.id}\`` },
               { type: 'mrkdwn', text: `*Org:*\n${orgId}` }
@@ -174,7 +228,7 @@ async function sendErrorAlert(error, request) {
       fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: message, error: sanitizeMessage(rawMsg), route: request.url, requestId: request.id, timestamp }),
+        body: JSON.stringify({ text: message, error: sanitizeMessage(rawMsg), route: target, requestId: request.id, timestamp }),
         signal: AbortSignal.timeout(5000)
       }).catch(() => {}); // fire-and-forget
     }
@@ -194,13 +248,40 @@ function validateImageBuffer(buffer, mimetype) {
 }
 
 function registerErrorHandlers(fastify) {
+  checkErrorLog(fastify.log).catch(() => {});
+
   fastify.setErrorHandler(async (error, request, reply) => {
-    fastify.log.error(error);
-    await logError(error);
+    // Never store or send request.url (image URLs carry ?token=<JWT>) or raw
+    // error messages (they can quote request bodies or query arguments).
+    const target = safeRequestTarget(request);
+
+    // Client went away (cancelled image download, dropped upload): not a
+    // server failure, so no audit row, error-log entry or alert.
+    if (isClientAbort(error, request, reply)) {
+      request.log.warn({ route: target, method: request.method, code: error.code }, 'client closed the request before the response completed');
+      return reply.code(499).send({ error: 'Client closed request' });
+    }
+
+    const status = responseStatus(error);
+    const message = safeErrorMessage(error);
+    const frames = safeStackFrames(error);
+    const logPayload = {
+      err: { type: (error && error.name) || typeof error, code: error && error.code, message, stack: frames },
+      route: target,
+      method: request.method,
+      statusCode: status
+    };
+    if (status >= 500) fastify.log.error(logPayload, 'request failed');
+    else fastify.log.warn(logPayload, 'request rejected');
+
+    if (status >= 500) {
+      const name = (error && error.name) || 'Error';
+      await logError({ stack: `${name}: ${message} [${request.method} ${target}]${frames ? '\n' + frames : ''}` });
+    }
 
     // Fire-and-forget audit log for every API error
     const { audit, auditCtx } = getAudit();
-    audit({ ...auditCtx(request), action: 'api_error', newValue: { url: request.url, method: request.method, error: error.message || String(error), code: error.code || error.statusCode, statusCode: reply.statusCode } });
+    audit({ ...auditCtx(request), action: 'api_error', newValue: { url: target, method: request.method, error: message, code: error.code || error.statusCode, statusCode: status } });
 
     if (error.code === 'FST_REQ_FILE_TOO_LARGE' || error.code === 'FST_FILES_LIMIT' || error.code === 'FST_PARTS_LIMIT') {
       return reply.status(413).send({
@@ -277,4 +358,4 @@ function registerErrorHandlers(fastify) {
   });
 }
 
-module.exports = { logError, postToSlack, validateImageBuffer, registerErrorHandlers };
+module.exports = { logError, checkErrorLog, postToSlack, validateImageBuffer, registerErrorHandlers };
