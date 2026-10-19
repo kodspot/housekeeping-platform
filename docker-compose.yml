@@ -40,6 +40,15 @@ services:
       - /app/node_modules/.cache
     volumes:
       - app-logs:/data/logs
+    # Bound the container's stdout log (default json-file has no size limit).
+    # Applies when the api container is recreated, which every deploy does.
+    # db/caddy are left unchanged on purpose: changing their config would
+    # recreate them (database downtime) on the next deploy.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     env_file:
       - .env
     environment:
