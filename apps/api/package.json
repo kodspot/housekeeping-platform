@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "scripts": {
     "start": "node index.js",
+    "test": "node --test",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

@@ -416,7 +416,7 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
     }
   });
 
-  return { attendance: result, summary, preservedManualAdminStatus };
+  return { attendance: result, summary, preservedManualAdminStatus: preserveManualAdminStatus };
 }
 
 module.exports = {
