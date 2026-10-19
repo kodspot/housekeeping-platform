@@ -175,7 +175,7 @@ jobs:
           # the markers as a workflow artifact (secret masking garbles digits
           # in the job log). Failures here never affect the deploy.
           release_snapshot() {
-            local c s running
+            local c s running rc
             echo "=== RELEASE SNAPSHOT BEGIN ($1) ==="
             echo "time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "commit checked out on VM: $(git rev-parse --short HEAD 2>/dev/null)"
@@ -195,12 +195,12 @@ jobs:
                 /EACCES/ { eacces++ }
                 /memory pressure/ { mem++ }
                 END { printf "api log 24h: requests=%d responses_5xx=%d P2024=%d EACCES=%d memory_pressure=%d\n", req, s5, p2024, eacces, mem }'
-              [ "${PIPESTATUS[0]}" = 124 ] && echo "api log 24h: INCOMPLETE (log read timed out after 45 s)"
+              rc=${PIPESTATUS[0]}; [ "$rc" = 0 ] || echo "api log 24h: INCOMPLETE (log read exit $rc; 124 = timed out after 45 s)"
               timeout 45 docker logs --since 24h housekeeping-caddy 2>&1 </dev/null | awk '
                 /"level":"error"/ { err++ }
                 /connection refused/ { refused++ }
                 END { printf "caddy log 24h: errors=%d connection_refused=%d\n", err, refused }'
-              [ "${PIPESTATUS[0]}" = 124 ] && echo "caddy log 24h: INCOMPLETE (log read timed out after 45 s)"
+              rc=${PIPESTATUS[0]}; [ "$rc" = 0 ] || echo "caddy log 24h: INCOMPLETE (log read exit $rc; 124 = timed out after 45 s)"
             else
               docker compose exec -T api sh -c 'if [ -d /data/logs ]; then echo "api /data/logs: owner=$(stat -c %u:%g /data/logs) mode=$(stat -c %a /data/logs) writable=$([ -w /data/logs ] && echo yes || echo no)"; else echo "api /data/logs: missing"; fi' </dev/null 2>/dev/null || echo "api /data/logs: unknown"
             fi

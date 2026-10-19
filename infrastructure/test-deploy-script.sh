@@ -109,6 +109,8 @@ echo "1b. snapshot commands fail -> deploy still succeeds"
 run_case snapfail "$NEW" SNAPSHOT_FAIL=1
 check "exit 0" [ "$(rc snapfail)" = 0 ]
 check "prints success marker" out_has snapfail '^DEPLOY_RESULT=success sha=abc1234567$'
+check "a failed log read is flagged, not reported as zero" out_has snapfail '^api log 24h: INCOMPLETE (log read exit 1'
+check "complete log reads are not flagged" bash -c "! grep -q INCOMPLETE '$WORK/success/out'"
 
 echo "2. success even if docker compose exec reads stdin (the original bug)"
 run_case swallow "$NEW" STDIN_SWALLOW=1
