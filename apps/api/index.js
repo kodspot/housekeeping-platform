@@ -54,7 +54,8 @@ const pageRoutes = require('./src/routes/pages');
 const { startCleanupScheduler } = require('./src/services/cleanup');
 
 // Error handling & logging
-const { logError, registerErrorHandlers } = require('./src/errors');
+const { logError, postToSlack, registerErrorHandlers } = require('./src/errors');
+const { startMemoryWatch } = require('./src/lib/memory-watch');
 
 //==================== LIFECYCLE ====================
 fastify.addHook('onClose', async () => {
@@ -69,6 +70,9 @@ async function start() {
     await registerSecurityPlugins(fastify);
     await registerContentPlugins(fastify);
     registerErrorHandlers(fastify);
+    // Log container memory pressure with the requests in flight (before routes
+    // are registered so its hooks apply to every route).
+    startMemoryWatch(fastify, { alert: postToSlack });
 
     // Health check at root (for Docker healthcheck)
     fastify.register(healthRoutes);
