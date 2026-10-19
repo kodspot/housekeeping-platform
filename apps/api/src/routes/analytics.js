@@ -1071,14 +1071,12 @@ async function analyticsRoutes(fastify, opts) {
       // Current period cleaning records
       prisma.cleaningRecord.findMany({
         where: { orgId, cleanedAt: { gte: periodStart, lte: periodEnd } },
-        // Only fields used below. Per-record location objects were never read
-        // (the breakdown uses `locations`) and images were only counted; for
-        // long periods ("This Year") they made this query OOM the API.
+        // Scalars only: nested location/supervisor/workers objects per record
+        // made long periods ("This Year") OOM the API. Worker and supervisor
+        // rankings are aggregated separately below.
         select: {
           id: true, shift: true, status: true, cleanedAt: true,
-          locationId: true,
-          supervisor: { select: { id: true, name: true } },
-          workers: { select: { id: true, name: true } },
+          locationId: true, supervisorId: true,
           _count: { select: { images: true } }
         }
       }),
@@ -1307,37 +1305,44 @@ async function analyticsRoutes(fastify, opts) {
 
     const ticketLocations = [...ticketsByLocation.values()].sort((a, b) => b.count - a.count).slice(0, 10);
 
-    // ── Worker performance (with quality metrics) ──
-    const workerMap = new Map();
-    for (const r of cleaningRecords) {
-      for (const w of r.workers) {
-        if (!workerMap.has(w.id)) workerMap.set(w.id, { id: w.id, name: w.name, records: 0, flagged: 0, images: 0 });
-        const entry = workerMap.get(w.id);
-        entry.records++;
-        if (r.status === 'FLAGGED') entry.flagged++;
-        entry.images += r._count.images;
-      }
-    }
-    const topWorkers = [...workerMap.values()].map(w => ({
+    // ── Worker performance (with quality metrics), aggregated in the database ──
+    const workerRows = await prisma.$queryRaw`
+      SELECT w.id, w.name,
+             COUNT(*)::int AS records,
+             (COUNT(*) FILTER (WHERE cr.status = 'FLAGGED'))::int AS flagged,
+             COALESCE(SUM(ic.n), 0)::int AS images
+      FROM "CleaningRecord" cr
+      JOIN "_CleaningRecordToWorker" l ON l."A" = cr.id
+      JOIN "Worker" w ON w.id = l."B"
+      LEFT JOIN (SELECT "cleaningRecordId", COUNT(*) AS n FROM "CleaningImage" GROUP BY "cleaningRecordId") ic
+        ON ic."cleaningRecordId" = cr.id
+      WHERE cr."orgId" = ${orgId} AND cr."cleanedAt" >= ${periodStart} AND cr."cleanedAt" <= ${periodEnd}
+      GROUP BY w.id, w.name
+      ORDER BY records DESC, w.name ASC, w.id ASC
+      LIMIT 10`;
+    const topWorkers = workerRows.map(w => ({
       ...w,
       flaggedRate: w.records > 0 ? Math.round(w.flagged / w.records * 1000) / 10 : 0,
       score: w.records - (w.flagged * 3)
-    })).sort((a, b) => b.records - a.records).slice(0, 10);
+    }));
 
     // ── Supervisor performance (with quality metrics) ──
     const supMap = new Map();
     for (const r of cleaningRecords) {
-      if (r.supervisor) {
-        if (!supMap.has(r.supervisor.id)) supMap.set(r.supervisor.id, { id: r.supervisor.id, name: r.supervisor.name, records: 0, flagged: 0 });
-        const entry = supMap.get(r.supervisor.id);
-        entry.records++;
-        if (r.status === 'FLAGGED') entry.flagged++;
-      }
+      if (!r.supervisorId) continue;
+      if (!supMap.has(r.supervisorId)) supMap.set(r.supervisorId, { id: r.supervisorId, name: null, records: 0, flagged: 0 });
+      const entry = supMap.get(r.supervisorId);
+      entry.records++;
+      if (r.status === 'FLAGGED') entry.flagged++;
     }
+    const supNames = supMap.size > 0
+      ? await prisma.user.findMany({ where: { id: { in: [...supMap.keys()] } }, select: { id: true, name: true } })
+      : [];
+    for (const u of supNames) supMap.get(u.id).name = u.name;
     const topSupervisors = [...supMap.values()].map(s => ({
       ...s,
       flaggedRate: s.records > 0 ? Math.round(s.flagged / s.records * 1000) / 10 : 0
-    })).sort((a, b) => b.records - a.records).slice(0, 10);
+    })).sort((a, b) => b.records - a.records || String(a.name).localeCompare(String(b.name))).slice(0, 10);
 
     return {
       period: { from: periodStartStr, to: periodEndStr, days: daysInPeriod },
