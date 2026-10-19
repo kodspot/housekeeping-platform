@@ -79,12 +79,19 @@ jobs:
             SLACK_WEBHOOK_URL VERTEX_AI_PROJECT VERTEX_AI_REGION)
 
           # --- 3. Pipe env-exports + remote script over SSH (bash -se reads stdin) ---
+          # The whole remote script is one function (deploy_main), so bash reads
+          # all of it before running any of it. Previously a command that reads
+          # stdin (docker compose exec does by default) swallowed the rest of
+          # the script: every step after the health check was skipped and the
+          # job still reported success. The runner now also requires the
+          # script's final DEPLOY_RESULT=success line (step 4).
           {
             for v in "${ENV_VARS[@]}"; do
               printf 'export %s=%q\n' "$v" "${!v-}"
             done
             cat <<'REMOTE_SCRIPT'
-          set -e
+          deploy_main() {
+          set -eo pipefail
           cd ~/housekeeping-platform
 
           AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
@@ -144,45 +151,85 @@ jobs:
             exit 1
           }
 
+          # Keep the image that is serving now, for automatic rollback.
+          API_IMAGE=housekeeping-platform-api
+          ROLLBACK_AVAILABLE=0
+          if docker image inspect "${API_IMAGE}:latest" >/dev/null 2>&1; then
+            docker tag "${API_IMAGE}:latest" "${API_IMAGE}:previous"
+            ROLLBACK_AVAILABLE=1
+            echo "Current image kept as ${API_IMAGE}:previous for rollback"
+          fi
+
           echo "Building new API image (no-cache to guarantee fresh public/ assets)..."
           docker compose build --no-cache api
 
-          echo "Deploying containers..."
+          # Readiness = /health returns 200 with "status":"ok" (database reachable).
+          wait_ready() {
+            local i
+            for i in $(seq 1 24); do
+              if docker compose exec -T api wget -qO- http://127.0.0.1:3000/health </dev/null 2>/dev/null | grep -q '"status":"ok"'; then
+                return 0
+              fi
+              sleep 5
+            done
+            return 1
+          }
+
+          echo "Deploying API container (brief API downtime while it is recreated)..."
           docker compose up -d --remove-orphans --force-recreate api
+
+          echo "Waiting for the API to become ready (up to 120 s)..."
+          if ! wait_ready; then
+            echo "[FAIL] API did not become ready"
+            docker compose logs --tail 80 api </dev/null || true
+            if [ "$ROLLBACK_AVAILABLE" = 1 ]; then
+              # Safe for additive migrations only; see DEPLOYMENT notes in the PR.
+              echo "Rolling back to the previous image..."
+              docker tag "${API_IMAGE}:previous" "${API_IMAGE}:latest"
+              docker compose up -d --no-build --force-recreate api
+              if wait_ready; then
+                echo "[ROLLBACK] previous image is serving again"
+              else
+                echo "[ROLLBACK FAILED] API still not ready - manual intervention required"
+              fi
+            fi
+            echo "DEPLOY_RESULT=failed sha=${DEPLOY_SHA}"
+            exit 1
+          fi
+          echo "[OK] API is ready"
+
+          # Make sure the other services are running (no-op when unchanged).
           docker compose up -d --remove-orphans
-
-          echo "Waiting for services to start..."
-          sleep 30
-
           docker compose ps
 
-          echo "Running health check..."
-          docker compose exec -T api wget -qO- http://127.0.0.1:3000/health || {
-            echo "[FAIL] Health check FAILED"
-            docker compose logs --tail 50 api
-            exit 1
-          }
-          echo "[OK] API is healthy"
-
           echo "--- Verifying attendance.html version inside running container ---"
-          docker compose exec -T api sh -c 'ls -l public/attendance.html; grep -q "availableWorkShifts" public/attendance.html' || {
+          docker compose exec -T api sh -c 'ls -l public/attendance.html; grep -q "availableWorkShifts" public/attendance.html' </dev/null || {
             echo "[FAIL] Running container is stale: WorkShift marker missing"
+            echo "DEPLOY_RESULT=failed sha=${DEPLOY_SHA}"
             exit 1
           }
-          docker compose exec -T api sh -c 'grep -n "availableWorkShifts" public/attendance.html | head -1'
+          docker compose exec -T api sh -c 'grep -n "availableWorkShifts" public/attendance.html | head -1' </dev/null
 
-          echo "Cleaning up unused Docker images..."
+          echo "API restart count since deploy: $(docker inspect --format '{{.RestartCount}}' housekeeping-api)"
+
+          echo "Cleaning up unused Docker images (${API_IMAGE}:previous is kept for rollback)..."
           docker image prune -f
 
-          echo "Restarting Caddy for TLS certificate provisioning..."
-          docker compose restart caddy
-          sleep 15
-
+          # Caddy is no longer restarted on every deploy: it manages TLS itself,
+          # a restart drops all traffic, and in practice it had not run since
+          # at least August because of the stdin problem above.
           echo "--- Caddy Status ---"
           docker compose ps caddy
-          echo "--- Caddy Logs ---"
-          docker compose logs --tail 30 caddy
 
           echo "[OK] Deployment successful"
+          echo "DEPLOY_RESULT=success sha=${DEPLOY_SHA}"
+          }
+          deploy_main
           REMOTE_SCRIPT
-          } | ssh "${SSH_OPTS[@]}" "$GCP_USERNAME@$GCP_HOST" 'bash -se'
+          } | ssh "${SSH_OPTS[@]}" "$GCP_USERNAME@$GCP_HOST" 'bash -se' | tee "$RUNNER_TEMP/deploy-output.log"
+
+          # --- 4. The remote script must reach its last line ---
+          if ! grep -qx "DEPLOY_RESULT=success sha=${DEPLOY_SHA}" "$RUNNER_TEMP/deploy-output.log"; then
+            echo "::error::Remote deploy script did not report success for ${DEPLOY_SHA}"
+            exit 1
+          fi
