@@ -128,11 +128,18 @@ function redactAuditValue(value, key) {
   return value;
 }
 
-/** Fastify/pino request serializer without query strings. */
+// Route templates whose path parameters are secrets (e.g. /public/review/:token).
+const SECRET_PATH_PARAM_RE = /:[A-Za-z]*token\b/i;
+
+/**
+ * Fastify/pino request serializer without query strings. For routes whose
+ * path parameters are secrets, the route template is logged instead.
+ */
 function requestLogSerializer(req) {
+  const route = req.routeOptions && req.routeOptions.url;
   return {
     method: req.method,
-    url: redactUrl(req.url),
+    url: route && SECRET_PATH_PARAM_RE.test(route) ? route : redactUrl(req.url),
     hostname: req.hostname,
     remoteAddress: req.ip,
     remotePort: req.socket ? req.socket.remotePort : undefined

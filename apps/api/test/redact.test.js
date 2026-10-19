@@ -99,3 +99,30 @@ test('requestLogSerializer omits query strings', () => {
   const out = r.requestLogSerializer({ method: 'GET', url: `/api/images/x.webp?token=${FAKE_JWT}`, hostname: 'h', ip: '1.2.3.4', socket: { remotePort: 5 } });
   assert.deepEqual(out, { method: 'GET', url: '/api/images/x.webp?[REDACTED]', hostname: 'h', remoteAddress: '1.2.3.4', remotePort: 5 });
 });
+
+test('requestLogSerializer logs the route template when a path parameter is a token', () => {
+  const secret = 'a'.repeat(64);
+  const review = r.requestLogSerializer({ method: 'GET', url: `/api/public/review/${secret}`, routeOptions: { url: '/api/public/review/:token' }, hostname: 'h', ip: '1.2.3.4' });
+  assert.equal(review.url, '/api/public/review/:token');
+  const image = r.requestLogSerializer({ method: 'GET', url: `/api/public/review-image/${secret}?w=1`, routeOptions: { url: '/api/public/review-image/:token' } });
+  assert.equal(image.url, '/api/public/review-image/:token');
+  // Non-secret path parameters (QR codes printed on stickers) stay visible for debugging.
+  const qr = r.requestLogSerializer({ method: 'GET', url: '/api/public/location/QR123?x=1', routeOptions: { url: '/api/public/location/:code' } });
+  assert.equal(qr.url, '/api/public/location/QR123?[REDACTED]');
+});
+
+test('requestLogSerializer keeps review tokens out of the real Fastify request log', async () => {
+  const { Writable } = require('node:stream');
+  const lines = [];
+  const stream = new Writable({ write(chunk, _enc, cb) { lines.push(chunk.toString()); cb(); } });
+  const app = require('fastify')({ logger: { level: 'info', stream, serializers: { req: r.requestLogSerializer } } });
+  app.get('/api/public/review/:token', async () => ({ ok: true }));
+  const secret = 'b'.repeat(64);
+  const res = await app.inject({ method: 'GET', url: `/api/public/review/${secret}?token=${FAKE_JWT}` });
+  await app.close();
+  assert.equal(res.statusCode, 200);
+  const log = lines.join('');
+  assert.match(log, /\/api\/public\/review\/:token/);
+  assert.ok(!log.includes(secret), 'path token must not be logged');
+  assert.ok(!log.includes(FAKE_JWT), 'query token must not be logged');
+});
