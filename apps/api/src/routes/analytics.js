@@ -2,6 +2,7 @@
 
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { getWorkerPerformance } = require('../services/worker-performance');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const {
   calculateCalendar,
@@ -493,87 +494,9 @@ async function analyticsRoutes(fastify, opts) {
     const dateFilter = {};
     if (from) dateFilter.gte = istDayStart(from);
     if (to) dateFilter.lte = istDayEnd(to);
-    const hasDateFilter = Object.keys(dateFilter).length > 0;
-
-    // Query 1: workers + their cleaning records (status, locationId, supervisor)
-    const workers = await prisma.worker.findMany({
-      where: { orgId, isActive: true },
-      select: {
-        id: true, name: true, phone: true,
-        cleaningRecords: {
-          where: hasDateFilter ? { cleanedAt: dateFilter } : undefined,
-          select: {
-            id: true,
-            status: true,
-            locationId: true,
-            supervisor: { select: { id: true, name: true } }
-          }
-        }
-      },
-      orderBy: { name: 'asc' }
-    });
-
-    // Collect all unique location IDs across all workers' records
-    const allLocationIds = new Set();
-    for (const w of workers) {
-      for (const r of w.cleaningRecords) allLocationIds.add(r.locationId);
-    }
-
-    // Query 2: ticket counts grouped by locationId for those locations
-    let ticketsByLocation = new Map();
-    if (allLocationIds.size > 0) {
-      const ticketGroups = await prisma.ticket.groupBy({
-        by: ['locationId'],
-        where: {
-          orgId,
-          locationId: { in: [...allLocationIds] },
-          ...(hasDateFilter ? { createdAt: dateFilter } : {})
-        },
-        _count: true
-      });
-      for (const g of ticketGroups) ticketsByLocation.set(g.locationId, g._count);
-    }
-
-    // Build performance metrics per worker
-    const result = workers.map(w => {
-      const records = w.cleaningRecords;
-      const cleaningCount = records.length;
-      const flaggedCount = records.filter(r => r.status === 'FLAGGED').length;
-
-      // Tickets at locations this worker cleaned
-      const workerLocationIds = new Set(records.map(r => r.locationId));
-      let locationTicketCount = 0;
-      for (const locId of workerLocationIds) {
-        locationTicketCount += ticketsByLocation.get(locId) || 0;
-      }
-
-      // Unique supervisors this worker worked with
-      const supMap = new Map();
-      for (const r of records) {
-        if (r.supervisor && !supMap.has(r.supervisor.id)) {
-          supMap.set(r.supervisor.id, r.supervisor.name);
-        }
-      }
-      const supervisors = [...supMap.entries()].map(([id, name]) => ({ id, name }));
-
-      // Performance score: cleanings are positive, flags & tickets are negative
-      const score = cleaningCount - (flaggedCount * 3) - (locationTicketCount * 1);
-
-      return {
-        id: w.id,
-        name: w.name,
-        phone: w.phone,
-        cleaningCount,
-        flaggedCount,
-        locationTicketCount,
-        supervisors,
-        score
-      };
-    });
-
-    // Sort by score descending (best performers first)
-    result.sort((a, b) => b.score - a.score);
-    return result;
+    // Aggregated in the database: loading every linked record (all history by
+    // default) used ~160 MiB per request and OOM-killed the API under load.
+    return getWorkerPerformance(prisma, orgId, dateFilter);
   });
 
   // Location cleaning history
@@ -1148,13 +1071,13 @@ async function analyticsRoutes(fastify, opts) {
       // Current period cleaning records
       prisma.cleaningRecord.findMany({
         where: { orgId, cleanedAt: { gte: periodStart, lte: periodEnd } },
+        // Scalars only: nested location/supervisor/workers objects per record
+        // made long periods ("This Year") OOM the API. Worker and supervisor
+        // rankings are aggregated separately below.
         select: {
           id: true, shift: true, status: true, cleanedAt: true,
-          locationId: true,
-          location: { select: { id: true, name: true, type: true, parent: { select: { name: true } } } },
-          supervisor: { select: { id: true, name: true } },
-          workers: { select: { id: true, name: true } },
-          images: { select: { id: true } }
+          locationId: true, supervisorId: true,
+          _count: { select: { images: true } }
         }
       }),
       // Previous period count for comparison
@@ -1206,7 +1129,7 @@ async function analyticsRoutes(fastify, opts) {
     // ── Summary ──
     const totalRecords = cleaningRecords.length;
     const flaggedRecords = cleaningRecords.filter(r => r.status === 'FLAGGED').length;
-    const totalImages = cleaningRecords.reduce((s, r) => s + r.images.length, 0);
+    const totalImages = cleaningRecords.reduce((s, r) => s + r._count.images, 0);
     const changePercent = prevCleaningCount > 0 ? Math.round((totalRecords - prevCleaningCount) / prevCleaningCount * 100) : (totalRecords > 0 ? 100 : 0);
     const flaggedRate = totalRecords > 0 ? Math.round(flaggedRecords / totalRecords * 1000) / 10 : 0;
     const prevFlaggedRate = prevCleaningCount > 0 ? Math.round(prevFlaggedCount / prevCleaningCount * 1000) / 10 : 0;
@@ -1382,37 +1305,44 @@ async function analyticsRoutes(fastify, opts) {
 
     const ticketLocations = [...ticketsByLocation.values()].sort((a, b) => b.count - a.count).slice(0, 10);
 
-    // ── Worker performance (with quality metrics) ──
-    const workerMap = new Map();
-    for (const r of cleaningRecords) {
-      for (const w of r.workers) {
-        if (!workerMap.has(w.id)) workerMap.set(w.id, { id: w.id, name: w.name, records: 0, flagged: 0, images: 0 });
-        const entry = workerMap.get(w.id);
-        entry.records++;
-        if (r.status === 'FLAGGED') entry.flagged++;
-        entry.images += r.images.length;
-      }
-    }
-    const topWorkers = [...workerMap.values()].map(w => ({
+    // ── Worker performance (with quality metrics), aggregated in the database ──
+    const workerRows = await prisma.$queryRaw`
+      SELECT w.id, w.name,
+             COUNT(*)::int AS records,
+             (COUNT(*) FILTER (WHERE cr.status = 'FLAGGED'))::int AS flagged,
+             COALESCE(SUM(ic.n), 0)::int AS images
+      FROM "CleaningRecord" cr
+      JOIN "_CleaningRecordToWorker" l ON l."A" = cr.id
+      JOIN "Worker" w ON w.id = l."B"
+      LEFT JOIN (SELECT "cleaningRecordId", COUNT(*) AS n FROM "CleaningImage" GROUP BY "cleaningRecordId") ic
+        ON ic."cleaningRecordId" = cr.id
+      WHERE cr."orgId" = ${orgId} AND cr."cleanedAt" >= ${periodStart} AND cr."cleanedAt" <= ${periodEnd}
+      GROUP BY w.id, w.name
+      ORDER BY records DESC, w.name ASC, w.id ASC
+      LIMIT 10`;
+    const topWorkers = workerRows.map(w => ({
       ...w,
       flaggedRate: w.records > 0 ? Math.round(w.flagged / w.records * 1000) / 10 : 0,
       score: w.records - (w.flagged * 3)
-    })).sort((a, b) => b.records - a.records).slice(0, 10);
+    }));
 
     // ── Supervisor performance (with quality metrics) ──
     const supMap = new Map();
     for (const r of cleaningRecords) {
-      if (r.supervisor) {
-        if (!supMap.has(r.supervisor.id)) supMap.set(r.supervisor.id, { id: r.supervisor.id, name: r.supervisor.name, records: 0, flagged: 0 });
-        const entry = supMap.get(r.supervisor.id);
-        entry.records++;
-        if (r.status === 'FLAGGED') entry.flagged++;
-      }
+      if (!r.supervisorId) continue;
+      if (!supMap.has(r.supervisorId)) supMap.set(r.supervisorId, { id: r.supervisorId, name: null, records: 0, flagged: 0 });
+      const entry = supMap.get(r.supervisorId);
+      entry.records++;
+      if (r.status === 'FLAGGED') entry.flagged++;
     }
+    const supNames = supMap.size > 0
+      ? await prisma.user.findMany({ where: { id: { in: [...supMap.keys()] } }, select: { id: true, name: true } })
+      : [];
+    for (const u of supNames) supMap.get(u.id).name = u.name;
     const topSupervisors = [...supMap.values()].map(s => ({
       ...s,
       flaggedRate: s.records > 0 ? Math.round(s.flagged / s.records * 1000) / 10 : 0
-    })).sort((a, b) => b.records - a.records).slice(0, 10);
+    })).sort((a, b) => b.records - a.records || String(a.name).localeCompare(String(b.name))).slice(0, 10);
 
     return {
       period: { from: periodStartStr, to: periodEndStr, days: daysInPeriod },

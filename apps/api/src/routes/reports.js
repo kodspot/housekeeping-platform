@@ -18,6 +18,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { normalizeReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
+const { getReportActivity } = require('../services/report-activity');
 const sharp = require('sharp');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -603,68 +604,34 @@ async function gatherReportData(orgId, fromDate, toDate) {
     ORDER BY date DESC
   `;
 
+  // Worker, supervisor and location counts, aggregated in SQL (each list is
+  // in name order, so the stable sorts below break ties by name).
+  const activity = await getReportActivity(prisma, orgId, fromDate, toDate);
+  const locationLabel = l => (l.parentName !== null ? l.parentName + ' → ' : '') + safe(l.name, 28);
+
   // Top workers by cleaning count + flag count in period.
-  const workersWithRecords = await prisma.worker.findMany({
-    where: { orgId, isActive: true, type: 'WORKER' },
-    select: {
-      id: true, name: true, employeeId: true,
-      cleaningRecords: {
-        where: { cleanedAt: { gte: fromDate, lte: toDate } },
-        select: { id: true, status: true }
-      }
-    }
-  });
-  const workerRows = workersWithRecords.map(w => {
-    const total = w.cleaningRecords.length;
-    const flagged = w.cleaningRecords.filter(r => r.status === 'FLAGGED').length;
-    return {
-      name: safe(w.name, 32),
-      employeeId: w.employeeId || '—',
-      cleanings: total,
-      flagged,
-      score: total - flagged * 3
-    };
-  }).filter(r => r.cleanings > 0).sort((a, b) => b.score - a.score || b.cleanings - a.cleanings);
+  const workerRows = activity.workers.map(w => ({
+    name: safe(w.name, 32),
+    employeeId: w.employeeId || '—',
+    cleanings: w.cleanings,
+    flagged: w.flagged,
+    score: w.cleanings - w.flagged * 3
+  })).filter(r => r.cleanings > 0).sort((a, b) => b.score - a.score || b.cleanings - a.cleanings);
 
   // Supervisor activity in period.
-  const supervisors = await prisma.user.findMany({
-    where: { orgId, role: 'SUPERVISOR', isActive: true },
-    select: {
-      id: true, name: true, email: true,
-      cleaningRecords: {
-        where: { cleanedAt: { gte: fromDate, lte: toDate } },
-        select: { id: true }
-      }
-    }
-  });
-  const supervisorRows = supervisors.map(s => ({
+  const supervisorRows = activity.supervisors.map(s => ({
     name: safe(s.name, 28),
     email: safe(s.email, 32),
-    records: s.cleaningRecords.length
+    records: s.records
   })).sort((a, b) => b.records - a.records);
 
   // Top locations by cleaning count.
-  const locations = await prisma.location.findMany({
-    where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
-    select: {
-      id: true, name: true, type: true,
-      parent: { select: { name: true } },
-      cleaningRecords: {
-        where: { cleanedAt: { gte: fromDate, lte: toDate } },
-        select: { id: true, status: true }
-      }
-    }
-  });
-  const locationRows = locations.map(l => {
-    const total = l.cleaningRecords.length;
-    const flagged = l.cleaningRecords.filter(r => r.status === 'FLAGGED').length;
-    return {
-      name: (l.parent ? l.parent.name + ' → ' : '') + safe(l.name, 28),
-      type: l.type,
-      cleanings: total,
-      flagged
-    };
-  }).filter(r => r.cleanings > 0).sort((a, b) => b.cleanings - a.cleanings);
+  const locationRows = activity.locations.map(l => ({
+    name: locationLabel(l),
+    type: l.type,
+    cleanings: l.cleanings,
+    flagged: l.flagged
+  })).filter(r => r.cleanings > 0).sort((a, b) => b.cleanings - a.cleanings);
 
   // Ticket breakdown.
   let ticketStatusGroups = [];
@@ -747,12 +714,12 @@ async function gatherReportData(orgId, fromDate, toDate) {
       _count: true
     });
     const ticketByLoc = new Map(ticketGroups.map(g => [g.locationId, g._count]));
-    problemLocations = locations.map(l => {
-      const flagged = l.cleaningRecords.filter(r => r.status === 'FLAGGED').length;
+    problemLocations = activity.locations.map(l => {
+      const flagged = l.flagged;
       const tickets = ticketByLoc.get(l.id) || 0;
       const score = flagged * 2 + tickets;
       return {
-        name: (l.parent ? l.parent.name + ' → ' : '') + safe(l.name, 28),
+        name: locationLabel(l),
         type: l.type,
         flagged,
         tickets,
