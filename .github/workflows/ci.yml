@@ -1,6 +1,8 @@
 name: CI
 
 # Runs tests on pull requests. Never deploys and uses no secrets.
+# This file is identical on every incident-fix branch so each PR gets checks;
+# a step whose test script is not on the branch is skipped.
 on:
   pull_request:
   workflow_dispatch:
@@ -44,11 +46,17 @@ jobs:
         run: DATABASE_URL="$INTEGRATION_DATABASE_URL" npx prisma migrate deploy
       - run: npm test
 
-  deploy-script:
+  infrastructure:
     runs-on: ubuntu-latest
+    env:
+      ALLOW_LOCAL_DOCKER_TEST: "1"
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Test the deploy workflow's remote script (no server access)
-        run: bash infrastructure/test-deploy-script.sh
+      - name: Deploy script with fake git/docker
+        run: if [ -f infrastructure/test-deploy-script.sh ]; then bash infrastructure/test-deploy-script.sh; else echo "not on this branch"; fi
+      - name: Deploy rollback with real Docker
+        run: if [ -f infrastructure/test-deploy-rollback-docker.sh ]; then bash infrastructure/test-deploy-rollback-docker.sh; else echo "not on this branch"; fi
+      - name: Log volume permissions with real Docker
+        run: if [ -f infrastructure/test-log-volume.sh ]; then bash infrastructure/test-log-volume.sh; else echo "not on this branch"; fi

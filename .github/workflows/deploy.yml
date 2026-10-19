@@ -151,13 +151,15 @@ jobs:
             exit 1
           }
 
-          # Keep the image that is serving now, for automatic rollback.
+          # Keep the image the API container is actually running, for automatic
+          # rollback (:latest may be a build that was never deployed).
           API_IMAGE=housekeeping-platform-api
           ROLLBACK_AVAILABLE=0
-          if docker image inspect "${API_IMAGE}:latest" >/dev/null 2>&1; then
-            docker tag "${API_IMAGE}:latest" "${API_IMAGE}:previous"
+          RUNNING_IMAGE="$(docker inspect --format '{{.Image}}' housekeeping-api 2>/dev/null || true)"
+          if [ -n "$RUNNING_IMAGE" ]; then
+            docker tag "$RUNNING_IMAGE" "${API_IMAGE}:previous"
             ROLLBACK_AVAILABLE=1
-            echo "Current image kept as ${API_IMAGE}:previous for rollback"
+            echo "Running image kept as ${API_IMAGE}:previous for rollback"
           fi
 
           echo "Building new API image (no-cache to guarantee fresh public/ assets)..."
@@ -175,19 +177,15 @@ jobs:
             return 1
           }
 
-          echo "Deploying API container (brief API downtime while it is recreated)..."
-          docker compose up -d --remove-orphans --force-recreate api
-
-          echo "Waiting for the API to become ready (up to 120 s)..."
-          if ! wait_ready; then
-            echo "[FAIL] API did not become ready"
+          # Restore the previous image, then fail the deploy. Safe for additive
+          # migrations only (all current migrations are additive).
+          fail_and_rollback() {
+            echo "[FAIL] $1"
             docker compose logs --tail 80 api </dev/null || true
             if [ "$ROLLBACK_AVAILABLE" = 1 ]; then
-              # Safe for additive migrations only; see DEPLOYMENT notes in the PR.
               echo "Rolling back to the previous image..."
               docker tag "${API_IMAGE}:previous" "${API_IMAGE}:latest"
-              docker compose up -d --no-build --force-recreate api
-              if wait_ready; then
+              if docker compose up -d --no-build --force-recreate api && wait_ready; then
                 echo "[ROLLBACK] previous image is serving again"
               else
                 echo "[ROLLBACK FAILED] API still not ready - manual intervention required"
@@ -195,7 +193,13 @@ jobs:
             fi
             echo "DEPLOY_RESULT=failed sha=${DEPLOY_SHA}"
             exit 1
-          fi
+          }
+
+          echo "Deploying API container (brief API downtime while it is recreated)..."
+          docker compose up -d --remove-orphans --force-recreate api || fail_and_rollback "could not start the new API container"
+
+          echo "Waiting for the API to become ready (up to 120 s)..."
+          wait_ready || fail_and_rollback "API did not become ready within 120 s"
           echo "[OK] API is ready"
 
           # Make sure the other services are running (no-op when unchanged).

@@ -35,9 +35,9 @@ cat > "$WORK/shims/docker" <<'EOF'
 echo "docker $*" >> "$CALLS"
 swallow() { [ "${STDIN_SWALLOW:-0}" = 1 ] && cat >/dev/null; return 0; }
 case "$*" in
-  "image inspect "*) [ "${HAS_IMAGE:-1}" = 1 ] && exit 0 || exit 1 ;;
+  "inspect --format {{.Image}} housekeeping-api") [ "${HAS_IMAGE:-1}" = 1 ] && { echo sha256:running; exit 0; } || exit 1 ;;
   "compose up"*--no-build*) echo rollback >> "$STATE" ;;
-  "compose up"*--force-recreate*) echo new >> "$STATE" ;;
+  "compose up"*--force-recreate*) [ "${UP_FAIL:-0}" = 1 ] && exit 1; echo new >> "$STATE" ;;
   "compose exec -T api wget"*)
     swallow
     last="$(tail -n 1 "$STATE" 2>/dev/null)"
@@ -81,7 +81,7 @@ echo "1. success"
 run_case success "$NEW"
 check "exit 0" [ "$(rc success)" = 0 ]
 check "prints success marker" out_has success '^DEPLOY_RESULT=success sha=abc1234567$'
-check "keeps previous image for rollback" called success 'docker tag housekeeping-platform-api:latest housekeeping-platform-api:previous'
+check "keeps the RUNNING image for rollback" called success 'docker tag sha256:running housekeeping-platform-api:previous'
 check "prunes dangling images" called success 'docker image prune -f'
 check "does not restart caddy" bash -c "! grep -q 'compose restart caddy' '$WORK/success/calls'"
 
@@ -104,6 +104,13 @@ run_case noprev "$NEW" READY=never HAS_IMAGE=0
 check "exit non-zero" [ "$(rc noprev)" != 0 ]
 check "no rollback attempted" bash -c "! grep -q -- '--no-build' '$WORK/noprev/calls'"
 check "reports failure" out_has noprev '^DEPLOY_RESULT=failed'
+
+echo "4b. new container cannot even be started -> automatic rollback"
+run_case upfail "$NEW" UP_FAIL=1 READY=rollback
+check "exit non-zero" [ "$(rc upfail)" != 0 ]
+check "rolls back" called upfail 'docker compose up -d --no-build --force-recreate api'
+check "reports rollback success" out_has upfail '\[ROLLBACK\] previous image is serving again'
+check "reports the start failure" out_has upfail 'could not start the new API container'
 
 echo "5. VM checkout does not match the workflow commit"
 run_case mismatch "$NEW" GIT_HEAD=somethingelse
