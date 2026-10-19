@@ -45,8 +45,19 @@ case "$*" in
       echo '{"status":"ok","database":"connected"}'; exit 0
     fi
     echo '{"status":"unavailable","database":"disconnected"}'; exit 8 ;;
+  "compose exec -T api sh -c if [ -d /data/logs ]"*) swallow; echo "api /data/logs: owner=1001:1001 mode=755 writable=yes" ;;
   "compose exec -T api sh -c"*) swallow; echo "12: availableWorkShifts" ;;
   "inspect --format {{.RestartCount}} housekeeping-api") echo 0 ;;
+  "inspect --format status="*) [ "${SNAPSHOT_FAIL:-0}" = 1 ] && exit 1; echo "status=running health=healthy started=t restarts=0 oomkilled=false image=sha256:x" ;;
+  "ps --format {{.Names}} --filter name=^housekeeping-") echo housekeeping-api ;;
+  "stats"*) [ "${SNAPSHOT_FAIL:-0}" = 1 ] && exit 1; echo "housekeeping-api mem=50MiB / 400MiB cpu=1.00%" ;;
+  "logs --since 24h housekeeping-api")
+    [ "${SNAPSHOT_FAIL:-0}" = 1 ] && exit 1
+    printf '%s\n' '{"res":{"statusCode":200},"msg":"request completed"}' '{"res":{"statusCode":503},"msg":"request completed"}' \
+      '{"err":{"code":"P2024"},"msg":"request failed"}' '{"msg":"Failed to write to error log /data/logs/error.log: EACCES"}' ;;
+  "logs --since 24h housekeeping-caddy")
+    [ "${SNAPSHOT_FAIL:-0}" = 1 ] && exit 1
+    echo '{"level":"error","msg":"dial tcp 127.0.0.1:3000: connect: connection refused"}' ;;
 esac
 exit 0
 EOF
@@ -85,6 +96,20 @@ check "keeps the RUNNING image for rollback" called success 'docker tag sha256:r
 check "prunes dangling images" called success 'docker image prune -f'
 check "does not restart caddy" bash -c "! grep -q 'compose restart caddy' '$WORK/success/calls'"
 
+check "release snapshot before the build" bash -c "b=\$(grep -n 'RELEASE SNAPSHOT BEGIN (before)' '$WORK/success/out' | cut -d: -f1); n=\$(grep -n 'Building new API image' '$WORK/success/out' | cut -d: -f1); [ -n \"\$b\" ] && [ \"\$b\" -lt \"\$n\" ]"
+check "snapshot counts the replaced container's log" out_has success '^api log 24h: requests=2 responses_5xx=1 P2024=1 EACCES=1 memory_pressure=0$'
+check "snapshot counts caddy upstream refusals" out_has success '^caddy log 24h: errors=1 connection_refused=1$'
+check "release snapshot after the release, with log-dir state" out_has success '^api /data/logs: owner=1001:1001 mode=755 writable=yes$'
+check "snapshot records memory" out_has success "^api mem=50MiB"
+check "snapshot sections are closed" [ "$(grep -c '^=== RELEASE SNAPSHOT END' "$WORK/success/out")" = 2 ]
+SNAP_SED="$(grep -o "sed -n '/^=== RELEASE SNAPSHOT BEGIN/,/^=== RELEASE SNAPSHOT END/p'" "$WORKFLOW")"
+check "runner extracts exactly the snapshot sections" bash -c "[ -n \"\$1\" ] && eval \"\$1 '$WORK/success/out'\" > '$WORK/snap.txt' && [ \$(grep -c 'RELEASE SNAPSHOT BEGIN' '$WORK/snap.txt') = 2 ] && ! grep -q -e DEPLOY_RESULT -e 'Building new' '$WORK/snap.txt'" _ "$SNAP_SED"
+
+echo "1b. snapshot commands fail -> deploy still succeeds"
+run_case snapfail "$NEW" SNAPSHOT_FAIL=1
+check "exit 0" [ "$(rc snapfail)" = 0 ]
+check "prints success marker" out_has snapfail '^DEPLOY_RESULT=success sha=abc1234567$'
+
 echo "2. success even if docker compose exec reads stdin (the original bug)"
 run_case swallow "$NEW" STDIN_SWALLOW=1
 check "exit 0" [ "$(rc swallow)" = 0 ]
@@ -98,6 +123,7 @@ check "recreates without rebuilding" called rollback 'docker compose up -d --no-
 check "reports rollback success" out_has rollback '\[ROLLBACK\] previous image is serving again'
 check "reports failure" out_has rollback '^DEPLOY_RESULT=failed sha=abc1234567$'
 check "no success marker" bash -c "! grep -q 'DEPLOY_RESULT=success' '$WORK/rollback/out'"
+check "snapshot after the failed release" out_has rollback 'RELEASE SNAPSHOT BEGIN (after-failure)'
 
 echo "4. never ready and no previous image"
 run_case noprev "$NEW" READY=never HAS_IMAGE=0

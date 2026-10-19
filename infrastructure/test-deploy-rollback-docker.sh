@@ -126,6 +126,9 @@ check "deploy succeeds" [ "$RC" = 0 ]
 check "success marker" grep -q '^DEPLOY_RESULT=success sha=test-good$' "$OUT"
 check "v3 serving" bash -c "[[ '$(health)' == *v3* ]]"
 check ":previous is the image that was running before (v1)" [ "$("$REAL_DOCKER" image inspect --format '{{.Id}}' housekeeping-platform-api:previous)" = "$V1" ]
+check "release snapshot reads the real containers" bash -c "grep -q '^api: status=running health=' '$OUT' && grep -q '^=== RELEASE SNAPSHOT END (after) ===$' '$OUT'"
+echo "    release snapshot (after) from this run:"
+sed -n '/^=== RELEASE SNAPSHOT BEGIN (after)/,/^=== RELEASE SNAPSHOT END (after)/p' "$OUT" | sed 's/^/      /'
 
 if [ "$FAILS" -gt 0 ]; then
   echo "--- last deploy output ---"; tail -30 "$OUT"

@@ -170,6 +170,51 @@ jobs:
             echo "Running image kept as ${API_IMAGE}:previous for rollback"
           fi
 
+          # Read-only release snapshot: container states and counts only, never
+          # log lines or configuration. The runner saves the section between
+          # the markers as a workflow artifact (secret masking garbles digits
+          # in the job log). Failures here never affect the deploy.
+          release_snapshot() {
+            local c s running
+            echo "=== RELEASE SNAPSHOT BEGIN ($1) ==="
+            echo "time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "commit checked out on VM: $(git rev-parse --short HEAD 2>/dev/null)"
+            for c in housekeeping-api housekeeping-db housekeeping-caddy; do
+              s="$(docker inspect --format 'status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} started={{.State.StartedAt}} restarts={{.RestartCount}} oomkilled={{.State.OOMKilled}} image={{.Image}}' "$c" 2>/dev/null)" || s=""
+              echo "${c#housekeeping-}: ${s:-missing}"
+            done
+            mapfile -t running < <(docker ps --format '{{.Names}}' --filter 'name=^housekeeping-' 2>/dev/null)
+            if [ "${#running[@]}" -gt 0 ]; then
+              docker stats --no-stream --format '{{.Name}} mem={{.MemUsage}} cpu={{.CPUPerc}}' "${running[@]}" 2>/dev/null </dev/null | sed 's/^housekeeping-//'
+            fi
+            if [ "$1" = before ]; then
+              # Logs of the API container about to be replaced (one pass, counts only).
+              timeout 45 docker logs --since 24h housekeeping-api 2>&1 </dev/null | awk '
+                /"msg":"request completed"/ { req++; if ($0 ~ /"statusCode":5[0-9][0-9]/) s5++ }
+                /P2024/ { p2024++ }
+                /EACCES/ { eacces++ }
+                /memory pressure/ { mem++ }
+                END { printf "api log 24h: requests=%d responses_5xx=%d P2024=%d EACCES=%d memory_pressure=%d\n", req, s5, p2024, eacces, mem }'
+              [ "${PIPESTATUS[0]}" = 124 ] && echo "api log 24h: INCOMPLETE (log read timed out after 45 s)"
+              timeout 45 docker logs --since 24h housekeeping-caddy 2>&1 </dev/null | awk '
+                /"level":"error"/ { err++ }
+                /connection refused/ { refused++ }
+                END { printf "caddy log 24h: errors=%d connection_refused=%d\n", err, refused }'
+              [ "${PIPESTATUS[0]}" = 124 ] && echo "caddy log 24h: INCOMPLETE (log read timed out after 45 s)"
+            else
+              docker compose exec -T api sh -c 'if [ -d /data/logs ]; then echo "api /data/logs: owner=$(stat -c %u:%g /data/logs) mode=$(stat -c %a /data/logs) writable=$([ -w /data/logs ] && echo yes || echo no)"; else echo "api /data/logs: missing"; fi' </dev/null 2>/dev/null || echo "api /data/logs: unknown"
+            fi
+            if [ "$(journalctl -k -n 1 -q --no-pager 2>/dev/null | wc -l)" -gt 0 ]; then
+              echo "kernel memory-cgroup OOM kills 24h: $(journalctl -k --since '24 hours ago' -q --no-pager 2>/dev/null | grep -c 'Memory cgroup out of memory')"
+            else
+              echo "kernel memory-cgroup OOM kills 24h: n/a (no access to the kernel journal)"
+            fi
+            df -P -h / 2>/dev/null | awk 'NR == 2 { print "disk /: size=" $2 " used=" $3 " avail=" $4 " use=" $5 }'
+            free -m 2>/dev/null | awk '/^Mem:/ { print "host memory MiB: total=" $2 " used=" $3 " available=" $7 }'
+            echo "=== RELEASE SNAPSHOT END ($1) ==="
+          }
+          release_snapshot before || true
+
           echo "Building new API image (no-cache to guarantee fresh public/ assets)..."
           docker compose build --no-cache api
 
@@ -199,6 +244,7 @@ jobs:
                 echo "[ROLLBACK FAILED] API still not ready - manual intervention required"
               fi
             fi
+            release_snapshot after-failure || true
             echo "DEPLOY_RESULT=failed sha=${DEPLOY_SHA}"
             exit 1
           }
@@ -233,6 +279,8 @@ jobs:
           echo "--- Caddy Status ---"
           docker compose ps caddy
 
+          release_snapshot after || true
+
           echo "[OK] Deployment successful"
           echo "DEPLOY_RESULT=success sha=${DEPLOY_SHA}"
           }
@@ -245,3 +293,19 @@ jobs:
             echo "::error::Remote deploy script did not report success for ${DEPLOY_SHA}"
             exit 1
           fi
+
+      - name: Extract release snapshot
+        if: always()
+        shell: bash
+        run: |
+          sed -n '/^=== RELEASE SNAPSHOT BEGIN/,/^=== RELEASE SNAPSHOT END/p' "$RUNNER_TEMP/deploy-output.log" > "$RUNNER_TEMP/release-snapshot.txt" 2>/dev/null || true
+          echo "release snapshot: $(wc -l < "$RUNNER_TEMP/release-snapshot.txt" 2>/dev/null || echo 0) lines (download the release-snapshot artifact to read it unmasked)"
+
+      - name: Upload release snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-snapshot-${{ github.sha }}
+          path: ${{ runner.temp }}/release-snapshot.txt
+          if-no-files-found: ignore
+          retention-days: 30
