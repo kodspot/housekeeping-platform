@@ -10,6 +10,9 @@ async function authenticateJWT(request, reply) {
     if (!token) return reply.code(401).send({ error: 'Unauthorized' });
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // A verified token without a user id is still an invalid session (401),
+    // not a database failure (the lookup below would throw).
+    if (!decoded || typeof decoded.userId !== 'string') return reply.code(401).send({ error: 'Unauthorized' });
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },
@@ -68,7 +71,16 @@ async function authenticateJWT(request, reply) {
       }).catch(() => {});
     }
   } catch (err) {
-    return reply.code(401).send({ error: 'Unauthorized' });
+    // Only a bad token is an invalid session (TokenExpiredError and
+    // NotBeforeError extend JsonWebTokenError). Anything else - database
+    // unavailable, Prisma pool timeout - is a temporary server problem: a 401
+    // here made the frontend clear the token and log every user out.
+    if (err instanceof jwt.JsonWebTokenError) {
+      return reply.code(401).send({ error: 'Unauthorized' });
+    }
+    request.log.error({ err: { type: err && err.name, code: err && err.code } }, 'authentication check failed: dependency unavailable');
+    reply.header('Retry-After', '5');
+    return reply.code(503).send({ error: 'Service temporarily unavailable', message: 'Please try again in a moment.' });
   }
 }
 

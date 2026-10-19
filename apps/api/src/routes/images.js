@@ -14,13 +14,20 @@ async function imageRoutes(fastify, opts) {
     let user;
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      if (!decoded || typeof decoded.userId !== 'string') return reply.code(401).send({ error: 'Unauthorized' });
       user = await prisma.user.findUnique({
         where: { id: decoded.userId },
         select: { id: true, orgId: true, role: true, isActive: true }
       });
       if (!user || !user.isActive) return reply.code(401).send({ error: 'Unauthorized' });
-    } catch {
-      return reply.code(401).send({ error: 'Unauthorized' });
+    } catch (err) {
+      // Bad token -> 401; database/pool failure -> 503 (temporary, not an auth failure).
+      if (err instanceof jwt.JsonWebTokenError) {
+        return reply.code(401).send({ error: 'Unauthorized' });
+      }
+      request.log.error({ err: { type: err && err.name, code: err && err.code } }, 'image auth check failed: dependency unavailable');
+      reply.header('Retry-After', '5');
+      return reply.code(503).send({ error: 'Service temporarily unavailable' });
     }
 
     const key = request.params['*'];
