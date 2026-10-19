@@ -9,7 +9,7 @@
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
+const { rng, seedOrg } = require('./helpers');
 
 const DB_URL = process.env.INTEGRATION_DATABASE_URL;
 const skip = !DB_URL && 'INTEGRATION_DATABASE_URL not set';
@@ -57,52 +57,6 @@ async function legacyWorkerPerformance(db, org, dateFilter) {
   return result;
 }
 
-// Deterministic pseudo-random generator so failures are reproducible.
-function rng(seed) {
-  let s = seed >>> 0;
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
-}
-
-async function seedOrg(rand, label, { workers: nWorkers, records: nRecords, tickets: nTickets }) {
-  const id = crypto.randomUUID();
-  await prisma.organization.create({ data: { id, name: `${label} Org`, slug: `${label}-${id.slice(0, 8)}` } });
-  const supervisors = [];
-  for (const name of ['Sup C', 'Sup A', 'Sup B']) {
-    supervisors.push(await prisma.user.create({ data: { orgId: id, name, email: `${name.replace(' ', '')}-${id.slice(0, 8)}@example.invalid`, passwordHash: 'x', role: 'SUPERVISOR' } }));
-  }
-  const workers = [];
-  for (let i = 0; i < nWorkers; i++) {
-    workers.push(await prisma.worker.create({ data: { orgId: id, name: `Worker ${String.fromCharCode(65 + (i % 26))}${i}`, phone: i % 2 ? `90000000${i}` : null, isActive: i !== nWorkers - 1 } }));
-  }
-  const locations = [];
-  for (let i = 0; i < 5; i++) {
-    locations.push(await prisma.location.create({ data: { orgId: id, name: `Room ${i}`, type: 'ROOM', qrCode: `${label}-${id.slice(0, 8)}-${i}` } }));
-  }
-  const start = Date.parse('2026-09-01T00:00:00Z');
-  const span = Date.parse('2026-10-19T23:59:00Z') - start;
-  for (let i = 0; i < nRecords; i++) {
-    const linked = new Set();
-    const n = 1 + Math.floor(rand() * 3);
-    while (linked.size < n) linked.add(workers[Math.floor(rand() * workers.length)].id);
-    await prisma.cleaningRecord.create({
-      data: {
-        orgId: id,
-        locationId: locations[Math.floor(rand() * locations.length)].id,
-        supervisorId: supervisors[Math.floor(rand() * supervisors.length)].id,
-        status: rand() < 0.15 ? 'FLAGGED' : 'SUBMITTED',
-        cleanedAt: new Date(start + Math.floor(rand() * span)),
-        workers: { connect: [...linked].map((wid) => ({ id: wid })) }
-      }
-    });
-  }
-  for (let i = 0; i < nTickets; i++) {
-    await prisma.ticket.create({
-      data: { orgId: id, locationId: locations[Math.floor(rand() * locations.length)].id, title: `Ticket ${i}`, createdAt: new Date(start + Math.floor(rand() * span)) }
-    });
-  }
-  return id;
-}
-
 function normalise(rows) {
   return rows.map((r) => ({ ...r, supervisors: [...r.supervisors].sort((a, b) => a.id.localeCompare(b.id)) }));
 }
@@ -112,8 +66,8 @@ before(async () => {
   const { PrismaClient } = require('@prisma/client');
   prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
   const rand = rng(20261019);
-  orgId = await seedOrg(rand, 'perf-a', { workers: 7, records: 160, tickets: 18 });
-  await seedOrg(rand, 'perf-b', { workers: 3, records: 40, tickets: 6 }); // must not leak into org A
+  ({ orgId } = await seedOrg(prisma, rand, 'perf-a', { workers: 7, records: 160, tickets: 18 }));
+  await seedOrg(prisma, rand, 'perf-b', { workers: 3, records: 40, tickets: 6 }); // must not leak into org A
 });
 
 after(async () => { if (prisma) await prisma.$disconnect(); });
