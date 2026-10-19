@@ -202,6 +202,17 @@ window.App = (function () {
             continue;
           }
         }
+        // 503 = temporary server-side problem (e.g. database busy). The session
+        // is still valid: keep the token, retry safe requests with backoff.
+        if (res.status === 503) {
+          if (isSafeMethod && i < maxAttempts - 1) {
+            var ra = parseInt(res.headers.get('retry-after') || '', 10);
+            var delay = Number.isFinite(ra) && ra >= 0 ? ra * 1000 : 1000 * (i + 1);
+            await _wait(Math.min(delay, 10000) + Math.floor(Math.random() * 300));
+            continue;
+          }
+          toast('Server is busy. Please try again in a moment.', 'error');
+        }
         return res;
       } catch (err) {
         lastErr = err;
