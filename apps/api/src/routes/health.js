@@ -1,21 +1,49 @@
 const { prisma } = require('../lib/prisma');
 
+// Readiness must answer before Docker's 10 s health-check timeout, so a hung
+// or saturated database (Prisma waits up to 10 s for a pool connection)
+// shows up as "timeout" instead of stalling the check.
+const DB_CHECK_TIMEOUT_MS = parseInt(process.env.HEALTH_DB_TIMEOUT_MS, 10) || 3000;
+
+async function checkDatabase() {
+  let timer;
+  try {
+    await Promise.race([
+      prisma.$queryRaw`SELECT 1`,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error('database check timed out'), { code: 'HEALTH_TIMEOUT' })), DB_CHECK_TIMEOUT_MS);
+      })
+    ]);
+    return 'connected';
+  } catch (e) {
+    return e && e.code === 'HEALTH_TIMEOUT' ? 'timeout' : 'disconnected';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function healthRoutes(fastify, opts) {
-  fastify.get('/health', { config: { rateLimit: false } }, async () => {
-    let dbStatus = 'unknown';
-    try {
-      await prisma.$queryRaw`SELECT 1`;
-      dbStatus = 'connected';
-    } catch (e) {
-      dbStatus = 'disconnected';
-    }
+  // Readiness: the API can serve requests, i.e. its database answers.
+  // Used by the Docker health check and the deploy workflow. Returns 503
+  // when the database is unavailable (it used to return 200 "degraded").
+  fastify.get('/health', { config: { rateLimit: false } }, async (request, reply) => {
+    const dbStatus = await checkDatabase();
+    const ready = dbStatus === 'connected';
+    if (!ready) reply.code(503);
     return {
-      status: dbStatus === 'connected' ? 'ok' : 'degraded',
+      status: ready ? 'ok' : 'unavailable',
       time: new Date().toISOString(),
       database: dbStatus,
       version: process.env.npm_package_version || '1.0.0'
     };
   });
+
+  // Liveness: the process is running and responsive. No dependencies.
+  fastify.get('/health/live', { config: { rateLimit: false } }, async () => ({
+    status: 'ok',
+    time: new Date().toISOString(),
+    uptimeSec: Math.round(process.uptime())
+  }));
 }
 
 module.exports = healthRoutes;
