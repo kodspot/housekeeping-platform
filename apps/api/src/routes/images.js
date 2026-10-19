@@ -14,6 +14,7 @@ async function imageRoutes(fastify, opts) {
     let user;
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      if (!decoded || typeof decoded.userId !== 'string') return reply.code(401).send({ error: 'Unauthorized' });
       user = await prisma.user.findUnique({
         where: { id: decoded.userId },
         select: { id: true, orgId: true, role: true, isActive: true }

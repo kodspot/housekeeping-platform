@@ -10,6 +10,9 @@ async function authenticateJWT(request, reply) {
     if (!token) return reply.code(401).send({ error: 'Unauthorized' });
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // A verified token without a user id is still an invalid session (401),
+    // not a database failure (the lookup below would throw).
+    if (!decoded || typeof decoded.userId !== 'string') return reply.code(401).send({ error: 'Unauthorized' });
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },

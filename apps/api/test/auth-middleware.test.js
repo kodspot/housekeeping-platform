@@ -73,6 +73,16 @@ test('authentication failures are still 401', async () => {
   assert.equal((await call(sign())).statusCode, 401, 'inactive user');
 });
 
+test('a validly signed token without a user id is 401, not 503', async () => {
+  // Prisma would throw a validation error for where: { id: undefined }.
+  state.userError = Object.assign(new Error('Argument `where` needs at least one of `id`'), { name: 'PrismaClientValidationError' });
+  const noUser = jwt.sign({ orgId: ORG, role: 'ADMIN' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  assert.equal((await call(noUser)).statusCode, 401);
+  assert.equal((await call(sign({ userId: 42 }))).statusCode, 401, 'non-string user id');
+  const img = await app.inject({ method: 'GET', url: `/api/images/uploads/${ORG}/a.webp?token=${noUser}` });
+  assert.equal(img.statusCode, 401);
+});
+
 test('token issued before a password change is rejected with 401', async () => {
   state.user.tokenInvalidBefore = new Date(Date.now() + 60000);
   const res = await call(sign());
