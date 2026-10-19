@@ -9,6 +9,14 @@ on:
       - main
   workflow_dispatch:
 
+# One deploy at a time. Two runs on the VM at once would race on git reset,
+# docker build and the :previous rollback tag. A run waits for the one in
+# progress; if several are waiting, only the newest is kept (it deploys the
+# latest main).
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
