@@ -2,6 +2,7 @@
 
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { redactAuditValue } = require('../lib/redact');
 
 async function auditLogRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
@@ -61,8 +62,9 @@ async function auditLogRoutes(fastify, opts) {
         action: l.action,
         entityType: l.entityType,
         entityId: l.entityId,
-        oldValue: l.oldValue,
-        newValue: l.newValue,
+        // Redacted on read: older api_error rows stored full URLs incl. ?token=<JWT>.
+        oldValue: redactAuditValue(l.oldValue),
+        newValue: redactAuditValue(l.newValue),
         ipAddress: l.ipAddress || null,
         userAgent: l.userAgent || null,
         deviceType: l.deviceType || null,

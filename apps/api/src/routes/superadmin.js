@@ -10,6 +10,7 @@ const { encryptWorkerPII, decryptWorkerPII, encryptField, decryptField } = requi
 const { uploadToR2, deleteFromR2, bulkDeleteByPrefix } = require('../lib/r2');
 const { APP_URL } = require('../config/env');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
+const { redactAuditValue } = require('../lib/redact');
 
 async function superadminRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
@@ -693,6 +694,9 @@ async function superadminRoutes(fastify, opts) {
     return {
       logs: logs.map(l => ({
         ...l,
+        // Redacted on read: older api_error rows stored full URLs incl. ?token=<JWT>.
+        oldValue: redactAuditValue(l.oldValue),
+        newValue: redactAuditValue(l.newValue),
         actorName: l.actorId ? (actorMap.get(l.actorId)?.name || 'Unknown') : l.actorType,
         actorRole: l.actorId ? (actorMap.get(l.actorId)?.role || null) : null,
         orgName: l.org?.name || null
