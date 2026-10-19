@@ -30,6 +30,11 @@ RUN npm prune --production && \
 
 # Change ownership
 RUN chown -R nodejs:nodejs /app
+
+# Error log directory: src/errors.js writes /data/logs/error.log and
+# docker-compose mounts the app-logs volume here. Creating it owned by
+# nodejs lets an empty named volume inherit that ownership (not root:root).
+RUN mkdir -p /data/logs && chown nodejs:nodejs /data/logs
 USER nodejs
 
 EXPOSE 3000
