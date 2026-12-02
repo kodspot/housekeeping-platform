@@ -6,6 +6,7 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+  workflow_call: # deploy-dev.yml runs these tests before it deploys
 
 permissions:
   contents: read
@@ -56,6 +57,8 @@ jobs:
           fetch-depth: 0
       - name: Deploy script with fake git/docker
         run: if [ -f infrastructure/test-deploy-script.sh ]; then bash infrastructure/test-deploy-script.sh; else echo "not on this branch"; fi
+      - name: Dev deploy script with fake git/docker
+        run: if [ -f .github/workflows/deploy-dev.yml ]; then WORKFLOW=.github/workflows/deploy-dev.yml bash infrastructure/test-deploy-script.sh; else echo "not on this branch"; fi
       - name: Deploy rollback with real Docker
         run: if [ -f infrastructure/test-deploy-rollback-docker.sh ]; then bash infrastructure/test-deploy-rollback-docker.sh; else echo "not on this branch"; fi
       - name: Log volume permissions with real Docker

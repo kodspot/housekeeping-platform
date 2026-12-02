@@ -1,0 +1,314 @@
+name: Deploy to Dev
+
+# Copy of deploy.yml for the dev/test server (AWS, https://app.dev.kodspot.in).
+# Differences: runs on the dev branch, runs the tests first, uses the DEV_
+# secrets, and creates the checkout on the first run. Keep the remote script
+# in step with deploy.yml. Dev holds test data only.
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - dev
+  workflow_dispatch:
+
+# One deploy at a time. Two runs on the VM at once would race on git reset,
+# docker build and the :previous rollback tag. A run waits for the one in
+# progress; if several are waiting, only the newest is kept (it deploys the
+# latest dev).
+concurrency:
+  group: dev-deploy
+  cancel-in-progress: false
+
+jobs:
+  # Same tests as pull requests. The dev server is only updated when they pass.
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to dev VM (AWS) via native SSH
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
+          GH_REPO_TOKEN: ${{ github.token }}
+          NODE_ENV: production
+          PORT: "3000"
+          APP_URL: https://app.dev.kodspot.in
+          COOKIE_DOMAIN: ""
+          DATABASE_URL: postgresql://kodspot_dev:${{ secrets.DEV_DB_PASSWORD }}@127.0.0.1:5432/kodspot_dev
+          DB_USER: kodspot_dev
+          DB_PASSWORD: ${{ secrets.DEV_DB_PASSWORD }}
+          DB_NAME: kodspot_dev
+          JWT_SECRET: ${{ secrets.DEV_JWT_SECRET }}
+          COOKIE_SECRET: ${{ secrets.DEV_COOKIE_SECRET }}
+          ADMIN_KEY: ${{ secrets.DEV_ADMIN_KEY }}
+          # Same Cloudflare account as production, separate bucket and keys.
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: kodspot-housekeeping-dev
+          CORS_ORIGINS: https://app.dev.kodspot.in
+          DATA_ENCRYPTION_KEY: ${{ secrets.DEV_DATA_ENCRYPTION_KEY }}
+          # Email, alerts and AI stay empty on dev (rate limits use the app defaults).
+          DEV_HOST: 15.206.227.240
+          DEV_USERNAME: ubuntu
+          DEV_SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # --- 1. Set up SSH key ---
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEV_SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -T 10 -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+          SSH_OPTS=(-i ~/.ssh/id_deploy \
+            -o StrictHostKeyChecking=accept-new \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=120 \
+            -o ConnectTimeout=30)
+
+          # --- 2. Build env-export prefix using %q to safely quote any value ---
+          ENV_VARS=(DEPLOY_SHA GH_REPO_TOKEN NODE_ENV PORT APP_URL COOKIE_DOMAIN \
+            DATABASE_URL DB_USER DB_PASSWORD DB_NAME JWT_SECRET COOKIE_SECRET \
+            ADMIN_KEY R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY \
+            R2_BUCKET_NAME CORS_ORIGINS SES_SMTP_HOST SES_SMTP_USER SES_SMTP_PASS \
+            SES_FROM_EMAIL DATA_ENCRYPTION_KEY RATE_LIMIT_MAX RATE_LIMIT_WINDOW \
+            ADMIN_RATE_LIMIT_MAX ADMIN_RATE_LIMIT_WINDOW \
+            ALERT_TELEGRAM_BOT_TOKEN ALERT_TELEGRAM_CHAT_ID ALERT_WEBHOOK_URL \
+            SLACK_WEBHOOK_URL VERTEX_AI_PROJECT VERTEX_AI_REGION)
+
+          # --- 3. Pipe env-exports + remote script over SSH (bash -se reads stdin) ---
+          # The whole remote script is one function (deploy_main), so bash reads
+          # all of it before running any of it. Previously a command that reads
+          # stdin (docker compose exec does by default) swallowed the rest of
+          # the script: every step after the health check was skipped and the
+          # job still reported success. The runner now also requires the
+          # script's final DEPLOY_RESULT=success line (step 4).
+          {
+            for v in "${ENV_VARS[@]}"; do
+              printf 'export %s=%q\n' "$v" "${!v-}"
+            done
+            cat <<'REMOTE_SCRIPT'
+          deploy_main() {
+          set -eo pipefail
+          # First run: the repo is not on the VM yet (git init is a no-op afterwards).
+          mkdir -p ~/housekeeping-platform
+          cd ~/housekeeping-platform
+          git init -q
+
+          AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
+          git fetch --prune "$AUTH_REPO_URL" dev
+          git checkout -f -B dev FETCH_HEAD
+
+          # Dev-only settings (domain, AI off) are layered on the production compose file.
+          export COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml
+
+          CURRENT_SHA=$(git rev-parse HEAD)
+          if [ "$CURRENT_SHA" != "$DEPLOY_SHA" ]; then
+            echo "[FAIL] VM HEAD ($CURRENT_SHA) does not match workflow commit ($DEPLOY_SHA)"
+            exit 1
+          fi
+
+          cat > .env << EOF
+          NODE_ENV=${NODE_ENV}
+          PORT=${PORT}
+          APP_URL=${APP_URL}
+          COOKIE_DOMAIN=${COOKIE_DOMAIN}
+          DATABASE_URL=${DATABASE_URL}
+          DB_USER=${DB_USER}
+          DB_PASSWORD=${DB_PASSWORD}
+          DB_NAME=${DB_NAME}
+          JWT_SECRET=${JWT_SECRET}
+          COOKIE_SECRET=${COOKIE_SECRET}
+          ADMIN_KEY=${ADMIN_KEY}
+          R2_ACCOUNT_ID=${R2_ACCOUNT_ID}
+          R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID}
+          R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY}
+          R2_BUCKET_NAME=${R2_BUCKET_NAME}
+          CORS_ORIGINS=${CORS_ORIGINS}
+          SES_SMTP_HOST=${SES_SMTP_HOST}
+          SES_SMTP_USER=${SES_SMTP_USER}
+          SES_SMTP_PASS=${SES_SMTP_PASS}
+          SES_FROM_EMAIL=${SES_FROM_EMAIL}
+          DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY}
+          RATE_LIMIT_MAX=${RATE_LIMIT_MAX}
+          RATE_LIMIT_WINDOW=${RATE_LIMIT_WINDOW}
+          ADMIN_RATE_LIMIT_MAX=${ADMIN_RATE_LIMIT_MAX}
+          ADMIN_RATE_LIMIT_WINDOW=${ADMIN_RATE_LIMIT_WINDOW}
+          ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN}
+          ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID}
+          ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL}
+          SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
+          VERTEX_AI_PROJECT=${VERTEX_AI_PROJECT}
+          VERTEX_AI_REGION=${VERTEX_AI_REGION}
+          EOF
+
+          chmod 600 .env
+
+          echo "--- Deploying commit: $(echo "$CURRENT_SHA" | cut -c1-7) ---"
+          git log -1 --pretty=format:'%h %ad %s%n' --date=iso
+
+          echo "--- Verifying source attendance.html on VM ---"
+          ls -l apps/api/public/attendance.html
+          grep -q "availableWorkShifts" apps/api/public/attendance.html || {
+            echo "[FAIL] Source tree is stale: WorkShift marker missing"
+            exit 1
+          }
+
+          # Keep the image the API container is actually running, for automatic
+          # rollback (:latest may be a build that was never deployed).
+          API_IMAGE=housekeeping-platform-api
+          ROLLBACK_AVAILABLE=0
+          RUNNING_IMAGE="$(docker inspect --format '{{.Image}}' housekeeping-api 2>/dev/null || true)"
+          if [ -n "$RUNNING_IMAGE" ]; then
+            docker tag "$RUNNING_IMAGE" "${API_IMAGE}:previous"
+            ROLLBACK_AVAILABLE=1
+            echo "Running image kept as ${API_IMAGE}:previous for rollback"
+          fi
+
+          # Read-only release snapshot: container states and counts only, never
+          # log lines or configuration. The runner saves the section between
+          # the markers as a workflow artifact (secret masking garbles digits
+          # in the job log). Failures here never affect the deploy.
+          release_snapshot() {
+            local c s running rc
+            echo "=== RELEASE SNAPSHOT BEGIN ($1) ==="
+            echo "time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "commit checked out on VM: $(git rev-parse --short HEAD 2>/dev/null)"
+            for c in housekeeping-api housekeeping-db housekeeping-caddy; do
+              s="$(docker inspect --format 'status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} started={{.State.StartedAt}} restarts={{.RestartCount}} oomkilled={{.State.OOMKilled}} image={{.Image}}' "$c" 2>/dev/null)" || s=""
+              echo "${c#housekeeping-}: ${s:-missing}"
+            done
+            mapfile -t running < <(docker ps --format '{{.Names}}' --filter 'name=^housekeeping-' 2>/dev/null)
+            if [ "${#running[@]}" -gt 0 ]; then
+              docker stats --no-stream --format '{{.Name}} mem={{.MemUsage}} cpu={{.CPUPerc}}' "${running[@]}" 2>/dev/null </dev/null | sed 's/^housekeeping-//'
+            fi
+            if [ "$1" = before ]; then
+              # Logs of the API container about to be replaced (one pass, counts only).
+              timeout 45 docker logs --since 24h housekeeping-api 2>&1 </dev/null | awk '
+                /"msg":"request completed"/ { req++; if ($0 ~ /"statusCode":5[0-9][0-9]/) s5++ }
+                /P2024/ { p2024++ }
+                /EACCES/ { eacces++ }
+                /memory pressure/ { mem++ }
+                END { printf "api log 24h: requests=%d responses_5xx=%d P2024=%d EACCES=%d memory_pressure=%d\n", req, s5, p2024, eacces, mem }'
+              rc=${PIPESTATUS[0]}; [ "$rc" = 0 ] || echo "api log 24h: INCOMPLETE (log read exit $rc; 124 = timed out after 45 s)"
+              timeout 45 docker logs --since 24h housekeeping-caddy 2>&1 </dev/null | awk '
+                /"level":"error"/ { err++ }
+                /connection refused/ { refused++ }
+                END { printf "caddy log 24h: errors=%d connection_refused=%d\n", err, refused }'
+              rc=${PIPESTATUS[0]}; [ "$rc" = 0 ] || echo "caddy log 24h: INCOMPLETE (log read exit $rc; 124 = timed out after 45 s)"
+            else
+              docker compose exec -T api sh -c 'if [ -d /data/logs ]; then echo "api /data/logs: owner=$(stat -c %u:%g /data/logs) mode=$(stat -c %a /data/logs) writable=$([ -w /data/logs ] && echo yes || echo no)"; else echo "api /data/logs: missing"; fi' </dev/null 2>/dev/null || echo "api /data/logs: unknown"
+            fi
+            if [ "$(journalctl -k -n 1 -q --no-pager 2>/dev/null | wc -l)" -gt 0 ]; then
+              echo "kernel memory-cgroup OOM kills 24h: $(journalctl -k --since '24 hours ago' -q --no-pager 2>/dev/null | grep -c 'Memory cgroup out of memory')"
+            else
+              echo "kernel memory-cgroup OOM kills 24h: n/a (no access to the kernel journal)"
+            fi
+            df -P -h / 2>/dev/null | awk 'NR == 2 { print "disk /: size=" $2 " used=" $3 " avail=" $4 " use=" $5 }'
+            free -m 2>/dev/null | awk '/^Mem:/ { print "host memory MiB: total=" $2 " used=" $3 " available=" $7 }'
+            echo "=== RELEASE SNAPSHOT END ($1) ==="
+          }
+          release_snapshot before || true
+
+          echo "Building new API image (no-cache to guarantee fresh public/ assets)..."
+          docker compose build --no-cache api
+
+          # Readiness = /health returns 200 with "status":"ok" (database reachable).
+          wait_ready() {
+            local i
+            for i in $(seq 1 24); do
+              if docker compose exec -T api wget -qO- http://127.0.0.1:3000/health </dev/null 2>/dev/null | grep -q '"status":"ok"'; then
+                return 0
+              fi
+              sleep 5
+            done
+            return 1
+          }
+
+          # Restore the previous image, then fail the deploy. Safe for additive
+          # migrations only (all current migrations are additive).
+          fail_and_rollback() {
+            echo "[FAIL] $1"
+            docker compose logs --tail 80 api </dev/null || true
+            if [ "$ROLLBACK_AVAILABLE" = 1 ]; then
+              echo "Rolling back to the previous image..."
+              docker tag "${API_IMAGE}:previous" "${API_IMAGE}:latest"
+              if docker compose up -d --no-build --force-recreate api && wait_ready; then
+                echo "[ROLLBACK] previous image is serving again"
+              else
+                echo "[ROLLBACK FAILED] API still not ready - manual intervention required"
+              fi
+            fi
+            release_snapshot after-failure || true
+            echo "DEPLOY_RESULT=failed sha=${DEPLOY_SHA}"
+            exit 1
+          }
+
+          echo "Deploying API container (brief API downtime while it is recreated)..."
+          docker compose up -d --remove-orphans --force-recreate api || fail_and_rollback "could not start the new API container"
+
+          echo "Waiting for the API to become ready (up to 120 s)..."
+          wait_ready || fail_and_rollback "API did not become ready within 120 s"
+          echo "[OK] API is ready"
+
+          # Make sure the other services are running (no-op when unchanged).
+          docker compose up -d --remove-orphans
+          docker compose ps
+
+          echo "--- Verifying attendance.html version inside running container ---"
+          docker compose exec -T api sh -c 'ls -l public/attendance.html; grep -q "availableWorkShifts" public/attendance.html' </dev/null || {
+            echo "[FAIL] Running container is stale: WorkShift marker missing"
+            echo "DEPLOY_RESULT=failed sha=${DEPLOY_SHA}"
+            exit 1
+          }
+          docker compose exec -T api sh -c 'grep -n "availableWorkShifts" public/attendance.html | head -1' </dev/null
+
+          echo "API restart count since deploy: $(docker inspect --format '{{.RestartCount}}' housekeeping-api)"
+
+          echo "Cleaning up unused Docker images (${API_IMAGE}:previous is kept for rollback)..."
+          docker image prune -f
+
+          # Caddy is no longer restarted on every deploy: it manages TLS itself,
+          # a restart drops all traffic, and in practice it had not run since
+          # at least August because of the stdin problem above.
+          echo "--- Caddy Status ---"
+          docker compose ps caddy
+
+          release_snapshot after || true
+
+          echo "[OK] Deployment successful"
+          echo "DEPLOY_RESULT=success sha=${DEPLOY_SHA}"
+          }
+          deploy_main
+          REMOTE_SCRIPT
+          } | ssh "${SSH_OPTS[@]}" "$DEV_USERNAME@$DEV_HOST" 'bash -se' | tee "$RUNNER_TEMP/deploy-output.log"
+
+          # --- 4. The remote script must reach its last line ---
+          if ! grep -qx "DEPLOY_RESULT=success sha=${DEPLOY_SHA}" "$RUNNER_TEMP/deploy-output.log"; then
+            echo "::error::Remote deploy script did not report success for ${DEPLOY_SHA}"
+            exit 1
+          fi
+
+      - name: Extract release snapshot
+        if: always()
+        shell: bash
+        run: |
+          sed -n '/^=== RELEASE SNAPSHOT BEGIN/,/^=== RELEASE SNAPSHOT END/p' "$RUNNER_TEMP/deploy-output.log" > "$RUNNER_TEMP/release-snapshot.txt" 2>/dev/null || true
+          echo "release snapshot: $(wc -l < "$RUNNER_TEMP/release-snapshot.txt" 2>/dev/null || echo 0) lines (download the release-snapshot artifact to read it unmasked)"
+
+      - name: Upload release snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-snapshot-${{ github.sha }}
+          path: ${{ runner.temp }}/release-snapshot.txt
+          if-no-files-found: ignore
+          retention-days: 30
