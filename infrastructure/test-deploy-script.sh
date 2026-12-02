@@ -7,7 +7,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WORKFLOW="$ROOT/.github/workflows/deploy.yml"
+WORKFLOW="${WORKFLOW:-$ROOT/.github/workflows/deploy.yml}" # deploy-dev.yml is tested the same way
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 FAILS=0
