@@ -5,6 +5,7 @@
     "test": "playwright test"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2"
+    "@playwright/test": "^1.65.2",
+    "embedded-postgres": "15.20.0-beta.19"
   }
 }
