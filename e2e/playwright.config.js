@@ -4,12 +4,13 @@
 // database and a fake photo bucket, then create every hospital, user and photo
 // they need. They never talk to the dev or production servers.
 //
+//   npx playwright test         (starts a throwaway local database, local-db.js)
 //   E2E_DATABASE_URL=postgresql://ci:ci@127.0.0.1:5432/ci npx playwright test
 const path = require('node:path');
 const { defineConfig, devices } = require('@playwright/test');
 
-const dbUrl = process.env.E2E_DATABASE_URL;
-if (!dbUrl) throw new Error('Set E2E_DATABASE_URL to a throwaway local PostgreSQL database.');
+const ownDb = !process.env.E2E_DATABASE_URL;
+const dbUrl = process.env.E2E_DATABASE_URL || 'postgresql://e2e:e2e@127.0.0.1:25432/e2e';
 // The tests write and delete data freely, so only a database on this machine is accepted.
 if (!['127.0.0.1', 'localhost'].includes(new URL(dbUrl).hostname)) {
   throw new Error('E2E_DATABASE_URL must point at 127.0.0.1 or localhost.');
@@ -33,7 +34,9 @@ module.exports = defineConfig({
   // Pages work out "today" from the phone's clock; the hospitals are in India.
   use: { baseURL, actionTimeout: 15_000, trace: 'retain-on-failure', screenshot: 'only-on-failure', timezoneId: 'Asia/Kolkata', locale: 'en-IN' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // Started in this order; each waits for the one before it.
   webServer: [
+    ...(ownDb ? [{ command: 'node local-db.js', url: 'http://127.0.0.1:25433/', reuseExistingServer: false, timeout: 120_000 }] : []),
     { command: 'node fake-s3.js', port: S3_PORT, reuseExistingServer: false, env: { FAKE_S3_PORT: String(S3_PORT) } },
     {
       command: 'node index.js',

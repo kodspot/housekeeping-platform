@@ -30,3 +30,6 @@ apps/api/node_modules/.prisma/
 # End-to-end test output
 e2e/test-results/
 e2e/playwright-report/
+
+# Throwaway local test database (e2e/local-db.js)
+e2e/.local-db/
