@@ -42,7 +42,6 @@ module.exports = defineConfig({
       reuseExistingServer: false,
       timeout: 60_000,
       stdout: process.env.E2E_APP_LOGS ? 'pipe' : 'ignore', // E2E_APP_LOGS=1 prints the app's request log
-  expect: { timeout: 10_000 },
       env: {
         NODE_ENV: 'test',
         TZ: 'Asia/Kolkata',
