@@ -6,9 +6,12 @@ const sharp = require('sharp');
 
 const BUCKET_NAME = process.env.R2_BUCKET_NAME;
 
+// Any S3-compatible bucket. With neither variable set this is Cloudflare R2, as before.
+// S3_ENDPOINT + S3_REGION move photos elsewhere (e.g. AWS S3 Mumbai:
+// https://s3.ap-south-1.amazonaws.com + ap-south-1) and point tests at a local fake.
 const r2Client = new S3Client({
-  region: 'auto',
-  endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  region: process.env.S3_REGION || 'auto',
+  endpoint: process.env.S3_ENDPOINT || `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
   credentials: {
     accessKeyId: process.env.R2_ACCESS_KEY_ID,
     secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,

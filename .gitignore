@@ -26,3 +26,7 @@ Thumbs.db
 
 # Prisma generated
 apps/api/node_modules/.prisma/
+
+# End-to-end test output
+e2e/test-results/
+e2e/playwright-report/

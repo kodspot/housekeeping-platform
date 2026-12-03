@@ -47,6 +47,60 @@ jobs:
         run: DATABASE_URL="$INTEGRATION_DATABASE_URL" npx prisma migrate deploy
       - run: npm test
 
+  # One full working day (attendance, photos, breaks, tickets) plus a real-browser
+  # login, against a throwaway copy of the app, a throwaway database and a fake
+  # photo bucket. Uses no secrets and never touches the dev or production servers.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      E2E_DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            apps/api/package-lock.json
+            e2e/package-lock.json
+      - name: Install the app and prepare its database
+        working-directory: apps/api
+        run: |
+          npm ci
+          npx prisma generate
+          DATABASE_URL="$E2E_DATABASE_URL" npx prisma migrate deploy
+      - name: Install Playwright and Chromium
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run the end-to-end tests
+        working-directory: e2e
+        run: npx playwright test
+      - name: Keep the report when a test fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7
+
   infrastructure:
     runs-on: ubuntu-latest
     env:
