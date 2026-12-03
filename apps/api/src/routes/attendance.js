@@ -910,8 +910,7 @@ async function attendanceRoutes(fastify, opts) {
 
     // Only allow today or yesterday (admins can override)
     const dateObj = new Date(data.date + 'T00:00:00Z');
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
+    const today = new Date(getISTDateStr() + 'T00:00:00Z'); // today in India (UTC midnight is still yesterday until 05:30 IST)
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
 

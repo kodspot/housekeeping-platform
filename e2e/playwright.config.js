@@ -28,8 +28,10 @@ module.exports = defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   timeout: 60_000,
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  use: { baseURL, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
+  expect: { timeout: 10_000 },
+  reporter: process.env.CI ? [['list', { printSteps: true }], ['html', { open: 'never' }]] : [['list', { printSteps: true }]],
+  // Pages work out "today" from the phone's clock; the hospitals are in India.
+  use: { baseURL, actionTimeout: 15_000, trace: 'retain-on-failure', screenshot: 'only-on-failure', timezoneId: 'Asia/Kolkata', locale: 'en-IN' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     { command: 'node fake-s3.js', port: S3_PORT, reuseExistingServer: false, env: { FAKE_S3_PORT: String(S3_PORT) } },
@@ -39,6 +41,7 @@ module.exports = defineConfig({
       url: `${baseURL}/health`,
       reuseExistingServer: false,
       timeout: 60_000,
+      stdout: process.env.E2E_APP_LOGS ? 'pipe' : 'ignore', // E2E_APP_LOGS=1 prints the app's request log
       env: {
         NODE_ENV: 'test',
         TZ: 'Asia/Kolkata',
@@ -49,6 +52,9 @@ module.exports = defineConfig({
         COOKIE_SECRET: 'e2e-cookie-secret-e2e-cookie-secret',
         ADMIN_KEY,
         ADMIN_RATE_LIMIT_MAX: '1000',
+        // The app's own defaults, stated here so a developer's .env cannot change them.
+        RATE_LIMIT_MAX: '1000',
+        RATE_LIMIT_WINDOW: '60000',
         R2_ACCOUNT_ID: 'e2e',
         R2_ACCESS_KEY_ID: 'e2e',
         R2_SECRET_ACCESS_KEY: 'e2e',
