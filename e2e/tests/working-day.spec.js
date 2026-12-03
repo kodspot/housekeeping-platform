@@ -3,46 +3,20 @@
 // One full working day in a hospital, start to finish, through the same server
 // calls the pages make. Every step uses data this test created itself.
 const { test, expect } = require('@playwright/test');
-const { auth, todayIST, photo, form, ok, sharp } = require('./helpers');
+const { PASSWORD, auth, todayIST, photo, form, ok, setupHospital, sharp } = require('./helpers');
 
 test.describe.configure({ mode: 'serial' });
+// Its own address, so the app's login limit (10 per 15 minutes per address) counts each test file separately.
+test.use({ extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.1' } });
 
-const run = Date.now().toString(36); // keeps names unique if the database is reused
-const PASSWORD = 'Test-pass-1234';
 const day = todayIST();
-const s = {}; // what earlier steps created: tokens, ids
 const at = (hhmm) => new Date(`${day}T${hhmm}:00+05:30`).toISOString(); // a time today, in India
+let s; // what setup created: tokens, ids
+let run;
 
-test('setup: owner creates a hospital and its admin', async ({ request }) => {
-  const key = process.env.E2E_ADMIN_KEY;
-  let res = await request.post('/api/auth/bootstrap', { data: { adminKey: key, name: 'E2E Owner', email: 'owner@example.invalid', password: PASSWORD } });
-  if (res.status() === 409) res = await request.post('/api/auth/login', { data: { adminKey: key } }); // database reused
-  s.owner = (await ok(res)).token;
-
-  s.org = await ok(await request.post('/api/superadmin/organizations', { headers: auth(s.owner), data: { name: `E2E Hospital ${run}` } }));
-  await ok(await request.patch(`/api/superadmin/organizations/${s.org.id}`, { headers: auth(s.owner), data: { attendanceMode: 'semi' } }));
-  s.adminEmail = `admin-${run}@example.invalid`;
-  await ok(await request.post(`/api/superadmin/organizations/${s.org.id}/admins`, { headers: auth(s.owner), data: { name: 'E2E Admin', email: s.adminEmail, password: PASSWORD } }));
-});
-
-test('setup: admin adds a work shift, rooms on two floors, workers and a supervisor', async ({ request }) => {
-  s.admin = (await ok(await request.post('/api/auth/login', { data: { email: s.adminEmail, password: PASSWORD } }))).token;
-  const h = { headers: auth(s.admin) };
-
-  s.workShift = await ok(await request.post('/api/work-shifts', { ...h, data: { name: 'Day shift', startHour: 0, startMin: 0, endHour: 23, endMin: 59, isDefault: true } }));
-
-  const loc = async (name, type, parentId) => ok(await request.post('/api/locations', { ...h, data: { name, type, parentId } }));
-  const building = await loc('Main Building', 'BUILDING');
-  const floor1 = await loc('Floor 1', 'FLOOR', building.id);
-  const floor2 = await loc('Floor 2', 'FLOOR', building.id);
-  s.rooms = [await loc('Ward 101', 'ROOM', floor1.id), await loc('Ward 102', 'ROOM', floor1.id), await loc('ICU 201', 'ROOM', floor2.id)];
-
-  s.workers = [];
-  for (const name of ['Asha', 'Ravi', 'Meena']) {
-    s.workers.push(await ok(await request.post('/api/workers', { ...h, data: { name: `${name} ${run}`, workShiftId: s.workShift.id } })));
-  }
-  s.supEmail = `sup-${run}@example.invalid`;
-  await ok(await request.post('/api/supervisors', { ...h, data: { name: `Supervisor ${run}`, email: s.supEmail, password: PASSWORD } }));
+test('setup: owner creates a hospital; admin adds a work shift, rooms on two floors, workers and a supervisor', async ({ request }) => {
+  s = await setupHospital(request);
+  run = s.run;
   s.sup = (await ok(await request.post('/api/auth/login', { data: { email: s.supEmail, password: PASSWORD } }))).token;
 });
 

@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('path');
+const jwt = require('jsonwebtoken');
 const { isProduction, APP_URL } = require('../config/env');
 const { COOKIE_CONFIG } = require('../lib/security');
 
@@ -43,10 +44,17 @@ async function registerSecurityPlugins(fastify) {
   await fastify.register(require('@fastify/rate-limit'), {
     max: parseInt(process.env.RATE_LIMIT_MAX) || 1000,
     timeWindow: parseInt(process.env.RATE_LIMIT_WINDOW) || 60000,
-    // Authenticated users get their own bucket (token-based), anonymous fall back to IP
+    // Each signed-in user gets their own allowance; everyone else is counted by address.
+    // The token is verified first: its opening characters are identical for every user
+    // (so they cannot be the key), and a made-up token must not earn a fresh allowance.
     keyGenerator: (req) => {
-      var auth = req.headers.authorization;
-      if (auth && auth.startsWith('Bearer ')) return 'auth:' + auth.slice(7, 47);
+      const auth = req.headers.authorization;
+      if (auth && auth.startsWith('Bearer ')) {
+        try {
+          const { userId } = jwt.verify(auth.slice(7), process.env.JWT_SECRET);
+          if (typeof userId === 'string') return 'user:' + userId;
+        } catch { /* not a valid session: count by address */ }
+      }
       return req.ip;
     },
     errorResponseBuilder: (req, context) => ({
