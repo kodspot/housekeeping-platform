@@ -54,6 +54,8 @@ jobs:
           CORS_ORIGINS: https://app.dev.kodspot.in
           DATA_ENCRYPTION_KEY: ${{ secrets.DEV_DATA_ENCRYPTION_KEY }}
           # Email, alerts and AI stay empty on dev (rate limits use the app defaults).
+          # Password of the demo hospitals' logins (apps/api/scripts/seed-demo.js).
+          DEMO_PASSWORD: ${{ secrets.DEV_DEMO_PASSWORD }}
           DEV_HOST: 15.206.227.240
           DEV_USERNAME: ubuntu
           DEV_SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
@@ -82,7 +84,7 @@ jobs:
             SES_FROM_EMAIL DATA_ENCRYPTION_KEY RATE_LIMIT_MAX RATE_LIMIT_WINDOW \
             ADMIN_RATE_LIMIT_MAX ADMIN_RATE_LIMIT_WINDOW \
             ALERT_TELEGRAM_BOT_TOKEN ALERT_TELEGRAM_CHAT_ID ALERT_WEBHOOK_URL \
-            SLACK_WEBHOOK_URL VERTEX_AI_PROJECT VERTEX_AI_REGION)
+            SLACK_WEBHOOK_URL VERTEX_AI_PROJECT VERTEX_AI_REGION DEMO_PASSWORD)
 
           # --- 3. Pipe env-exports + remote script over SSH (bash -se reads stdin) ---
           # The whole remote script is one function (deploy_main), so bash reads
@@ -148,6 +150,7 @@ jobs:
           SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
           VERTEX_AI_PROJECT=${VERTEX_AI_PROJECT}
           VERTEX_AI_REGION=${VERTEX_AI_REGION}
+          DEMO_PASSWORD=${DEMO_PASSWORD}
           EOF
 
           chmod 600 .env
@@ -272,6 +275,11 @@ jobs:
           docker compose exec -T api sh -c 'grep -n "availableWorkShifts" public/attendance.html | head -1' </dev/null
 
           echo "API restart count since deploy: $(docker inspect --format '{{.RestartCount}}' housekeeping-api)"
+
+          # Demo hospitals with made-up data; fills in past days that have none. A
+          # failure here is reported but does not fail the deploy.
+          echo "--- Demo data ---"
+          docker compose exec -T api node scripts/seed-demo.js </dev/null || echo "[WARN] demo data step failed; the deploy itself is fine"
 
           echo "Cleaning up unused Docker images (${API_IMAGE}:previous is kept for rollback)..."
           docker image prune -f

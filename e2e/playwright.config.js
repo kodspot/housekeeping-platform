@@ -16,7 +16,7 @@ if (!['127.0.0.1', 'localhost'].includes(new URL(dbUrl).hostname)) {
   throw new Error('E2E_DATABASE_URL must point at 127.0.0.1 or localhost.');
 }
 
-const APP_PORT = 3100;
+const APP_PORT = 23100; // not 3100: another local project on this PC uses it
 const S3_PORT = 9090;
 const baseURL = `http://127.0.0.1:${APP_PORT}`;
 // Test-only values, not secrets: this app instance exists only while the tests run.

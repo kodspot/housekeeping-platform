@@ -1,0 +1,294 @@
+#!/usr/bin/env node
+'use strict';
+
+// Demo hospitals for the dev server (https://app.dev.kodspot.in): made-up people
+// and rooms plus two weeks of attendance, cleaning and tickets, so every page has
+// something to show and the app can be demonstrated.
+//
+// deploy-dev.yml runs it after every dev deploy. Safe to repeat: a hospital that
+// exists keeps its setup, and only past days that have no records yet are filled
+// in, following the hospital's current settings (work shift, cleaning rounds,
+// attendance mode, weekly off). Today is never filled, so live use starts clean.
+//
+// Setup goes through the app's own API, like an admin clicking through the
+// pages. Attendance does too (punches and bulk marking accept past dates).
+// Cleaning records and tickets are written directly, with the same fields the
+// app writes, because the app stamps those with the current time.
+//
+// Dev server or this machine only: needs DEMO_PASSWORD (only dev has it) and an
+// APP_URL of app.dev.kodspot.in or localhost.
+//
+//   docker compose exec -T api node scripts/seed-demo.js
+//   DEMO_DAYS=3 shortens the history (the e2e test uses it).
+
+const PASSWORD = process.env.DEMO_PASSWORD;
+const DAYS = Math.min(parseInt(process.env.DEMO_DAYS, 10) || 14, 28); // photos older than 30 days are purged
+let host = '';
+try { host = new URL(process.env.APP_URL).hostname; } catch { /* missing or invalid: refused below */ }
+if (!['app.dev.kodspot.in', '127.0.0.1', 'localhost'].includes(host)) {
+  console.error(`seed-demo: refusing to run for APP_URL host "${host}" (dev server or this machine only)`);
+  process.exit(1);
+}
+if (!PASSWORD) {
+  console.error('seed-demo: DEMO_PASSWORD is not set');
+  process.exit(1);
+}
+
+const { PrismaClient } = require('@prisma/client');
+const sharp = require('sharp');
+const { uploadToR2 } = require('../src/lib/r2');
+
+const prisma = new PrismaClient();
+const BASE = `http://127.0.0.1:${process.env.PORT || 3000}/api`;
+
+const HOSPITALS = [
+  {
+    name: 'Demo City Hospital', slug: 'demo-city-hospital', code: 'city', mode: 'semi', weeklyOffDays: [], // open every day
+    phone: '9000000001', address: 'Made-up address for demos, Pune',
+    admin: 'Priya Sharma',
+    workShift: { name: 'Day shift 8 AM - 4 PM', startHour: 8, endHour: 16, breaks: [{ name: 'Tea break', startHour: 10, startMin: 30, durationMins: 15 }, { name: 'Lunch', startHour: 13, durationMins: 30 }] },
+    rounds: { MORNING: [8, 12], AFTERNOON: [12, 16] }, // day-time cleaning only
+    floors: {
+      'Ground Floor': ['Reception', 'OPD 1', 'OPD 2', 'Pharmacy'],
+      'First Floor': ['Ward 101', 'Ward 102', 'ICU', 'OT Corridor'],
+      'Second Floor': ['Ward 201', 'Ward 202', 'Laboratory', 'Staff Room'],
+    },
+    supervisors: [['Sunita Deshmukh', 'Female'], ['Rahul Pawar', 'Male']],
+    workers: [['Asha Patil', 'Female'], ['Ravi Kumar', 'Male'], ['Meena Shinde', 'Female'], ['Suresh Yadav', 'Male'], ['Lakshmi Nair', 'Female'], ['Imran Shaikh', 'Male'], ['Pooja Jadhav', 'Female'], ['Ganesh More', 'Male']],
+  },
+  {
+    name: 'Demo Care Clinic', slug: 'demo-care-clinic', code: 'care', mode: 'basic', weeklyOffDays: [0], // closed on Sundays
+    phone: '9000000002', address: 'Made-up address for demos, Nashik',
+    admin: 'Arjun Mehta',
+    workShift: { name: 'General 9 AM - 6 PM', startHour: 9, endHour: 18, breaks: [{ name: 'Lunch', startHour: 13, durationMins: 60 }] },
+    rounds: { MORNING: [9, 13] },
+    floors: {
+      'Ground Floor': ['Reception', 'Consultation 1', 'Consultation 2'],
+      'First Floor': ['Day Care Ward', 'Procedure Room', 'Washrooms'],
+    },
+    supervisors: [['Neha Kulkarni', 'Female']],
+    workers: [['Kavita Joshi', 'Female'], ['Anil Gaikwad', 'Male'], ['Farah Khan', 'Female'], ['Vijay Salunkhe', 'Male']],
+  },
+];
+const adminEmail = (h) => `admin.${h.code}@example.com`;
+const supervisorEmail = (h, i) => `supervisor${i + 1}.${h.code}@example.com`;
+
+// [days ago, title, priority, status, resolution note]
+const TICKETS = [
+  [12, 'Water spill near bed 4', 'HIGH', 'RESOLVED', 'Floor mopped and dried, caution sign placed'],
+  [9, 'Dustbin overflowing', 'NORMAL', 'RESOLVED', 'Bin emptied and a new liner fitted'],
+  [6, 'Washroom smells bad', 'HIGH', 'RESOLVED', 'Deep cleaned and disinfected'],
+  [3, 'Dust on the window sills', 'LOW', 'RESOLVED', 'Window sills wiped'],
+  [1, 'Stain on the wall near the lift', 'NORMAL', 'IN_PROGRESS'],
+  [0, 'Broken glass in the corridor', 'URGENT', 'OPEN'],
+];
+
+const rand = (n) => Math.floor(Math.random() * n);
+const pick = (list) => list[rand(list.length)];
+const shuffle = (list) => [...list].sort(() => Math.random() - 0.5);
+// A date in India, `daysAgo` days back, as YYYY-MM-DD.
+const istDate = (daysAgo) => new Date(Date.now() + 5.5 * 3600e3 - daysAgo * 86400e3).toISOString().slice(0, 10);
+// The moment `minutes` after midnight India time on `date`.
+const at = (date, minutes) => new Date(Date.parse(`${date}T00:00:00+05:30`) + minutes * 60e3);
+
+async function api(method, path, token, body) {
+  const headers = {};
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (body) headers['content-type'] = 'application/json';
+  const res = await fetch(BASE + path, { method, headers, body: body && JSON.stringify(body) });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${text.slice(0, 300)}`);
+  return text ? JSON.parse(text) : null;
+}
+const login = async (email) => (await api('POST', '/auth/login', null, { email, password: PASSWORD })).token;
+
+// A plain coloured "photo" with a tick (the server image has no fonts for text).
+const COLOURS = ['#2a7f62', '#3b6ea8', '#8a5a9e', '#b5653a', '#4f8a3a', '#a8483f', '#2f7f8f', '#7a6a2f'];
+async function demoPhoto(label) {
+  const colour = COLOURS[[...label].reduce((sum, c) => sum + c.charCodeAt(0), 0) % COLOURS.length];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="${colour}"/>`
+    + '<rect y="430" width="800" height="170" fill="#000" fill-opacity="0.18"/>'
+    + '<path d="M300 300 l70 70 l140 -150" stroke="#fff" stroke-width="36" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  return sharp(Buffer.from(svg)).jpeg().toBuffer();
+}
+const uploadPhoto = async (label, orgId) => uploadToR2(await demoPhoto(label), 'image/jpeg', orgId);
+
+async function createHospital(h, owner) {
+  const org = await api('POST', '/superadmin/organizations', owner, { name: h.name, slug: h.slug, type: 'hospital', phone: h.phone, address: h.address });
+  try {
+    await api('PATCH', `/superadmin/organizations/${org.id}`, owner, { attendanceMode: h.mode, weeklyOffDays: h.weeklyOffDays });
+    await api('POST', `/superadmin/organizations/${org.id}/admins`, owner, { name: h.admin, email: adminEmail(h), password: PASSWORD });
+    const admin = await login(adminEmail(h));
+
+    const workShift = await api('POST', '/work-shifts', admin, { ...h.workShift, isDefault: true });
+    // Rounds not listed are switched off (otherwise they show with default times).
+    const allRounds = { MORNING: [6, 12], AFTERNOON: [12, 18], EVENING: [18, 22], NIGHT: [22, 6] };
+    await api('PUT', '/shift-config', admin, {
+      shifts: Object.entries(allRounds).map(([shift, times]) => {
+        const [startHour, endHour] = h.rounds[shift] || times;
+        return { shift, startHour, endHour, isActive: !!h.rounds[shift] };
+      }),
+    });
+
+    const building = await api('POST', '/locations', admin, { name: 'Main Building', type: 'BUILDING' });
+    // Every room is scheduled for every round, so completion rates have something to measure.
+    const schedule = { frequency: ['ONCE_DAILY', 'TWICE_DAILY', 'THRICE_DAILY'][Object.keys(h.rounds).length - 1], shifts: Object.keys(h.rounds) };
+    let sortOrder = 0;
+    for (const [floorName, rooms] of Object.entries(h.floors)) {
+      const floor = await api('POST', '/locations', admin, { name: floorName, type: 'FLOOR', parentId: building.id, sortOrder: sortOrder++ });
+      for (const name of rooms) {
+        const room = await api('POST', '/locations', admin, { name, type: 'ROOM', parentId: floor.id });
+        await api('PUT', `/locations/${room.id}/schedule`, admin, schedule);
+      }
+    }
+    for (const [i, [name, gender]] of h.workers.entries()) {
+      const employeeId = `${h.code.toUpperCase()}-${String(i + 1).padStart(3, '0')}`;
+      await api('POST', '/workers', admin, { name, gender, employeeId, department: 'Housekeeping', designation: 'Housekeeping Staff', workShiftId: workShift.id });
+    }
+    for (const [i, [name, gender]] of h.supervisors.entries()) {
+      await api('POST', '/supervisors', admin, { name, gender, email: supervisorEmail(h, i), password: PASSWORD, department: 'Housekeeping', designation: 'Floor Supervisor' });
+    }
+  } catch (err) {
+    // Half-made hospital: remove it so the next run builds it again from the start.
+    await prisma.organization.delete({ where: { id: org.id } }).catch(() => {});
+    throw err;
+  }
+}
+
+// The hospital as it is now on this server, so history follows its current settings.
+async function loadHospital(org) {
+  const orgId = org.id;
+  const [workers, supervisors, rooms, workShift, rounds] = await Promise.all([
+    prisma.worker.findMany({ where: { orgId, isActive: true } }),
+    prisma.user.findMany({ where: { orgId, role: 'SUPERVISOR', isActive: true } }),
+    prisma.location.findMany({ where: { orgId, type: 'ROOM', isActive: true }, orderBy: { createdAt: 'asc' } }),
+    prisma.workShift.findFirst({ where: { orgId, isActive: true }, orderBy: { createdAt: 'asc' } }),
+    prisma.shiftConfig.findMany({ where: { orgId, isActive: true, shift: { not: 'GENERAL' } } }),
+  ]);
+  return { org, workers, supervisors, rooms, workShift, rounds, cleaners: workers.filter((w) => w.type === 'WORKER') };
+}
+
+async function addTickets(ctx) {
+  const { org, rooms, supervisors, cleaners } = ctx;
+  for (const [i, [daysAgo, title, priority, status, note]] of TICKETS.entries()) {
+    if (daysAgo > DAYS || !rooms.length || !supervisors.length) continue;
+    const room = rooms[(i * 5) % rooms.length];
+    const by = pick(supervisors);
+    const createdAt = daysAgo ? at(istDate(daysAgo), 10 * 60 + rand(240)) : new Date();
+    const resolvedAt = status === 'RESOLVED' ? new Date(createdAt.getTime() + (40 + rand(120)) * 60e3) : null;
+    await prisma.ticket.create({
+      data: {
+        orgId: org.id, locationId: room.id, createdById: by.id, title, priority, status,
+        assignedToId: status === 'OPEN' ? null : by.id, // picking a ticket up assigns it
+        createdAt, updatedAt: resolvedAt || createdAt,
+        ...(resolvedAt && {
+          resolvedAt, resolvedNote: note,
+          resolvedImageUrl: await uploadPhoto(room.name, org.id),
+          resolvedWorkers: cleaners.length ? { connect: [{ id: pick(cleaners).id }] } : undefined,
+        }),
+      },
+    });
+  }
+}
+
+// Fills one past day if it has no records yet. Returns the cleaning records added (or null if skipped).
+async function fillDay(ctx, date, adminToken) {
+  const { org, workers, supervisors, rooms, workShift, rounds, cleaners } = ctx;
+  const orgId = org.id;
+  const day = new Date(`${date}T00:00:00Z`); // attendance and punch dates are stored as UTC midnight
+  if (org.weeklyOffDays.includes(day.getUTCDay())) return null;
+
+  const marked = await prisma.attendance.count({ where: { orgId, date: day } }) + await prisma.timePunch.count({ where: { orgId, date: day } });
+  if (!marked && org.attendanceMode !== 'off' && workers.length) {
+    const token = await adminToken();
+    if (org.attendanceMode === 'basic') {
+      const records = workers.map((w) => {
+        const r = Math.random();
+        if (r < 0.06) return { workerId: w.id, status: 'ABSENT' };
+        if (r < 0.1) return { workerId: w.id, status: 'HALF_DAY', halfDayType: 'SECOND_HALF' };
+        return { workerId: w.id, status: 'PRESENT' };
+      });
+      await api('POST', '/attendance/bulk', token, { date, shift: 'GENERAL', records });
+    } else if (workShift) {
+      // Punches in and out; the app works out present / half day / late itself.
+      const start = workShift.startHour * 60 + workShift.startMin;
+      const end = workShift.endHour * 60 + workShift.endMin;
+      const length = (end - start + 1440) % 1440 || 1440;
+      for (const w of workers) {
+        const r = Math.random();
+        if (r < 0.06) continue; // absent: no punches
+        const inAt = r < 0.14 ? start + 15 + rand(30) : start - 10 + rand(18); // some arrive late
+        const outAt = r > 0.96 ? start + length / 2 : start + length + rand(15); // a few leave at half time
+        await api('POST', '/time-punch', token, { workerId: w.id, date, punchType: 'IN', punchTime: at(date, inAt).toISOString() });
+        await api('POST', '/time-punch', token, { workerId: w.id, date, punchType: 'OUT', punchTime: at(date, outAt).toISOString() });
+      }
+    }
+  }
+
+  const dayRecords = await prisma.cleaningRecord.count({ where: { orgId, cleanedAt: { gte: at(date, 0), lt: at(date, 1440) } } });
+  if (dayRecords || !supervisors.length) return 0;
+  // Cleaning crews come from the staff present that day (anyone, if attendance is off).
+  const present = new Set((await prisma.attendance.findMany({ where: { orgId, date: day, status: 'PRESENT' }, select: { workerId: true } })).map((a) => a.workerId));
+  const crew = org.attendanceMode === 'off' ? cleaners : cleaners.filter((w) => present.has(w.id));
+  if (!crew.length) return 0;
+
+  let added = 0;
+  for (const room of rooms) {
+    for (const round of rounds) {
+      if (Math.random() < 0.1) continue; // a few rooms missed, as in real life
+      const start = round.startHour * 60 + round.startMin;
+      const length = ((round.endHour * 60 + round.endMin) - start + 1440) % 1440 || 1440;
+      const cleanedAt = at(date, start + 20 + rand(Math.max(1, length - 40)));
+      const imageUrl = await uploadPhoto(room.name, orgId);
+      // Same fields as POST /cleaning-records for an on-time submission.
+      await prisma.cleaningRecord.create({
+        data: {
+          orgId, locationId: room.id, supervisorId: pick(supervisors).id, shift: round.shift,
+          cleanedAt, createdAt: cleanedAt, updatedAt: cleanedAt,
+          workers: { connect: shuffle(crew).slice(0, 1 + rand(2)).map((w) => ({ id: w.id })) },
+          images: { create: [{ imageUrl, createdAt: cleanedAt }] },
+        },
+      });
+      added++;
+    }
+  }
+  return added;
+}
+
+async function seedHospital(h, getOwner) {
+  let org = await prisma.organization.findUnique({ where: { slug: h.slug } });
+  if (org?.deletedAt) return console.log(`${h.name}: deleted on this server, left alone`);
+  const created = !org;
+  if (created) {
+    await createHospital(h, await getOwner());
+    org = await prisma.organization.findUnique({ where: { slug: h.slug } });
+  }
+  const ctx = await loadHospital(org);
+  if (created) await addTickets(ctx);
+
+  let token;
+  const adminToken = async () => token || (token = await login(adminEmail(h)));
+  let days = 0;
+  let records = 0;
+  for (let d = DAYS; d >= 1; d--) {
+    const added = await fillDay(ctx, istDate(d), adminToken);
+    if (added) { days++; records += added; }
+  }
+  console.log(`${h.name}: ${created ? 'created' : 'already there'}; ${records} cleaning records added over ${days} past days`);
+}
+
+(async () => {
+  let owner;
+  const getOwner = async () => owner || (owner = (await api('POST', '/auth/login', null, { adminKey: process.env.ADMIN_KEY })).token);
+  let failed = false;
+  for (const h of HOSPITALS) {
+    try {
+      await seedHospital(h, getOwner);
+    } catch (err) {
+      failed = true;
+      console.error(`${h.name}: failed: ${err.message}`);
+    }
+  }
+  await prisma.$disconnect();
+  if (failed) process.exit(1);
+})();
