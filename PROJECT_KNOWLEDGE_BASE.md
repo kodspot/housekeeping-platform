@@ -666,7 +666,7 @@ Nearly every state-changing operation across the entire codebase writes to the p
 
 - `GET /auth/export` — self-service personal data export.
 - `anonymizeGuestData()` (background job) — nulls guest contact info (`guestName`/`guestPhone`) on `PUBLIC`-source tickets after 180 days.
-- 30-day automatic deletion of cleaning-record photos, ticket resolution photos, and attendance selfies (metadata retained, only the media is purged) — see §11.
+- Photos (cleaning, ticket, attendance selfies) are kept: the 30-day photo-delete jobs are no longer scheduled (decision 2026-12-05) — see §11.
 
 ---
 
@@ -676,9 +676,9 @@ All scheduling is done with plain `setTimeout`/`setInterval` in `apps/api/src/se
 
 | Job | Frequency | Retention/threshold | Behavior |
 |---|---|---|---|
-| `cleanupExpiredImages` | Daily (first run 30s after boot, then every 24h) | 30 days | Deletes `CleaningImage` rows + their R2 objects older than 30 days; the parent `CleaningRecord` metadata is kept forever. R2 delete failures leave the DB row intact for retry the next day. |
-| `cleanupTicketImages` | Daily | 30 days, **only** for `RESOLVED`/`CLOSED` tickets | Nulls image URL fields on old resolved/closed tickets; active tickets are never purged regardless of age. |
-| `cleanupAttendancePhotos` | Daily | 30 days | Deletes selfie photos from R2 and nulls `Attendance.photoUrl`; the attendance record itself is kept. |
+| `cleanupExpiredImages` | **Not scheduled** since 2026-12-05 (photos are kept); function kept for the coming per-hospital retention setting | 30 days | Deletes `CleaningImage` rows + their R2 objects older than 30 days; the parent `CleaningRecord` metadata is kept forever. R2 delete failures leave the DB row intact for retry the next day. |
+| `cleanupTicketImages` | **Not scheduled** since 2026-12-05 (photos are kept); function kept for the coming per-hospital retention setting | 30 days, **only** for `RESOLVED`/`CLOSED` tickets | Nulls image URL fields on old resolved/closed tickets; active tickets are never purged regardless of age. |
+| `cleanupAttendancePhotos` | **Not scheduled** since 2026-12-05 (photos are kept); function kept for the coming per-hospital retention setting | 30 days | Deletes selfie photos from R2 and nulls `Attendance.photoUrl`; the attendance record itself is kept. |
 | `anonymizeGuestData` | Daily | 180 days | DPDP-compliance anonymization of guest contact info on old `PUBLIC` tickets. |
 | `runMonthlyLeaveAccrual` | Daily (self-gates to once per calendar month per policy) | n/a | Credits `LeaveBalance` for policies with `accrualMode: 'monthly'`; idempotent via checking for an existing `CREDIT` transaction in the current month. **Duplicated** by an independent, separately-invokable implementation in `routes/leave.js`'s `POST /leave/accrue` — see §15. |
 | `autoCloseIdleSessions` | Every 5 minutes | 30 minutes idle | Closes `LoginSession` rows with no activity heartbeat in 30 min (`logoutType: 'auto_idle'`). |

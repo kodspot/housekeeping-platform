@@ -22,7 +22,7 @@
 //   DEMO_DAYS=3 shortens the history (the e2e test uses it).
 
 const PASSWORD = process.env.DEMO_PASSWORD;
-const DAYS = Math.min(parseInt(process.env.DEMO_DAYS, 10) || 14, 28); // photos older than 30 days are purged
+const DAYS = Math.min(parseInt(process.env.DEMO_DAYS, 10) || 14, 28); // screens show at most the last 30 days of photos
 let host = '';
 try { host = new URL(process.env.APP_URL).hostname; } catch { /* missing or invalid: refused below */ }
 if (!['app.dev.kodspot.in', '127.0.0.1', 'localhost'].includes(host)) {
