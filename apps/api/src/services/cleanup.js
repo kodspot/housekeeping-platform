@@ -350,17 +350,12 @@ async function runMonthlyLeaveAccrual(logger) {
 const INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 function startCleanupScheduler(logger) {
+  // Photo-delete jobs (cleanupExpiredImages, cleanupAttendancePhotos, cleanupTicketImages)
+  // are not scheduled: hospitals keep their photos (decision 2026-12-05). A per-hospital
+  // retention setting, set by the super admin, will decide when photos may go.
+
   // Run once on startup (with a short delay to not block boot)
   setTimeout(() => {
-    cleanupExpiredImages(logger).catch(err => {
-      logger.error('[cleanup] Startup cleanup failed:', err.message);
-    });
-    cleanupAttendancePhotos(logger).catch(err => {
-      logger.error('[cleanup] Startup attendance photo cleanup failed:', err.message);
-    });
-    cleanupTicketImages(logger).catch(err => {
-      logger.error('[cleanup] Startup ticket photo cleanup failed:', err.message);
-    });
     anonymizeGuestData(logger).catch(err => {
       logger.error('[cleanup] Startup guest anonymization failed:', err.message);
     });
@@ -381,15 +376,6 @@ function startCleanupScheduler(logger) {
 
   // Then run daily jobs every 24 hours
   const interval = setInterval(() => {
-    cleanupExpiredImages(logger).catch(err => {
-      logger.error('[cleanup] Scheduled cleanup failed:', err.message);
-    });
-    cleanupAttendancePhotos(logger).catch(err => {
-      logger.error('[cleanup] Scheduled attendance photo cleanup failed:', err.message);
-    });
-    cleanupTicketImages(logger).catch(err => {
-      logger.error('[cleanup] Scheduled ticket photo cleanup failed:', err.message);
-    });
     anonymizeGuestData(logger).catch(err => {
       logger.error('[cleanup] Scheduled guest anonymization failed:', err.message);
     });
