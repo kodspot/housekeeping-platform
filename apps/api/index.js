@@ -118,7 +118,7 @@ async function start() {
       host: '127.0.0.1'
     });
 
-    // Start image cleanup scheduler (30-day retention)
+    // Start background jobs (idle logins, guest-data anonymisation, leave accrual; photos are kept)
     startCleanupScheduler(fastify.log);
 
     // Detect stale data-reset locks (crash recovery)
