@@ -165,7 +165,7 @@ function renderEmployeePdf(emp, period, data, orgName, signatories) {
       doc.fontSize(11).font('Helvetica-Bold').fillColor('#0f766e').text('Cleaning & Room Details', 28, y);
       y += 6;
       doc.fontSize(7).font('Helvetica').fillColor('#777777')
-        .text('Rooms/areas worked on each day, with photo evidence counts. Photos are retained for 30 days.', 28, y + 8, { width: pageW });
+        .text('Rooms/areas worked on each day, with photo evidence counts.', 28, y + 8, { width: pageW });
       y += 18;
       if (data.cleaning && data.cleaning.truncated) {
         doc.fontSize(7).font('Helvetica-Bold').fillColor('#92400e').text(

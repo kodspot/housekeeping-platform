@@ -1,9 +1,10 @@
 'use strict';
 
-// Hospitals keep their photos (decision 2026-12-05). The background scheduler used to
-// delete cleaning photos, ticket photos and attendance selfies after 30 days. This
-// runs every job the scheduler starts, against a fake database full of old photos,
-// and fails if any photo gets deleted.
+// Hospitals keep their data (decision 2026-12-05; DPDP Rules 2025 rule 8(3) asks for at
+// least one year). The background scheduler used to delete cleaning photos, ticket
+// photos and attendance selfies after 30 days and blank guests' names and phone numbers
+// after 180 days. This runs every job the scheduler starts, against a fake database
+// full of old data, and fails if any photo is deleted or any guest detail is blanked.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -39,7 +40,7 @@ fakeModule('src/lib/r2.js', { deleteFromR2: async (url) => { deletedPhotos.push(
 
 const { startCleanupScheduler } = require('../src/services/cleanup');
 
-test('the background jobs never delete photos', async () => {
+test('the background jobs never delete photos or guest details', async () => {
   const jobs = [];
   const realTimeout = global.setTimeout;
   const realInterval = global.setInterval;
@@ -56,6 +57,6 @@ test('the background jobs never delete photos', async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
 
   assert.ok(calls.includes('loginSession.findMany'), 'the scheduled jobs really ran');
-  assert.ok(calls.includes('ticket.updateMany'), 'guest phone numbers are still anonymised');
   assert.deepEqual(deletedPhotos, [], 'no photo may be deleted by a background job');
+  assert.ok(!calls.includes('ticket.updateMany'), 'guest names and phone numbers are kept');
 });

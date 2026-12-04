@@ -55,7 +55,7 @@
 - Multi-provider AI assistant (Vertex AI / Gemini / Azure OpenAI) with hard token/cost budgets, SQL-first query short-circuiting to avoid unnecessary LLM cost, and prompt-injection detection.
 - NABH (National Accreditation Board for Hospitals & Healthcare Providers — an Indian hospital-accreditation standard) compliance PDF reporting, feature-flagged per org.
 - A super-admin "tenant data reset" operation (dangerous, heavily guarded) that wipes an org's operational data while preserving its configuration.
-- DPDP Act (India's data-protection law) related features: a personal-data export endpoint (`/auth/export`), automatic anonymization of old guest complaint contact info, and application-level AES-256-GCM encryption of specific PII fields (Aadhaar number, blood group).
+- DPDP Act (India's data-protection law) related features: a personal-data export endpoint (`/auth/export`), guest complaint contact info kept for at least one year (anonymization job unscheduled 2026-12-05), and application-level AES-256-GCM encryption of specific PII fields (Aadhaar number, blood group).
 
 **Core technologies:** Node.js + Fastify (backend), PostgreSQL + Prisma ORM (database), vanilla JS multi-page static HTML frontend (no SPA framework, no bundler), Cloudflare R2 (S3-compatible object storage for photos), Docker Compose + Caddy (reverse proxy/TLS) on a single GCP Compute Engine VM, GitHub Actions (CI/CD via SSH deploy).
 
@@ -665,7 +665,7 @@ Nearly every state-changing operation across the entire codebase writes to the p
 ### 10.9 Data Privacy / Compliance Features (India DPDP Act)
 
 - `GET /auth/export` — self-service personal data export.
-- `anonymizeGuestData()` (background job) — nulls guest contact info (`guestName`/`guestPhone`) on `PUBLIC`-source tickets after 180 days.
+- `anonymizeGuestData()` — nulls guest contact info (`guestName`/`guestPhone`) on `PUBLIC`-source tickets after 180 days. **Not scheduled** since 2026-12-05: guest details are kept (DPDP Rules 2025 rule 8(3): at least one year).
 - Photos (cleaning, ticket, attendance selfies) are kept: the 30-day photo-delete jobs are no longer scheduled (decision 2026-12-05) — see §11.
 
 ---
@@ -679,7 +679,7 @@ All scheduling is done with plain `setTimeout`/`setInterval` in `apps/api/src/se
 | `cleanupExpiredImages` | **Not scheduled** since 2026-12-05 (photos are kept); function kept for the coming per-hospital retention setting | 30 days | Deletes `CleaningImage` rows + their R2 objects older than 30 days; the parent `CleaningRecord` metadata is kept forever. R2 delete failures leave the DB row intact for retry the next day. |
 | `cleanupTicketImages` | **Not scheduled** since 2026-12-05 (photos are kept); function kept for the coming per-hospital retention setting | 30 days, **only** for `RESOLVED`/`CLOSED` tickets | Nulls image URL fields on old resolved/closed tickets; active tickets are never purged regardless of age. |
 | `cleanupAttendancePhotos` | **Not scheduled** since 2026-12-05 (photos are kept); function kept for the coming per-hospital retention setting | 30 days | Deletes selfie photos from R2 and nulls `Attendance.photoUrl`; the attendance record itself is kept. |
-| `anonymizeGuestData` | Daily | 180 days | DPDP-compliance anonymization of guest contact info on old `PUBLIC` tickets. |
+| `anonymizeGuestData` | **Not scheduled** since 2026-12-05 (guest details are kept); function kept for the coming per-hospital retention setting | 180 days | DPDP-compliance anonymization of guest contact info on old `PUBLIC` tickets. |
 | `runMonthlyLeaveAccrual` | Daily (self-gates to once per calendar month per policy) | n/a | Credits `LeaveBalance` for policies with `accrualMode: 'monthly'`; idempotent via checking for an existing `CREDIT` transaction in the current month. **Duplicated** by an independent, separately-invokable implementation in `routes/leave.js`'s `POST /leave/accrue` — see §15. |
 | `autoCloseIdleSessions` | Every 5 minutes | 30 minutes idle | Closes `LoginSession` rows with no activity heartbeat in 30 min (`logoutType: 'auto_idle'`). |
 

@@ -172,7 +172,7 @@ async function ticketRoutes(fastify, opts) {
       if (from) where.createdAt.gte = new Date(from + 'T00:00:00+05:30');
       if (to) where.createdAt.lte = new Date(to + 'T23:59:59+05:30');
     } else if (!status) {
-      // Default visibility window: last 30 days. Matches photo retention policy.
+      // Default visibility window: last 30 days, to keep the default list light.
       // SKIPPED when caller passes ?status= (e.g. dashboard fetching
       // status=OPEN,IN_PROGRESS) so live/active work is never hidden, regardless
       // of how old the ticket is. Explicit ?from/?to also bypasses this.

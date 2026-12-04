@@ -327,7 +327,7 @@
     </div>
   </div>
 
-  <!-- Cleaning Images Gallery (30-day max) -->
+  <!-- Cleaning Images Gallery -->
   <div class="an-section">
     <div class="an-title" style="justify-content:space-between;flex-wrap:wrap">
       <span>Cleaning Images <span id="anImgBadge" style="font-size:.68rem;font-weight:400;color:var(--text-muted)"></span></span>
@@ -471,7 +471,7 @@ async function loadReport(from, to) {
   renderWorkers(data.topWorkers);
   renderSupervisors(data.topSupervisors);
 
-  // Load cleaning images gallery (capped to last 30 days of the period)
+  // Load cleaning images gallery (last days of the chosen period)
   initAnImageGallery(from, to);
 }
 
@@ -1004,19 +1004,15 @@ var _anLbImages = [];
 var _anLbIndex = 0;
 
 function initAnImageGallery(from, to) {
-  // Calculate dates for day tabs — up to 30 days from end of period, capped within the period
+  // Day tabs: the last days of the chosen period (photos are kept, so any period works)
   var endDate = new Date(to + 'T12:00:00');
   var startDate = new Date(from + 'T12:00:00');
   var today = new Date(); today.setHours(12,0,0,0);
   if (endDate > today) endDate = today;
 
-  // Images older than 30 days are deleted, so cap the range
-  var cutoff = new Date(today);
-  cutoff.setDate(cutoff.getDate() - 29);
-  if (startDate < cutoff) startDate = cutoff;
   if (endDate < startDate) {
     $('anImgDayTabs').innerHTML = '';
-    $('anImgGallery').innerHTML = '<div class="an-empty">📷 No images available — images are only retained for 30 days</div>';
+    $('anImgGallery').innerHTML = '<div class="an-empty">📷 No images in this period</div>';
     $('anImgBadge').textContent = '';
     return;
   }

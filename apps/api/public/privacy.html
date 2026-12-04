@@ -27,7 +27,7 @@
 <div class="legal">
 <a href="/" class="back">← Back to Home</a>
 <h1>Privacy Policy</h1>
-<p class="updated">Last updated: 15 March 2026</p>
+<p class="updated">Last updated: 5 December 2026</p>
 
 <p>Kodspot ("we", "us", "our") operates the Kodspot Housekeeping platform at <strong>app.kodspot.in</strong>. This Privacy Policy explains how we collect, use, store, and protect your personal data in compliance with the <strong>Information Technology Act, 2000</strong>, the <strong>Information Technology (Reasonable Security Practices and Procedures and Sensitive Personal Data or Information) Rules, 2011</strong>, and the <strong>Digital Personal Data Protection Act, 2023 (DPDP Act)</strong> of India.</p>
 
@@ -69,7 +69,7 @@
 <li>Data is encrypted in transit using <strong>TLS 1.2+</strong> (HTTPS enforced via HSTS).</li>
 <li><strong>Sensitive personal data</strong> (Aadhar number, blood group) is <strong>encrypted at rest</strong> using AES-256-GCM with a server-side encryption key.</li>
 <li>Passwords are hashed using <strong>bcrypt</strong> with a cost factor of 12. Passwords must contain at least 8 characters, including uppercase, lowercase, and a digit.</li>
-<li>Photographs are stored in <strong>Cloudflare R2</strong> (encrypted at rest) and automatically deleted after <strong>7 days</strong>.</li>
+<li>Photographs are stored in <strong>Cloudflare R2</strong> (encrypted at rest) and kept as part of the organization's records for <strong>at least one year</strong>; they are not deleted automatically.</li>
 <li>Database access is restricted to the application server only; no public database access is permitted.</li>
 <li>All authentication tokens expire after <strong>24 hours</strong>. Changing your password immediately invalidates all existing sessions.</li>
 <li>We implement rate limiting, input validation, and output encoding to prevent common attacks.</li>
@@ -77,10 +77,10 @@
 
 <h2>5. Data Retention</h2>
 <ul>
-<li><strong>Cleaning photographs:</strong> Automatically deleted after 7 days.</li>
+<li><strong>Photographs (cleaning, complaint and attendance):</strong> Kept as part of the organization's records for at least one year; not deleted automatically.</li>
 <li><strong>Cleaning records and audit logs:</strong> Retained for the duration of the organization's subscription, plus 90 days after termination.</li>
 <li><strong>User accounts:</strong> Retained until the organization administrator deactivates or deletes them, or the organization subscription ends.</li>
-<li><strong>Guest complaint data:</strong> Retained for 180 days, then <strong>automatically anonymized</strong> — guest name and phone number are permanently deleted from the database. The complaint record (issue type, description, resolution) is retained without identifying information.</li>
+<li><strong>Guest complaints:</strong> Name and phone number are kept with the complaint for at least one year so staff can follow up.</li>
 </ul>
 
 <h2>6. Data Sharing</h2>

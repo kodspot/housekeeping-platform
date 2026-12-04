@@ -403,7 +403,7 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
       doc.fontSize(11).font('Helvetica-Bold').fillColor('#0f766e').text('Cleaning & Room Details', L, y);
       y += 15;
       doc.fontSize(7).font('Helvetica').fillColor('#777777')
-        .text('Rooms/areas worked on each day with photo-evidence counts. Photos are retained for 30 days.', L, y, { width: pageW });
+        .text('Rooms/areas worked on each day with photo-evidence counts.', L, y, { width: pageW });
       y += 10;
       if (report.cleaning && report.cleaning.truncated) {
         doc.fontSize(7).font('Helvetica-Bold').fillColor('#92400e').text(
