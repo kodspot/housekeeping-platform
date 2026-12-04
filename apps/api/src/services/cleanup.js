@@ -350,15 +350,13 @@ async function runMonthlyLeaveAccrual(logger) {
 const INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 function startCleanupScheduler(logger) {
-  // Photo-delete jobs (cleanupExpiredImages, cleanupAttendancePhotos, cleanupTicketImages)
-  // are not scheduled: hospitals keep their photos (decision 2026-12-05). A per-hospital
-  // retention setting, set by the super admin, will decide when photos may go.
+  // Not scheduled: the photo-delete jobs (cleanupExpiredImages, cleanupAttendancePhotos,
+  // cleanupTicketImages) and guest-detail blanking (anonymizeGuestData). Hospitals keep
+  // their data (decision 2026-12-05; DPDP Rules 2025 rule 8(3) asks for at least one
+  // year). A per-hospital retention setting, set by the super admin, will decide later.
 
   // Run once on startup (with a short delay to not block boot)
   setTimeout(() => {
-    anonymizeGuestData(logger).catch(err => {
-      logger.error('[cleanup] Startup guest anonymization failed:', err.message);
-    });
     autoCloseIdleSessions(logger).catch(err => {
       logger.error('[cleanup] Startup idle session cleanup failed:', err.message);
     });
@@ -376,9 +374,6 @@ function startCleanupScheduler(logger) {
 
   // Then run daily jobs every 24 hours
   const interval = setInterval(() => {
-    anonymizeGuestData(logger).catch(err => {
-      logger.error('[cleanup] Scheduled guest anonymization failed:', err.message);
-    });
     runMonthlyLeaveAccrual(logger).catch(err => {
       logger.error('[cleanup] Scheduled leave accrual failed:', err.message);
     });
@@ -388,4 +383,4 @@ function startCleanupScheduler(logger) {
   return interval;
 }
 
-module.exports = { cleanupExpiredImages, cleanupTicketImages, cleanupAttendancePhotos, startCleanupScheduler };
+module.exports = { cleanupExpiredImages, cleanupTicketImages, cleanupAttendancePhotos, anonymizeGuestData, startCleanupScheduler };

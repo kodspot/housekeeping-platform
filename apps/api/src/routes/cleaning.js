@@ -387,11 +387,10 @@ async function cleaningRoutes(fastify, opts) {
       if (from) where.cleanedAt.gte = new Date(from.length === 10 ? from + 'T00:00:00+05:30' : from);
       if (to) where.cleanedAt.lte = new Date(to.length === 10 ? to + 'T23:59:59.999+05:30' : to);
     } else {
-      // Default visibility window: last 30 days. Matches image retention policy
-      // (photos older than 30 days are purged from R2 and DB) so listings stay
-      // consistent with what can actually be viewed. Callers can pass ?from=/?to=
-      // to override (e.g. CSV export uses /cleaning-records/export which keeps
-      // its own explicit window handling).
+      // Default visibility window: last 30 days, to keep the default list light.
+      // Photos are kept, so callers pass ?from=/?to= for older records (the admin
+      // page's date filters do; CSV export uses /cleaning-records/export which
+      // keeps its own explicit window handling).
       const thirty = new Date();
       thirty.setDate(thirty.getDate() - 30);
       where.cleanedAt = { gte: thirty };
@@ -645,7 +644,7 @@ async function cleaningRoutes(fastify, opts) {
     }
 
     // Clamp `days` to [1, 30]. Anything outside this range is treated as 1.
-    // 30 matches the photo retention window — older records have no images.
+    // Caps the size of one request; any past date can be chosen (photos are kept).
     let days = parseInt(request.query.days, 10);
     if (!Number.isFinite(days) || days < 1) days = 1;
     if (days > 30) days = 30;
@@ -660,21 +659,6 @@ async function cleaningRoutes(fastify, opts) {
     const fromM = String(fromDateObj.getUTCMonth() + 1).padStart(2, '0');
     const fromD = String(fromDateObj.getUTCDate()).padStart(2, '0');
     const fromStr = `${fromY}-${fromM}-${fromD}`;
-
-    // Clamp to 30-day retention window. Older days have no visible photos
-    // and aren't meaningful in the supervisor "My Work" view.
-    const minAllowed = new Date();
-    minAllowed.setDate(minAllowed.getDate() - 30);
-    if (dayEnd < minAllowed) {
-      return {
-        date: dateStr,
-        days,
-        from: fromStr,
-        cleaning: { count: 0, records: [] },
-        tickets:  { count: 0, records: [] },
-        truncated: true
-      };
-    }
 
     // Cleaning records I submitted in this window
     const cleaningWhere = {

@@ -428,6 +428,7 @@
     <div class="dash-section-title" style="justify-content:space-between;flex-wrap:wrap">
       <span>Cleaning Images <span class="badge badge-info" id="photoBadge">0</span></span>
       <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap">
+        <input type="date" class="form-input rs-date-input" id="imgDate" title="Pick any past date" aria-label="Photo date">
         <select class="form-select rs-shift-select" id="imgShiftFilter" title="Filter by round" style="font-size:.72rem;padding:.25rem .4rem">
           <option value="">All Rounds</option>
           <option value="MORNING">🌅 Morning</option>
@@ -1104,7 +1105,7 @@ function initImageGallery() {
   var todayISO = getDateISO(0);
   _imgSelectedDate = todayISO;
 
-  // Build day tabs for last 30 days (matches photo retention policy).
+  // Day tabs for the last 30 days; the date picker opens any older day (photos are kept).
   // Tabs are horizontally scrollable on small screens; nowrap keeps newest-first
   // row stable so admins land on Today by default.
   var tabsHtml = '';
@@ -1121,6 +1122,17 @@ function initImageGallery() {
   }
   $('imgDayTabs').innerHTML = tabsHtml;
 
+  // Date picker: any past day, including those older than the tabs
+  $('imgDate').max = todayISO;
+  $('imgDate').value = todayISO;
+  $('imgDate').addEventListener('change', function() {
+    if (!this.value) return;
+    var tabs = $('imgDayTabs').querySelectorAll('.img-day-tab');
+    for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].dataset.date === this.value);
+    _imgSelectedDate = this.value;
+    loadImageGallery();
+  });
+
   // Shift filter listener
   $('imgShiftFilter').addEventListener('change', function() {
     _imgShiftFilter = this.value;
@@ -1133,6 +1145,7 @@ function selectImageDay(btn) {
   for (var i = 0; i < tabs.length; i++) tabs[i].classList.remove('active');
   btn.classList.add('active');
   _imgSelectedDate = btn.dataset.date;
+  $('imgDate').value = _imgSelectedDate;
   loadImageGallery();
 }
 
@@ -1157,7 +1170,7 @@ async function loadImageGallery() {
   if (records.length === 0) {
     var isToday = _imgSelectedDate === getDateISO(0);
     var emptyMsg = isToday ? 'No cleaning records with photos today' : 'No cleaning images for this day';
-    var emptySub = isToday ? 'Photos appear here when supervisors submit cleaning records' : 'Images are retained for 30 days';
+    var emptySub = isToday ? 'Photos appear here when supervisors submit cleaning records' : 'Pick another day, or any past date with the calendar';
     $('photoGallery').innerHTML = '<div class="dash-empty"><span class="dash-empty-icon">📷</span><div class="dash-empty-text">' + emptyMsg + '</div><div class="dash-empty-sub">' + emptySub + '</div></div>';
     return;
   }
