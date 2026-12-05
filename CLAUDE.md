@@ -49,6 +49,8 @@ Works in very low-network areas, so pages stay light. These rules win over any g
     - Database tests: start `node e2e/local-db.js` (throwaway Postgres on port 25432), then
       `INTEGRATION_DATABASE_URL=postgresql://e2e:e2e@127.0.0.1:25432/e2e npm test`
     - Phone journey: `cd e2e && npx playwright test` (starts its own database and app)
+    - API path list: `test/routes.snapshot.txt` must match the app. Only when a path change is intended:
+      `UPDATE_ROUTES=1 npm test -- test/routes-snapshot.test.js`, and say so in the PR.
 
 ## After merging to dev
 14. Watch the dev deploy, check its log for new errors, and tell the owner in plain words what changed

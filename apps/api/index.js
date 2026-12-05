@@ -29,30 +29,7 @@ const { registerSecurityPlugins } = require('./src/plugins/security');
 const { registerContentPlugins } = require('./src/plugins/content');
 
 // Routes
-const healthRoutes = require('./src/routes/health');
-const authRoutes = require('./src/routes/auth');
-const superadminRoutes = require('./src/routes/superadmin');
-const locationRoutes = require('./src/routes/locations');
-const workerRoutes = require('./src/routes/workers');
-const supervisorRoutes = require('./src/routes/supervisors');
-const cleaningRoutes = require('./src/routes/cleaning');
-const ticketRoutes = require('./src/routes/tickets');
-const analyticsRoutes = require('./src/routes/analytics');
-const publicRoutes = require('./src/routes/public');
-const imageRoutes = require('./src/routes/images');
-const notificationRoutes = require('./src/routes/notifications');
-const auditLogRoutes = require('./src/routes/audit-logs');
-const attendanceRoutes = require('./src/routes/attendance');
-const dutyRosterRoutes = require('./src/routes/duty-roster');
-const holidayRoutes = require('./src/routes/holidays');
-const aiRoutes = require('./src/routes/ai');
-const timePunchRoutes = require('./src/routes/time-punch');
-const leaveRoutes = require('./src/routes/leave');
-const workShiftRoutes = require('./src/routes/work-shifts');
-const nabhRoutes = require('./src/routes/nabh');
-const reportsRoutes = require('./src/routes/reports');
-const employee360Routes = require('./src/routes/employee360');
-const pageRoutes = require('./src/routes/pages');
+const { registerRoutes } = require('./src/routes/register');
 
 // Services
 const { startCleanupScheduler } = require('./src/services/cleanup');
@@ -78,38 +55,8 @@ async function start() {
     // are registered so its hooks apply to every route).
     startMemoryWatch(fastify, { alert: postToSlack });
 
-    // Health check at root (for Docker healthcheck)
-    fastify.register(healthRoutes);
-
-    // All API data routes under /api prefix
-    fastify.register(async function apiRoutes(api) {
-      api.register(healthRoutes);
-      api.register(authRoutes);
-      api.register(superadminRoutes);
-      api.register(locationRoutes);
-      api.register(workerRoutes);
-      api.register(supervisorRoutes);
-      api.register(cleaningRoutes);
-      api.register(ticketRoutes);
-      api.register(analyticsRoutes);
-      api.register(publicRoutes);
-      api.register(imageRoutes);
-      api.register(notificationRoutes);
-      api.register(auditLogRoutes);
-      api.register(attendanceRoutes);
-      api.register(dutyRosterRoutes);
-      api.register(holidayRoutes);
-      api.register(aiRoutes);
-      api.register(timePunchRoutes);
-      api.register(leaveRoutes);
-      api.register(workShiftRoutes);
-      api.register(nabhRoutes);
-      api.register(reportsRoutes);
-      api.register(employee360Routes);
-    }, { prefix: '/api' });
-
-    // Page-serving routes (org-scoped URLs, short QR, etc.)
-    fastify.register(pageRoutes);
+    // Health, /api data routes and page routes (one shared list, also used by the route-list test)
+    registerRoutes(fastify);
 
     await fastify.listen({
       port: parseInt(process.env.PORT) || 3000,
