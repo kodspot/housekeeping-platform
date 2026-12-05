@@ -114,7 +114,7 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
   - 48 inline role checks, 20 of which treat the super admin differently.
   - Fix: one constants file, one `parsePage`, one `isAdmin`, keeping today's values.
   - Effort S.
-- **B13 Dead code and misleading files.**
+- **B13 Dead code and misleading files.** — *Partly done 2026-12-05 (Step 2): the seven April 2026 docs and `tmp/diffs/` removed; PROJECT_KNOWLEDGE_BASE.md corrected about tests. Unused routes, the start-up QR migration and unused helpers wait for their module (route removal is the owner's decision).*
   - 30+ API routes that no screen calls (all 13 leave routes, `/analytics/supervisors`, `/duty-roster/bulk`…).
   - A one-time QR migration that still runs on every start.
   - Unused helpers.
