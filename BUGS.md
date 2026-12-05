@@ -21,6 +21,7 @@ Impact: security · data loss · wrong data · blocks work · cosmetic.
   - security · Confirmed
 - **S4 ✔ Hospital A can link its workers to hospital B's work shift.** The work shift ID is not checked against the hospital. B's shift IDs are visible on B's public QR page. Afterwards B cannot delete that shift.
   - Where: workers.js:122, 153, 194, 246.
+  - Proven by test 2026-12-05: `test/integration/hospital-wall-references.int.test.js` shows B linking its worker to A's work shift through POST /api/workers and PATCH /api/workers/:id, with A's shift details in the answer. Listed there as a known hole until fixed.
   - security · Confirmed
 - **S5 Supervisors' Aadhaar and blood group are stored unencrypted.** Workers' are encrypted. Old and new Aadhaar values are also written into the audit log.
   - Where: supervisors.js:131-133, 165-169, 228-229, 255-264; attendance.js:3027.
