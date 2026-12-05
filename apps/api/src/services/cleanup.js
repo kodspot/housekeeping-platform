@@ -243,7 +243,7 @@ async function autoCloseIdleSessions(logger) {
   });
 
   if (idleSessions.length === 0) {
-    logger.info('[cleanup] No idle login sessions to close');
+    logger.debug('[cleanup] No idle login sessions to close'); // every 5 minutes: too noisy for info
     return 0;
   }
 

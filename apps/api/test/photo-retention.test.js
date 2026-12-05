@@ -47,7 +47,7 @@ test('the background jobs never delete photos or guest details', async () => {
   global.setTimeout = (fn) => { jobs.push(fn); return 0; };
   global.setInterval = (fn) => { jobs.push(fn); return 0; };
   try {
-    startCleanupScheduler({ info() {}, warn() {}, error() {} });
+    startCleanupScheduler({ debug() {}, info() {}, warn() {}, error() {} });
   } finally {
     global.setTimeout = realTimeout;
     global.setInterval = realInterval;
