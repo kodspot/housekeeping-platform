@@ -273,11 +273,11 @@ Proof (✔ measured):
     - a weekly automatic restore test with a Telegram OK/FAIL message.
   - Keep `DATA_ENCRYPTION_KEY`, `JWT_SECRET` and `COOKIE_SECRET` in a password manager too. Without the key, the encrypted Aadhaar in any backup is unreadable.
   - Effort M.
-- **O2 A failed database migration takes the site down, and rollback probably can't recover.**
+- **O2 A failed database migration takes the site down, and rollback probably can't recover.** — *Done 2026-12-05 (Step 2): migrations run in a one-off container before the app is replaced; a failure leaves the running app untouched. Proven on dev; active on production from the final release.*
   - The migration runs inside the new container after the old one has stopped (Dockerfile:47, deploy.yml:253). The rollback image also runs migrations, and Prisma refuses to start after a failed one.
   - Fix: back up the database, then run the migration as a separate step while the old container keeps serving. Stop the deploy if it fails.
   - Effort M.
-- **O3 Production deploys run no tests** (deploy.yml has no test step; dev does).
+- **O3 Production deploys run no tests** (deploy.yml has no test step; dev does). — *Done 2026-12-05 (Step 2): deploy.yml runs ci.yml first; active from the final release.*
   - Add the same test gate that dev has.
   - Effort S.
 - **O4 Nobody is told when the site is down.** The alerts live inside the app, so they go quiet when it's down.

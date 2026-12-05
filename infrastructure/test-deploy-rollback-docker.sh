@@ -55,11 +55,17 @@ services:
         condition: service_healthy
 EOF
 
-write_image() { # $1 = version label, $2 = good|broken
-  if [ "$2" = good ]; then
+write_image() { # $1 = version label, $2 = good|broken|badmigration
+  # Stand-in for `npx prisma migrate deploy`, which the deploy runs in a one-off
+  # container before replacing the app. It fails only in a badmigration image.
+  printf '#!/bin/sh\necho "(test) npx $*"\nexit %s\n' "$([ "$2" = badmigration ] && echo 1 || echo 0)" > "$PROJ/apps/api/npx"
+  chmod +x "$PROJ/apps/api/npx"
+  if [ "$2" != broken ]; then
     cat > "$PROJ/apps/api/Dockerfile" <<EOF
 FROM alpine:3.20
+LABEL version="$1"
 RUN apk add --no-cache busybox-extras >/dev/null
+COPY npx /usr/local/bin/npx
 WORKDIR /app
 RUN mkdir -p /www public && printf '{"status":"ok","version":"$1"}' > /www/health && echo availableWorkShifts > public/attendance.html
 CMD ["busybox-extras", "httpd", "-f", "-p", "127.0.0.1:3000", "-h", "/www"]
@@ -68,6 +74,7 @@ EOF
     cat > "$PROJ/apps/api/Dockerfile" <<EOF
 FROM alpine:3.20
 LABEL version="$1"
+COPY npx /usr/local/bin/npx
 CMD ["sh", "-c", "echo 'broken build $1'; exit 1"]
 EOF
   fi
@@ -129,6 +136,18 @@ check ":previous is the image that was running before (v1)" [ "$("$REAL_DOCKER" 
 check "release snapshot reads the real containers" bash -c "grep -q '^api: status=running health=' '$OUT' && grep -q '^=== RELEASE SNAPSHOT END (after) ===$' '$OUT'"
 echo "    release snapshot (after) from this run:"
 sed -n '/^=== RELEASE SNAPSHOT BEGIN (after)/,/^=== RELEASE SNAPSHOT END (after)/p' "$OUT" | sed 's/^/      /'
+
+echo "3. deploy a build whose database migration fails -> stops, v3 untouched"
+write_image v4 badmigration
+run_deploy badmigration
+IMAGES_TO_REMOVE+=("$("$REAL_DOCKER" images -q --filter label=version=v4 | head -1)")
+check "deploy fails" [ "$RC" != 0 ]
+check "migration failure reported" grep -q 'database migration failed; the running app was not touched' "$OUT"
+check "no rollback was needed" bash -c "! grep -q 'Rolling back to the previous image' '$OUT'"
+check "failure marker, no success marker" bash -c "grep -q '^DEPLOY_RESULT=failed' '$OUT' && ! grep -q '^DEPLOY_RESULT=success' '$OUT'"
+check "the v3 container kept running (never replaced)" [ "$(running_image)" = "$V3" ]
+check "v3 still answers /health" bash -c "[[ '$(health)' == *v3* ]]"
+check ":latest points back at the running v3 image" [ "$("$REAL_DOCKER" image inspect --format '{{.Id}}' housekeeping-platform-api:latest)" = "$V3" ]
 
 if [ "$FAILS" -gt 0 ]; then
   echo "--- last deploy output ---"; tail -30 "$OUT"
