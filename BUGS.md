@@ -1,0 +1,311 @@
+# Bug list — 4 Dec 2026
+
+Found by reading the code module by module (7 read-only reviews). Nothing has been fixed yet.
+Almost all of these are also on production: dev only adds tests, the rate-limit fix, the night-date fixes and the demo data.
+
+Legend: **Confirmed** = the full code path was traced. **Likely** = the code points to it, but not fully proven. ✔ = re-checked by me in the code.
+Impact: security · data loss · wrong data · blocks work · cosmetic.
+
+---
+
+## S. Security (fix first)
+
+- **S1 ✔ A name with a quote mark can run code in someone else's browser, including the super admin's.** A hospital admin names a worker, supervisor, shift or break with `"` plus script. Whoever opens that list runs it, and their login token can be stolen. Cause: the shared `esc()` does not escape quotes, and names are put inside `onclick="…"`.
+  - Where: public/js/app.js:58 (`esc`). Used in superadmin-dashboard.html:1097, 1216; admin-attendance.html:617, 830, 836; admin-work-shifts.html:185, 211, 212, 272; supervisor-attendance.html:1104, 1112, 2149, 2157; attendance.html:300; admin-workers.html:426-437; admin-supervisors.html:405-412.
+  - security · Confirmed
+- **S2 ✔ Anyone who reads a room's QR sticker can list all workers and mark any of them Present.** The attendance QR uses the same code as the public room QR. No photo is needed, and it overwrites Absent or Leave. Only hospitals on "advanced" attendance mode are affected.
+  - Where: public.js:1078-1095, 1266-1350; locations.js:158, 183.
+  - security · wrong data · Confirmed
+- **S3 ✔ Super admin "Edit user" can silently move the user into another hospital.** The hospital dropdown lists only ACTIVE hospitals in the current filter, so the user's own hospital may be missing and the first one is picked. A supervisor moved this way also breaks their own attendance (409).
+  - Where: superadmin-dashboard.html:1108-1123; superadmin.js:285-327.
+  - security · Confirmed
+- **S4 ✔ Hospital A can link its workers to hospital B's work shift.** The work shift ID is not checked against the hospital. B's shift IDs are visible on B's public QR page. Afterwards B cannot delete that shift.
+  - Where: workers.js:122, 153, 194, 246.
+  - security · Confirmed
+- **S5 Supervisors' Aadhaar and blood group are stored unencrypted.** Workers' are encrypted. Old and new Aadhaar values are also written into the audit log.
+  - Where: supervisors.js:131-133, 165-169, 228-229, 255-264; attendance.js:3027.
+  - security · Confirmed
+- **S6 Photo links keep working with an old login after a password reset, a forced logout or a hospital suspension.**
+  - Where: images.js:15-22.
+  - security (low) · Confirmed
+- **S7 Login limits are looser than intended, and login leaks account details.** The adminKey gets 10 tries per 15 min instead of 5, and bootstrap gives 5 more. For an email used in several hospitals, login lists those hospitals before checking the password.
+  - Where: auth.js:93-94, 172-176; rateLimits.js:9-13.
+  - security (low) · Confirmed
+- **S8 Photo loading shares one rate-limit allowance per hospital network.** The token travels in `?token=`, not in the header.
+  - Where: plugins/security.js:50-58.
+  - blocks work · Likely
+- **S9 Attendance "off" mode is only hidden in the page.** The server still accepts attendance writes.
+  - security (low) · Confirmed
+- **S11 ✔ Per-IP rate limits don't work: each new connection gets a fresh allowance.** Tested on dev: 35 requests on separate connections to a route limited to 30 per minute were all allowed, while the same 35 on one connection were blocked after 30. This weakens the login brute-force limit (10 per 15 min), the adminKey limit and the public-form limits. Cause: Caddy forwards `{remote}` (IP plus port) instead of `{remote_host}`. Fixing it means a whole hospital network will share the login limit, so change the login key to IP + email at the same time.
+  - Where: infrastructure/Caddyfile:6-7.
+  - security · Confirmed by test on dev (prod uses the same Caddyfile)
+- **S12 ✔ Public complaint forms skip their length limits when a photo is attached.** Without a photo, the description is capped at 500 characters. With a photo, there's no check, so an anonymous visitor can store about 1 MB of text per complaint. The same applies to nursing complaints and POST /tickets.
+  - Where: public.js:120-166, 748-785; tickets.js:69-96.
+  - security (input validation) · Confirmed
+- **S10 Module pages open even when that module is switched off.** No data is exposed.
+  - Where: pages.js:199-206.
+  - cosmetic · Confirmed
+
+## D. Data loss
+
+- **D1 ✔ Photos attached to QR complaints and nursing reports are silently dropped.** On production since April 2026 (commit ae7c853). The page never loads `App`, so picking a photo throws an error. The same happens when a guest rejects a fix and attaches a photo.
+  - Where: scan.html:343, 546; review.html:236.
+  - data loss · Confirmed
+- **D2 "Queued, will retry" cleaning submissions get lost.** They are kept only in page memory and retried only when the phone fires "back online". If they sync late, the server rejects them.
+  - Where: public/js/app.js:971-995; supervisor-clean.html:694-713.
+  - data loss · Confirmed
+- **D3 Offline QR self-attendance ("Saved offline") is usually never sent, and the selfie is never kept.**
+  - Where: attendance.html:442-511.
+  - data loss · Confirmed
+- **D4 Nursing reports saved offline are lost if the first retry fails.**
+  - Where: scan.html:649-664.
+  - data loss · Confirmed
+- **D5 "Reset all data" deletes the hospital's logo file.** Punches, leave and login sessions are left behind.
+  - Where: superadmin.js:1250; lib/r2.js:44, 84.
+  - wrong data · Confirmed (logo) / Likely (the rest)
+
+## A. Attendance and payroll
+
+- **A1 Punching out a forgotten worker the next morning records about 25 hours worked and 17 hours overtime.** A single punch also has no date limit for supervisors.
+  - Where: time-punch.js:182-213 (also :777; attendance.js:1745).
+  - wrong data · Confirmed
+- **A2 Clock-in hours ignore the hospital's default work shift.** It hits every supervisor's own punches: their linked worker never has a work shift, so the result is wrong late/overtime figures or no hours at all.
+  - Where: time-punch.js:195-199, 64-78, 513-515, 691-694, 806.
+  - wrong data · Confirmed
+- **A3 ✔ "No fixed weekly off" is treated as "Sunday off".** Each worker gets 4-5 extra payable days a month. You can see it on dev: Demo City Hospital is open every day.
+  - Where: services/attendance-calendar.js:112.
+  - wrong data · Confirmed
+- **A4 Payable days include Sundays and holidays from before a worker joined or after they left.** Please confirm this is not an intended pay rule.
+  - Where: attendance.js:2021, 2205, 2415, 2846.
+  - wrong data · Confirmed in code
+- **A5 A worker with no join date shows Absent for every day before they were added.** You can see it on dev: the monthly report shows the demo staff absent before the two weeks of history.
+  - Where: services/attendance-calendar.js:159-162.
+  - wrong data · Confirmed
+- **A6 The attendance CSV stops at 10,000 rows, so later days show everyone Absent.** The screen and PDF have no cap and disagree with it.
+  - Where: attendance.js:2138-2143.
+  - wrong data · Confirmed
+- **A7 ✔ Break buttons fail with "Validation failed" unless breaks are named exactly "Tea Break" or "Lunch Break".** You can see it on dev: Demo City's breaks are "Tea break" and "Lunch".
+  - Where: time-punch.js:669; supervisor-attendance.html:2331-2348.
+  - blocks work · Confirmed
+- **A8 A break on a worker who never clocked in turns them HALF_DAY, and the break end shows as their clock-in.** This is the root cause of the known "HALF_DAY refused next break".
+  - Where: time-punch.js:754-770; attendance-calc.js:207, 217-219.
+  - wrong data · Confirmed
+- **A9 Supervisor "Save" re-saves every worker.** It overwrites QR self-marks and admin marks (source, marked-by, notes), so a supervisor can override an admin this way.
+  - Where: supervisor-attendance.html:1374-1391; attendance.js:1075-1082.
+  - wrong data · Confirmed
+- **A10 In semi and advanced modes, every save asks again for a "no selfie" reason for each worker already saved.**
+  - Where: supervisor-attendance.html:1408-1431, 1807.
+  - blocks work · Confirmed
+- **A11 Half-day (1st/2nd) and leave-type buttons show no selection when tapped.**
+  - Where: supervisor-attendance.html:1061-1069, 1162-1196.
+  - wrong data · Confirmed
+- **A12 A phone set to the wrong timezone defaults attendance to yesterday's date.**
+  - Where: supervisor-attendance.html:534-537; admin-attendance.html:454-457.
+  - wrong data · Confirmed
+- **A13 The admin attendance edit box shifts punch times on a device not set to India time.**
+  - Where: admin-attendance.html:1306-1311.
+  - wrong data · Confirmed
+- **A14 Work Shifts → Assign Workers: unticking a worker does nothing, and unticking everyone gives an error.**
+  - Where: admin-work-shifts.html:433-459.
+  - blocks work · Confirmed
+- **A15 Worker lists stop at 100 workers.** This affects Assign Workers and the cleaning-screen worker picker.
+  - Where: workers.js:49; admin-work-shifts.html:381; supervisor-clean.html:404.
+  - blocks work (only for hospitals with more than 100 workers) · Confirmed
+- **A16 A grace time of 0 minutes is saved as 10.**
+  - Where: admin-work-shifts.html:310.
+  - wrong data · Confirmed
+- **A17 The "India Preset" puts Holi, Dussehra and Diwali on the same dates every year.** The success message also says "undefined holidays added".
+  - Where: admin-attendance.html:1744-1759.
+  - wrong data · Confirmed
+- **A18 The admin floor dropdown repeats supervisor names and adds up workers from all of history.**
+  - Where: admin-attendance.html:603-605; attendance.js:3121-3148.
+  - wrong data · Confirmed
+- **A19 The supervisor floor picker lists deactivated floors, and picking one gives "Location not found".**
+  - Where: supervisor-attendance.html:734.
+  - blocks work · Confirmed
+- **A20 In admin edit, clearing both times says "updated", but the punches stay.**
+  - Where: admin-attendance.html:1489-1494.
+  - wrong data · Confirmed
+- **A21 The QR off-hours warning shows the raw code "OUT_OF_WORK_SHIFT_WINDOW".**
+  - Where: admin-attendance.html:829.
+  - cosmetic · Confirmed
+- **A22 Creating a supervisor whose employee ID a worker already uses shows an error, but the login is still created.** That supervisor's own attendance screen then fails every time.
+  - Where: supervisors.js:118-172, 220-264.
+  - blocks work · Confirmed
+
+## N. Night work (your current hospital works days only; matters for hospitals with night rounds or shifts)
+
+- **N1 Night-shift breaks after midnight are never deducted, so night workers get 30 minutes of false overtime every night.**
+  - Where: attendance-calc.js:109-115.
+  - wrong data · Confirmed
+- **N2 Admin edit puts an after-midnight check-in on the wrong day.**
+  - Where: attendance.js:1396.
+  - wrong data · Confirmed
+- **N3 A room cleaned after midnight is blocked from the next night's round ("already cleaned today").** Two cleanings in the same night are both saved.
+  - Where: cleaning.js:219-228, 299-304.
+  - blocks work · Confirmed
+- **N4 A night round cannot be submitted after 06:00, even late with a reason, and the error says "not started yet".**
+  - Where: cleaning.js:144-149; supervisor-clean.html:268-272.
+  - blocks work · Confirmed
+- **N5 A night round done before midnight shows as overdue for most of the next day.** It also pushes the room up "Problem Locations".
+  - Where: analytics.js:681, 876, 958.
+  - wrong data · Confirmed
+
+## C. Cleaning, rooms, QR
+
+- **C1 If the page stays open across a round change, submit asks for a reason but the reason box stays hidden.** Photos are uploaded first and wasted, and the cleanup job never deletes them.
+  - Where: cleaning.js:254-294; supervisor-clean.html:283-285, 379.
+  - blocks work · Confirmed
+- **C2 ✔ New round timings take up to 5 minutes to apply to cleaning submissions.** The cache-clear never runs.
+  - Where: cleaning.js:79; attendance.js:3290.
+  - blocks work · Confirmed
+- **C3 The cleaning CSV export silently stops at 5,000 rows.**
+  - Where: cleaning.js:470.
+  - wrong data · Confirmed
+- **C4 QR card printing fails for more than 500 rooms.**
+  - Where: locations.js:203; admin-qr-print.html:498-504.
+  - blocks work · Confirmed
+- **C5 Printed QR cards show a web address that goes nowhere (`https://<slug>.kodspot.com/<code>`).**
+  - Where: public/js/qr-card.js:516-520.
+  - wrong data · Confirmed
+- **C6 The supervisor's in-app scanner rejects attendance QR posters (`/a/` links).**
+  - Where: supervisor-scan.html:250.
+  - blocks work · Confirmed
+- **C7 Two supervisors submitting the same room and round at the same moment can both be saved.**
+  - Where: cleaning.js:296-315.
+  - wrong data · Likely (rare)
+- **C8 HEIC photos (some Samsung phones) are probably rejected.**
+  - Where: cleaning.js:36-46.
+  - blocks work · Likely
+
+## T. Tickets and notifications
+
+- **T1 If an admin reopens a resolved QR complaint, it closes itself within 30 minutes as "Guest Confirmed".** The patient's old link can also still close it.
+  - Where: tickets.js:30-44, 297.
+  - wrong data · Confirmed
+- **T2 Open tickets older than 30 days disappear from the supervisor page, though the Pool count still includes them.** The admin's "All Status" view hides them too.
+  - Where: tickets.js:174-182, 217; supervisor-tickets.html:236.
+  - blocks work · Confirmed
+- **T3 When an admin un-assigns an In Progress ticket, no supervisor can see it any more.**
+  - Where: tickets.js:297, 144-147.
+  - blocks work · Confirmed
+- **T4 Tickets of a deactivated supervisor get stuck, and admin edits fail with "Assignee not found".**
+  - Where: tickets.js:288-293.
+  - blocks work · Confirmed
+- **T5 Urgent tickets sort like Normal, below High, on the supervisor page.**
+  - Where: supervisor-tickets.html:305-306.
+  - wrong data · Confirmed
+- **T6 Tickets a patient rejected (open again) still count as resolved in NABH and analytics.**
+  - Where: public.js:610-624; nabh.js:171, 177; analytics.js:1299.
+  - wrong data · Confirmed
+- **T7 A ticket fixed again after a rejection lists both crews as having resolved it.**
+  - Where: tickets.js:509-511.
+  - wrong data (low) · Confirmed
+- **T8 Bell notifications for nursing reports and rejections don't open the ticket, and nursing alerts stay unread.** A rejection also notifies the assigned supervisor twice.
+  - Where: app.js:1324; tickets.js:555-564; public.js:656-673.
+  - cosmetic · Confirmed
+- **T9 The bell chimes and shows a "new" toast on every page load whenever anything is unread.**
+  - Where: app.js:1109, 1206.
+  - cosmetic · Confirmed
+- **T10 The "New Ticket" pop-up doesn't fire for the first ticket when the list was empty.**
+  - Where: admin-tickets.html:735; supervisor-tickets.html:661.
+  - cosmetic · Confirmed
+- **T11 The review page says "You've already submitted ✅" when the system auto-accepted the fix.**
+  - Where: review.html:129-131.
+  - cosmetic · Confirmed
+
+## R. Dashboard, analytics, reports, NABH
+
+- **R1 Dashboard "today" numbers include yesterday.** The attendance tiles show yesterday (found earlier). Floor and supervisor coverage add yesterday's rosters, and Analytics floor presence adds the day before the chosen start date.
+  - Where: analytics.js:56, 102, 110, 316, 327, 332, 559-560, 1126.
+  - wrong data · Confirmed
+- **R2 Rounds that haven't started yet today count as missed.** This causes the red heatmap cells, a low completion %, a low NABH score on the 1st of the month, and "overdue" afternoon rounds in the PDF.
+  - Where: analytics.js:360, 1197, 1256, 1473-1478, 1575; reports.js:700-704, 831; nabh.js:109.
+  - wrong data · Confirmed
+- **R3 ✔ On Sundays, clicking "This Week" freezes the Analytics page.**
+  - Where: admin-analytics.html:371; analytics.js:1044.
+  - blocks work · Confirmed
+- **R4 Rooms set to "Weekly" are expected every day on the overdue list, heatmap, room board, Problem Locations and PDF.**
+  - Where: analytics.js:350-358, 745-747, 872-876, 978, 1452-1469, 1550; reports.js:687-691.
+  - wrong data · Confirmed
+- **R5 Analytics "Completion Rate" is inflated by unscheduled rooms and extra records.** It can go above 100% and disagrees with NABH.
+  - Where: analytics.js:1259-1278.
+  - wrong data · Confirmed
+- **R6 The Evening round is missing from "Round Completion Rates", and Evening progress bars are invisible.**
+  - Where: analytics.js:1368-1373; CSS in admin-dashboard.html and admin-analytics.html.
+  - wrong data · Confirmed
+- **R7 Supervisors are counted as workers in NABH "Active Workers", Analytics and dashboard performance.**
+  - Where: nabh.js:74; analytics.js:1115-1118; worker-performance.js:37.
+  - wrong data · Confirmed
+- **R8 Employee 360 "Cleanings" stops at 500, in the page and the PDF.**
+  - Where: employee-days.js:155, 342; employee360.js:88, 211.
+  - wrong data · Confirmed
+- **R9 The org PDF's "Problem Locations" section is probably always empty.**
+  - Where: reports.js:713.
+  - wrong data · Likely
+- **R10 The "Cleaning Activity (7 Days)" chart shows 30 days, and the heatmap's "This Year" fails.**
+  - Where: admin-dashboard.html:395, 901; analytics.js:1410.
+  - cosmetic · Confirmed
+- **R11 ✔ Report numbers depend on the database server's time zone.** 6 report tests (report-activity, analytics-report) give different counts when the database runs in India time (for example 30 instead of 31 cleanings in a month). Production's database uses the official postgres image default, UTC, the same as CI, so production is correct today. Found 2026-12-05 while running the tests on a local database that inherited India time from Windows.
+  - Where: test/integration/report-activity.int.test.js, analytics-report.int.test.js; the queries in src/services/report-activity.js and the analytics report.
+  - Risk: the server move (GCP→AWS) must keep the database in UTC, or reports shift. Also make e2e/local-db.js start in UTC so local runs match production.
+  - wrong data (only if the database time zone changes) · Confirmed
+
+## G. Super admin
+
+- **G1 Super admin forms fail or drop settings.**
+  - Creating a worker with no email fails.
+  - A second worker saved with no employee ID fails as "Duplicate".
+  - Creating a hospital with no email fails.
+  - Attendance mode, weekly offs and NABH on the create form are dropped, so the hospital starts as "basic".
+  - Where: superadmin.js:43-53, 445, 511, 545-547; superadmin-dashboard.html:973-984, 1246-1248.
+  - blocks work · Confirmed
+- **G2 Admin and super admin logouts are never recorded (400 error).**
+  - Where: public/js/app.js:259, 265.
+  - wrong data · Confirmed
+- **G3 The Admins/Supervisors table always shows "—" for Organization.**
+  - Where: superadmin-dashboard.html:1095.
+  - cosmetic · Confirmed
+- **G4 ✔ The AI cost on the super admin dashboard is 1000× too high.**
+  - Where: ai.js:585-586.
+  - wrong data · Confirmed
+
+## U. Screens (UI)
+
+- **U1 ✔ The profile picture circle and role badge are invisible.** The colour `--accent` is used but never defined, which leaves white text on a near-white background.
+  - Where: css/design-system.css:210, 230, 245, 247.
+  - cosmetic · Confirmed
+- **U2 ✔ The supervisor attendance page loads older copies of the shared app.js and CSS.** It uses `?v=19` and `?v=16`, while the other pages use v23 and v17. After a deploy it can run day-old shared code against new page code, and phones download the same files twice. admin-employee.html also uses app.js v19.
+  - Where: supervisor-attendance.html:13, 368; admin-employee.html:167.
+  - wrong data risk · Confirmed
+
+## I. AI assistant
+
+- **I1 "Best Performers" and worker ranking load every cleaning record the hospital has ever had, which can run the server out of memory.**
+  - Where: ai.js:1411-1414.
+  - crash · Likely
+- **I2 Capped numbers are shown as totals.** For example "20 this week", 20 open tickets, 200 cleanings, 30 late.
+  - Where: ai.js:744-756, 1118, 1458-1464, 1586-1612, 1755-1822.
+  - wrong data · Confirmed
+- **I3 The AI's completion % counts raw records, can go above 100%, and disagrees with the dashboard.**
+  - Where: ai.js:956-961, 1289-1326.
+  - wrong data · Confirmed
+- **I4 Questions about "yesterday" or "Monday" get today's data, and "attendance for yesterday" answers "worker not found".**
+  - Where: ai.js:864-926, 1847-1849.
+  - wrong data · Confirmed
+- **I5 Asking about "Ramesh Kumar" can show "Ram".**
+  - Where: ai.js:1652-1657.
+  - wrong data · Confirmed
+- **I6 "Dec 28" asked in January looks at next December.**
+  - Where: ai.js:1688-1692.
+  - wrong data · Confirmed
+- **I7 If a Gemini "Pro" model is set, every AI-written answer fails.**
+  - Where: ai.js:227-234, 344-351.
+  - blocks work · Likely
+- **I8 The Clear chat button is hidden after a page reload.**
+  - Where: admin-ai.html:548.
+  - cosmetic · Confirmed
+
+## Not reachable today
+
+- **Leave module: no page calls it.** Its code counts Sundays and holidays as leave days, double-deducts overlapping leave, and can accrue twice a month. Fix it before adding a leave page.
