@@ -236,6 +236,9 @@ jobs:
           echo "Applying database migrations with the new image (the running app keeps serving)..."
           if ! docker compose run --rm --no-deps -T api npx prisma migrate deploy </dev/null; then
             echo "[FAIL] database migration failed; the running app was not touched"
+            # :latest is the failed build now; point it back at the running image so a
+            # later `docker compose up` cannot start the failed build by accident.
+            if [ "$ROLLBACK_AVAILABLE" = 1 ]; then docker tag "${API_IMAGE}:previous" "${API_IMAGE}:latest"; fi
             release_snapshot after-failure || true
             echo "DEPLOY_RESULT=failed sha=${DEPLOY_SHA}"
             exit 1
