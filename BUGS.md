@@ -248,7 +248,8 @@ Impact: security · data loss · wrong data · blocks work · cosmetic.
   - cosmetic · Confirmed
 - **R11 ✔ Report numbers depend on the database server's time zone.** 6 report tests (report-activity, analytics-report) give different counts when the database runs in India time (for example 30 instead of 31 cleanings in a month). Production's database uses the official postgres image default, UTC, the same as CI, so production is correct today. Found 2026-12-05 while running the tests on a local database that inherited India time from Windows.
   - Where: test/integration/report-activity.int.test.js, analytics-report.int.test.js; the queries in src/services/report-activity.js and the analytics report.
-  - Risk: the server move (GCP→AWS) must keep the database in UTC, or reports shift. Also make e2e/local-db.js start in UTC so local runs match production.
+  - Risk: the server move (GCP→AWS) must keep the database in UTC, or reports shift.
+  - Done: e2e/local-db.js now starts in UTC, so local runs match production (Step 2).
   - wrong data (only if the database time zone changes) · Confirmed
 
 ## G. Super admin

@@ -1,6 +1,6 @@
 'use strict';
 
-// A throwaway PostgreSQL 15 (the production version) for running the tests on a
+// A throwaway PostgreSQL 15 (the production version, in UTC like production) for running the tests on a
 // developer's PC with no Docker. playwright.config.js starts it when
 // E2E_DATABASE_URL is not set. Every start is a fresh, empty database with the
 // app's migrations applied; nothing is kept. CI uses its own database service.
@@ -19,7 +19,7 @@ const URL = `postgresql://e2e:e2e@127.0.0.1:${PG_PORT}/e2e`;
 (async () => {
   // A previous run that was killed leaves its files behind; start clean.
   fs.rmSync(DATA_DIR, { recursive: true, force: true });
-  const pg = new EmbeddedPostgres({ databaseDir: DATA_DIR, user: 'e2e', password: 'e2e', port: PG_PORT, persistent: false, initdbFlags: ['--encoding=UTF8', '--locale=C'], onLog: process.env.LOCAL_DB_DEBUG ? console.log : () => {} });
+  const pg = new EmbeddedPostgres({ databaseDir: DATA_DIR, user: 'e2e', password: 'e2e', port: PG_PORT, persistent: false, initdbFlags: ['--encoding=UTF8', '--locale=C'], postgresFlags: ['-c', 'timezone=UTC'], onLog: process.env.LOCAL_DB_DEBUG ? console.log : () => {} });
   await pg.initialise();
   await pg.start();
   await pg.createDatabase('e2e');
