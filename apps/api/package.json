@@ -4,6 +4,7 @@
   "scripts": {
     "start": "node index.js",
     "test": "node --test",
+    "lint": "eslint .",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
@@ -31,6 +32,9 @@
     "zod": "^3.22.4"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "pino-pretty": "^10.3.1"
   }
 }

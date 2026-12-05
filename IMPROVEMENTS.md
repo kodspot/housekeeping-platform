@@ -43,7 +43,7 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
   - a fail on any browser console error;
   - one slow-3G run.
   - Effort S–M.
-- **0.3 Code checker (ESLint, warn-only at first) plus `.editorconfig`.** Rules aimed at the real problems found:
+- **0.3 Code checker (ESLint, warn-only at first) plus `.editorconfig`.** — *Done 2026-12-05 (Step 3): 291 warnings at the start (54 swallowed errors, 60 audit writes outside the helper, 50 hand-made India-time sums, 43 long functions, 74 unused variables).* Rules aimed at the real problems found:
   - errors swallowed by `.catch(() => {})` (54 places);
   - log calls that lose the error;
   - India-date helpers written outside one shared file;

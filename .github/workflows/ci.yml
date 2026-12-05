@@ -44,6 +44,8 @@ jobs:
           cache-dependency-path: apps/api/package-lock.json
       - run: npm ci
       - run: npx prisma generate
+      - name: Code checker (warnings only for now; fails only on code it cannot read)
+        run: npm run lint
       - name: Apply migrations to the CI database
         run: DATABASE_URL="$INTEGRATION_DATABASE_URL" npx prisma migrate deploy
       - run: npm test
