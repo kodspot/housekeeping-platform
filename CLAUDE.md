@@ -46,6 +46,7 @@ Works in very low-network areas, so pages stay light. These rules win over any g
     the requirement, and say so in the PR.
 13. Run the full suite on every change:
     - Unit: `cd apps/api && npm test`
+    - Code checker: `npm run lint` (warnings only today). Add no new warnings in code you touch.
     - Database tests: start `node e2e/local-db.js` (throwaway Postgres on port 25432), then
       `INTEGRATION_DATABASE_URL=postgresql://e2e:e2e@127.0.0.1:25432/e2e npm test`
     - Phone journey: `cd e2e && npx playwright test` (starts its own database and app)
