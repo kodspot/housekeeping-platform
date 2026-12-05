@@ -1,0 +1,77 @@
+# Housekeeping platform — rules for every change
+
+Hospital housekeeping SaaS (cleaning rounds by QR + photo, attendance, complaints/tickets,
+analytics, NABH reports). One hospital live in production; built to serve hundreds.
+Works in very low-network areas, so pages stay light. These rules win over any general habit.
+
+## Stack (the real one)
+- One Fastify 4 app in `apps/api` (`index.js`, `src/routes`, `src/services`, `src/lib`, `src/middleware`).
+- Prisma 5 + PostgreSQL 15 (`apps/api/prisma`). The production database runs in UTC: keep it so (bug R11).
+- Pages: static HTML + vanilla JS in `apps/api/public` (shared `public/js/app.js`, `public/css/design-system.css`).
+  No React/Next, no build step, no new frameworks or libraries without the owner's OK.
+- Photos: S3-compatible bucket (Cloudflare R2 today), private, served only through `/api/images/*`.
+  The database stores relative paths `/images/uploads/<orgId>/<file>`, never full URLs.
+- Tenancy: every query filters by `orgId`. There is no database row-level security.
+
+## Branches and releases
+- Work on a branch → PR into `dev` → CI → merge → auto-deploy to https://app.dev.kodspot.in (fake demo hospitals only).
+- `main` is production. Never push, merge or open a PR to `main` without the owner's explicit OK.
+  Release policy: all fixes collect on `dev`, everything is tested in 2–3 full rounds, then one release.
+- Before starting a planned step, say what will be done and get the owner's approval.
+
+## Before editing
+1. One bug or one clean-up per change. No drive-by edits, reformatting or renames outside the task.
+2. Read the whole function and every caller first. Never edit from memory or a summary.
+3. Write an impact list into the PR: callers; pages calling the API; background jobs; CSV/PDF exports;
+   notifications; reports, analytics and AI answers reading the same data; database fields;
+   hospital settings involved (attendance mode, weekly offs, modules, night rounds); old rows already stored.
+
+## While editing
+4. Hospital wall: every query limited to the user's `orgId`; every new or changed API gets a test where
+   another hospital is refused. Only SUPER_ADMIN crosses hospitals, on purpose.
+5. Never destroy data in a change. Schema changes only add (new fields with defaults); no rename or
+   drop in the same release; old rows must keep working; no hand-made data fixes on production.
+6. API answers keep their shape: add fields, never rename or remove. Phones may run older cached pages.
+   When page code in a shared JS/CSS file changes, raise its `?v=` number.
+7. Dates: India time. `@db.Date` columns hold UTC midnight of the India date; `istDayStart()` is for
+   timestamps only. Test just before/after midnight, Sundays and night rounds.
+8. Never weaken login, role checks, input validation or rate limits. Escape all user text in pages.
+   Secrets live only in `.env` files: never in code, logs, commits or chat.
+9. No silent errors: no `catch(() => {})`; log the actual error object.
+
+## Testing
+10. Bug fix = a test that fails because of the bug first, then the fix.
+11. Everything else stays identical. If a saved answer changes that the fix did not intend, stop and explain.
+12. Never edit or delete an existing test just to make it pass. Change a test only when the owner changed
+    the requirement, and say so in the PR.
+13. Run the full suite on every change:
+    - Unit: `cd apps/api && npm test`
+    - Database tests: start `node e2e/local-db.js` (throwaway Postgres on port 25432), then
+      `INTEGRATION_DATABASE_URL=postgresql://e2e:e2e@127.0.0.1:25432/e2e npm test`
+    - Phone journey: `cd e2e && npx playwright test` (starts its own database and app)
+
+## After merging to dev
+14. Watch the dev deploy, check its log for new errors, and tell the owner in plain words what changed
+    and what to look at.
+15. `BUGS.md` and `IMPROVEMENTS.md` are the work lists: mark what a PR fixes; add new findings, never
+    fix them silently.
+16. Unsure means stop and ask. Every claim needs proof: file and line, or a test result.
+
+## Words that trap
+- "Shift" has four meanings: cleaning ROUND (`Shift` enum + `ShiftConfig`, UI "Round"); employee WORK
+  SHIFT (`WorkShift`, hours/breaks/grace); attendance BUCKET (`Attendance.shift`, usually GENERAL);
+  `Worker.defaultShift` (a round, no UI sets it). Say which one.
+- "Supervisor" = a `User` (role SUPERVISOR, logs in) plus a linked `Worker` (type SUPERVISOR) for attendance.
+- "Floor" is positional: the scanned room's parent / level 2 of the location tree, not `LocationType.FLOOR`.
+- Attendance has many entry points (supervisor roster, self-attendance, worker QR `/a/:code`, time punches,
+  admin edits). Modes off/basic/semi/advanced are set per hospital by the super admin.
+
+## Data retention (owner decision 2026-12-05)
+Nothing is deleted automatically: photos, selfies and guest complaint details are kept
+(DPDP Rules 2025 rule 8(3): at least one year). A per-hospital retention setting (1 year minimum)
+and a 15-day "deleted items" hold for super-admin deletions are planned.
+
+## Docs
+`PROJECT_KNOWLEDGE_BASE.md` is useful but partly dated; the code is the truth. The April 2026 notes in
+the repo root (BEFORE_AFTER_COMPARISON, IMPLEMENTATION_SUMMARY, SUPERVISOR_UI_UPDATES, …) describe a
+removed UI and are being retired.
