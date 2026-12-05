@@ -316,7 +316,7 @@ Proof (✔ measured):
 
 ## D. Dependencies
 
-- **D1 ✔ `npm audit`: 15 known vulnerabilities (4 critical, 11 high) in production packages.**
+- **D1 ✔ `npm audit`: 15 known vulnerabilities (4 critical, 11 high) in production packages.** — *Step 1 done 2026-12-05: `npm audit fix` took it from 17 to 10 (critical 4 → 1); the rest need the breaking upgrades in step 2 below.*
   - Internet-facing ones:
     - proxy-addr (client IP)
     - @fastify/busboy (uploads)
