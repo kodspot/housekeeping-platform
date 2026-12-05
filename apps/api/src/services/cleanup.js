@@ -2,6 +2,7 @@
 
 const { prisma } = require('../lib/prisma');
 const { deleteFromR2 } = require('../lib/r2');
+const { safeErrorMessage } = require('../lib/redact');
 
 const RETENTION_DAYS = 30;
 
@@ -358,24 +359,24 @@ function startCleanupScheduler(logger) {
   // Run once on startup (with a short delay to not block boot)
   setTimeout(() => {
     autoCloseIdleSessions(logger).catch(err => {
-      logger.error('[cleanup] Startup idle session cleanup failed:', err.message);
+      logger.error({ reason: safeErrorMessage(err) }, '[cleanup] Startup idle session cleanup failed');
     });
     runMonthlyLeaveAccrual(logger).catch(err => {
-      logger.error('[cleanup] Startup leave accrual failed:', err.message);
+      logger.error({ reason: safeErrorMessage(err) }, '[cleanup] Startup leave accrual failed');
     });
   }, 30000); // 30 seconds after boot
 
   // Auto-close idle sessions every 5 minutes
   setInterval(() => {
     autoCloseIdleSessions(logger).catch(err => {
-      logger.error('[cleanup] Idle session cleanup failed:', err.message);
+      logger.error({ reason: safeErrorMessage(err) }, '[cleanup] Idle session cleanup failed');
     });
   }, 5 * 60 * 1000);
 
   // Then run daily jobs every 24 hours
   const interval = setInterval(() => {
     runMonthlyLeaveAccrual(logger).catch(err => {
-      logger.error('[cleanup] Scheduled leave accrual failed:', err.message);
+      logger.error({ reason: safeErrorMessage(err) }, '[cleanup] Scheduled leave accrual failed');
     });
   }, INTERVAL_MS);
 

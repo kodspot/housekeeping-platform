@@ -6,6 +6,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { uploadToR2, deleteFromR2 } = require('../lib/r2');
+const { safeErrorMessage } = require('../lib/redact');
 const { APP_URL } = require('../config/env');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 
@@ -652,7 +653,7 @@ async function locationRoutes(fastify, opts) {
 
     // Delete old logo if exists
     if (org && org.logoUrl) {
-      try { await deleteFromR2(org.logoUrl); } catch (e) { fastify.log.warn('Failed to delete old logo:', e.message); }
+      try { await deleteFromR2(org.logoUrl); } catch (e) { fastify.log.warn({ reason: safeErrorMessage(e) }, 'Failed to delete old logo'); }
     }
 
     const logoPath = await uploadToR2(buffer, file.mimetype, orgId);

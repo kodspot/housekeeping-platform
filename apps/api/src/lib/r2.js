@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, DeleteObjectsCommand } = require('@aws-sdk/client-s3');
 const sharp = require('sharp');
+const { safeErrorMessage } = require('./redact');
 
 const BUCKET_NAME = process.env.R2_BUCKET_NAME;
 
@@ -36,7 +37,7 @@ async function uploadToR2(buffer, mimetype, orgId) {
     mimetype = 'image/webp';
   } catch (e) {
     // If sharp fails (corrupt image edge case), upload original
-    logger.warn('sharp compression failed, uploading original:', e.message);
+    logger.warn({ reason: safeErrorMessage(e) }, 'sharp compression failed, uploading original');
   }
 
   const ext = mimetype === 'image/png' ? '.png' :

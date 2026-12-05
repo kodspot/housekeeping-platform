@@ -1,7 +1,7 @@
 ﻿// Load env + validate before anything else
 // Deployment: host networking + metadata auth for Vertex AI
 const { APP_URL } = require('./src/config/env');
-const { requestLogSerializer } = require('./src/lib/redact');
+const { requestLogSerializer, safeErrorMessage, safeStackFrames } = require('./src/lib/redact');
 
 const fastify = require('fastify')({
   trustProxy: true,
@@ -143,7 +143,7 @@ async function start() {
 }
 
 process.on('unhandledRejection', (reason, promise) => {
-  fastify.log.error('Unhandled Rejection at:', promise, 'reason:', reason);
+  fastify.log.error({ reason: safeErrorMessage(reason), stack: safeStackFrames(reason) }, 'Unhandled rejection');
   logError(reason instanceof Error ? reason : new Error(String(reason)));
 });
 
@@ -158,7 +158,7 @@ start();
       fastify.log.info('Server closed gracefully');
       process.exit(0);
     } catch (err) {
-      fastify.log.error('Error during shutdown:', err);
+      fastify.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'Error during shutdown');
       process.exit(1);
     }
   });
