@@ -84,4 +84,47 @@ async function writeCameraFeed(file, qrText) {
   fs.writeFileSync(file, Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`), ...Array(10).fill(frame)]));
 }
 
-module.exports = { PASSWORD, auth, todayIST, minutesIST, photo, form, ok, setupHospital, writeCameraFeed, sharp };
+// Watches a journey screen by screen: which API calls each step makes, how many bytes
+// the phone downloads, a screenshot per step, and every browser console error. Steps
+// run through step() instead of test.step(); finish() attaches the record to the report.
+function watchScreens(page, test, testInfo) {
+  const screens = [];
+  const consoleErrors = [];
+  let current = null;
+  const failedRequests = [];
+  // Chrome logs every 4xx/5xx response as a console error without its address; those are
+  // recorded as failedRequests with the address instead, so tests can allow intended ones.
+  page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) consoleErrors.push(`${current ? current.name : 'before first step'}: ${m.text()}`); });
+  page.on('response', (r) => { if (r.status() >= 400) failedRequests.push({ step: current ? current.name : 'before first step', status: r.status(), url: new URL(r.url()).pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, ':id') }); });
+  page.on('requestfinished', async (req) => {
+    const screen = current;
+    if (!screen) return;
+    const sizes = await req.sizes().catch(() => null);
+    screen.bytes += sizes ? sizes.responseBodySize + sizes.responseHeadersSize : 0;
+    screen.upBytes += sizes ? sizes.requestBodySize + sizes.requestHeadersSize : 0;
+    const url = new URL(req.url());
+    if (url.pathname.startsWith('/api/')) {
+      // Ids and dates become placeholders, so the record lists endpoints, not values.
+      const p = url.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, ':id').replace(/\d{4}-\d{2}-\d{2}/g, ':date');
+      screen.api.add(`${req.method()} ${p}`);
+    }
+  });
+  async function step(name, fn) {
+    return test.step(name, async () => {
+      current = { name, api: new Set(), bytes: 0, upBytes: 0 };
+      screens.push(current);
+      await fn();
+      await page.waitForLoadState('networkidle').catch(() => {});
+      await testInfo.attach(`screen ${screens.length}: ${name}`, { body: await page.screenshot(), contentType: 'image/png' });
+    });
+  }
+  async function finish() {
+    current = null;
+    const record = screens.map((x) => ({ step: x.name, kbDown: Math.round(x.bytes / 1024), kbUp: Math.round(x.upBytes / 1024), api: [...x.api].sort() }));
+    await testInfo.attach('screens.json', { body: JSON.stringify(record, null, 2), contentType: 'application/json' });
+    return { record, consoleErrors, failedRequests };
+  }
+  return { step, finish };
+}
+
+module.exports = { PASSWORD, auth, todayIST, minutesIST, photo, form, ok, setupHospital, writeCameraFeed, sharp, watchScreens };

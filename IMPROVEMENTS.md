@@ -36,7 +36,7 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
     - Tests where hospital B tries to change hospital A's data and must get "not found".
     - Run the unit tests in India time (CI runs them in UTC today, production runs in India time).
   - Effort M · Risk none (tests only).
-- **0.2 Screen safety net on the phone journey.** Extend `e2e/tests/supervisor-phone.spec.js` with:
+- **0.2 Screen safety net on the phone journey.** — *Done 2026-12-05 (Step 3): per-screen API record, KB down/up, screenshots, console-error and failed-request checks, data budgets, a slow-3G test.* Extend `e2e/tests/supervisor-phone.spec.js` with:
   - a record of which API calls each screen makes;
   - screenshots per screen;
   - a data budget per screen;

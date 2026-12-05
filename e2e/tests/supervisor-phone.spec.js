@@ -7,7 +7,7 @@
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, devices } = require('@playwright/test');
-const { auth, minutesIST, photo, ok, setupHospital, writeCameraFeed } = require('./helpers');
+const { auth, minutesIST, photo, ok, setupHospital, writeCameraFeed, watchScreens } = require('./helpers');
 
 // The phone's camera is a video file of the first room's QR code.
 const CAMERA_FEED = path.join(os.tmpdir(), 'hk-e2e-camera.y4m');
@@ -20,7 +20,7 @@ test.use({
   extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.2' },
 });
 
-test('a supervisor works a full day on a phone', async ({ page, request, baseURL }) => {
+test('a supervisor works a full day on a phone', async ({ page, request, baseURL }, testInfo) => {
   test.setTimeout(240_000);
   // The work shift below starts "now" and ends at 23:59, which needs some day left.
   test.skip(minutesIST() > 23 * 60 + 40, 'Too close to midnight in India for a same-day shift; run again after 00:00 IST.');
@@ -31,6 +31,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
   const [ward101, ward102, icu201] = s.rooms;
   await writeCameraFeed(CAMERA_FEED, `${baseURL}/s/${ward101.qrCode}`);
 
+  const { step, finish } = watchScreens(page, test, testInfo);
   const pageErrors = [];
   // The pages stop their own script with `throw ''` (for example while redirecting); only real errors have a message.
   page.on('pageerror', (e) => { if (e.message) pageErrors.push(e.message); });
@@ -42,7 +43,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
   const menu = async (name) => { await page.getByRole('button', { name: 'Menu', exact: true }).click(); await page.locator('#svDrawer a', { hasText: name }).click(); };
   const row = (worker) => page.locator(`#aw-${worker.id}`);
 
-  await test.step('signs in', async () => {
+  await step('signs in', async () => {
     await open('supervisor-login');
     await page.locator('#email').fill(s.supEmail);
     await page.locator('#password').fill(s.password);
@@ -50,7 +51,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     await expect(page).toHaveURL(/supervisor-scan/);
   });
 
-  await test.step('scans the room QR with the camera and marks own attendance with a selfie', async () => {
+  await step('scans the room QR with the camera and marks own attendance with a selfie', async () => {
     await page.locator('#startBtn').click();
     await expect(page.locator('#locationCard')).toContainText('Ward 101');
     await expect(page.locator('#locationCard')).toContainText('ROOM in Floor 1');
@@ -62,21 +63,21 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     await expect(page.locator('#attSection')).toContainText('You are already marked Present for today');
   });
 
-  await test.step('opens Attendance and picks the floor', async () => {
+  await step('opens Attendance and picks the floor', async () => {
     await menu('Attendance');
     await page.locator('.setup-loc-item', { hasText: 'Floor 1' }).click();
     await page.getByRole('button', { name: 'Start Roster' }).click();
     // No "start your shift" question: the selfie on the scan screen already clocked the supervisor in.
   });
 
-  await test.step('adds three workers to the roster', async () => {
+  await step('adds three workers to the roster', async () => {
     for (const w of s.workers) await page.locator('#wsList label', { hasText: w.name }).locator('input').check();
     await page.locator('#wsSaveBtn').click();
     await toast('Workers updated');
     for (const w of s.workers) await expect(row(w)).toBeVisible();
   });
 
-  await test.step('marks them present: camera photo, gallery photo, and a reason for no photo', async () => {
+  await step('marks them present: camera photo, gallery photo, and a reason for no photo', async () => {
     await row(asha).getByRole('button', { name: 'Take Photo' }).click();
     await cameraReady('supCamVideo');
     await page.locator('#supCamSnap').click();
@@ -97,7 +98,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     await expect(page.locator('#statPresent')).toHaveText('3');
   });
 
-  await test.step('clock-in: automatic for workers with a photo, by hand for the one without', async () => {
+  await step('clock-in: automatic for workers with a photo, by hand for the one without', async () => {
     await expect(row(asha)).toContainText('Clocked In');
     await expect(row(ravi)).toContainText('Clocked In');
     await row(meena).getByRole('button', { name: 'Punch IN' }).click();
@@ -106,7 +107,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     await expect(row(meena)).toContainText('Clocked In');
   });
 
-  await test.step('tea break and lunch break: start and end', async () => {
+  await step('tea break and lunch break: start and end', async () => {
     for (const [label, name] of [['Tea', 'Tea Break'], ['Lunch', 'Lunch Break']]) {
       await row(asha).locator('.break-toggle.idle', { hasText: label }).click();
       await expect(page.getByText(`Start ${name} for ${asha.name}?`)).toBeVisible();
@@ -137,7 +138,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
   };
   const addPhoto = async (...labels) => page.locator('#photoInput').setInputFiles(await Promise.all(labels.map((l) => photo(l))));
 
-  await test.step('cleaning, room 1: camera scan, one photo, present workers already ticked', async () => {
+  await step('cleaning, room 1: camera scan, one photo, present workers already ticked', async () => {
     await menu('Scan QR');
     await page.locator('#startBtn').click();
     await expect(page.locator('#locationCard')).toContainText('Ward 101');
@@ -146,7 +147,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     await expect(page.locator('#successDetails')).toContainText('Workers: 3');
   });
 
-  await test.step('cleaning, room 2: code typed by hand, three photos added one by one', async () => {
+  await step('cleaning, room 2: code typed by hand, three photos added one by one', async () => {
     await page.locator('#scanNextLink').click();
     await page.locator('#manualCode').fill(ward102.qrCode);
     await page.getByRole('button', { name: 'Look Up' }).click();
@@ -161,12 +162,12 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     });
   });
 
-  await test.step('cleaning, room 3 on another floor: QR opened by the phone camera app, three photos at once', async () => {
+  await step('cleaning, room 3 on another floor: QR opened by the phone camera app, three photos at once', async () => {
     await page.goto(`/s/${icu201.qrCode}`);
     await submitCleaning('ICU 201', async () => { await addPhoto('icu-201-a', 'icu-201-b', 'icu-201-c'); return 3; }, [meena]);
   });
 
-  await test.step('the same room cannot be submitted twice for the same round', async () => {
+  await step('the same room cannot be submitted twice for the same round', async () => {
     await page.goto(`/s/${ward101.qrCode}`);
     await expect(page.locator('#locName')).toHaveText('Ward 101');
     await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
@@ -179,7 +180,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
   });
 
   let ticket;
-  await test.step('ticket: picks up one the admin raised and resolves it with a photo', async () => {
+  await step('ticket: picks up one the admin raised and resolves it with a photo', async () => {
     ticket = await ok(await request.post('/api/tickets', { headers: auth(s.admin), data: { locationId: ward101.id, title: 'Spill near bed 4', priority: 'HIGH' } }));
     await menu('Tickets');
     await page.locator('.tk-card', { hasText: 'Spill near bed 4' }).click();
@@ -196,14 +197,14 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     await expect(page.locator('#ticketActions')).toContainText('RESOLVED');
   });
 
-  await test.step('My Work shows the three rooms and the ticket', async () => {
+  await step('My Work shows the three rooms and the ticket', async () => {
     await menu('My Work');
     await expect(page.locator('#sumClean')).toHaveText('3');
     for (const room of s.rooms) await expect(page.locator('#cleanList')).toContainText(room.name);
     await expect(page.locator('#ticketList')).toContainText('Spill near bed 4');
   });
 
-  await test.step('clock-out, with the reason the app asks for before shift end', async () => {
+  await step('clock-out, with the reason the app asks for before shift end', async () => {
     await menu('Attendance');
     for (const w of s.workers) {
       await row(w).getByRole('button', { name: 'Punch OUT' }).click();
@@ -216,7 +217,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     }
   });
 
-  await test.step('the server holds what the phone showed', async () => {
+  await step('the server holds what the phone showed', async () => {
     const h = { headers: auth(s.admin) };
     const records = (await ok(await request.get('/api/cleaning-records', h))).records;
     expect(records.map((r) => [r.location.name, r.images.length]).sort()).toEqual([['ICU 201', 3], ['Ward 101', 1], ['Ward 102', 3]]);
@@ -224,4 +225,20 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
   });
 
   expect(pageErrors).toEqual([]);
+  const { record, consoleErrors, failedRequests } = await finish();
+  console.log('Per screen (KB down / KB up):', JSON.stringify(record.map((r) => [r.step, r.kbDown, r.kbUp])));
+  expect(consoleErrors, 'browser console errors').toEqual([]);
+
+  // Failed requests the journey expects; anything else fails the test.
+  const expected = (f) =>
+    (f.status === 409 && f.url === '/api/cleaning-records' && f.step.startsWith('the same room cannot be submitted twice')) ||
+    (f.status === 404 && f.url === '/api/locations/:id/schedule'); // a room without a schedule: bug C9
+  expect(failedRequests.filter((f) => !expected(f)), 'unexpected failed requests').toEqual([]);
+
+  // Data budget per screen (downloads), about twice what it uses today, to catch a
+  // page that suddenly loads far more on a weak network. The first screen loads the
+  // shared scripts and styles. Uploads are recorded; their budget comes with bug F1.
+  for (const [i, r] of record.entries()) {
+    expect.soft(r.kbDown, `downloaded KB on "${r.step}"`).toBeLessThanOrEqual(i === 0 ? 300 : 100);
+  }
 });
