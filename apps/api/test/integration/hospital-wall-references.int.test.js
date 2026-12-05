@@ -16,7 +16,7 @@
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startApp, stopApp, seedHospital, snapshot, call, leakedFrom } = require('./wall-helpers');
+const { startApp, stopApp, seedHospital, snapshot, changedTables, call, leakedFrom } = require('./wall-helpers');
 
 const DB_URL = process.env.INTEGRATION_DATABASE_URL;
 const skip = !DB_URL && 'INTEGRATION_DATABASE_URL not set';
@@ -77,7 +77,8 @@ for (const [method, path, body] of ROUTES) {
     const attack = await call(route, { pathRefs: B, bodyRefs: A, caller: B, role });
     const problems = [];
     if (leakedFrom(A, attack.body).length) problems.push(`answer (${attack.statusCode}) contains hospital A data`);
-    if ((await snapshot(A.orgId)) !== aBefore) problems.push('hospital A data changed');
+    const aAfter = await snapshot(A.orgId);
+    if (aAfter !== aBefore) problems.push(`hospital A data changed (${changedTables(aBefore, aAfter).join(', ')})`);
     if (leakedFrom(A, await snapshot(B.orgId)).length) problems.push(`hospital B now points at hospital A records (status ${attack.statusCode})`);
 
     // Control after the attack, on the same state: proves the request itself is valid.

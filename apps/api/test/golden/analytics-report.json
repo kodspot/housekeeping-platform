@@ -1,0 +1,425 @@
+{
+  "byShift": {
+    "EVENING": 28,
+    "MORNING": 75
+  },
+  "floorCoverage": [],
+  "locationBreakdown": [
+    {
+      "cleaned": 12,
+      "completionRate": 75,
+      "expected": 16,
+      "hasSchedule": true,
+      "id": "<room11>",
+      "name": "Room 101",
+      "parentName": "Floor 1",
+      "tickets": 1,
+      "type": "ROOM"
+    },
+    {
+      "cleaned": 12,
+      "completionRate": 75,
+      "expected": 16,
+      "hasSchedule": true,
+      "id": "<room12>",
+      "name": "Room 102",
+      "parentName": "Floor 1",
+      "tickets": 2,
+      "type": "ROOM"
+    },
+    {
+      "cleaned": 12,
+      "completionRate": 75,
+      "expected": 16,
+      "hasSchedule": true,
+      "id": "<room22>",
+      "name": "Room 202",
+      "parentName": "Floor 2",
+      "tickets": 2,
+      "type": "ROOM"
+    },
+    {
+      "cleaned": 26,
+      "completionRate": 81,
+      "expected": 32,
+      "hasSchedule": true,
+      "id": "<room13>",
+      "name": "Room 103",
+      "parentName": "Floor 1",
+      "tickets": 2,
+      "type": "WASHROOM"
+    },
+    {
+      "cleaned": 26,
+      "completionRate": 81,
+      "expected": 32,
+      "hasSchedule": true,
+      "id": "<room23>",
+      "name": "Room 203",
+      "parentName": "Floor 2",
+      "tickets": 1,
+      "type": "WASHROOM"
+    },
+    {
+      "cleaned": 15,
+      "completionRate": 94,
+      "expected": 16,
+      "hasSchedule": true,
+      "id": "<room21>",
+      "name": "Room 201",
+      "parentName": "Floor 2",
+      "tickets": 2,
+      "type": "ROOM"
+    }
+  ],
+  "period": {
+    "days": 16,
+    "from": "2026-09-01",
+    "to": "2026-09-16"
+  },
+  "shiftCompletion": {
+    "AFTERNOON": {
+      "done": 0,
+      "rate": null,
+      "required": 0
+    },
+    "GENERAL": {
+      "done": 0,
+      "rate": null,
+      "required": 0
+    },
+    "MORNING": {
+      "done": 75,
+      "rate": 78,
+      "required": 96
+    },
+    "NIGHT": {
+      "done": 0,
+      "rate": null,
+      "required": 0
+    }
+  },
+  "shiftTrend": [
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 3,
+      "NIGHT": 0,
+      "date": "2026-09-01"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 6,
+      "NIGHT": 0,
+      "date": "2026-09-02"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 4,
+      "NIGHT": 0,
+      "date": "2026-09-03"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 0,
+      "GENERAL": 0,
+      "MORNING": 4,
+      "NIGHT": 0,
+      "date": "2026-09-04"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 3,
+      "NIGHT": 0,
+      "date": "2026-09-05"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 3,
+      "NIGHT": 0,
+      "date": "2026-09-06"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 0,
+      "GENERAL": 0,
+      "MORNING": 5,
+      "NIGHT": 0,
+      "date": "2026-09-07"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 6,
+      "NIGHT": 0,
+      "date": "2026-09-08"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 6,
+      "NIGHT": 0,
+      "date": "2026-09-09"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 6,
+      "NIGHT": 0,
+      "date": "2026-09-10"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 6,
+      "NIGHT": 0,
+      "date": "2026-09-11"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 5,
+      "NIGHT": 0,
+      "date": "2026-09-12"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 4,
+      "NIGHT": 0,
+      "date": "2026-09-13"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 4,
+      "NIGHT": 0,
+      "date": "2026-09-14"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 6,
+      "NIGHT": 0,
+      "date": "2026-09-15"
+    },
+    {
+      "AFTERNOON": 0,
+      "EVENING": 2,
+      "GENERAL": 0,
+      "MORNING": 4,
+      "NIGHT": 0,
+      "date": "2026-09-16"
+    }
+  ],
+  "summary": {
+    "avgPerDay": 6.4,
+    "changePercent": 100,
+    "flaggedRate": 1.9,
+    "flaggedRecords": 2,
+    "overallCompletionRate": 80,
+    "prevFlaggedRate": 0,
+    "prevRecords": 0,
+    "prevTickets": 0,
+    "scheduledLocations": 6,
+    "totalImages": 103,
+    "totalLocations": 6,
+    "totalRecords": 103,
+    "totalSupervisors": 2,
+    "totalTickets": 10,
+    "totalWorkers": 7
+  },
+  "supervisorCoverage": [],
+  "ticketStats": {
+    "avgResolutionHours": 5,
+    "byIssueType": {},
+    "byPriority": {
+      "HIGH": 3,
+      "NORMAL": 7
+    },
+    "bySource": {
+      "INTERNAL": 10,
+      "PUBLIC": 0
+    },
+    "byStatus": {
+      "CLOSED": 2,
+      "IN_PROGRESS": 3,
+      "OPEN": 2,
+      "RESOLVED": 3
+    },
+    "resolved": 5,
+    "topLocations": [
+      {
+        "count": 2,
+        "name": "Floor 1 → Room 102"
+      },
+      {
+        "count": 2,
+        "name": "Floor 1 → Room 103"
+      },
+      {
+        "count": 2,
+        "name": "Floor 2 → Room 201"
+      },
+      {
+        "count": 2,
+        "name": "Floor 2 → Room 202"
+      },
+      {
+        "count": 1,
+        "name": "Floor 2 → Room 203"
+      },
+      {
+        "count": 1,
+        "name": "Floor 1 → Room 101"
+      }
+    ],
+    "total": 10
+  },
+  "topSupervisors": [
+    {
+      "flagged": 1,
+      "flaggedRate": 1.9,
+      "id": "<supervisor2>",
+      "name": "Supervisor 2",
+      "records": 52
+    },
+    {
+      "flagged": 1,
+      "flaggedRate": 2,
+      "id": "<supervisor1>",
+      "name": "Supervisor 1",
+      "records": 51
+    }
+  ],
+  "topWorkers": [
+    {
+      "flagged": 1,
+      "flaggedRate": 2.3,
+      "id": "<worker5>",
+      "images": 44,
+      "name": "Worker 5",
+      "records": 44,
+      "score": 41
+    },
+    {
+      "flagged": 2,
+      "flaggedRate": 4.7,
+      "id": "<worker1>",
+      "images": 43,
+      "name": "Worker 1",
+      "records": 43,
+      "score": 37
+    },
+    {
+      "flagged": 0,
+      "flaggedRate": 0,
+      "id": "<worker2>",
+      "images": 41,
+      "name": "Worker 2",
+      "records": 41,
+      "score": 41
+    },
+    {
+      "flagged": 1,
+      "flaggedRate": 2.6,
+      "id": "<worker4>",
+      "images": 38,
+      "name": "Worker 4",
+      "records": 38,
+      "score": 35
+    },
+    {
+      "flagged": 0,
+      "flaggedRate": 0,
+      "id": "<worker3>",
+      "images": 27,
+      "name": "Worker 3",
+      "records": 27,
+      "score": 27
+    }
+  ],
+  "trend": [
+    {
+      "count": 5,
+      "date": "2026-09-01"
+    },
+    {
+      "count": 8,
+      "date": "2026-09-02"
+    },
+    {
+      "count": 6,
+      "date": "2026-09-03"
+    },
+    {
+      "count": 4,
+      "date": "2026-09-04"
+    },
+    {
+      "count": 5,
+      "date": "2026-09-05"
+    },
+    {
+      "count": 5,
+      "date": "2026-09-06"
+    },
+    {
+      "count": 5,
+      "date": "2026-09-07"
+    },
+    {
+      "count": 8,
+      "date": "2026-09-08"
+    },
+    {
+      "count": 8,
+      "date": "2026-09-09"
+    },
+    {
+      "count": 8,
+      "date": "2026-09-10"
+    },
+    {
+      "count": 8,
+      "date": "2026-09-11"
+    },
+    {
+      "count": 7,
+      "date": "2026-09-12"
+    },
+    {
+      "count": 6,
+      "date": "2026-09-13"
+    },
+    {
+      "count": 6,
+      "date": "2026-09-14"
+    },
+    {
+      "count": 8,
+      "date": "2026-09-15"
+    },
+    {
+      "count": 6,
+      "date": "2026-09-16"
+    }
+  ]
+}

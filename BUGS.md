@@ -253,6 +253,10 @@ Impact: security · data loss · wrong data · blocks work · cosmetic.
   - Done: e2e/local-db.js now starts in UTC, so local runs match production (Step 2).
   - wrong data (only if the database time zone changes) · Confirmed
 
+- **R12 ✔ Lists sorted by one number keep a random order for equal entries.** The analytics report's room list (sorted by completion rate only) and the NABH per-type table (sorted by required count only) come back in database order when two entries are equal, so they can swap places between page loads or between two prints of the same report. Found 2026-12-05 by the golden screen test, which orders such ties by name for now.
+  - Where: analytics.js:1272 (`locationBreakdown`), nabh.js:226 (`types`).
+  - Fix: add a second sort key (name). cosmetic · Confirmed
+
 ## G. Super admin
 
 - **G1 Super admin forms fail or drop settings.**

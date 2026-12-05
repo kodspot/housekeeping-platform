@@ -1,0 +1,85 @@
+{
+  "activeSupervisors": 2,
+  "activeWorkers": 5,
+  "attendanceSummary": {
+    "absent": 0,
+    "halfDay": 0,
+    "leave": 0,
+    "present": 5
+  },
+  "completionRate": 63,
+  "configuredShifts": [
+    "MORNING",
+    "AFTERNOON",
+    "EVENING"
+  ],
+  "floorCoverage": [],
+  "openTickets": 5,
+  "pendingLeaveRequests": 0,
+  "scheduledLocations": 6,
+  "shiftConfig": {
+    "AFTERNOON": {
+      "endHour": 17,
+      "endMin": 0,
+      "startHour": 12,
+      "startMin": 0
+    },
+    "EVENING": {
+      "endHour": 21,
+      "endMin": 0,
+      "startHour": 17,
+      "startMin": 0
+    },
+    "GENERAL": {
+      "endHour": 0,
+      "endMin": 0,
+      "startHour": 0,
+      "startMin": 0
+    },
+    "MORNING": {
+      "endHour": 12,
+      "endMin": 0,
+      "startHour": 6,
+      "startMin": 0
+    },
+    "NIGHT": {
+      "endHour": 6,
+      "endMin": 0,
+      "startHour": 22,
+      "startMin": 0
+    }
+  },
+  "shiftProgress": {
+    "AFTERNOON": {
+      "done": 0,
+      "required": 0
+    },
+    "EVENING": {
+      "done": 0,
+      "required": 2
+    },
+    "GENERAL": {
+      "done": 0,
+      "required": 0
+    },
+    "MORNING": {
+      "done": 5,
+      "required": 6
+    },
+    "NIGHT": {
+      "done": 0,
+      "required": 0
+    }
+  },
+  "supervisorCoverage": [],
+  "timePunchSummary": {
+    "currentlyClockedIn": 0,
+    "totalPunchedIn": 0,
+    "totalPunchedOut": 0
+  },
+  "todayRecords": 5,
+  "totalLocations": 6,
+  "totalRecords": 108,
+  "weeklyAvg": 7.7,
+  "yesterdayRecords": 6
+}

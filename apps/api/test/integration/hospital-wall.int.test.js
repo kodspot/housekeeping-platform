@@ -82,7 +82,7 @@ ROUTES.push(['POST', '/api/attendance/:attendance/photo', null]);
 // "METHOD path" -> BUGS.md id, for holes found and not yet fixed. Empty means none known.
 const KNOWN_HOLES = {};
 
-const { startApp, stopApp, seedHospital, snapshot, call, leakedFrom } = require('./wall-helpers');
+const { startApp, stopApp, seedHospital, snapshot, changedTables, call, leakedFrom } = require('./wall-helpers');
 
 before(async () => { if (!skip) await startApp(); });
 after(stopApp);
@@ -108,10 +108,11 @@ for (const [method, path, body] of ROUTES) {
       const res = await call(route, { pathRefs: A, bodyRefs: A, caller: B, role: r });
       results.push({ role: r, status: res.statusCode, leaked: leakedFrom(A, res.body) });
     }
-    const changed = before !== (await snapshot(A.orgId));
+    const after = await snapshot(A.orgId);
+    const changed = before !== after;
 
     const broken = results.filter((x) => x.status < 300 || x.leaked.length) .map((x) => `${x.role}: ${x.status}${x.leaked.length ? ' leaked ' + x.leaked.length : ''}`);
-    const problems = [...broken, ...(changed ? ['hospital A data changed'] : [])];
+    const problems = [...broken, ...(changed ? [`hospital A data changed (${changedTables(before, after).join(', ')})`] : [])];
     if (KNOWN_HOLES[name]) {
       t.todo(`known hole ${KNOWN_HOLES[name]}: ${problems.join('; ') || 'now fixed: remove it from KNOWN_HOLES'}`);
       return;

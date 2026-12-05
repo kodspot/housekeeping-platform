@@ -42,6 +42,9 @@ async function stopApp() {
 async function seedHospital(label) {
   const tag = crypto.randomUUID().slice(0, 8);
   const marker = `WALL${label}${tag}`;
+  // QR codes in the app's own format (capitals and digits): the start-up QR clean-up in
+  // locations.js rewrites any other code, in every hospital, whenever routes load.
+  const TAG = tag.toUpperCase();
   const org = await prisma.organization.create({ data: { name: `${marker} Org`, slug: `wall-${label.toLowerCase()}-${tag}`, attendanceMode: 'advanced' } });
   const orgId = org.id;
   const today = dateOnly(0);
@@ -52,10 +55,10 @@ async function seedHospital(label) {
   const otherWorker = await prisma.worker.create({ data: { orgId, name: `${marker} Other`, employeeId: `O-${tag}` } });
   const inactiveWorker = await prisma.worker.create({ data: { orgId, name: `${marker} Former`, isActive: false } });
   const inactiveSup = await prisma.user.create({ data: { orgId, name: `${marker} FormerSup`, email: `former-${tag}@example.invalid`, passwordHash: 'x', role: 'SUPERVISOR', isActive: false } });
-  const building = await prisma.location.create({ data: { orgId, name: `${marker} Block`, type: 'BUILDING', qrCode: `wall-${tag}-b` } });
-  const floor = await prisma.location.create({ data: { orgId, name: `${marker} Floor`, type: 'FLOOR', parentId: building.id, qrCode: `wall-${tag}-f` } });
-  const room = await prisma.location.create({ data: { orgId, name: `${marker} Room`, type: 'ROOM', parentId: floor.id, qrCode: `wall-${tag}-r` } });
-  const emptyRoom = await prisma.location.create({ data: { orgId, name: `${marker} Empty`, type: 'ROOM', parentId: floor.id, qrCode: `wall-${tag}-e` } });
+  const building = await prisma.location.create({ data: { orgId, name: `${marker} Block`, type: 'BUILDING', qrCode: `WALL${TAG}B` } });
+  const floor = await prisma.location.create({ data: { orgId, name: `${marker} Floor`, type: 'FLOOR', parentId: building.id, qrCode: `WALL${TAG}F` } });
+  const room = await prisma.location.create({ data: { orgId, name: `${marker} Room`, type: 'ROOM', parentId: floor.id, qrCode: `WALL${TAG}R` } });
+  const emptyRoom = await prisma.location.create({ data: { orgId, name: `${marker} Empty`, type: 'ROOM', parentId: floor.id, qrCode: `WALL${TAG}E` } });
   await prisma.cleaningSchedule.create({ data: { orgId, locationId: room.id, frequency: 'ONCE_DAILY', shifts: ['MORNING'] } });
   await prisma.workerAssignment.create({ data: { orgId, workerId: worker.id, locationId: room.id } });
   const workShift = await prisma.workShift.create({ data: { orgId, name: `${marker} Shift`, startHour: 9, endHour: 17 } });
@@ -87,7 +90,17 @@ async function seedHospital(label) {
   };
 }
 
-// Every row that belongs to a hospital, as stable text.
+const SNAPSHOT_TABLES = ['organization', 'user', 'worker', 'location', 'cleaningSchedule', 'workerAssignment', 'workShift',
+  'cleaningRecord', 'ticket', 'attendance', 'timePunch', 'dutyRoster', 'holiday', 'leavePolicy', 'leaveRequest', 'notification', 'leaveBalance'];
+
+// Names of the tables whose rows differ between two snapshots.
+function changedTables(before, after) {
+  const a = JSON.parse(before);
+  const b = JSON.parse(after);
+  return SNAPSHOT_TABLES.filter((t, i) => JSON.stringify(a[i]) !== JSON.stringify(b[i]));
+}
+
+// Every row that belongs to a hospital, as stable text (order: SNAPSHOT_TABLES).
 async function snapshot(orgId) {
   const where = { orgId };
   const rows = await Promise.all([
@@ -140,4 +153,4 @@ async function call({ method, path, body }, { pathRefs, bodyRefs, caller, role }
 
 const leakedFrom = (hospital, text) => [hospital.marker, ...Object.values(hospital.ids)].filter((s) => text.includes(s));
 
-module.exports = { startApp, stopApp, seedHospital, snapshot, call, leakedFrom };
+module.exports = { startApp, stopApp, seedHospital, snapshot, changedTables, call, leakedFrom };

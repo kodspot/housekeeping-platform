@@ -1,0 +1,8 @@
+Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %
+Supervisor 1,,Supervisor,16,13,3,0,13,0,0,0,3,0%
+Supervisor 2,,Supervisor,16,13,3,0,13,0,0,0,3,0%
+Worker 1,G-1,Worker,16,13,3,11,0,0,2,0,15,92%
+Worker 2,G-2,Worker,16,13,3,12,1,0,0,0,15,92%
+Worker 3,G-3,Worker,16,13,3,11,0,0,2,0,15,92%
+Worker 4,G-4,Worker,16,13,3,9,3,0,1,0,12.5,73%
+Worker 5,G-5,Worker,16,13,3,12,1,0,0,0,15,92%
