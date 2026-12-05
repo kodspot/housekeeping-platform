@@ -12,6 +12,10 @@ on:
   push:
     branches:
       - dev
+    # Docs-only merges change nothing on the server; skip the deploy.
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   workflow_dispatch:
 
 # One deploy at a time. Two runs on the VM at once would race on git reset,
@@ -30,6 +34,7 @@ jobs:
   deploy:
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # usually 5-12 min (longer when demo history is first filled)
     steps:
       - name: Deploy to dev VM (AWS) via native SSH
         env:

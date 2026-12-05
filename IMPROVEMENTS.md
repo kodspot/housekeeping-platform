@@ -297,7 +297,7 @@ Proof (✔ measured):
 - **O8 Memory limits are tight** (app 400 MB, killed twice on 19 Oct) while about 2.9 GB of RAM sits unused.
   - Raise the app and database to 768 MB each at a quiet hour, and cap the database and Caddy log sizes.
   - Effort S.
-- **O9 CI budget guard.** No time limits are set, so a hung job can bill 6 hours (about a quarter of the $12 budget). `ping.yml` does nothing.
+- **O9 CI budget guard.** — *Done 2026-12-05 (Step 2): time limits on every job, ping.yml removed, docs-only merges skip the dev deploy.* No time limits were set, so a hung job can bill 6 hours (about a quarter of the $12 budget). `ping.yml` does nothing.
   - Add `timeout-minutes` and delete `ping.yml`.
   - Effort S.
 - **O10 Production logs only show warnings.** That hides whether photo clean-up and guest-data anonymisation ran, and the deploy's "5xx count" looks for a line that production never writes, so it is always 0.

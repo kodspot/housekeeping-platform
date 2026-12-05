@@ -177,7 +177,7 @@ Within one organization, functionality is further gated by an `enabledModules: S
 
 ```
 housekeeping-platform/
-├── .github/workflows/          CI/CD — deploy.yml (SSH deploy to GCP VM), ping.yml (trivial CI smoke test)
+├── .github/workflows/          CI/CD — deploy.yml (SSH deploy to GCP VM), deploy-dev.yml (tests + deploy to the AWS dev VM), ci.yml (tests on every PR)
 ├── apps/api/                   The entire application (single deployable unit)
 │   ├── index.js                Entry point — see §2.3
 │   ├── Dockerfile               Production image build
@@ -718,7 +718,7 @@ Single GCP Compute Engine VM running three Docker Compose services, all on `netw
 
 ### 13.2 CI/CD
 
-`.github/workflows/deploy.yml` runs on every push to `main` (or manual `workflow_dispatch`): SSHes into the GCP VM using a deploy key from GitHub Secrets, `git fetch`+`reset --hard` to the exact triggering commit SHA (verified with an explicit SHA-mismatch guard), regenerates `.env` on the VM from GitHub Secrets, rebuilds the API image with `--no-cache` ("to guarantee fresh public/ assets"), does a content-freshness sanity check (`grep` for the `availableWorkShifts` marker string in both the source tree and the running container's `public/attendance.html` — guards against a stale build being deployed unnoticed), runs the `/health` endpoint check, prunes old Docker images, and restarts Caddy for TLS renewal. `.github/workflows/ping.yml` is a trivial one-line smoke-test workflow with no real function beyond confirming Actions can run.
+`.github/workflows/deploy.yml` runs on every push to `main` (or manual `workflow_dispatch`): SSHes into the GCP VM using a deploy key from GitHub Secrets, `git fetch`+`reset --hard` to the exact triggering commit SHA (verified with an explicit SHA-mismatch guard), regenerates `.env` on the VM from GitHub Secrets, rebuilds the API image with `--no-cache` ("to guarantee fresh public/ assets"), does a content-freshness sanity check (`grep` for the `availableWorkShifts` marker string in both the source tree and the running container's `public/attendance.html` — guards against a stale build being deployed unnoticed), runs the `/health` endpoint check, prunes old Docker images, and restarts Caddy for TLS renewal.
 
 ### 13.3 VM Bootstrap
 
