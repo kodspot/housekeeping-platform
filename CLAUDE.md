@@ -72,6 +72,4 @@ Nothing is deleted automatically: photos, selfies and guest complaint details ar
 and a 15-day "deleted items" hold for super-admin deletions are planned.
 
 ## Docs
-`PROJECT_KNOWLEDGE_BASE.md` is useful but partly dated; the code is the truth. The April 2026 notes in
-the repo root (BEFORE_AFTER_COMPARISON, IMPLEMENTATION_SUMMARY, SUPERVISOR_UI_UPDATES, …) describe a
-removed UI and are being retired.
+`PROJECT_KNOWLEDGE_BASE.md` (written 2026-07-22) is useful but partly dated; the code is the truth.
