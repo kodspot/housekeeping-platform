@@ -179,6 +179,10 @@ Impact: security · data loss · wrong data · blocks work · cosmetic.
   - Where: cleaning.js:36-46.
   - blocks work · Likely
 
+- **C9 ✔ A room without a cleaning schedule makes every phone log an error.** The cleaning page asks for the room's schedule; the server answers 404 "No schedule found", which the page reads as "no schedule", so it works, but each phone logs a failed request. Found 2026-12-05 by the phone-journey console check, which allows it for now.
+  - Where: locations.js:526; supervisor-clean.html:311.
+  - Fix: answer 200 with no schedule (keep the page working with both during the change). cosmetic · Confirmed
+
 ## T. Tickets and notifications
 
 - **T1 If an admin reopens a resolved QR complaint, it closes itself within 30 minutes as "Guest Confirmed".** The patient's old link can also still close it.
