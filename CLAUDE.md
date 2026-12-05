@@ -52,6 +52,9 @@ Works in very low-network areas, so pages stay light. These rules win over any g
     - Phone journey: `cd e2e && npx playwright test` (starts its own database and app)
     - API path list: `test/routes.snapshot.txt` must match the app. Only when a path change is intended:
       `UPDATE_ROUTES=1 npm test -- test/routes-snapshot.test.js`, and say so in the PR.
+    - Saved screen answers: `test/golden/` must match (database test, fixed clock 17 Sep 2026). Only when a
+      change to a screen is intended: `UPDATE_GOLDEN=1 INTEGRATION_DATABASE_URL=... npm test --
+      test/integration/golden-screens.int.test.js`, and list the changed screens in the PR.
 
 ## After merging to dev
 14. Watch the dev deploy, check its log for new errors, and tell the owner in plain words what changed

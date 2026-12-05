@@ -1,0 +1,1459 @@
+{
+  "calendar": {
+    "allDates": [
+      "2026-06-20",
+      "2026-06-21",
+      "2026-06-22",
+      "2026-06-23",
+      "2026-06-24",
+      "2026-06-25",
+      "2026-06-26",
+      "2026-06-27",
+      "2026-06-28",
+      "2026-06-29",
+      "2026-06-30",
+      "2026-07-01",
+      "2026-07-02",
+      "2026-07-03",
+      "2026-07-04",
+      "2026-07-05",
+      "2026-07-06",
+      "2026-07-07",
+      "2026-07-08",
+      "2026-07-09",
+      "2026-07-10",
+      "2026-07-11",
+      "2026-07-12",
+      "2026-07-13",
+      "2026-07-14",
+      "2026-07-15",
+      "2026-07-16",
+      "2026-07-17",
+      "2026-07-18",
+      "2026-07-19",
+      "2026-07-20",
+      "2026-07-21",
+      "2026-07-22",
+      "2026-07-23",
+      "2026-07-24",
+      "2026-07-25",
+      "2026-07-26",
+      "2026-07-27",
+      "2026-07-28",
+      "2026-07-29",
+      "2026-07-30",
+      "2026-07-31",
+      "2026-08-01",
+      "2026-08-02",
+      "2026-08-03",
+      "2026-08-04",
+      "2026-08-05",
+      "2026-08-06",
+      "2026-08-07",
+      "2026-08-08",
+      "2026-08-09",
+      "2026-08-10",
+      "2026-08-11",
+      "2026-08-12",
+      "2026-08-13",
+      "2026-08-14",
+      "2026-08-15",
+      "2026-08-16",
+      "2026-08-17",
+      "2026-08-18",
+      "2026-08-19",
+      "2026-08-20",
+      "2026-08-21",
+      "2026-08-22",
+      "2026-08-23",
+      "2026-08-24",
+      "2026-08-25",
+      "2026-08-26",
+      "2026-08-27",
+      "2026-08-28",
+      "2026-08-29",
+      "2026-08-30",
+      "2026-08-31",
+      "2026-09-01",
+      "2026-09-02",
+      "2026-09-03",
+      "2026-09-04",
+      "2026-09-05",
+      "2026-09-06",
+      "2026-09-07",
+      "2026-09-08",
+      "2026-09-09",
+      "2026-09-10",
+      "2026-09-11",
+      "2026-09-12",
+      "2026-09-13",
+      "2026-09-14",
+      "2026-09-15",
+      "2026-09-16",
+      "2026-09-17"
+    ],
+    "businessDates": [
+      "2026-06-20",
+      "2026-06-22",
+      "2026-06-23",
+      "2026-06-24",
+      "2026-06-25",
+      "2026-06-26",
+      "2026-06-27",
+      "2026-06-29",
+      "2026-06-30",
+      "2026-07-01",
+      "2026-07-02",
+      "2026-07-03",
+      "2026-07-04",
+      "2026-07-06",
+      "2026-07-07",
+      "2026-07-08",
+      "2026-07-09",
+      "2026-07-10",
+      "2026-07-11",
+      "2026-07-13",
+      "2026-07-14",
+      "2026-07-15",
+      "2026-07-16",
+      "2026-07-17",
+      "2026-07-18",
+      "2026-07-20",
+      "2026-07-21",
+      "2026-07-22",
+      "2026-07-23",
+      "2026-07-24",
+      "2026-07-25",
+      "2026-07-27",
+      "2026-07-28",
+      "2026-07-29",
+      "2026-07-30",
+      "2026-07-31",
+      "2026-08-01",
+      "2026-08-03",
+      "2026-08-04",
+      "2026-08-05",
+      "2026-08-06",
+      "2026-08-07",
+      "2026-08-08",
+      "2026-08-10",
+      "2026-08-11",
+      "2026-08-12",
+      "2026-08-13",
+      "2026-08-14",
+      "2026-08-15",
+      "2026-08-17",
+      "2026-08-18",
+      "2026-08-19",
+      "2026-08-20",
+      "2026-08-21",
+      "2026-08-22",
+      "2026-08-24",
+      "2026-08-25",
+      "2026-08-26",
+      "2026-08-27",
+      "2026-08-28",
+      "2026-08-29",
+      "2026-08-31",
+      "2026-09-01",
+      "2026-09-02",
+      "2026-09-03",
+      "2026-09-04",
+      "2026-09-07",
+      "2026-09-08",
+      "2026-09-09",
+      "2026-09-10",
+      "2026-09-11",
+      "2026-09-12",
+      "2026-09-14",
+      "2026-09-15",
+      "2026-09-16",
+      "2026-09-17"
+    ],
+    "effectiveWorkingDays": 76,
+    "fromKey": "2026-06-20",
+    "fullHolidays": 1,
+    "halfHolidays": 0,
+    "holidayList": [
+      {
+        "date": "2026-09-05",
+        "name": "Golden Holiday",
+        "type": "full"
+      }
+    ],
+    "holidayMap": {
+      "2026-09-05": "full"
+    },
+    "sundays": 13,
+    "toKey": "2026-09-17",
+    "totalBusinessDays": 76,
+    "totalCalendarDays": 90,
+    "weeklyOffSet": {}
+  },
+  "cleaning": {
+    "byShift": {
+      "EVENING": 12,
+      "MORNING": 34
+    },
+    "flagged": 2,
+    "late": 2,
+    "limit": 500,
+    "topLocations": [
+      {
+        "count": 13,
+        "name": "Floor 2 › Room 203"
+      },
+      {
+        "count": 10,
+        "name": "Floor 1 › Room 103"
+      },
+      {
+        "count": 6,
+        "name": "Floor 2 › Room 202"
+      },
+      {
+        "count": 6,
+        "name": "Floor 1 › Room 101"
+      },
+      {
+        "count": 6,
+        "name": "Floor 2 › Room 201"
+      }
+    ],
+    "total": 46,
+    "totalCount": 46,
+    "truncated": false
+  },
+  "days": [
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-107.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 202",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-108.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-104.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 101",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 3,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-107.webp",
+        "/images/uploads/<org>/golden-108.webp",
+        "/images/uploads/<org>/golden-104.webp"
+      ],
+      "cleaningShift": null,
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-17",
+      "dow": "Thu",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 3,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": null,
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 3,
+      "rooms": [
+        "Floor 2 › Room 202",
+        "Floor 2 › Room 203",
+        "Floor 1 › Room 101"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": null,
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-103.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-100.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 201",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 2,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-103.webp",
+        "/images/uploads/<org>/golden-100.webp"
+      ],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-16",
+      "dow": "Wed",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 2,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 2,
+      "rooms": [
+        "Floor 2 › Room 203",
+        "Floor 2 › Room 201"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-95.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 202",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "FLAGGED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-92.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 103",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-96.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-91.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 102",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 4,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-95.webp",
+        "/images/uploads/<org>/golden-92.webp",
+        "/images/uploads/<org>/golden-96.webp",
+        "/images/uploads/<org>/golden-91.webp"
+      ],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-15",
+      "dow": "Tue",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 4,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 4,
+      "rooms": [
+        "Floor 2 › Room 202",
+        "Floor 1 › Room 103",
+        "Floor 2 › Room 203",
+        "Floor 1 › Room 102"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-86.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 201",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-87.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 202",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 2,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-86.webp",
+        "/images/uploads/<org>/golden-87.webp"
+      ],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-14",
+      "dow": "Mon",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 2,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 2,
+      "rooms": [
+        "Floor 2 › Room 201",
+        "Floor 2 › Room 202"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "HALF_DAY",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-78.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 101",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 1,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-78.webp"
+      ],
+      "cleaningShift": null,
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-13",
+      "dow": "Sun",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 1,
+      "isAutoAbsent": false,
+      "isBusinessDay": false,
+      "lateByMins": 0,
+      "leave": [],
+      "location": "Floor 1 › Room 101",
+      "markedBy": null,
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 1,
+      "rooms": [
+        "Floor 1 › Room 101"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": null,
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-74.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 103",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-77.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-73.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 103",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-71.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 101",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 4,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-74.webp",
+        "/images/uploads/<org>/golden-77.webp",
+        "/images/uploads/<org>/golden-73.webp",
+        "/images/uploads/<org>/golden-71.webp"
+      ],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-12",
+      "dow": "Sat",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 4,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 3,
+      "rooms": [
+        "Floor 1 › Room 103",
+        "Floor 2 › Room 203",
+        "Floor 1 › Room 101"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-66.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 103",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-68.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 202",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-64.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 102",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 3,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-66.webp",
+        "/images/uploads/<org>/golden-68.webp",
+        "/images/uploads/<org>/golden-64.webp"
+      ],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-11",
+      "dow": "Fri",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 3,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 3,
+      "rooms": [
+        "Floor 1 › Room 103",
+        "Floor 2 › Room 202",
+        "Floor 1 › Room 102"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-59.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 201",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-61.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 2,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-59.webp",
+        "/images/uploads/<org>/golden-61.webp"
+      ],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-10",
+      "dow": "Thu",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 2,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 2,
+      "rooms": [
+        "Floor 2 › Room 201",
+        "Floor 2 › Room 203"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-54.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-50.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 103",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-47.webp"
+          ],
+          "isLate": true,
+          "location": "Floor 1 › Room 101",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-52.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 202",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-51.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 201",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-53.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 6,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-54.webp",
+        "/images/uploads/<org>/golden-50.webp",
+        "/images/uploads/<org>/golden-47.webp",
+        "/images/uploads/<org>/golden-52.webp",
+        "/images/uploads/<org>/golden-51.webp",
+        "/images/uploads/<org>/golden-53.webp"
+      ],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-09",
+      "dow": "Wed",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 6,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 5,
+      "rooms": [
+        "Floor 2 › Room 203",
+        "Floor 1 › Room 103",
+        "Floor 1 › Room 101",
+        "Floor 2 › Room 202",
+        "Floor 2 › Room 201"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-42.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 103",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-46.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-45.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 3,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-42.webp",
+        "/images/uploads/<org>/golden-46.webp",
+        "/images/uploads/<org>/golden-45.webp"
+      ],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-08",
+      "dow": "Tue",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 3,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 2,
+      "rooms": [
+        "Floor 1 › Room 103",
+        "Floor 2 › Room 203"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-35.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 102",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-36.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 103",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-38.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 3,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-35.webp",
+        "/images/uploads/<org>/golden-36.webp",
+        "/images/uploads/<org>/golden-38.webp"
+      ],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-07",
+      "dow": "Mon",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 3,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 3,
+      "rooms": [
+        "Floor 1 › Room 102",
+        "Floor 1 › Room 103",
+        "Floor 2 › Room 203"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-33.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-31.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 201",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-29.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 101",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 3,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-33.webp",
+        "/images/uploads/<org>/golden-31.webp",
+        "/images/uploads/<org>/golden-29.webp"
+      ],
+      "cleaningShift": null,
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-06",
+      "dow": "Sun",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 3,
+      "isAutoAbsent": false,
+      "isBusinessDay": false,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": null,
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 3,
+      "rooms": [
+        "Floor 2 › Room 203",
+        "Floor 2 › Room 201",
+        "Floor 1 › Room 101"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": null,
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-28.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-25.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 102",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 2,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-28.webp",
+        "/images/uploads/<org>/golden-25.webp"
+      ],
+      "cleaningShift": null,
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-05",
+      "dow": "Sat",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": "full",
+      "imageCount": 2,
+      "isAutoAbsent": false,
+      "isBusinessDay": false,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": null,
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 2,
+      "rooms": [
+        "Floor 2 › Room 203",
+        "Floor 1 › Room 102"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": null,
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [],
+      "cleaningCount": 0,
+      "cleaningImages": [],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-04",
+      "dow": "Fri",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 0,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 0,
+      "rooms": [],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "HALF_DAY",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-15.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 103",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-17.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 202",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-14.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 103",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "FLAGGED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-16.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 201",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 4,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-15.webp",
+        "/images/uploads/<org>/golden-17.webp",
+        "/images/uploads/<org>/golden-14.webp",
+        "/images/uploads/<org>/golden-16.webp"
+      ],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-03",
+      "dow": "Thu",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 4,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 3,
+      "rooms": [
+        "Floor 1 › Room 103",
+        "Floor 2 › Room 202",
+        "Floor 2 › Room 201"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [
+        {
+          "images": [
+            "/images/uploads/<org>/golden-9.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 103",
+          "notes": null,
+          "shift": "EVENING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-6.webp"
+          ],
+          "isLate": true,
+          "location": "Floor 1 › Room 101",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-12.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 2 › Room 203",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        },
+        {
+          "images": [
+            "/images/uploads/<org>/golden-7.webp"
+          ],
+          "isLate": false,
+          "location": "Floor 1 › Room 102",
+          "notes": null,
+          "shift": "MORNING",
+          "status": "SUBMITTED"
+        }
+      ],
+      "cleaningCount": 4,
+      "cleaningImages": [
+        "/images/uploads/<org>/golden-9.webp",
+        "/images/uploads/<org>/golden-6.webp",
+        "/images/uploads/<org>/golden-12.webp",
+        "/images/uploads/<org>/golden-7.webp"
+      ],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-02",
+      "dow": "Wed",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 4,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 4,
+      "rooms": [
+        "Floor 1 › Room 103",
+        "Floor 1 › Room 101",
+        "Floor 2 › Room 203",
+        "Floor 1 › Room 102"
+      ],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    },
+    {
+      "attendancePhoto": null,
+      "audit": [],
+      "breakMins": 0,
+      "cleaning": [],
+      "cleaningCount": 0,
+      "cleaningImages": [],
+      "cleaningShift": "GENERAL",
+      "clockIn": null,
+      "clockOut": null,
+      "date": "2026-09-01",
+      "dow": "Tue",
+      "earlyByMins": 0,
+      "halfDayType": null,
+      "holiday": null,
+      "imageCount": 0,
+      "isAutoAbsent": false,
+      "isBusinessDay": true,
+      "lateByMins": 0,
+      "leave": [],
+      "location": null,
+      "markedBy": "Supervisor 1",
+      "note": null,
+      "overtimeMins": 0,
+      "punches": [],
+      "roomCount": 0,
+      "rooms": [],
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "tickets": [],
+      "workMins": 0,
+      "workShift": null
+    }
+  ],
+  "employee": {
+    "active": true,
+    "department": null,
+    "designation": null,
+    "employeeId": "G-1",
+    "id": "<worker1>",
+    "isSupervisor": false,
+    "joinDate": "2026-09-01T00:00:00.000Z",
+    "linkedWorkerId": "<worker1>",
+    "name": "Worker 1",
+    "roleLabel": "Worker",
+    "type": "worker",
+    "workShift": {
+      "id": "<workShift>",
+      "name": "Day 9-5"
+    },
+    "workerType": "WORKER"
+  },
+  "kpis": {
+    "absent": 0,
+    "attendancePercent": 92,
+    "autoAbsentDays": 0,
+    "avgWorkMins": 0,
+    "daysWithHours": 0,
+    "earlyOutDays": 0,
+    "halfDay": 2,
+    "lateDays": 0,
+    "leave": 0,
+    "markedDays": 13,
+    "overtimeMins": 0,
+    "present": 11,
+    "shortfallMins": 0,
+    "totalWorkMins": 0
+  },
+  "leave": {
+    "balances": [],
+    "year": 2026
+  },
+  "period": {
+    "from": "2026-06-20",
+    "to": "2026-09-17"
+  },
+  "tickets": {
+    "assigned": 0,
+    "open": 0,
+    "resolved": 0
+  },
+  "trends": {
+    "months": [
+      {
+        "absent": 0,
+        "halfDay": 2,
+        "leave": 0,
+        "month": "2026-09",
+        "present": 11,
+        "workMins": 0
+      }
+    ]
+  }
+}

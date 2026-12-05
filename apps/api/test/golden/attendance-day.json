@@ -1,0 +1,233 @@
+{
+  "records": [
+    {
+      "attendanceId": null,
+      "createdAt": "<volatile>",
+      "effectiveStatus": "ABSENT",
+      "firstIn": null,
+      "fraudFlags": [],
+      "halfDayType": null,
+      "isAutoAbsent": true,
+      "lastOut": null,
+      "markedBy": null,
+      "note": null,
+      "overtimeMins": 0,
+      "photoUrl": null,
+      "shift": null,
+      "shortfallMins": 0,
+      "source": null,
+      "status": null,
+      "totalWorkMins": null,
+      "workShift": null,
+      "worker": {
+        "dateOfJoin": null,
+        "employeeId": null,
+        "id": "<supervisorWorker1>",
+        "isActive": true,
+        "name": "Supervisor 1",
+        "type": "SUPERVISOR",
+        "workShiftId": null
+      }
+    },
+    {
+      "attendanceId": null,
+      "createdAt": "<volatile>",
+      "effectiveStatus": "ABSENT",
+      "firstIn": null,
+      "fraudFlags": [],
+      "halfDayType": null,
+      "isAutoAbsent": true,
+      "lastOut": null,
+      "markedBy": null,
+      "note": null,
+      "overtimeMins": 0,
+      "photoUrl": null,
+      "shift": null,
+      "shortfallMins": 0,
+      "source": null,
+      "status": null,
+      "totalWorkMins": null,
+      "workShift": null,
+      "worker": {
+        "dateOfJoin": null,
+        "employeeId": null,
+        "id": "<supervisorWorker2>",
+        "isActive": true,
+        "name": "Supervisor 2",
+        "type": "SUPERVISOR",
+        "workShiftId": null
+      }
+    },
+    {
+      "attendanceId": "<uuid>",
+      "createdAt": "<volatile>",
+      "effectiveStatus": "PRESENT",
+      "firstIn": null,
+      "fraudFlags": [],
+      "halfDayType": null,
+      "isAutoAbsent": false,
+      "lastOut": null,
+      "markedBy": {
+        "id": "<supervisor1>",
+        "name": "Supervisor 1"
+      },
+      "note": null,
+      "overtimeMins": 0,
+      "photoUrl": null,
+      "shift": "GENERAL",
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "totalWorkMins": null,
+      "workShift": null,
+      "worker": {
+        "dateOfJoin": "2026-09-01T00:00:00.000Z",
+        "employeeId": "G-1",
+        "id": "<worker1>",
+        "isActive": true,
+        "name": "Worker 1",
+        "type": "WORKER",
+        "workShiftId": "<workShift>"
+      }
+    },
+    {
+      "attendanceId": "<uuid>",
+      "createdAt": "<volatile>",
+      "effectiveStatus": "PRESENT",
+      "firstIn": null,
+      "fraudFlags": [],
+      "halfDayType": null,
+      "isAutoAbsent": false,
+      "lastOut": null,
+      "markedBy": {
+        "id": "<supervisor1>",
+        "name": "Supervisor 1"
+      },
+      "note": null,
+      "overtimeMins": 0,
+      "photoUrl": null,
+      "shift": "GENERAL",
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "totalWorkMins": null,
+      "workShift": null,
+      "worker": {
+        "dateOfJoin": "2026-09-01T00:00:00.000Z",
+        "employeeId": "G-2",
+        "id": "<worker2>",
+        "isActive": true,
+        "name": "Worker 2",
+        "type": "WORKER",
+        "workShiftId": "<workShift>"
+      }
+    },
+    {
+      "attendanceId": "<uuid>",
+      "createdAt": "<volatile>",
+      "effectiveStatus": "PRESENT",
+      "firstIn": null,
+      "fraudFlags": [],
+      "halfDayType": null,
+      "isAutoAbsent": false,
+      "lastOut": null,
+      "markedBy": {
+        "id": "<supervisor1>",
+        "name": "Supervisor 1"
+      },
+      "note": null,
+      "overtimeMins": 0,
+      "photoUrl": null,
+      "shift": "GENERAL",
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "totalWorkMins": null,
+      "workShift": null,
+      "worker": {
+        "dateOfJoin": "2026-09-01T00:00:00.000Z",
+        "employeeId": "G-3",
+        "id": "<worker3>",
+        "isActive": true,
+        "name": "Worker 3",
+        "type": "WORKER",
+        "workShiftId": "<workShift>"
+      }
+    },
+    {
+      "attendanceId": "<uuid>",
+      "createdAt": "<volatile>",
+      "effectiveStatus": "PRESENT",
+      "firstIn": null,
+      "fraudFlags": [],
+      "halfDayType": null,
+      "isAutoAbsent": false,
+      "lastOut": null,
+      "markedBy": {
+        "id": "<supervisor1>",
+        "name": "Supervisor 1"
+      },
+      "note": null,
+      "overtimeMins": 0,
+      "photoUrl": null,
+      "shift": "GENERAL",
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "totalWorkMins": null,
+      "workShift": null,
+      "worker": {
+        "dateOfJoin": "2026-09-01T00:00:00.000Z",
+        "employeeId": "G-4",
+        "id": "<worker4>",
+        "isActive": true,
+        "name": "Worker 4",
+        "type": "WORKER",
+        "workShiftId": "<workShift>"
+      }
+    },
+    {
+      "attendanceId": "<uuid>",
+      "createdAt": "<volatile>",
+      "effectiveStatus": "PRESENT",
+      "firstIn": null,
+      "fraudFlags": [],
+      "halfDayType": null,
+      "isAutoAbsent": false,
+      "lastOut": null,
+      "markedBy": {
+        "id": "<supervisor1>",
+        "name": "Supervisor 1"
+      },
+      "note": null,
+      "overtimeMins": 0,
+      "photoUrl": null,
+      "shift": "GENERAL",
+      "shortfallMins": 0,
+      "source": null,
+      "status": "PRESENT",
+      "totalWorkMins": null,
+      "workShift": null,
+      "worker": {
+        "dateOfJoin": "2026-09-01T00:00:00.000Z",
+        "employeeId": "G-5",
+        "id": "<worker5>",
+        "isActive": true,
+        "name": "Worker 5",
+        "type": "WORKER",
+        "workShiftId": "<workShift>"
+      }
+    }
+  ],
+  "summary": {
+    "absent": 0,
+    "autoAbsent": 2,
+    "effectiveAbsent": 2,
+    "effectiveUnmarked": 0,
+    "halfDay": 0,
+    "leave": 0,
+    "present": 5,
+    "total": 7,
+    "unmarked": 2
+  }
+}

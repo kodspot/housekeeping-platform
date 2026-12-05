@@ -1,0 +1,35 @@
+{
+  "overdue": [
+    {
+      "date": "2026-09-17",
+      "lastCleaningAt": null,
+      "lastSupervisor": null,
+      "location": {
+        "id": "<room13>",
+        "isActive": true,
+        "name": "Room 103",
+        "parent": {
+          "id": "<floor1>",
+          "name": "Floor 1",
+          "type": "FLOOR"
+        },
+        "qrCode": "<volatile>",
+        "type": "WASHROOM"
+      },
+      "missingShift": "MORNING",
+      "scheduledFrequency": "TWICE_DAILY"
+    }
+  ],
+  "summary": {
+    "byShift": {
+      "AFTERNOON": 0,
+      "EVENING": 0,
+      "GENERAL": 0,
+      "MORNING": 1,
+      "NIGHT": 0
+    },
+    "checked": 6,
+    "date": "2026-09-17",
+    "total": 1
+  }
+}

@@ -117,6 +117,7 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
 - **B13 Dead code and misleading files.** — *Partly done 2026-12-05 (Step 2): the seven April 2026 docs and `tmp/diffs/` removed; PROJECT_KNOWLEDGE_BASE.md corrected about tests. Unused routes, the start-up QR migration and unused helpers wait for their module (route removal is the owner's decision).*
   - 30+ API routes that no screen calls (all 13 leave routes, `/analytics/supervisors`, `/duty-roster/bulk`…).
   - A one-time QR migration that still runs on every start.
+    - Seen in tests 2026-12-05: it rewrites every room QR code that is not capitals and digits, in every hospital, each time the location routes load (locations.js:29-47). Test data now uses the app's format.
   - Unused helpers.
   - `tmp/diffs/` tracked in git.
   - Seven root .md files from April 2026 that describe old screens. PROJECT_KNOWLEDGE_BASE.md tells AI there are no tests.

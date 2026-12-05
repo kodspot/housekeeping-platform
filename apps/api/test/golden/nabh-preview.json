@@ -1,0 +1,105 @@
+{
+  "floors": [
+    {
+      "done": 50,
+      "locCount": 3,
+      "name": "Floor 1",
+      "rate": 78.1,
+      "required": 64
+    },
+    {
+      "done": 53,
+      "locCount": 3,
+      "name": "Floor 2",
+      "rate": 82.8,
+      "required": 64
+    }
+  ],
+  "org": {
+    "address": null,
+    "email": null,
+    "id": "<org>",
+    "logoUrl": null,
+    "name": "Golden Hospital",
+    "phone": null,
+    "slug": "<volatile>",
+    "type": null
+  },
+  "period": {
+    "days": 16,
+    "from": "2026-09-01",
+    "to": "2026-09-16"
+  },
+  "shiftConfigRows": [
+    {
+      "endHour": 12,
+      "endMin": 0,
+      "shift": "MORNING",
+      "startHour": 6,
+      "startMin": 0
+    },
+    {
+      "endHour": 17,
+      "endMin": 0,
+      "shift": "AFTERNOON",
+      "startHour": 12,
+      "startMin": 0
+    },
+    {
+      "endHour": 21,
+      "endMin": 0,
+      "shift": "EVENING",
+      "startHour": 17,
+      "startMin": 0
+    }
+  ],
+  "shifts": [
+    {
+      "done": 75,
+      "rate": 78.1,
+      "required": 96,
+      "shift": "MORNING"
+    },
+    {
+      "done": 28,
+      "rate": 87.5,
+      "required": 32,
+      "shift": "EVENING"
+    }
+  ],
+  "summary": {
+    "activeSupervisors": 2,
+    "activeWorkers": 7,
+    "attendanceRate": 63.2,
+    "complianceRate": 80.5,
+    "documentationRate": 100,
+    "flaggedRecords": 2,
+    "mttrHours": 5,
+    "onTimeRate": 94.2,
+    "openTickets": 5,
+    "recordsWithPhotos": 103,
+    "resolvedTickets": 5,
+    "scheduledLocations": 6,
+    "ticketResolutionRate": 50,
+    "totalDone": 103,
+    "totalLocations": 6,
+    "totalRecords": 103,
+    "totalRequired": 128,
+    "totalTickets": 10,
+    "verificationRate": 100
+  },
+  "types": [
+    {
+      "done": 51,
+      "rate": 79.7,
+      "required": 64,
+      "type": "ROOM"
+    },
+    {
+      "done": 52,
+      "rate": 81.3,
+      "required": 64,
+      "type": "WASHROOM"
+    }
+  ]
+}
