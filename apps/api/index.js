@@ -8,7 +8,8 @@ const fastify = require('fastify')({
   ignoreTrailingSlash: true,
   genReqId: () => `req-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
   logger: {
-    level: process.env.NODE_ENV === 'production' ? 'warn' : 'info',
+    // LOG_LEVEL overrides; default: warn in production (no per-request lines), info elsewhere.
+    level: process.env.LOG_LEVEL || (process.env.NODE_ENV === 'production' ? 'warn' : 'info'),
     // Request logs without query strings (image URLs carry ?token=<JWT>).
     serializers: { req: requestLogSerializer },
     transport: process.env.NODE_ENV !== 'production' ? {
@@ -118,8 +119,10 @@ async function start() {
       host: '127.0.0.1'
     });
 
-    // Start background jobs (idle logins, guest-data anonymisation, leave accrual; photos are kept)
-    startCleanupScheduler(fastify.log);
+    // Start background jobs (idle logins, leave accrual; photos and guest details are kept).
+    // Their own logger writes info lines even when the app logs only warnings, so it is
+    // visible that they ran.
+    startCleanupScheduler(fastify.log.child({ job: 'background' }, { level: 'info' }));
 
     // Detect stale data-reset locks (crash recovery)
     try {

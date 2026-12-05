@@ -300,7 +300,7 @@ Proof (✔ measured):
 - **O9 CI budget guard.** — *Done 2026-12-05 (Step 2): time limits on every job, ping.yml removed, docs-only merges skip the dev deploy.* No time limits were set, so a hung job can bill 6 hours (about a quarter of the $12 budget). `ping.yml` does nothing.
   - Add `timeout-minutes` and delete `ping.yml`.
   - Effort S.
-- **O10 Production logs only show warnings.** That hides whether photo clean-up and guest-data anonymisation ran, and the deploy's "5xx count" looks for a line that production never writes, so it is always 0.
+- **O10 Production logs only show warnings.** — *Done 2026-12-05 (Step 2): `LOG_LEVEL` setting; background jobs log at info even in production; the deploy snapshot counts 5xx from "request failed" lines (`errors_5xx`).* That hides whether photo clean-up and guest-data anonymisation ran, and the deploy's "5xx count" looks for a line that production never writes, so it is always 0.
   - Fix: a `LOG_LEVEL` setting and the correct pattern.
   - Effort S.
 - **O11 Docker image and build.** Duplicate copy steps, an unneeded `chown -R`, `--no-cache` on every build, and database/Caddy images that never get patch updates.

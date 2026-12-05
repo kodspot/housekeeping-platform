@@ -195,12 +195,17 @@ jobs:
             fi
             if [ "$1" = before ]; then
               # Logs of the API container about to be replaced (one pass, counts only).
+              # requests/responses_5xx come from per-request logs, written only at
+              # LOG_LEVEL=info (production default is warn, so they read 0 there);
+              # errors_5xx counts the error handler's "request failed" lines, written
+              # at every level.
               timeout 45 docker logs --since 24h housekeeping-api 2>&1 </dev/null | awk '
                 /"msg":"request completed"/ { req++; if ($0 ~ /"statusCode":5[0-9][0-9]/) s5++ }
+                /"msg":"request failed"/ { e5++ }
                 /P2024/ { p2024++ }
                 /EACCES/ { eacces++ }
                 /memory pressure/ { mem++ }
-                END { printf "api log 24h: requests=%d responses_5xx=%d P2024=%d EACCES=%d memory_pressure=%d\n", req, s5, p2024, eacces, mem }'
+                END { printf "api log 24h: requests=%d responses_5xx=%d errors_5xx=%d P2024=%d EACCES=%d memory_pressure=%d\n", req, s5, e5, p2024, eacces, mem }'
               rc=${PIPESTATUS[0]}; [ "$rc" = 0 ] || echo "api log 24h: INCOMPLETE (log read exit $rc; 124 = timed out after 45 s)"
               timeout 45 docker logs --since 24h housekeeping-caddy 2>&1 </dev/null | awk '
                 /"level":"error"/ { err++ }

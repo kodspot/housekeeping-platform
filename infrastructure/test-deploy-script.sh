@@ -97,7 +97,7 @@ check "prunes dangling images" called success 'docker image prune -f'
 check "does not restart caddy" bash -c "! grep -q 'compose restart caddy' '$WORK/success/calls'"
 
 check "release snapshot before the build" bash -c "b=\$(grep -n 'RELEASE SNAPSHOT BEGIN (before)' '$WORK/success/out' | cut -d: -f1); n=\$(grep -n 'Building new API image' '$WORK/success/out' | cut -d: -f1); [ -n \"\$b\" ] && [ \"\$b\" -lt \"\$n\" ]"
-check "snapshot counts the replaced container's log" out_has success '^api log 24h: requests=2 responses_5xx=1 P2024=1 EACCES=1 memory_pressure=0$'
+check "snapshot counts the replaced container's log" out_has success '^api log 24h: requests=2 responses_5xx=1 errors_5xx=1 P2024=1 EACCES=1 memory_pressure=0$'
 check "snapshot counts caddy upstream refusals" out_has success '^caddy log 24h: errors=1 connection_refused=1$'
 check "release snapshot after the release, with log-dir state" out_has success '^api /data/logs: owner=1001:1001 mode=755 writable=yes$'
 check "snapshot records memory" out_has success "^api mem=50MiB"
