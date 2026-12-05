@@ -46,7 +46,12 @@ jobs:
       - run: npx prisma generate
       - name: Apply migrations to the CI database
         run: DATABASE_URL="$INTEGRATION_DATABASE_URL" npx prisma migrate deploy
-      - run: npm test
+      - name: Tests (server clock in UTC)
+        run: npm test
+      - name: Tests again in India time, as production runs the app (database stays UTC)
+        run: npm test
+        env:
+          TZ: Asia/Kolkata
 
   # One full working day (attendance, photos, breaks, tickets) plus a real-browser
   # login, against a throwaway copy of the app, a throwaway database and a fake
