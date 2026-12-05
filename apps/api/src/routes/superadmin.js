@@ -10,7 +10,7 @@ const { encryptWorkerPII, decryptWorkerPII, encryptField, decryptField } = requi
 const { uploadToR2, deleteFromR2, bulkDeleteByPrefix } = require('../lib/r2');
 const { APP_URL } = require('../config/env');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
-const { redactAuditValue } = require('../lib/redact');
+const { redactAuditValue, safeErrorMessage } = require('../lib/redact');
 
 async function superadminRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
@@ -179,7 +179,7 @@ async function superadminRoutes(fastify, opts) {
 
     // Delete old logo if exists
     if (org.logoUrl) {
-      try { await deleteFromR2(org.logoUrl); } catch (e) { fastify.log.warn('Failed to delete old logo:', e.message); }
+      try { await deleteFromR2(org.logoUrl); } catch (e) { fastify.log.warn({ reason: safeErrorMessage(e) }, 'Failed to delete old logo'); }
     }
 
     const logoPath = await uploadToR2(buffer, file.mimetype, id);

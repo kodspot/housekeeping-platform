@@ -54,7 +54,7 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
 
 ## B. Server code
 
-- **B1 ✔ 20 error logs throw away the actual error.**
+- **B1 ✔ 20 error logs throw away the actual error.** — *Done 2026-12-05 (Step 2): the 10 that remained after the photo-job removal now log a safe reason (`safeErrorMessage`).*
   - Example: `logger.error('[cleanup] Scheduled cleanup failed:', err.message)` writes only the first text and drops the reason. Tested: it prints just `"msg":"[cleanup] Scheduled cleanup failed:"`.
   - Places: index.js:146, 161; lib/prisma.js:23; lib/r2.js:39; locations.js:655; superadmin.js:182; 14 in services/cleanup.js.
   - Fix: `logger.error({ err }, 'message')`. Only the log text changes.
