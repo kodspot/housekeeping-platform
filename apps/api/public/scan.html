@@ -142,6 +142,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 </div>
 
 <script src="/js/modules.js?v=1"></script>
+<script src="/js/photo-shrink.js?v=1" defer></script>
 <script>
 (function() {
   var root = document.getElementById('root');
@@ -405,7 +406,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         if (phone) form.append('guestPhone', phone);
         // Append all selected photos as 'images' array
         for (var fi = 0; fi < selectedFiles.length; fi++) {
-          form.append('images', selectedFiles[fi]);
+          // Shrunk on the phone first, one at a time (weak networks, old phones).
+          form.append('images', (window.shrinkPhoto ? await window.shrinkPhoto(selectedFiles[fi]) : selectedFiles[fi]));
         }
 
         var res = await fetch('/api/public/complaint', { method: 'POST', body: form });
@@ -604,7 +606,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         var desc = document.getElementById('nursingDesc').value.trim();
         if (desc) form.append('description', desc);
         for (var fi = 0; fi < nursingFiles.length; fi++) {
-          form.append('images', nursingFiles[fi]);
+          form.append('images', (window.shrinkPhoto ? await window.shrinkPhoto(nursingFiles[fi]) : nursingFiles[fi]));
         }
 
         var res = await fetch('/api/public/nursing-complaint', { method: 'POST', body: form });

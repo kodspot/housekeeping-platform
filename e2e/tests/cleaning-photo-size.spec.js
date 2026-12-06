@@ -7,17 +7,9 @@
 // the phone held upright (EXIF rotation), and checks the upload is small, the photos arrive,
 // and none ends up sideways.
 const { test, expect, devices } = require('@playwright/test');
-const { auth, ok, setupHospital, sharp, trackUploads } = require('./helpers');
+const { auth, ok, setupHospital, sharp, trackUploads, cameraPhoto } = require('./helpers');
 
 test.use({ ...devices['Pixel 7'], extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.6' } });
-
-// A 12-megapixel JPEG with real-photo-like detail (noise), optionally with an EXIF rotation.
-async function cameraPhoto(name, orientation) {
-  const noise = await sharp({ create: { width: 1000, height: 750, channels: 3, background: '#7a8f6a', noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).png().toBuffer();
-  let img = sharp(noise).resize(4000, 3000, { kernel: 'cubic' }).jpeg({ quality: 92 });
-  if (orientation) img = img.withMetadata({ orientation });
-  return { name, mimeType: 'image/jpeg', buffer: await img.toBuffer() };
-}
 
 test('camera-size cleaning photos are shrunk on the phone before upload', async ({ page, request }) => {
   test.setTimeout(120_000);
