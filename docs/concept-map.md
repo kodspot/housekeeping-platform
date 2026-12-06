@@ -1,0 +1,58 @@
+# Concept map — where each idea lives
+
+Start every impact list here (CLAUDE.md rule 3). When a request names one concept, change
+**only that concept**, but check **every** place listed for it, and run the tests listed for it.
+Generated from the code on 2026-12-06 (`grep`); when you add a place, add it here too.
+
+## 1. Cleaning ROUND (UI: "Round"; code: `Shift` enum + `ShiftConfig` + `CleaningSchedule.shifts`)
+What it is: the time windows in which rooms must be cleaned (Morning, Afternoon, Evening, Night),
+and which rounds each room needs.
+- Server: routes/cleaning.js (submit, late, duplicate checks, GET /shift-config),
+  routes/attendance.js (PUT /shift-config), routes/locations.js (room schedules),
+  routes/analytics.js, routes/nabh.js, routes/reports.js, routes/ai.js, services/attendance-calc.js
+  (legacy break fields only when no WorkShift).
+- Screens: admin-dashboard, admin-cleaning, admin-attendance (round editor), admin-locations,
+  supervisor-clean, supervisor-attendance.
+- Tests: golden screens (dashboard, overdue, room-status, heatmap, analytics-report, nabh-preview),
+  phone journey (cleaning steps), wall tests.
+
+## 2. Employee WORK SHIFT (UI: "Work Shifts"; code: `WorkShift`, `Worker.workShiftId`)
+What it is: a person's working hours, breaks and grace time; decides late, overtime and hours.
+- Server: routes/work-shifts.js, routes/workers.js, routes/attendance.js, routes/time-punch.js,
+  routes/employee360.js, routes/public.js (worker QR), services/attendance-calc.js,
+  services/attendance-calendar.js, services/employee-days.js.
+- Screens: admin-work-shifts, admin-workers, admin-attendance, admin-employee, supervisor-attendance,
+  supervisor-scan, attendance (worker QR), superadmin-dashboard, js/app.js.
+- Tests: golden screens (attendance-day/today/report/csv, employee360), phone journey (clock-in,
+  breaks, clock-out), wall tests (S4 known hole).
+
+## 3. Attendance BUCKET (code: `Attendance.shift`, `DutyRoster.shift`, `TimePunch.shift`; usually GENERAL)
+What it is: part of the unique key of attendance, roster and punch rows. Not a real shift.
+- Server: routes/attendance.js, routes/duty-roster.js, routes/time-punch.js, routes/analytics.js,
+  routes/employee360.js, routes/public.js, routes/supervisors.js, routes/superadmin.js,
+  routes/leave.js, services/attendance-calc.js, services/attendance-calendar.js,
+  services/employee-days.js.
+- Tests: golden attendance screens, phone journey, wall tests.
+
+## 4. SUPERVISOR'S OWN attendance, punches and breaks (a `User` + its linked `Worker`)
+What it is: the supervisor marks themself (selfie on the scan screen) and has their own clock-in,
+breaks and clock-out, besides marking their workers.
+- Server: routes/supervisors.js (creates the linked worker), routes/attendance.js (my-worker),
+  routes/analytics.js, routes/employee360.js, routes/superadmin.js, services/employee-days.js.
+- Screens: supervisor-scan (selfie), supervisor-attendance, admin-employee.
+- Tests: phone journey (selfie, clock-in/out), golden employee360.
+- Trap: the linked worker has type SUPERVISOR; some counts include it as a worker (bug R7, owner to decide).
+
+## 5. COMPLETION % (rounds required vs rounds done)
+What it is: the cleaning score shown to hospitals and auditors. Computed separately in several places
+today (IMPROVEMENTS B5); they can disagree.
+- Server: routes/analytics.js (dashboard, overdue, room status, heatmap, report), routes/nabh.js,
+  routes/reports.js (PDF), routes/ai.js.
+- Screens: admin-dashboard, admin-analytics, admin-nabh.
+- Tests: golden screens (all analytics and NABH answers).
+- Any change here (including the planned vacant-room status) must reach every place above, ideally
+  after B5 puts the calculation in one shared module.
+
+## 6. VACANT ROOM (planned, not built)
+Will touch: round status for a room (1), completion % (5), the supervisor cleaning screen, My Work,
+dashboard colours, overdue, heatmap, analytics, NABH, PDF reports, CSV export and AI answers.
