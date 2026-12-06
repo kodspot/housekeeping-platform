@@ -416,7 +416,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=24"></script>
 <script>
 if (!App.initAdmin('admin-attendance')) throw '';
 App.initNotifications(App.apiFetch);
@@ -833,7 +833,7 @@ async function loadDaily() {
     html += '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + esc(r.worker.employeeId || '—') + '</td>';
     if (r.photoUrl) {
-      html += '<td><img class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src, \'' + esc(r.worker.name).replace(/'/g, "\\'") + '\', \'' + esc(r.worker.employeeId || '').replace(/'/g, "\\'") + '\')"></td>';
+      html += '<td><img class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src, \'' + esc(App.escJs(r.worker.name)) + '\', \'' + esc(App.escJs(r.worker.employeeId || '')) + '\')"></td>';
     } else {
       html += '<td style="font-size:.75rem;color:var(--text-muted)">—</td>';
     }

@@ -42,6 +42,8 @@ Works in very low-network areas, so pages stay light. These rules win over any g
 7. Dates: India time. `@db.Date` columns hold UTC midnight of the India date; `istDayStart()` is for
    timestamps only. Test just before/after midnight, Sundays and night rounds.
 8. Never weaken login, role checks, input validation or rate limits. Escape all user text in pages.
+   In pages: `esc(text)` for HTML and attributes; inside an inline handler's JavaScript string use
+   `onclick="f('" + esc(App.escJs(text)) + "')"` (never `esc(x).replace(/'/g, …)`; bug S1).
    Secrets live only in `.env` files: never in code, logs, commits or chat.
 9. No silent errors: no `catch(() => {})`; log the actual error object.
 

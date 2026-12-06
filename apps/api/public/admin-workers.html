@@ -327,7 +327,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=24"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('workers')) throw '';
@@ -429,15 +429,15 @@ async function loadWorkers(page) {
     var actions = '<div class="wk-actions">' +
       '<button class="btn btn-sm btn-outline" onclick="viewWorker(\'' + w.id + '\')" title="View details">View</button>' +
       '<button class="btn btn-sm btn-outline" onclick="openEdit(\'' + w.id + '\')" title="Edit worker">Edit</button>' +
-      '<button class="btn btn-sm btn-outline" onclick="openFloors(\'' + w.id + '\',\'' + esc(w.name).replace(/'/g, "\\'") + '\')" title="Floor assignments">Floors</button>' +
-      '<button class="btn btn-sm btn-outline" onclick="showStats(\'' + w.id + '\',\'' + esc(w.name).replace(/'/g, "\\'") + '\')" title="Cleaning stats">Stats</button>' +
+      '<button class="btn btn-sm btn-outline" onclick="openFloors(\'' + w.id + '\',\'' + esc(App.escJs(w.name)) + '\')" title="Floor assignments">Floors</button>' +
+      '<button class="btn btn-sm btn-outline" onclick="showStats(\'' + w.id + '\',\'' + esc(App.escJs(w.name)) + '\')" title="Cleaning stats">Stats</button>' +
       '<button class="btn btn-sm btn-primary" onclick="open360(\'' + w.id + '\')" title="Employee 360 profile">360</button>';
 
     if (w.isActive !== false) {
-      actions += '<button class="btn btn-sm btn-danger" onclick="deactivateWorker(\'' + w.id + '\',\'' + esc(w.name).replace(/'/g, "\\'") + '\')" title="Deactivate worker">Deactivate</button>';
+      actions += '<button class="btn btn-sm btn-danger" onclick="deactivateWorker(\'' + w.id + '\',\'' + esc(App.escJs(w.name)) + '\')" title="Deactivate worker">Deactivate</button>';
     } else {
       actions += '<button class="btn btn-sm btn-success" onclick="reactivateWorker(\'' + w.id + '\')" title="Reactivate worker">Activate</button>' +
-        '<button class="btn btn-sm btn-danger" onclick="permanentDelete(\'' + w.id + '\',\'' + esc(w.name).replace(/'/g, "\\'") + '\')" title="Permanently delete">Delete</button>';
+        '<button class="btn btn-sm btn-danger" onclick="permanentDelete(\'' + w.id + '\',\'' + esc(App.escJs(w.name)) + '\')" title="Permanently delete">Delete</button>';
     }
     actions += '</div>';
 

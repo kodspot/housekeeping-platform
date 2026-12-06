@@ -55,11 +55,20 @@ window.App = (function () {
   // ─── DOM Helpers ───
   function $(id) { return document.getElementById(id); }
 
+  // HTML-escape, including double quotes: names end up inside attributes such as
+  // onclick="…", where a bare " would end the attribute (bug S1).
   function esc(s) {
     if (!s) return '';
     const d = document.createElement('div');
     d.textContent = s;
-    return d.innerHTML;
+    return d.innerHTML.replace(/"/g, '&quot;');
+  }
+
+  // Text for a JavaScript string inside an inline handler: onclick="f('" + esc(App.escJs(name)) + "')".
+  // Escapes backslashes first, then quotes and line breaks (same as the attendance pages' escJs).
+  function escJs(s) {
+    return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\"')
+      .replace(/\r/g, '\\r').replace(/\n/g, '\\n');
   }
 
   function fmtDate(s) {
@@ -1445,7 +1454,7 @@ window.App = (function () {
 
   // ─── Public API ───
   return {
-    $: $, esc: esc, fmtDate: fmtDate, fmtDateShort: fmtDateShort,
+    $: $, esc: esc, escJs: escJs, fmtDate: fmtDate, fmtDateShort: fmtDateShort,
     getOrgSlug: getOrgSlug, orgPath: orgPath,
     getModule: getModule, modulePath: modulePath,
     getToken: getToken, getSupToken: getSupToken, getUser: getUser, getSupUser: getSupUser,
