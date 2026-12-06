@@ -54,6 +54,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **S1 ✔ A name with a quote mark can run code in someone else's browser, including the super admin's.** A hospital admin names a worker, supervisor, shift or break with `"` plus script. Whoever opens that list runs it, and their login token can be stolen. Cause: the shared `esc()` does not escape quotes, and names are put inside `onclick="…"`.
   - Where: public/js/app.js:58 (`esc`). Used in superadmin-dashboard.html:1097, 1216; admin-attendance.html:617, 830, 836; admin-work-shifts.html:185, 211, 212, 272; supervisor-attendance.html:1104, 1112, 2149, 2157; attendance.html:300; admin-workers.html:426-437; admin-supervisors.html:405-412.
   - security · Confirmed
+  - **Fixed 2026-12-06 on dev (Step 4).** Proven first by e2e/tests/name-escaping.spec.js: the admin worker list injected attributes on load. Also found: a backslash in a name escaped the apostrophe guard. Fix: esc() escapes `"`, shared App.escJs (the owner's attendance-page helper) in all 28 handlers, app.js v24 on every page.
 - **S2 ✔ Anyone who reads a room's QR sticker can list all workers and mark any of them Present.** The attendance QR uses the same code as the public room QR. No photo is needed, and it overwrites Absent or Leave. Only hospitals on "advanced" attendance mode are affected.
   - Where: public.js:1078-1095, 1266-1350; locations.js:158, 183.
   - security · wrong data · Confirmed

@@ -739,7 +739,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=24"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 var esc = App.esc, $ = App.$, fmtDate = App.fmtDate;
@@ -834,11 +834,11 @@ async function loadOrgs() {
       '<td class="hide-mobile">' + ((o._count && o._count.users) || 0) + '</td>' +
       '<td class="hide-mobile">' + ((o._count && o._count.workers) || 0) + '</td>' +
       '<td class="actions-cell">' +
-        '<button class="btn btn-sm btn-sa" onclick="enterOrg(\'' + o.id + '\',\'' + esc(o.name).replace(/'/g, "\\'") + '\',\'' + esc(o.slug || '').replace(/'/g, "\\'") + '\')">Enter</button>' +
+        '<button class="btn btn-sm btn-sa" onclick="enterOrg(\'' + o.id + '\',\'' + esc(App.escJs(o.name)) + '\',\'' + esc(App.escJs(o.slug || '')) + '\')">Enter</button>' +
         '<button class="btn btn-sm btn-outline" onclick="editOrg(\'' + o.id + '\')">Edit</button>' +
-        '<button class="btn btn-sm btn-outline" onclick="openAiConfig(\'' + o.id + '\',\'' + esc(o.name).replace(/'/g, "\\'") + '\')" title="AI Assistant Config">🤖</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="openAiConfig(\'' + o.id + '\',\'' + esc(App.escJs(o.name)) + '\')" title="AI Assistant Config">🤖</button>' +
         '<button class="btn btn-sm btn-outline" onclick="showLoginQR(\'' + o.id + '\')" title="Login QR Codes">QR</button>' +
-        (o.status === 'ACTIVE' ? '<button class="btn btn-sm btn-outline" style="color:#c62828;border-color:#c62828" onclick="openResetDataModal(\'' + o.id + '\',\'' + esc(o.name).replace(/'/g, "\\'") + '\',\'' + esc(o.slug || '').replace(/'/g, "\\'") + '\')" title="Reset all operational data">Reset</button>' : '') +
+        (o.status === 'ACTIVE' ? '<button class="btn btn-sm btn-outline" style="color:#c62828;border-color:#c62828" onclick="openResetDataModal(\'' + o.id + '\',\'' + esc(App.escJs(o.name)) + '\',\'' + esc(App.escJs(o.slug || '')) + '\')" title="Reset all operational data">Reset</button>' : '') +
         (o.status !== 'DELETED' ? '<button class="btn btn-sm btn-danger" onclick="deleteOrg(\'' + o.id + '\')">Delete</button>' : '') +
       '</td></tr>';
   }).join('');
@@ -1094,8 +1094,8 @@ async function loadUsers(role) {
       '<td class="hide-mobile">' + esc(u.organization ? u.organization.name : '—') + '</td>' +
       '<td><span class="status-badge ' + statusCls + '">' + statusText + '</span></td>' +
       '<td class="actions-cell">' +
-        '<button class="btn btn-sm btn-outline" onclick="openEditUser(\'' + u.id + '\',\'' + esc(u.name).replace(/'/g, "\\'") + '\',\'' + esc(u.email).replace(/'/g, "\\'") + '\',\'' + esc(u.phone || '').replace(/'/g, "\\'") + '\',\'' + role + '\',\'' + (u.orgId || '') + '\')">Edit</button>' +
-        '<button class="btn btn-sm btn-outline" onclick="openPwReset(\'' + u.id + '\',\'' + esc(u.name).replace(/'/g, "\\'") + '\')">Reset PW</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="openEditUser(\'' + u.id + '\',\'' + esc(App.escJs(u.name)) + '\',\'' + esc(App.escJs(u.email)) + '\',\'' + esc(App.escJs(u.phone || '')) + '\',\'' + role + '\',\'' + (u.orgId || '') + '\')">Edit</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="openPwReset(\'' + u.id + '\',\'' + esc(App.escJs(u.name)) + '\')">Reset PW</button>' +
         (u.isActive !== false ?
           '<button class="btn btn-sm btn-danger" onclick="toggleUserActive(\'' + u.id + '\',false,\'' + role + '\')">Deactivate</button>' :
           '<button class="btn btn-sm btn-success" onclick="toggleUserActive(\'' + u.id + '\',true,\'' + role + '\')">Activate</button>') +
@@ -1213,7 +1213,7 @@ async function loadWorkers() {
       '<td class="hide-mobile">' + esc(w.department || '—') + '</td>' +
       '<td>' + ((w._count && w._count.cleaningRecords) || 0) + '</td>' +
       '<td class="actions-cell">' +
-        '<button class="btn btn-sm btn-outline" onclick="openWorkerEdit(\'' + w.id + '\',\'' + esc(w.name).replace(/'/g, "\\'") + '\',\'' + esc(w.employeeId || '').replace(/'/g, "\\'") + '\',\'' + esc(w.phone || '').replace(/'/g, "\\'") + '\',\'' + esc(w.email || '').replace(/'/g, "\\'") + '\',\'' + esc(w.department || '').replace(/'/g, "\\'") + '\',\'' + esc(w.designation || '').replace(/'/g, "\\'") + '\')">Edit</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="openWorkerEdit(\'' + w.id + '\',\'' + esc(App.escJs(w.name)) + '\',\'' + esc(App.escJs(w.employeeId || '')) + '\',\'' + esc(App.escJs(w.phone || '')) + '\',\'' + esc(App.escJs(w.email || '')) + '\',\'' + esc(App.escJs(w.department || '')) + '\',\'' + esc(App.escJs(w.designation || '')) + '\')">Edit</button>' +
         (w.isActive !== false ?
           '<button class="btn btn-sm btn-danger" onclick="toggleWorker(\'' + w.id + '\',false)">Deactivate</button>' :
           '<button class="btn btn-sm btn-success" onclick="toggleWorker(\'' + w.id + '\',true)">Activate</button>') +

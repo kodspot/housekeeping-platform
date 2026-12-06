@@ -143,7 +143,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=24"></script>
 <script>
 if (!App.initAdmin('admin-work-shifts')) throw '';
 App.initNotifications(App.apiFetch);
@@ -182,7 +182,7 @@ async function loadShifts() {
     var defaultBadge = isDefault ? '<span class="ws-card-badge ws-card-default">Default</span>' : '';
     var defaultBtn = isDefault
       ? '<button class="btn btn-sm btn-outline" disabled>Default</button>'
-      : '<button class="btn btn-sm btn-outline" onclick="setDefaultShift(\'' + s.id + '\',\'' + esc(s.name).replace(/'/g,"\\'") + '\')">Set Default</button>';
+      : '<button class="btn btn-sm btn-outline" onclick="setDefaultShift(\'' + s.id + '\',\'' + esc(App.escJs(s.name)) + '\')">Set Default</button>';
 
     var breakHtml = '';
     if (s.breaks && s.breaks.length) {
@@ -208,8 +208,8 @@ async function loadShifts() {
       '<div class="ws-card-actions">' +
         defaultBtn +
         '<button class="btn btn-sm btn-outline" onclick="openEdit(\'' + s.id + '\')">Edit</button>' +
-        '<button class="btn btn-sm btn-outline" onclick="openAssign(\'' + s.id + '\',\'' + esc(s.name).replace(/'/g,"\\'") + '\')">Assign Workers</button>' +
-        '<button class="btn btn-sm btn-danger" onclick="deleteShift(\'' + s.id + '\',\'' + esc(s.name).replace(/'/g,"\\'") + '\')">Delete</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="openAssign(\'' + s.id + '\',\'' + esc(App.escJs(s.name)) + '\')">Assign Workers</button>' +
+        '<button class="btn btn-sm btn-danger" onclick="deleteShift(\'' + s.id + '\',\'' + esc(App.escJs(s.name)) + '\')">Delete</button>' +
       '</div>' +
     '</div>';
   }).join('');
