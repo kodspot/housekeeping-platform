@@ -6,6 +6,47 @@ Almost all of these are also on production: dev only adds tests, the rate-limit 
 Legend: **Confirmed** = the full code path was traced. **Likely** = the code points to it, but not fully proven. ✔ = re-checked by me in the code.
 Impact: security · data loss · wrong data · blocks work · cosmetic.
 
+## Re-check 2026-12-06 (read this first)
+
+The owner asked that nothing be called a bug without checking why the code is that way and the real
+scenario. Every entry below was re-sorted. **No entry is fixed until a failing test reproduces a real
+scenario** (CLAUDE.md rules 0 and 10).
+
+**1. Proven** (an automated test or a recorded run shows it):
+S4, S11, R1, R11, R12, C9.
+
+**2. Traced in the code, not yet proven:** prove with a failing test before fixing; drop it if it cannot be reproduced.
+S1, S3, S5, S6, S7, S8, S12, D1, D2, D3, D4, D5, A1, A2, A6, A7, A8, A11, A14, A16, A17, A18, A19, A20,
+A21, A22, C1, C2, C3, C5, C7, C8, T1, T3, T4, T5, T6, T7, T8, T10, T11, R3, R4, R5, R6, R8, R9, R10,
+G1, G2, G3, G4, U1, I1–I8.
+Take care with D2, D3 and D4: they touch the owner's offline queue, which was built on purpose.
+Prove them with a real offline run before changing anything.
+
+**3. May be deliberate or a business rule: the owner decides before anything changes.**
+- S2: the room QR also opens worker attendance (convenience vs. misuse; a fix means new stickers).
+- S9: attendance "off" mode is hidden only in the screens (should the server refuse too?).
+- S10: module pages open when a module is switched off.
+- A3: no weekly-off box ticked → Sunday off. Deliberate default (attendance overhaul, 2 Aug 2026);
+  the owner decides what "none ticked" should mean.
+- A4: payable Sundays and holidays before joining or after leaving (pay rule).
+- A5: no join date → absent before the worker was added (use the creation date instead?).
+- A9: the supervisor's Save overwrites admin and QR marks (who wins?).
+- A10: the "no selfie" reason is asked again on every save (compliance vs. effort).
+- C6: the supervisor's scanner refuses attendance QR posters (maybe intended: it scans rooms only).
+- T2: open tickets older than 30 days hidden from supervisors. Side effect of the deliberate 30-day
+  list window (25 May 2026).
+- T9: the bell chimes on every page load while anything is unread (reminder or noise?).
+- R2: today's not-yet-started rounds count in today's % (day target or "missed"?); the red/"overdue"
+  marks on them look wrong either way.
+- R7: supervisors counted as workers in NABH and analytics (do supervisors clean too?).
+- U2: the supervisor attendance page uses older shared files. Set in July while others were newer
+  since May, with no reason given; probably accidental.
+- Leave module: not reachable; build it or remove it.
+
+**4. Real, but not urgent for the current hospital** (no night rounds, under 100 workers):
+N1–N5 (night work), A12, A13 (phone set to a non-India time zone), A15 (over 100 workers),
+A6, C3, C4, R8 (very large exports or lists).
+
 ---
 
 ## S. Security (fix first)

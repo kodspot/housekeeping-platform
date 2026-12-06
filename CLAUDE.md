@@ -20,9 +20,15 @@ Works in very low-network areas, so pages stay light. These rules win over any g
 - Before starting a planned step, say what will be done and get the owner's approval.
 
 ## Before editing
+0. Intent check before calling anything a bug: read why the code is that way (`git log -L` / blame and the
+   commit message) and walk through the real scenario on a supervisor's or admin's day. If the behaviour
+   looks deliberate, or it is a business rule (pay, weekly offs, who overrides whom), ask the owner. Only a
+   failing test that reproduces a real scenario proves a bug.
 1. One bug or one clean-up per change. No drive-by edits, reformatting or renames outside the task.
 2. Read the whole function and every caller first. Never edit from memory or a summary.
-3. Write an impact list into the PR: callers; pages calling the API; background jobs; CSV/PDF exports;
+3. Start from `docs/concept-map.md`: change only the concept asked for ("supervisor's shifts" means the
+   supervisor's work shift, not cleaning rounds), but check every place listed for it and run its tests,
+   analytics included. Write an impact list into the PR: callers; pages calling the API; background jobs; CSV/PDF exports;
    notifications; reports, analytics and AI answers reading the same data; database fields;
    hospital settings involved (attendance mode, weekly offs, modules, night rounds); old rows already stored.
 
@@ -62,6 +68,14 @@ Works in very low-network areas, so pages stay light. These rules win over any g
 15. `BUGS.md` and `IMPROVEMENTS.md` are the work lists: mark what a PR fixes; add new findings, never
     fix them silently.
 16. Unsure means stop and ask. Every claim needs proof: file and line, or a test result.
+
+## Phones and networks (the real users)
+- Target: old Android phones (2 GB RAM, Chrome) on slow 3G. Every change must keep pages as light or
+  lighter (the phone journey has data budgets) and must not raise memory use.
+- Keep the owner's existing old-phone measures: camera photos capped at 1280 px, one capture at a time,
+  canvas memory released right after, the offline queue. New approaches only if they are better and
+  used by established products (cite the source).
+- No new software, services or monitoring tools unless the owner asks.
 
 ## Words that trap
 - "Shift" has four meanings: cleaning ROUND (`Shift` enum + `ShiftConfig`, UI "Round"); employee WORK
