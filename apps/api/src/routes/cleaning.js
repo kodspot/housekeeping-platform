@@ -8,7 +8,7 @@ const { audit, auditCtx } = require('../lib/audit');
 const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
-const { DEFAULT_ROUND_TIMES, roundTimes } = require('../services/round-times');
+const { DEFAULT_ROUND_TIMES, orgRoundTimes } = require('../services/round-times');
 
 function normalizeImageMime(file) {
   const raw = (file && file.mimetype ? String(file.mimetype) : '').toLowerCase().trim();
@@ -52,22 +52,6 @@ async function normalizeImageBufferForUpload(buffer, mime) {
 
 async function cleaningRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
-
-  // Cache org shift configs (TTL 5 min)
-  const _shiftCache = {};
-  async function getShiftConfigs(orgId) {
-    const cached = _shiftCache[orgId];
-    if (cached && Date.now() - cached.ts < 300000) return cached.data;
-    const configs = roundTimes(await prisma.shiftConfig.findMany({ where: { orgId } }));
-    _shiftCache[orgId] = { data: configs, ts: Date.now() };
-    return configs;
-  }
-
-  // Expose cache clear for when shift config is updated elsewhere
-  fastify.decorate('clearShiftCache', function(orgId) {
-    if (orgId) delete _shiftCache[orgId];
-    else Object.keys(_shiftCache).forEach(k => delete _shiftCache[k]);
-  });
 
   function timeInMinutes(h, m) { return h * 60 + m; }
 
@@ -188,7 +172,7 @@ async function cleaningRoutes(fastify, opts) {
     }
 
     // Block future shifts: cannot submit cleaning for a shift that hasn't started yet
-    const shiftConfigs = await getShiftConfigs(orgId);
+    const shiftConfigs = await orgRoundTimes(prisma, orgId);
     if (!hasShiftStarted(shift, shiftConfigs)) {
       return reply.code(400).send({
         error: 'Cannot submit cleaning for ' + shift + ' shift — it has not started yet.',
