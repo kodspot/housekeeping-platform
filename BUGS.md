@@ -94,6 +94,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **D1 ✔ Photos attached to QR complaints and nursing reports are silently dropped.** On production since April 2026 (commit ae7c853). The page never loads `App`, so picking a photo throws an error. The same happens when a guest rejects a fix and attaches a photo.
   - Where: scan.html:343, 546; review.html:236.
   - data loss · Confirmed
+  - **Fixed 2026-12-06 on dev (Step 4).** Proven first by e2e/tests/complaint-photo.spec.js ("App is not defined" when a visitor picks a photo). Intent: the public pages deliberately skip app.js to stay light; the 21 Apr 2026 upload-limit change assumed App existed. Fix keeps the pages light: check `typeof App` first, same 20 MB fallback.
 - **D2 "Queued, will retry" cleaning submissions get lost.** They are kept only in page memory and retried only when the phone fires "back online". If they sync late, the server rejects them.
   - Where: public/js/app.js:971-995; supervisor-clean.html:694-713.
   - data loss · Confirmed
