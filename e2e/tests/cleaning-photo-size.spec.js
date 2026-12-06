@@ -2,7 +2,7 @@
 
 // F1: cleaning photos were uploaded exactly as the phone's camera made them (3-4 MB each,
 // up to 5 per room), although the server keeps only an 800 px copy. On a weak network that
-// is 15-20 MB per room. The phone now shrinks each photo first (the same 1280 px method the
+// is 15-20 MB per room. The phone now shrinks each photo first (the same method the
 // attendance photos already use). This test uses camera-size photos, one of them taken with
 // the phone held upright (EXIF rotation), and checks the upload is small, the photos arrive,
 // and none ends up sideways.
