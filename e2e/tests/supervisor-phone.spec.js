@@ -31,7 +31,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
   const [ward101, ward102, icu201] = s.rooms;
   await writeCameraFeed(CAMERA_FEED, `${baseURL}/s/${ward101.qrCode}`);
 
-  const { step, finish } = watchScreens(page, test, testInfo);
+  const { step, finish } = await watchScreens(page, test, testInfo);
   const pageErrors = [];
   // The pages stop their own script with `throw ''` (for example while redirecting); only real errors have a message.
   page.on('pageerror', (e) => { if (e.message) pageErrors.push(e.message); });

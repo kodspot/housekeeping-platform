@@ -151,6 +151,7 @@
 
 <script src="/js/app.js?v=24"></script>
 <script src="/js/custom-select.js"></script>
+<script src="/js/photo-shrink.js?v=1" defer></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -511,8 +512,14 @@ function inferImageType(file) {
   return '';
 }
 
-$('photoInput').addEventListener('change', function(e) {
+// Photos being shrunk right now; Submit waits for them.
+var photosPreparing = 0;
+
+$('photoInput').addEventListener('change', async function(e) {
   var files = Array.from(e.target.files);
+  e.target.value = '';
+  photosPreparing++;
+  try {
   var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
   var maxLabel = App.getImageUploadLimitLabel ? App.getImageUploadLimitLabel() : '20MB';
   // Track how many were successfully added vs rejected so we can show a
@@ -537,9 +544,14 @@ $('photoInput').addEventListener('change', function(e) {
       rejectedThisBatch++;
       continue;
     }
-    photos.push(files[i]);
+    // Shrunk on the phone, one photo at a time (old phones have little memory). If shrinking
+    // is not possible the original is used, as before.
+    var ready = window.shrinkPhoto ? await window.shrinkPhoto(files[i]) : files[i];
+    if (photos.length >= 5) { rejectedThisBatch++; continue; }
+    photos.push(ready);
     addedThisBatch++;
   }
+  } finally { photosPreparing--; }
   renderPhotos();
   // Per-batch confirmation. We avoid a separate toast per file (would spam
   // users picking 5 at once) but still confirm exactly how many landed.
@@ -548,7 +560,6 @@ $('photoInput').addEventListener('change', function(e) {
   } else if (addedThisBatch > 1) {
     App.toast(addedThisBatch + ' photos added (' + photos.length + '/5 total)', 'success');
   }
-  e.target.value = '';
 });
 
 function renderPhotos() {
@@ -654,6 +665,11 @@ function showSubmitError(err) {
 $('cleanForm').addEventListener('submit', async function(e) {
   e.preventDefault();
   App.hideError('formError');
+
+  if (photosPreparing > 0) {
+    App.toast('Photos are still being prepared. Please try again in a moment.', 'warning');
+    return;
+  }
 
   // Validate: at least 1 photo
   if (photos.length === 0) {
