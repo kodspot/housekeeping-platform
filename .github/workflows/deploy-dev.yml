@@ -287,6 +287,19 @@ jobs:
           wait_ready || fail_and_rollback "API did not become ready within 120 s"
           echo "[OK] API is ready"
 
+          # Caddy reads its config only when it starts, and the Caddyfile is a single-file
+          # mount: git replaces the file, so a running Caddy keeps the old one (IMPROVEMENTS
+          # O5). Recreate Caddy only when the config in the repo differs from the one it runs;
+          # if the running config cannot be read, leave Caddy alone.
+          CADDY_REPO_SUM="$(sha256sum infrastructure/Caddyfile 2>/dev/null | cut -d' ' -f1 || true)"
+          CADDY_RUNNING_SUM="$(docker exec housekeeping-caddy sha256sum /etc/caddy/Caddyfile 2>/dev/null </dev/null | cut -d' ' -f1 || true)"
+          if [ -n "$CADDY_REPO_SUM" ] && [ -n "$CADDY_RUNNING_SUM" ] && [ "$CADDY_REPO_SUM" != "$CADDY_RUNNING_SUM" ]; then
+            echo "Caddy config changed: recreating Caddy (a few seconds of reconnects)..."
+            docker compose up -d --force-recreate --no-deps caddy </dev/null
+          else
+            echo "Caddy config unchanged: Caddy keeps running"
+          fi
+
           # Make sure the other services are running (no-op when unchanged).
           docker compose up -d --remove-orphans
           docker compose ps
