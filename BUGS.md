@@ -87,6 +87,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **S12 ✔ Public complaint forms skip their length limits when a photo is attached.** Without a photo, the description is capped at 500 characters. With a photo, there's no check, so an anonymous visitor can store about 1 MB of text per complaint. The same applies to nursing complaints and POST /tickets.
   - Where: public.js:120-166, 748-785; tickets.js:69-96.
   - security (input validation) · Confirmed
+  - **Fixed 2026-12-06 on dev (Step 4).** Proven first by test/integration/form-limits-with-photo.int.test.js. Each form's existing rules now apply with or without a photo (complaint, nursing report, staff ticket); no rule was added or changed. The page's own field limits match, so nothing a real visitor sends is refused.
 - **S10 Module pages open even when that module is switched off.** No data is exposed.
   - Where: pages.js:199-206.
   - cosmetic · Confirmed
