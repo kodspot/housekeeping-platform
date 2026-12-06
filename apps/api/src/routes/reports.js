@@ -1036,3 +1036,5 @@ async function reportsRoutes(fastify, _opts) {
 }
 
 module.exports = reportsRoutes;
+// For the saved-answer test (test/integration/golden-screens.int.test.js).
+module.exports.gatherReportData = gatherReportData;

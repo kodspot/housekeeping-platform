@@ -1,0 +1,80 @@
+[
+  {
+    "completedShifts": [
+      "MORNING"
+    ],
+    "id": "<room11>",
+    "name": "Room 101",
+    "parentName": "Floor 1",
+    "requiredShifts": [
+      "MORNING"
+    ],
+    "status": "CLEANED",
+    "type": "ROOM"
+  },
+  {
+    "completedShifts": [
+      "MORNING"
+    ],
+    "id": "<room12>",
+    "name": "Room 102",
+    "parentName": "Floor 1",
+    "requiredShifts": [
+      "MORNING"
+    ],
+    "status": "CLEANED",
+    "type": "ROOM"
+  },
+  {
+    "completedShifts": [],
+    "id": "<room13>",
+    "name": "Room 103",
+    "parentName": "Floor 1",
+    "requiredShifts": [
+      "MORNING",
+      "EVENING"
+    ],
+    "status": "NOT_CLEANED",
+    "type": "WASHROOM"
+  },
+  {
+    "completedShifts": [
+      "MORNING"
+    ],
+    "id": "<room21>",
+    "name": "Room 201",
+    "parentName": "Floor 2",
+    "requiredShifts": [
+      "MORNING"
+    ],
+    "status": "CLEANED",
+    "type": "ROOM"
+  },
+  {
+    "completedShifts": [
+      "MORNING"
+    ],
+    "id": "<room22>",
+    "name": "Room 202",
+    "parentName": "Floor 2",
+    "requiredShifts": [
+      "MORNING"
+    ],
+    "status": "CLEANED",
+    "type": "ROOM"
+  },
+  {
+    "completedShifts": [
+      "MORNING"
+    ],
+    "id": "<room23>",
+    "name": "Room 203",
+    "parentName": "Floor 2",
+    "requiredShifts": [
+      "MORNING",
+      "EVENING"
+    ],
+    "status": "PARTIAL",
+    "type": "WASHROOM"
+  }
+]
