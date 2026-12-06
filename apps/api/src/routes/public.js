@@ -119,6 +119,15 @@ async function publicRoutes(fastify, opts) {
     let data, imageUrl = null;
     let _pendingImages = []; // Array of { buffer, mimetype }
 
+    // Same rules with or without a photo (bug S12).
+    const schema = z.object({
+      locationId: z.string().uuid(),
+      issueType: z.enum(ISSUE_TYPES),
+      description: z.string().max(500).optional(),
+      guestName: z.string().max(100).optional(),
+      guestPhone: z.string().max(20).optional()
+    });
+
     if (request.isMultipart()) {
       const fieldValue = (f) => {
         if (f == null) return undefined;
@@ -133,6 +142,9 @@ async function publicRoutes(fastify, opts) {
         guestName: fieldValue(request.body.guestName)?.trim() || null,
         guestPhone: fieldValue(request.body.guestPhone)?.trim() || null
       };
+      // Empty fields are simply absent; the stored values stay as they were.
+      schema.parse(Object.fromEntries(Object.entries(data).filter(([, v]) => v != null)));
+
 
       // Support multiple images: field name "images" (array) or legacy "image" (single)
       let imageFiles = request.body.images || request.body.image;
@@ -159,13 +171,6 @@ async function publicRoutes(fastify, opts) {
         }
       }
     } else {
-      const schema = z.object({
-        locationId: z.string().uuid(),
-        issueType: z.enum(ISSUE_TYPES),
-        description: z.string().max(500).optional(),
-        guestName: z.string().max(100).optional(),
-        guestPhone: z.string().max(20).optional()
-      });
       data = schema.parse(request.body);
     }
 
@@ -748,6 +753,15 @@ async function publicRoutes(fastify, opts) {
   }, async (request, reply) => {
     let data, _pendingImages = [];
 
+    // Same rules with or without a photo (bug S12).
+    const schema = z.object({
+      locationId: z.string().uuid(),
+      issueType: z.enum(NURSING_ISSUE_TYPES),
+      description: z.string().max(500).optional(),
+      nurseName: z.string().min(1).max(100),
+      nurseEmployeeId: z.string().max(50).optional()
+    });
+
     if (request.isMultipart()) {
       const fieldValue = (f) => {
         if (f == null) return undefined;
@@ -762,6 +776,9 @@ async function publicRoutes(fastify, opts) {
         nurseName: fieldValue(request.body.nurseName)?.trim() || null,
         nurseEmployeeId: fieldValue(request.body.nurseEmployeeId)?.trim() || null
       };
+      // Empty fields are simply absent; the stored values stay as they were.
+      schema.parse(Object.fromEntries(Object.entries(data).filter(([, v]) => v != null)));
+
 
       // Support multiple images
       let imageFiles = request.body.images || request.body.image;
@@ -787,13 +804,6 @@ async function publicRoutes(fastify, opts) {
         }
       }
     } else {
-      const schema = z.object({
-        locationId: z.string().uuid(),
-        issueType: z.enum(NURSING_ISSUE_TYPES),
-        description: z.string().max(500).optional(),
-        nurseName: z.string().min(1).max(100),
-        nurseEmployeeId: z.string().max(50).optional()
-      });
       data = schema.parse(request.body);
     }
 

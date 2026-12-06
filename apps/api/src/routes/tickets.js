@@ -66,6 +66,14 @@ async function ticketRoutes(fastify, opts) {
     const orgId = request.user.orgId;
     let data, imageUrl = null;
 
+    // Same rules with or without a photo (bug S12).
+    const schema = z.object({
+      locationId: z.string().uuid(),
+      title: z.string().min(1).max(200).trim(),
+      description: z.string().max(1000).optional(),
+      priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).default('NORMAL')
+    });
+
     if (request.isMultipart()) {
       const fv = (f) => {
         if (f == null) return undefined;
@@ -78,6 +86,9 @@ async function ticketRoutes(fastify, opts) {
         description: fv(request.body.description)?.trim() || null,
         priority: fv(request.body.priority) || 'NORMAL'
       };
+      // Empty fields are simply absent; the stored values stay as they were.
+      schema.parse(Object.fromEntries(Object.entries(data).filter(([, v]) => v != null)));
+
       // Validate priority from multipart before proceeding
       const validPrioritiesMp = ['LOW', 'NORMAL', 'HIGH', 'URGENT'];
       if (!validPrioritiesMp.includes(data.priority)) {
@@ -87,12 +98,6 @@ async function ticketRoutes(fastify, opts) {
         return reply.code(400).send({ error: e.message });
       }
     } else {
-      const schema = z.object({
-        locationId: z.string().uuid(),
-        title: z.string().min(1).max(200).trim(),
-        description: z.string().max(1000).optional(),
-        priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).default('NORMAL')
-      });
       data = schema.parse(request.body);
     }
 
