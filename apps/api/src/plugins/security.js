@@ -49,9 +49,12 @@ async function registerSecurityPlugins(fastify) {
     // (so they cannot be the key), and a made-up token must not earn a fresh allowance.
     keyGenerator: (req) => {
       const auth = req.headers.authorization;
-      if (auth && auth.startsWith('Bearer ')) {
+      // Photos carry the login in ?token= (an <img> cannot send headers): count them per user
+      // too, or every phone on a hospital network shares one allowance (bug S8).
+      const queryToken = !auth && req.url.startsWith('/api/images/') && req.query && typeof req.query.token === 'string' ? req.query.token : null;
+      if ((auth && auth.startsWith('Bearer ')) || queryToken) {
         try {
-          const { userId } = jwt.verify(auth.slice(7), process.env.JWT_SECRET);
+          const { userId } = jwt.verify(queryToken || auth.slice(7), process.env.JWT_SECRET);
           if (typeof userId === 'string') return 'user:' + userId;
         } catch { /* not a valid session: count by address */ }
       }

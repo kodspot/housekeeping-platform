@@ -3,6 +3,7 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { uploadToR2, getFromR2 } = require('../lib/r2');
+const { byIpAnd, fieldOf } = require('../middleware/rateLimits');
 const { validateImageBuffer } = require('../errors');
 const { audit } = require('../lib/audit');
 const { notifyAdmins, notifySupervisors, createNotification } = require('./notifications');
@@ -110,7 +111,8 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 5,
         timeWindow: 900000,
-        keyGenerator: (req) => req.ip
+        hook: 'preHandler',
+        keyGenerator: byIpAnd((req) => fieldOf(req.body && req.body.locationId))
       }
     }
   }, async (request, reply) => {
@@ -298,7 +300,7 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 30,
         timeWindow: 60000,
-        keyGenerator: (req) => req.ip
+        keyGenerator: byIpAnd((req) => req.params.id)
       }
     }
   }, async (request, reply) => {
@@ -352,7 +354,7 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 30,
         timeWindow: 60000,
-        keyGenerator: (req) => req.ip
+        keyGenerator: byIpAnd((req) => req.params.token)
       }
     }
   }, async (request, reply) => {
@@ -404,7 +406,7 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 10,
         timeWindow: 900000,
-        keyGenerator: (req) => req.ip
+        keyGenerator: byIpAnd((req) => req.params.token)
       }
     }
   }, async (request, reply) => {
@@ -483,7 +485,7 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 5,
         timeWindow: 900000,
-        keyGenerator: (req) => req.ip
+        keyGenerator: byIpAnd((req) => req.params.token)
       }
     }
   }, async (request, reply) => {
@@ -687,7 +689,7 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 20,
         timeWindow: 60000,
-        keyGenerator: (req) => req.ip
+        keyGenerator: byIpAnd((req) => req.params.code)
       }
     }
   }, async (request, reply) => {
@@ -739,7 +741,8 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 10,
         timeWindow: 900000,
-        keyGenerator: (req) => req.ip
+        hook: 'preHandler',
+        keyGenerator: byIpAnd((req) => fieldOf(req.body && req.body.locationId))
       }
     }
   }, async (request, reply) => {
@@ -972,7 +975,7 @@ async function publicRoutes(fastify, opts) {
 
   // ── Public: Get workers rostered at a QR location for attendance marking ──
   fastify.get('/public/attendance/workers', {
-    config: { rateLimit: { max: 30, timeWindow: 60000, keyGenerator: (req) => req.ip } }
+    config: { rateLimit: { max: 30, timeWindow: 60000, keyGenerator: byIpAnd((req) => req.query.locationCode) } }
   }, async (request, reply) => {
     const code = (request.query.locationCode || '').toUpperCase().trim();
     const requestedShiftToken = (request.query.shift || '').trim();
@@ -1143,7 +1146,8 @@ async function publicRoutes(fastify, opts) {
 
   // ── Public: Mark attendance with photo (self-service) ──
   fastify.post('/public/attendance/mark', {
-    config: { rateLimit: { max: 20, timeWindow: 60000, keyGenerator: (req) => req.ip } }
+    config: { rateLimit: { max: 20, timeWindow: 60000, hook: 'preHandler',
+        keyGenerator: byIpAnd((req) => fieldOf(req.body && req.body.workerId)) } }
   }, async (request, reply) => {
     if (!request.isMultipart()) {
       auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'multipart_required' }, 'Attendance', null, request);
