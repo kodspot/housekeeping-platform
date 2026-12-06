@@ -8,6 +8,7 @@ const { audit, auditCtx } = require('../lib/audit');
 const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
+const { DEFAULT_ROUND_TIMES, roundTimes } = require('../services/round-times');
 
 function normalizeImageMime(file) {
   const raw = (file && file.mimetype ? String(file.mimetype) : '').toLowerCase().trim();
@@ -52,25 +53,12 @@ async function normalizeImageBufferForUpload(buffer, mime) {
 async function cleaningRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
 
-  // Default shift windows (used when no org-specific config exists)
-  const DEFAULT_SHIFTS = {
-    MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-    AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
-    EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
-    NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
-    GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
-  };
-
   // Cache org shift configs (TTL 5 min)
   const _shiftCache = {};
   async function getShiftConfigs(orgId) {
     const cached = _shiftCache[orgId];
     if (cached && Date.now() - cached.ts < 300000) return cached.data;
-    const rows = await prisma.shiftConfig.findMany({ where: { orgId } });
-    const configs = { ...DEFAULT_SHIFTS };
-    for (const r of rows) {
-      configs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
-    }
+    const configs = roundTimes(await prisma.shiftConfig.findMany({ where: { orgId } }));
     _shiftCache[orgId] = { data: configs, ts: Date.now() };
     return configs;
   }
@@ -555,7 +543,7 @@ async function cleaningRoutes(fastify, opts) {
     const savedShifts = new Set(rows.map(r => r.shift));
     const savedMap = {};
     for (const r of rows) savedMap[r.shift] = r;
-    const configs = { ...DEFAULT_SHIFTS };
+    const configs = { ...DEFAULT_ROUND_TIMES };
     for (const r of rows) {
       configs[r.shift] = {
         startHour: r.startHour, startMin: r.startMin,

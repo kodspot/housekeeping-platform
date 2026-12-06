@@ -83,6 +83,8 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
   - Move them to `services/shift-config.js` (this also fixes the cache problem in C2) and `services/completion.js`.
   - Also the right place for the "vacant room" feature later.
   - Effort M–L.
+  - **Part 1 done 2026-12-06:** the default round times live once in `services/round-times.js` (5 copies replaced; Problem Locations keeps its own General 6–23 on purpose until R2 is decided). All saved answers unchanged.
+  - Found while mapping: the 13 "required vs done" copies are not the same calculation (weekly rooms, records vs rounds, when a round is due: R2, R4, R5). Merging them changes numbers, so that is bug fixing, not clean-up. `services/completion.js` is built with the vacant-room feature, where every site needs the same cleaned/vacant lookup anyway. C2 is a separate fix.
 - **B6 The monthly attendance report is built 3 times** (screen, CSV, PDF).
   - The same date checks appear 5 times and the payable-days formula 4 times (attendance.js:1942-2031, 2137-2215, 2305-2425, 2846). The PDF drawing sits inside a 666-line handler.
   - Fix: one `services/attendance-report.js`, with the PDF drawing moved to `src/pdf/`.

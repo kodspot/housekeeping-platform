@@ -8,6 +8,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { postToSlack } = require('../errors');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
+const { roundTimes } = require('../services/round-times');
 
 // ═══════════════════════════════════════════════════════════════════
 // IST TIMEZONE HELPERS — server may run in UTC (Docker on GCE)
@@ -1334,18 +1335,8 @@ async function fetchOverdueData(orgId) {
   const { start: odStart, end: odEnd } = istToday();
 
   // Fetch shift time configs for accurate overdue detection (same as dashboard)
-  const OD_DEFAULTS = {
-    MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-    AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
-    EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
-    NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
-    GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
-  };
   const shiftConfigRows = await prisma.shiftConfig.findMany({ where: { orgId } }).catch(() => []);
-  const odConfigs = { ...OD_DEFAULTS };
-  for (const r of shiftConfigRows) {
-    odConfigs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
-  }
+  const odConfigs = roundTimes(shiftConfigRows);
 
   const { hours: istH, minutes: istM } = istNow();
   const nowMins = istH * 60 + istM;

@@ -3,6 +3,7 @@
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getWorkerPerformance } = require('../services/worker-performance');
+const { DEFAULT_ROUND_TIMES, roundTimes } = require('../services/round-times');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const {
   calculateCalendar,
@@ -360,16 +361,7 @@ async function analyticsRoutes(fastify, opts) {
     const completionRate = totalRequired > 0 ? Math.round(totalDone / totalRequired * 100) : null;
 
     // Build shift config with defaults
-    const defaultShifts = {
-      MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-      AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
-      EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
-      NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
-      GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
-    };
-    for (const r of shiftConfigRows) {
-      defaultShifts[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
-    }
+    const defaultShifts = roundTimes(shiftConfigRows);
 
     // Build attendance summary from today's data
     const attendanceSummary = { present: 0, absent: 0, leave: 0, halfDay: 0 };
@@ -651,18 +643,7 @@ async function analyticsRoutes(fastify, opts) {
     const isToday = targetDateStr === istToday();
 
     // Fetch org shift config for accurate shift windows
-    const OD_DEFAULTS = {
-      MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-      AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
-      EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
-      NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
-      GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
-    };
-    const odShiftRows = await prisma.shiftConfig.findMany({ where: { orgId } });
-    const odConfigs = { ...OD_DEFAULTS };
-    for (const r of odShiftRows) {
-      odConfigs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
-    }
+    const odConfigs = roundTimes(await prisma.shiftConfig.findMany({ where: { orgId } }));
 
     const nowMinsOd = istHourMin();
     function isShiftOverdue(shift) {
@@ -818,13 +799,8 @@ async function analyticsRoutes(fastify, opts) {
 
     // Use org shift config for accurate cutoffs (consistent with overdue endpoint)
     const shiftCfgRows = await prisma.shiftConfig.findMany({ where: { orgId } });
-    const OD_DEFAULTS = {
-      MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-      AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
-      EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
-      NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
-      GENERAL:   { startHour: 6, startMin: 0, endHour: 23, endMin: 0 }
-    };
+    // Unlike the other screens, an unsaved General round here runs 6:00-23:00.
+    const OD_DEFAULTS = { ...DEFAULT_ROUND_TIMES, GENERAL: { startHour: 6, startMin: 0, endHour: 23, endMin: 0 } };
     const shiftCfg = { ...OD_DEFAULTS };
     for (const r of shiftCfgRows) {
       shiftCfg[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
@@ -927,18 +903,7 @@ async function analyticsRoutes(fastify, opts) {
     const isToday = targetDateStr === istToday();
 
     // Fetch shift configs to know which shifts have started
-    const DEFAULT_SHIFTS = {
-      MORNING:   { startHour: 6, startMin: 0, endHour: 14, endMin: 0 },
-      AFTERNOON: { startHour: 14, startMin: 0, endHour: 18, endMin: 0 },
-      EVENING:   { startHour: 18, startMin: 0, endHour: 22, endMin: 0 },
-      NIGHT:     { startHour: 22, startMin: 0, endHour: 6, endMin: 0 },
-      GENERAL:   { startHour: 0, startMin: 0, endHour: 0, endMin: 0 }
-    };
-    const shiftRows = await prisma.shiftConfig.findMany({ where: { orgId } });
-    const shiftConfigs = { ...DEFAULT_SHIFTS };
-    for (const r of shiftRows) {
-      shiftConfigs[r.shift] = { startHour: r.startHour, startMin: r.startMin, endHour: r.endHour, endMin: r.endMin };
-    }
+    const shiftConfigs = roundTimes(await prisma.shiftConfig.findMany({ where: { orgId } }));
 
     // For past dates, all shifts are considered started/due
     // For today, check current IST time against shift windows
