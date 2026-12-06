@@ -115,7 +115,7 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg> Add Photo
           <input type="file" accept="image/*" capture="environment" multiple hidden id="photoInput">
         </label>
-        <div class="photo-count"><span id="photoCount">0</span>/5 photos</div>
+        <div class="photo-count"><span id="photoCount">0</span>/5 photos <span id="photoStatus" aria-live="polite"></span></div>
       </div>
     </div>
 
@@ -527,6 +527,7 @@ $('photoInput').addEventListener('change', async function(e) {
   // pick many at once — both flows produce a single accurate toast.
   var addedThisBatch = 0;
   var rejectedThisBatch = 0;
+  var toPrepare = Math.min(files.length, 5 - photos.length);
   for (var i = 0; i < files.length; i++) {
     if (photos.length >= 5) {
       App.toast('Maximum 5 photos. Remove one to add more.', 'warning');
@@ -546,12 +547,14 @@ $('photoInput').addEventListener('change', async function(e) {
     }
     // Shrunk on the phone, one photo at a time (old phones have little memory). If shrinking
     // is not possible the original is used, as before.
+    $('photoStatus').textContent = 'Preparing photo ' + Math.min(addedThisBatch + 1, toPrepare) + ' of ' + toPrepare + '…';
     var ready = window.shrinkPhoto ? await window.shrinkPhoto(files[i]) : files[i];
     if (photos.length >= 5) { rejectedThisBatch++; continue; }
     photos.push(ready);
     addedThisBatch++;
+    renderPhotos(); // each photo shows as soon as it is ready
   }
-  } finally { photosPreparing--; }
+  } finally { photosPreparing--; $('photoStatus').textContent = ''; }
   renderPhotos();
   // Per-batch confirmation. We avoid a separate toast per file (would spam
   // users picking 5 at once) but still confirm exactly how many landed.
@@ -563,15 +566,19 @@ $('photoInput').addEventListener('change', async function(e) {
 });
 
 function renderPhotos() {
-  // Revoke old object URLs to prevent memory leaks
-  var oldImgs = $('photoThumbs').querySelectorAll('img');
-  oldImgs.forEach(function(img) { URL.revokeObjectURL(img.src); });
+  var thumbs = $('photoThumbs');
+  // Only new photos are added, so each picture is decoded once (old phones); after a
+  // removal all are redrawn so the remove buttons keep the right numbers.
+  if (thumbs.children.length > photos.length) {
+    thumbs.querySelectorAll('img').forEach(function(img) { URL.revokeObjectURL(img.src); });
+    thumbs.innerHTML = '';
+  }
+  for (var i = thumbs.children.length; i < photos.length; i++) {
+    thumbs.insertAdjacentHTML('beforeend', '<div class="photo-thumb"><img src="' + URL.createObjectURL(photos[i]) + '"><button type="button" onclick="removePhoto(' + i + ')">×</button></div>');
+  }
   $('photoCount').textContent = photos.length;
   $('addPhotoBtn').style.display = photos.length >= 5 ? 'none' : '';
   $('photoArea').classList.toggle('has-photos', photos.length > 0);
-  $('photoThumbs').innerHTML = photos.map(function(f, i) {
-    return '<div class="photo-thumb"><img src="' + URL.createObjectURL(f) + '"><button type="button" onclick="removePhoto(' + i + ')">×</button></div>';
-  }).join('');
 }
 
 window.removePhoto = function(idx) {

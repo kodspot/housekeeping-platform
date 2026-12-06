@@ -7,7 +7,7 @@
 // the phone held upright (EXIF rotation), and checks the upload is small, the photos arrive,
 // and none ends up sideways.
 const { test, expect, devices } = require('@playwright/test');
-const { auth, ok, setupHospital, sharp, trackUploads, cameraPhoto } = require('./helpers');
+const { auth, ok, setupHospital, sharp, trackUploads, cameraPhoto, photo } = require('./helpers');
 
 test.use({ ...devices['Pixel 7'], extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.6' } });
 
@@ -36,8 +36,14 @@ test('camera-size cleaning photos are shrunk on the phone before upload', async 
   await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
   await page.locator('.cs-option', { hasText: 'General' }).click();
   await page.locator('#workerList label', { hasText: s.workers[0].name }).locator('input').check();
-  await page.locator('#photoInput').setInputFiles([landscape, upright]);
-  await expect(page.locator('#photoCount')).toHaveText('2', { timeout: 30_000 });
+  // A wrong photo first, removed again: the other two keep correctly numbered remove buttons.
+  await page.locator('#photoInput').setInputFiles([await photo('wrong room'), landscape, upright]);
+  await expect(page.locator('#photoCount')).toHaveText('3', { timeout: 30_000 });
+  await page.locator('#photoThumbs .photo-thumb').first().locator('button').click();
+  await expect(page.locator('#photoCount')).toHaveText('2');
+  await expect(page.locator('#photoThumbs .photo-thumb button')).toHaveCount(2);
+  expect(await page.locator('#photoThumbs .photo-thumb button').evaluateAll((b) => b.map((x) => x.getAttribute('onclick'))))
+    .toEqual(['removePhoto(0)', 'removePhoto(1)']);
 
   const upload = page.waitForRequest((r) => r.url().endsWith('/api/cleaning-records') && r.method() === 'POST');
   await page.locator('#submitBtn').click();
