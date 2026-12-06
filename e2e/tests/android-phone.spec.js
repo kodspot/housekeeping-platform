@@ -11,6 +11,8 @@
 // Each time:
 //   emulator -avd oldphone2gb -no-window -no-audio -no-snapshot-save
 //   ANDROID_PHONE=1 npx playwright test tests/android-phone.spec.js
+//   ANDROID_PHONE=1 ANDROID_MEMORY_FULL=1 npx ...   (phone memory filled first, ~150 MB left;
+//   needs `adb root`, which emulator images without Play Store allow)
 //
 // Memory is Android's own count (PSS, from `adb shell dumpsys meminfo`) for all Chrome
 // processes together, sampled before, during and after the photos.
@@ -36,6 +38,15 @@ function chromeMb() {
   return Math.round(kb / 1024);
 }
 
+// Fills RAM like a phone with many apps open: random data (zram swap cannot shrink it) in a
+// memory-only folder, until about leaveMb is left. Removed again after the test.
+function fillPhoneMemory(leaveMb) {
+  const avail = () => Number(adb('shell', 'cat', '/proc/meminfo').match(/MemAvailable:\s+(\d+)/)[1]) / 1024;
+  const fillMb = Math.max(0, Math.round(avail() - leaveMb));
+  adb('shell', `mkdir -p /mnt/memfill && mount -t tmpfs -o size=${fillMb + 50}m tmpfs /mnt/memfill && dd if=/dev/urandom of=/mnt/memfill/fill bs=1048576 count=${fillMb} 2>/dev/null`);
+  console.log(`Phone memory filled with ${fillMb} MB; available now ${Math.round(avail())} MB`);
+}
+
 test.skip(!process.env.ANDROID_PHONE, 'needs the Android emulator (ANDROID_PHONE=1)');
 
 test('2 GB Android phone on 3G: one room with 5 camera photos', async ({ request }, testInfo) => {
@@ -55,6 +66,7 @@ test('2 GB Android phone on 3G: one room with 5 camera photos', async ({ request
   const port = new URL(testInfo.project.use.baseURL).port;
   adb('reverse', `tcp:${port}`, `tcp:${port}`); // the phone's 127.0.0.1 reaches this PC's test app
   adb('shell', 'pm', 'clear', 'com.android.chrome'); // fresh Chrome: no sign-in or cache from an earlier run
+  if (process.env.ANDROID_MEMORY_FULL) fillPhoneMemory(Number(process.env.ANDROID_MEMORY_LEFT_MB) || 150);
   const context = await device.launchBrowser({ timezoneId: 'Asia/Kolkata', locale: 'en-IN', extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.8' } });
   try {
     const page = await context.newPage();
@@ -123,5 +135,6 @@ test('2 GB Android phone on 3G: one room with 5 camera photos', async ({ request
   } finally {
     await context.close();
     await device.close();
+    if (process.env.ANDROID_MEMORY_FULL) adb('shell', 'umount /mnt/memfill; rmdir /mnt/memfill 2>/dev/null; true');
   }
 });
