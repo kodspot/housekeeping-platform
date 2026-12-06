@@ -337,6 +337,9 @@ A6, C3, C4, R8 (very large exports or lists).
 - **U3 The two phone caches delete each other, so the "you are offline" page is never stored.** Module pages register two service workers (`/sw.js`, cache `kodspot-v91`, and `/{org}/{mod}/sw.js`, cache `kodspot-hk-v10`). Each one, when it starts, deletes every cache except its own. Measured 2026-12-06 in the phone test after a supervisor visit: neither cache holds `/offline.html`. A supervisor who opens a page with no network sees Chrome's own error page instead of ours. Not a slowness or storage cause: total app storage was 950 KB. Both precache lists are also out of date (app.js v23/v21, CSS v16).
   - Where: public/sw.js:4-36; src/routes/pages.js:150-170; js/app.js:1420, 1486.
   - offline · Traced and measured, no failing test yet
+- **U4 On a slow network, a worker ticked on the cleaning screen can be unticked again.** The screen loads the worker list when it opens, and again when the supervisor picks the round. Both loads redraw the list; when they overlap (slow 3G), the later one wipes ticks made in between. The supervisor then gets "Please select at least one worker" and ticks again. Nothing is saved wrongly. Seen 2026-12-07 in the old-phone test (CPU 6×, Fast 3G): worker ticked after choosing General, list redrawn, submit refused.
+  - Where: public/supervisor-clean.html:381 (load on open), :96 (load on round change), :392 and :483 (list redrawn without keeping ticks).
+  - cleaning · Seen in a test, cause traced; intent check and failing test still to do
 
 ## I. AI assistant
 
