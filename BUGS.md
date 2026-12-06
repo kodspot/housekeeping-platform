@@ -334,6 +334,9 @@ A6, C3, C4, R8 (very large exports or lists).
 - **U2 ✔ The supervisor attendance page loads older copies of the shared app.js and CSS.** It uses `?v=19` and `?v=16`, while the other pages use v23 and v17. After a deploy it can run day-old shared code against new page code, and phones download the same files twice. admin-employee.html also uses app.js v19.
   - Where: supervisor-attendance.html:13, 368; admin-employee.html:167.
   - wrong data risk · Confirmed
+- **U3 The two phone caches delete each other, so the "you are offline" page is never stored.** Module pages register two service workers (`/sw.js`, cache `kodspot-v91`, and `/{org}/{mod}/sw.js`, cache `kodspot-hk-v10`). Each one, when it starts, deletes every cache except its own. Measured 2026-12-06 in the phone test after a supervisor visit: neither cache holds `/offline.html`. A supervisor who opens a page with no network sees Chrome's own error page instead of ours. Not a slowness or storage cause: total app storage was 950 KB. Both precache lists are also out of date (app.js v23/v21, CSS v16).
+  - Where: public/sw.js:4-36; src/routes/pages.js:150-170; js/app.js:1420, 1486.
+  - offline · Traced and measured, no failing test yet
 
 ## I. AI assistant
 
