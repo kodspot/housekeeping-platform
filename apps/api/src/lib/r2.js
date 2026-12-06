@@ -31,7 +31,7 @@ async function uploadToR2(buffer, mimetype, orgId) {
   try {
     buffer = await sharp(buffer)
       .rotate() // Auto-rotate based on EXIF orientation data (fixes portrait photos)
-      .resize(800, 800, { fit: 'inside', withoutEnlargement: true })
+      .resize(800, 800, { fit: 'inside', withoutEnlargement: true }) // phones send this size (public/js/photo-shrink.js)
       .webp({ quality: 80 })
       .toBuffer();
     mimetype = 'image/webp';
