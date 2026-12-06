@@ -19,4 +19,22 @@ function roundTimes(rows) {
   return times;
 }
 
-module.exports = { DEFAULT_ROUND_TIMES, roundTimes };
+// Each hospital's round times, kept 5 minutes so every cleaning submission does not read
+// the database. Saving new round times must call forgetRoundTimes (bug C2).
+// shortcut: kept in this process only; with several app servers, clear it on all of them.
+const cache = new Map();
+const CACHE_MS = 5 * 60 * 1000;
+
+async function orgRoundTimes(prisma, orgId) {
+  const hit = cache.get(orgId);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.times;
+  const times = roundTimes(await prisma.shiftConfig.findMany({ where: { orgId } }));
+  cache.set(orgId, { times, at: Date.now() });
+  return times;
+}
+
+function forgetRoundTimes(orgId) {
+  cache.delete(orgId);
+}
+
+module.exports = { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, forgetRoundTimes };

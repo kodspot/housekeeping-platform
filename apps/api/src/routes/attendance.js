@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { z } = require('zod');
 const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
+const { forgetRoundTimes } = require('../services/round-times');
 const { uploadToR2, getFromR2 } = require('../lib/r2');
 const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
@@ -3286,10 +3287,8 @@ async function attendanceRoutes(fastify, opts) {
       results.push(result);
     }
 
-    // Invalidate cleaning module's shift cache for this org
-    if (typeof fastify.clearShiftCache === 'function') {
-      fastify.clearShiftCache(orgId);
-    }
+    // The cleaning check must use the new times at once (bug C2)
+    forgetRoundTimes(orgId);
 
     prisma.auditLog.create({
       data: {

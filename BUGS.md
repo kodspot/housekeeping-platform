@@ -206,6 +206,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **C2 ✔ New round timings take up to 5 minutes to apply to cleaning submissions.** The cache-clear never runs.
   - Where: cleaning.js:79; attendance.js:3290.
   - blocks work · Confirmed
+  - **Fixed 2026-12-07 on dev.** Proven first by test/integration/round-times-cache.int.test.js (admin moves Afternoon to have started 2 h ago; the next submission was still refused "not started yet"). Cause: the clear was a Fastify decorator visible only inside the cleaning routes. Fix: the 5-minute copy now lives in services/round-times.js (`orgRoundTimes`), and saving round times calls `forgetRoundTimes` directly.
 - **C3 The cleaning CSV export silently stops at 5,000 rows.**
   - Where: cleaning.js:470.
   - wrong data · Confirmed
