@@ -1,0 +1,16 @@
+{
+  "overdue": [
+    {
+      "date": "2026-09-17",
+      "location": "Room 103",
+      "locationId": "<room13>",
+      "missingShift": "MORNING"
+    }
+  ],
+  "summary": {
+    "byShift": {
+      "MORNING": 1
+    },
+    "total": 1
+  }
+}

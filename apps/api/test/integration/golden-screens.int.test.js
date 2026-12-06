@@ -42,7 +42,16 @@ const SCREENS = [
   ['attendance-report-csv', '/api/attendance/report/csv?from=2026-09-01&to=2026-09-16'],
   ['nabh-preview', '/api/nabh/preview?from=2026-09-01&to=2026-09-16'],
   ['employee360', '/api/employee360/:worker1?from=2026-09-01&to=2026-09-16'],
-  ['employee360-days', '/api/employee360/:worker1/days']
+  ['employee360-days', '/api/employee360/:worker1/days'],
+  ['room-history', '/api/analytics/room/:room11/history?days=14']
+];
+
+// Numbers computed outside a JSON screen: the PDF report's data and the AI assistant's data.
+const DATA = [
+  ['pdf-report-data', () => require('../../src/routes/reports').gatherReportData(ids.org, new RealDate('2026-09-01T00:00:00+05:30'), new RealDate('2026-09-16T23:59:59.999+05:30'))],
+  ['ai-dashboard', () => require('../../src/routes/ai').dataForTests.fetchDashboardData(ids.org)],
+  ['ai-overdue', () => require('../../src/routes/ai').dataForTests.fetchOverdueData(ids.org)],
+  ['ai-room-status', () => require('../../src/routes/ai').dataForTests.fetchRoomStatusData(ids.org)]
 ];
 
 let prisma;
@@ -50,6 +59,7 @@ let app;
 let token;
 const labels = new Map(); // id -> stable label
 const ids = {};
+let runTag = 'no-tag-yet'; // the per-run part of slugs, emails and QR codes
 
 function rng(seed) { // small deterministic generator (mulberry32)
   let a = seed >>> 0;
@@ -62,6 +72,7 @@ function label(name, row) { labels.set(row.id, `<${name}>`); ids[name] = row.id;
 async function seed() {
   const rand = rng(20260917);
   const tag = require('crypto').randomUUID().slice(0, 8);
+  runTag = tag;
   // Ids in a fixed order within a run, so ties sort the same way every time.
   let counter = 0;
   const nid = () => `${tag}-0000-4000-8000-${String(++counter).padStart(12, '0')}`;
@@ -159,7 +170,7 @@ const TIE_ORDER = {
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const VOLATILE_KEYS = new Set(['createdAt', 'updatedAt', 'generatedAt', 'requestId', 'qrCode', 'slug']);
 function normalize(value) {
-  if (typeof value === 'string') return value.replace(UUID, (id) => labels.get(id) || '<uuid>').replace(/golden-[0-9a-f]{8}/g, 'golden-<tag>');
+  if (typeof value === 'string') return value.replace(UUID, (id) => labels.get(id) || '<uuid>').split(runTag).join('<tag>').split(runTag.toUpperCase()).join('<TAG>');
   if (Array.isArray(value)) return value.map(normalize);
   if (value && typeof value === 'object') {
     // Keys sorted: key order carries no meaning (some answers are built from unordered groups).
@@ -190,6 +201,21 @@ after(async () => {
   if (app) await app.close();
   if (prisma) await prisma.$disconnect();
 });
+
+function compareWithSaved(name, actual, ext) {
+  const file = path.join(GOLDEN_DIR, `${name}.${ext}`);
+  if (process.env.UPDATE_GOLDEN === '1') { fs.mkdirSync(GOLDEN_DIR, { recursive: true }); fs.writeFileSync(file, actual); }
+  assert.ok(fs.existsSync(file), `no saved answer for ${name}: run with UPDATE_GOLDEN=1 once`);
+  assert.equal(actual, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'), `${name} answer changed. If intended, run with UPDATE_GOLDEN=1 and say so in the PR.`);
+}
+
+for (const [name, load] of DATA) {
+  test(`numbers unchanged: ${name}`, { skip }, async () => {
+    // JSON round trip first: dates become text, as they would in an API answer.
+    const data = JSON.parse(JSON.stringify(await load()));
+    compareWithSaved(name, JSON.stringify(normalize(data), null, 2) + '\n', 'json');
+  });
+}
 
 for (const [name, url] of SCREENS) {
   test(`screen answer unchanged: ${name}`, { skip }, async () => {

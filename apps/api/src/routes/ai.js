@@ -2705,3 +2705,5 @@ function handleProviderError(reply, err) {
 }
 
 module.exports = aiRoutes;
+// For the saved-answer test (test/integration/golden-screens.int.test.js).
+module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData };

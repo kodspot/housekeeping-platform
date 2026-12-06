@@ -1,0 +1,20 @@
+{
+  "activeSupervisors": 2,
+  "activeWorkers": 7,
+  "completionRate": 63,
+  "openTickets": 5,
+  "shiftProgress": {
+    "EVENING": {
+      "done": 0,
+      "required": 2
+    },
+    "MORNING": {
+      "done": 5,
+      "required": 6
+    }
+  },
+  "todayRecords": 5,
+  "totalLocations": 6,
+  "weeklyAvg": 7,
+  "yesterdayRecords": 6
+}
