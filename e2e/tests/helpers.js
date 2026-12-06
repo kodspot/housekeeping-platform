@@ -84,10 +84,31 @@ async function writeCameraFeed(file, qrText) {
   fs.writeFileSync(file, Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`), ...Array(10).fill(frame)]));
 }
 
+// Reports the size of every form the page uploads (photos included). Chrome reports 0
+// bytes for file uploads through its own request sizes, so the page's fetch is wrapped and
+// the form's parts are added up. Call before the first page.goto().
+async function trackUploads(page, onUpload) {
+  await page.exposeFunction('__recordUpload', onUpload);
+  await page.addInitScript(() => {
+    const realFetch = window.fetch;
+    window.fetch = function (input, init) {
+      try {
+        const body = init && init.body;
+        if (body instanceof FormData) {
+          let bytes = 0;
+          for (const [, v] of body.entries()) bytes += v instanceof Blob ? v.size : String(v).length;
+          window.__recordUpload(typeof input === 'string' ? input : input.url, bytes);
+        }
+      } catch (e) { /* measuring must never break the page */ }
+      return realFetch.apply(this, arguments);
+    };
+  });
+}
+
 // Watches a journey screen by screen: which API calls each step makes, how many bytes
 // the phone downloads, a screenshot per step, and every browser console error. Steps
 // run through step() instead of test.step(); finish() attaches the record to the report.
-function watchScreens(page, test, testInfo) {
+async function watchScreens(page, test, testInfo) {
   const screens = [];
   const consoleErrors = [];
   let current = null;
@@ -101,7 +122,6 @@ function watchScreens(page, test, testInfo) {
     if (!screen) return;
     const sizes = await req.sizes().catch(() => null);
     screen.bytes += sizes ? sizes.responseBodySize + sizes.responseHeadersSize : 0;
-    screen.upBytes += sizes ? sizes.requestBodySize + sizes.requestHeadersSize : 0;
     const url = new URL(req.url());
     if (url.pathname.startsWith('/api/')) {
       // Ids and dates become placeholders, so the record lists endpoints, not values.
@@ -109,6 +129,7 @@ function watchScreens(page, test, testInfo) {
       screen.api.add(`${req.method()} ${p}`);
     }
   });
+  await trackUploads(page, (url, bytes) => { if (current) current.upBytes += bytes; });
   async function step(name, fn) {
     return test.step(name, async () => {
       current = { name, api: new Set(), bytes: 0, upBytes: 0 };
@@ -127,4 +148,4 @@ function watchScreens(page, test, testInfo) {
   return { step, finish };
 }
 
-module.exports = { PASSWORD, auth, todayIST, minutesIST, photo, form, ok, setupHospital, writeCameraFeed, sharp, watchScreens };
+module.exports = { PASSWORD, auth, todayIST, minutesIST, photo, form, ok, setupHospital, writeCameraFeed, sharp, watchScreens, trackUploads };
