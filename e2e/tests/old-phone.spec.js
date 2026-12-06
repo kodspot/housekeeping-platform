@@ -70,8 +70,13 @@ test('old phone on 3G: one room with 5 camera photos', async ({ page, request },
   const sampler = (async () => { while (sampling) { heapPeak = Math.max(heapPeak, await heapMb()); await page.waitForTimeout(250); } })();
   const p0 = Date.now();
   await page.locator('#photoInput').setInputFiles(photos);
+  // The supervisor sees progress and each photo as soon as it is ready, not a still screen.
+  await expect(page.locator('#photoStatus')).toHaveText(/Preparing photo [1-5] of 5/);
+  await expect(page.locator('#photoCount')).toHaveText('1', { timeout: 60_000 });
+  t.firstPhotoShownMs = Date.now() - p0;
   await expect(page.locator('#photoCount')).toHaveText('5', { timeout: 120_000 });
   t.preparePhotosMs = Date.now() - p0;
+  await expect(page.locator('#photoStatus')).toHaveText('');
   sampling = false;
   await sampler;
   const heapAfter = await heapMb();
@@ -99,6 +104,7 @@ test('old phone on 3G: one room with 5 camera photos', async ({ page, request },
 
   expect(pageErrors).toEqual([]);
   expect.soft(t.preparePhotosMs, 'waiting while 5 photos are prepared (ms)').toBeLessThanOrEqual(LIMITS.preparePhotosMs);
+  expect.soft(t.firstPhotoShownMs, 'first photo shown well before the last is ready (ms)').toBeLessThanOrEqual(t.preparePhotosMs / 2);
   expect.soft(t.uploadMs, 'upload of 5 photos on 3G (ms)').toBeLessThanOrEqual(LIMITS.uploadMs);
   expect.soft(t.roomTotalMs, 'one room, screen open to saved (ms)').toBeLessThanOrEqual(LIMITS.roomTotalMs);
   expect.soft(result.uploadKb, 'upload size for 5 photos (KB)').toBeLessThanOrEqual(LIMITS.uploadKb);
