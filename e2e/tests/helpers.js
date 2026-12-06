@@ -84,6 +84,14 @@ async function writeCameraFeed(file, qrText) {
   fs.writeFileSync(file, Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`), ...Array(10).fill(frame)]));
 }
 
+// A 12-megapixel JPEG with real-photo-like detail (noise), optionally with an EXIF rotation.
+async function cameraPhoto(name, orientation) {
+  const noise = await sharp({ create: { width: 1000, height: 750, channels: 3, background: '#7a8f6a', noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).png().toBuffer();
+  let img = sharp(noise).resize(4000, 3000, { kernel: 'cubic' }).jpeg({ quality: 92 });
+  if (orientation) img = img.withMetadata({ orientation });
+  return { name, mimeType: 'image/jpeg', buffer: await img.toBuffer() };
+}
+
 // Reports the size of every form the page uploads (photos included). Chrome reports 0
 // bytes for file uploads through its own request sizes, so the page's fetch is wrapped and
 // the form's parts are added up. Call before the first page.goto().
@@ -148,4 +156,4 @@ async function watchScreens(page, test, testInfo) {
   return { step, finish };
 }
 
-module.exports = { PASSWORD, auth, todayIST, minutesIST, photo, form, ok, setupHospital, writeCameraFeed, sharp, watchScreens, trackUploads };
+module.exports = { PASSWORD, auth, todayIST, minutesIST, photo, form, ok, setupHospital, writeCameraFeed, sharp, watchScreens, trackUploads, cameraPhoto };

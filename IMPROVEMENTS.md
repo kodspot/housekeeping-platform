@@ -131,7 +131,7 @@ What a supervisor phone downloads today (measured, compressed):
 - Every later tap downloads the whole page again: about 10–27 KB per page, about 1.2 MB a day of identical pages for a busy supervisor.
 - Photos are 2–5 MB each, up to 5 per room.
 
-- **F1 ✔ Shrink photos on the phone before upload.** — *Cleaning photos done 2026-12-06 (js/photo-shrink.js, the attendance method: 1280 px, one at a time, canvas freed, original kept on any failure). Test: two 4.5 MB camera photos upload as 1.06 MB. Still to do: complaint, review and ticket photos.*
+- **F1 ✔ Shrink photos on the phone before upload.** — *Cleaning photos done 2026-12-06 (js/photo-shrink.js, the attendance method: 1280 px, one at a time, canvas freed, original kept on any failure). Test: two 4.5 MB camera photos upload as 1.06 MB. QR complaint, nursing report and ticket-resolve photos done the same day (4.5 MB → 530 KB in the test). Left: the guest's rejection photo (review.html, one photo, no browser test yet) and the admin's desktop ticket form.*
   - The cleaning page sends the camera file as-is, up to 20 MB (supervisor-clean.html:590). The server only keeps an 800 px copy anyway.
   - A ready-made shrink function already exists for selfies (supervisor-attendance.html:1692-1730). Reuse it at 1280 px.
   - Expected: about 3 MB becomes about 200 KB per photo. Fewer time-outs and fewer lost "queued" submissions (D2).
