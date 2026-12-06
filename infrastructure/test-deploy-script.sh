@@ -55,6 +55,7 @@ case "$*" in
     [ "${SNAPSHOT_FAIL:-0}" = 1 ] && exit 1
     printf '%s\n' '{"res":{"statusCode":200},"msg":"request completed"}' '{"res":{"statusCode":503},"msg":"request completed"}' \
       '{"err":{"code":"P2024"},"msg":"request failed"}' '{"msg":"Failed to write to error log /data/logs/error.log: EACCES"}' ;;
+  "exec housekeeping-caddy sha256sum /etc/caddy/Caddyfile") [ -n "${CADDY_RUNNING_SUM:-}" ] && echo "$CADDY_RUNNING_SUM  /etc/caddy/Caddyfile" ;;
   "logs --since 24h housekeeping-caddy")
     [ "${SNAPSHOT_FAIL:-0}" = 1 ] && exit 1
     echo '{"level":"error","msg":"dial tcp 127.0.0.1:3000: connect: connection refused"}' ;;
@@ -68,6 +69,8 @@ run_case() { # name, script-file, env assignments...
   local dir="$WORK/$name"
   mkdir -p "$dir/home/housekeeping-platform/apps/api/public"
   echo "availableWorkShifts" > "$dir/home/housekeeping-platform/apps/api/public/attendance.html"
+  mkdir -p "$dir/home/housekeeping-platform/infrastructure"
+  echo "app.example { reverse_proxy 127.0.0.1:3000 }" > "$dir/home/housekeeping-platform/infrastructure/Caddyfile"
   : > "$dir/calls"; : > "$dir/state"
   {
     printf 'export DEPLOY_SHA=%q GH_REPO_TOKEN=%q\n' "abc1234567" "fake-token"
@@ -95,6 +98,7 @@ check "prints success marker" out_has success '^DEPLOY_RESULT=success sha=abc123
 check "keeps the RUNNING image for rollback" called success 'docker tag sha256:running housekeeping-platform-api:previous'
 check "prunes dangling images" called success 'docker image prune -f'
 check "does not restart caddy" bash -c "! grep -q 'compose restart caddy' '$WORK/success/calls'"
+check "leaves Caddy alone when its running config cannot be read" bash -c "! grep -q 'force-recreate --no-deps caddy' '$WORK/success/calls'"
 
 check "release snapshot before the build" bash -c "b=\$(grep -n 'RELEASE SNAPSHOT BEGIN (before)' '$WORK/success/out' | cut -d: -f1); n=\$(grep -n 'Building new API image' '$WORK/success/out' | cut -d: -f1); [ -n \"\$b\" ] && [ \"\$b\" -lt \"\$n\" ]"
 check "snapshot counts the replaced container's log" out_has success '^api log 24h: requests=2 responses_5xx=1 errors_5xx=1 P2024=1 EACCES=1 memory_pressure=0$'
@@ -153,6 +157,20 @@ if (cd "$ROOT" && MSYS_NO_PATHCONV=1 git show origin/main:.github/workflows/depl
   check "old script exits 0 ..." [ "$(rc oldswallow)" = 0 ]
   check "... but silently skips everything after the health check" bash -c "! grep -q 'Deployment successful' '$WORK/oldswallow/out'"
 fi
+
+echo "6. Caddy config unchanged -> Caddy keeps running"
+SUM="$(echo "app.example { reverse_proxy 127.0.0.1:3000 }" | sha256sum | cut -d' ' -f1)"
+run_case caddy-same "$NEW" CADDY_RUNNING_SUM="$SUM"
+check "exit 0" [ "$(rc caddy-same)" = 0 ]
+check "does not recreate Caddy" bash -c "! grep -q 'force-recreate --no-deps caddy' '$WORK/caddy-same/calls'"
+check "says it is unchanged" out_has caddy-same 'Caddy config unchanged'
+
+echo "7. Caddy config changed -> Caddy is recreated, once"
+run_case caddy-changed "$NEW" CADDY_RUNNING_SUM="0000000000000000000000000000000000000000000000000000000000000000"
+check "exit 0" [ "$(rc caddy-changed)" = 0 ]
+check "recreates Caddy" called caddy-changed 'docker compose up -d --force-recreate --no-deps caddy'
+check "only once" [ "$(grep -c 'force-recreate --no-deps caddy' "$WORK/caddy-changed/calls")" = 1 ]
+check "still reports success" out_has caddy-changed '^DEPLOY_RESULT=success sha=abc1234567$'
 
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; exit 1; fi
 echo "all deploy-script checks passed"

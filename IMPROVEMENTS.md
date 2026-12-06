@@ -284,7 +284,7 @@ Proof (✔ measured):
 - **O4 Nobody is told when the site is down.** The alerts live inside the app, so they go quiet when it's down.
   - Add a free external uptime check on `/api/health`, with an SSL-expiry alert, to Telegram or email.
   - Effort S · Cost 0.
-- **O5 Caddyfile changes probably never reach the running Caddy** (a single file is mounted and Caddy is never reloaded).
+- **O5 Caddyfile changes probably never reach the running Caddy** (a single file is mounted and Caddy is never reloaded). — *Done 2026-12-06: both deploys compare the repo Caddyfile with the running one (sha256) and recreate Caddy only when they differ.*
   - Check on the VM: `docker exec housekeeping-caddy cat /etc/caddy/Caddyfile | diff - infrastructure/Caddyfile`.
   - Then mount the folder and reload on deploy.
   - Needed before the S11 fix can take effect.
