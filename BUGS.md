@@ -77,11 +77,13 @@ A6, C3, C4, R8 (very large exports or lists).
 - **S8 Photo loading shares one rate-limit allowance per hospital network.** The token travels in `?token=`, not in the header.
   - Where: plugins/security.js:50-58.
   - blocks work · Likely
+  - **Fixed 2026-12-06 with S11.** It would have become real once S11 was fixed: photos now count per signed-in user via `?token=`. Proven by test/rate-limit-real-ip.test.js.
 - **S9 Attendance "off" mode is only hidden in the page.** The server still accepts attendance writes.
   - security (low) · Confirmed
 - **S11 ✔ Per-IP rate limits don't work: each new connection gets a fresh allowance.** Tested on dev: 35 requests on separate connections to a route limited to 30 per minute were all allowed, while the same 35 on one connection were blocked after 30. This weakens the login brute-force limit (10 per 15 min), the adminKey limit and the public-form limits. Cause: Caddy forwards `{remote}` (IP plus port) instead of `{remote_host}`. Fixing it means a whole hospital network will share the login limit, so change the login key to IP + email at the same time.
   - Where: infrastructure/Caddyfile:6-7.
   - security · Confirmed by test on dev (prod uses the same Caddyfile)
+  - **Fixed 2026-12-06 on dev (Step 4), together with S8.** Caddy forwards `{remote_host}`. Because a hospital Wi-Fi or a mobile network's shared address then counts as one visitor, every per-address limit now also counts per account, room, worker or link: login per IP + email; complaint and nursing per IP + room; worker QR per IP + room or worker; review and ticket links per IP + link; photos per user. Test: test/rate-limit-real-ip.test.js. Takes effect on a server only after Caddy reloads its config (IMPROVEMENTS O5).
 - **S12 ✔ Public complaint forms skip their length limits when a photo is attached.** Without a photo, the description is capped at 500 characters. With a photo, there's no check, so an anonymous visitor can store about 1 MB of text per complaint. The same applies to nursing complaints and POST /tickets.
   - Where: public.js:120-166, 748-785; tickets.js:69-96.
   - security (input validation) · Confirmed
