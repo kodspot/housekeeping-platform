@@ -74,7 +74,7 @@ Works in very low-network areas, so pages stay light. These rules win over any g
 ## Phones and networks (the real users)
 - Target: old Android phones (2 GB RAM, Chrome) on slow 3G. Every change must keep pages as light or
   lighter (the phone journey has data budgets) and must not raise memory use.
-- Keep the owner's existing old-phone measures: camera photos capped at 800 px on the phone (the stored size; owner OK 2026-12-07; worker QR attendance photo still 1280 px), one capture at a time,
+- Keep the owner's existing old-phone measures: camera photos capped at 800 px on the phone (the stored size; owner OK 2026-12-07), one capture at a time,
   canvas memory released right after, the offline queue. New approaches only if they are better and
   used by established products (cite the source).
 - No new software, services or monitoring tools unless the owner asks.

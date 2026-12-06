@@ -74,8 +74,7 @@ async function setupHospital(request, shift = { startHour: 0, startMin: 0, endHo
 
 // Writes a short video of a QR code. Chromium plays it as the phone's camera
 // (--use-file-for-fake-video-capture), so the page's own scanner reads a real code.
-async function writeCameraFeed(file, qrText) {
-  const W = 640, H = 480;
+async function writeCameraFeed(file, qrText, W = 640, H = 480) {
   const qr = await QRCode.toBuffer(qrText, { width: 360, margin: 3 });
   const luma = await sharp({ create: { width: W, height: H, channels: 3, background: '#ffffff' } })
     .composite([{ input: qr, gravity: 'centre' }]).toColourspace('b-w').raw().toBuffer();
