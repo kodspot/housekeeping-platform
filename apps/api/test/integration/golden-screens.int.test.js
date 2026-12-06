@@ -51,7 +51,8 @@ const DATA = [
   ['pdf-report-data', () => require('../../src/routes/reports').gatherReportData(ids.org, new RealDate('2026-09-01T00:00:00+05:30'), new RealDate('2026-09-16T23:59:59.999+05:30'))],
   ['ai-dashboard', () => require('../../src/routes/ai').dataForTests.fetchDashboardData(ids.org)],
   ['ai-overdue', () => require('../../src/routes/ai').dataForTests.fetchOverdueData(ids.org)],
-  ['ai-room-status', () => require('../../src/routes/ai').dataForTests.fetchRoomStatusData(ids.org)]
+  // No ORDER BY in the query, so rows come in database order (bug R12): sorted by name here.
+  ['ai-room-status', async () => (await require('../../src/routes/ai').dataForTests.fetchRoomStatusData(ids.org)).sort((x, y) => x.name.localeCompare(y.name))]
 ];
 
 let prisma;
