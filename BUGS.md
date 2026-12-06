@@ -110,6 +110,9 @@ A6, C3, C4, R8 (very large exports or lists).
 - **D5 "Reset all data" deletes the hospital's logo file.** Punches, leave and login sessions are left behind.
   - Where: superadmin.js:1250; lib/r2.js:44, 84.
   - wrong data · Confirmed (logo) / Likely (the rest)
+- **D6 A cleaning record "queued" on a bad network is lost when the supervisor leaves the page or Android closes Chrome.** The screen says "Submission queued and will sync automatically when online", but the queue is kept only in the open page's memory. Scanning the next room, a reload, or Chrome being closed throws it away; the room then shows as missed although it was cleaned. Proven 2026-12-07 (e2e probe, network cut for the app's API only): queued → next room → network back → 0 records; queued → page reloaded → 0 records. Staying on the page works (retried and saved).
+  - Where: js/app.js:982-998 (retryQueue in memory); supervisor-clean.html:718-736.
+  - data loss · Proven by a test
 
 ## A. Attendance and payroll
 
@@ -341,6 +344,9 @@ A6, C3, C4, R8 (very large exports or lists).
 - **U4 On a slow network, a worker ticked on the cleaning screen can be unticked again.** The screen loads the worker list when it opens, and again when the supervisor picks the round. Both loads redraw the list; when they overlap (slow 3G), the later one wipes ticks made in between. The supervisor then gets "Please select at least one worker" and ticks again. Nothing is saved wrongly. Seen 2026-12-07 in the old-phone test (CPU 6×, Fast 3G): worker ticked after choosing General, list redrawn, submit refused.
   - Where: public/supervisor-clean.html:381 (load on open), :96 (load on round change), :392 and :483 (list redrawn without keeping ticks).
   - cleaning · Seen in a test, cause traced; intent check and failing test still to do
+- **U5 On a phone with full memory, opening the camera can make Android close Chrome, and the cleaning screen starts again empty.** While the camera app is open Chrome is in the background, and Android's memory manager may close it. Back from the camera, Chrome reloads the page: photos already added, ticked workers and the new photo are gone. Proven 2026-12-07 on the 2 GB Android emulator (memory filled, camera opened twice): `lowmemorykiller: Kill 'com.android.chrome' … low watermark is breached`. Likely part of the "app makes my phone slow / loses my work" complaints.
+  - Where: supervisor-clean.html (photos and ticks only in page memory); same for the complaint and ticket photo screens.
+  - blocks work · Proven on the emulator (Chrome killed); the reload losing the form follows from the code
 
 ## I. AI assistant
 
