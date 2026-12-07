@@ -176,7 +176,15 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     await addPhoto('ward-101-again');
     await page.locator('#submitBtn').click();
     await confirm();
-    await expect(page.locator('#formError')).toContainText('already cleaned');
+    // Saved on the phone first (outbox, owner OK 2026-12-07); the server's refusal follows.
+    await expect(page.locator('#successView')).toContainText('Not Saved');
+    await expect(page.locator('#sendStatus')).toContainText('already cleaned');
+    // It waits in the phone's list until the supervisor removes it.
+    await page.locator('#outboxBadge').click();
+    await page.getByRole('button', { name: 'Remove' }).click();
+    await confirm();
+    await expect(page.locator('#outboxBadge')).toHaveCount(0);
+    await page.locator('#outboxClose').click();
   });
 
   let ticket;

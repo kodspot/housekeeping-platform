@@ -113,6 +113,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **D6 A cleaning record "queued" on a bad network is lost when the supervisor leaves the page or Android closes Chrome.** The screen says "Submission queued and will sync automatically when online", but the queue is kept only in the open page's memory. Scanning the next room, a reload, or Chrome being closed throws it away; the room then shows as missed although it was cleaned. Proven 2026-12-07 (e2e probe, network cut for the app's API only): queued → next room → network back → 0 records; queued → page reloaded → 0 records. Staying on the page works (retried and saved).
   - Where: js/app.js:982-998 (retryQueue in memory); supervisor-clean.html:718-736.
   - data loss · Proven by a test
+  - **Fixed 2026-12-07 on dev (plan P2, outbox).** Submit now saves the record and photos on the phone (IndexedDB, js/outbox.js) and sends them in the background from any supervisor page; the server saves each record once (clientRef) and judges it at press time. Proven by e2e/tests/phone-outbox.spec.js (next room, reload, weak signal, lost answer, shared phone) and on the 2 GB Android emulator (Chrome force-stopped with a record waiting: sent once after reopening).
 
 ## A. Attendance and payroll
 
@@ -348,6 +349,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **U5 On a phone with full memory, opening the camera can make Android close Chrome, and the cleaning screen starts again empty.** While the camera app is open Chrome is in the background, and Android's memory manager may close it. Back from the camera, Chrome reloads the page: photos already added, ticked workers and the new photo are gone. Proven 2026-12-07 on the 2 GB Android emulator (memory filled, camera opened twice): `lowmemorykiller: Kill 'com.android.chrome' … low watermark is breached`. Likely part of the "app makes my phone slow / loses my work" complaints.
   - Where: supervisor-clean.html (photos and ticks only in page memory); same for the complaint and ticket photo screens.
   - blocks work · Proven on the emulator (Chrome killed); the reload losing the form follows from the code
+  - **Partly fixed 2026-12-07 (P2):** records already submitted are kept on the phone through a Chrome kill. The unsent form (photos taken, ticks) is plan P1.
 
 ## I. AI assistant
 

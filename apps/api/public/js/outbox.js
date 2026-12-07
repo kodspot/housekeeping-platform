@@ -1,0 +1,205 @@
+// Phone outbox for cleaning records (plan P2, owner OK 2026-12-07). Pressing Submit saves
+// the record and its photos on the phone first (IndexedDB, built into every browser), so
+// the supervisor can go to the next room at once. Records are sent from here, one at a
+// time, on any supervisor page, and kept until the server has them: a bad network, the
+// next room's page, or Android closing Chrome does not lose them (bugs D6, U5).
+// The same pattern as Workbox background sync (requests kept in IndexedDB and replayed).
+//
+//   Outbox.add(item)  -> Promise (rejects if the phone cannot store it: send directly then)
+//   Outbox.sendNow()  -> send what is waiting
+//   window events: 'outbox:sent' {clientRef, record}, 'outbox:failed' {clientRef, error},
+//                  'outbox:waiting' {clientRef}
+//
+// Each record carries clientRef (the server saves it once) and submittedAt + sentAt (the
+// server judges it at the moment Submit was pressed). Records belong to the supervisor who
+// made them and are sent only while that supervisor is signed in.
+(function () {
+  var DB_NAME = 'kodspot-phone';
+  var RETRY_MS = [5000, 15000, 30000, 60000, 120000];
+  var dbPromise = null;
+  var sending = false;
+  var retryTimer = null;
+  var attempt = 0;
+
+  function db() {
+    if (!dbPromise) {
+      dbPromise = new Promise(function (resolve, reject) {
+        if (!window.indexedDB) { reject(new Error('IndexedDB not available')); return; }
+        var req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = function () {
+          req.result.createObjectStore('outbox', { keyPath: 'clientRef' });
+          req.result.createObjectStore('drafts', { keyPath: 'key' }); // cleaning screen drafts (P1)
+        };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { reject(req.error); };
+      });
+      dbPromise.catch(function (e) { console.error('outbox: phone storage unavailable', e); dbPromise = null; });
+    }
+    return dbPromise;
+  }
+
+  function tx(store, mode, fn) {
+    return db().then(function (d) {
+      return new Promise(function (resolve, reject) {
+        var t = d.transaction(store, mode);
+        var result = fn(t.objectStore(store));
+        t.oncomplete = function () { resolve(result && 'result' in result ? result.result : undefined); };
+        t.onerror = function () { reject(t.error); };
+        t.onabort = function () { reject(t.error); };
+      });
+    });
+  }
+
+  function newRef() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+
+  function me() { return (App.getSupUser() || {}).id || ''; }
+
+  function emit(name, detail) { window.dispatchEvent(new CustomEvent(name, { detail: detail })); }
+
+  function all() { return tx('outbox', 'readonly', function (s) { return s.getAll(); }); }
+
+  function add(item) {
+    item.clientRef = item.clientRef || newRef();
+    item.supervisorId = me();
+    item.status = 'waiting';
+    return tx('outbox', 'readwrite', function (s) { s.put(item); }).then(function () {
+      // Ask the browser not to clear this storage when the phone is short of space.
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function (e) { console.warn('outbox: persist refused', e); });
+      showBadge();
+      setTimeout(sendNow, 0);
+      return item.clientRef;
+    });
+  }
+
+  function remove(ref) { return tx('outbox', 'readwrite', function (s) { s.delete(ref); }).then(showBadge); }
+
+  function formFor(item) {
+    var fd = new FormData();
+    fd.append('locationId', item.locationId);
+    fd.append('shift', item.shift);
+    fd.append('notes', item.notes || '');
+    fd.append('workerIds', JSON.stringify(item.workerIds || []));
+    if (item.lateReason) fd.append('lateReason', item.lateReason);
+    fd.append('clientRef', item.clientRef);
+    fd.append('submittedAt', String(item.submittedAt));
+    fd.append('sentAt', String(Date.now()));
+    (item.photos || []).forEach(function (p, i) { fd.append('image', p, 'photo' + (i + 1) + '.jpg'); });
+    return fd;
+  }
+
+  function retryLater(ref) {
+    emit('outbox:waiting', { clientRef: ref });
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(sendNow, RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]);
+    attempt++;
+  }
+
+  // Sends waiting records one by one. Stops at the first network problem and tries again
+  // later (or when the network or the page comes back).
+  async function sendNow() {
+    if (sending || !App.getSupToken()) return;
+    sending = true;
+    clearTimeout(retryTimer);
+    try {
+      var items = (await all()).filter(function (i) { return i.status === 'waiting' && i.supervisorId === me(); });
+      items.sort(function (a, b) { return a.submittedAt - b.submittedAt; });
+      for (var k = 0; k < items.length; k++) {
+        var item = items[k];
+        var res;
+        try {
+          res = await fetch('/api/cleaning-records', { method: 'POST', headers: App.supHeaders(), body: formFor(item) });
+        } catch (netErr) {
+          console.warn('outbox: no network, will retry', netErr);
+          retryLater(item.clientRef);
+          return;
+        }
+        if (res.status === 401) return; // signed out: kept until this supervisor signs in again
+        if (res.ok) {
+          var record = await res.json().catch(function (e) { console.warn('outbox: answer was not JSON', e); return {}; });
+          await remove(item.clientRef);
+          attempt = 0;
+          emit('outbox:sent', { clientRef: item.clientRef, record: record, photoCount: (item.photos || []).length });
+          continue;
+        }
+        if (res.status >= 500 || res.status === 429 || res.status === 408) {
+          console.warn('outbox: server busy, will retry', res.status);
+          retryLater(item.clientRef);
+          return;
+        }
+        // The server refused it (for example already cleaned by someone else): keep it, with
+        // its photos as evidence, and show the reason; only the supervisor removes it.
+        var data = await res.json().catch(function (e) { console.warn('outbox: answer was not JSON', e); return {}; });
+        item.status = 'failed';
+        item.error = (data && data.error) || ('Refused (' + res.status + ')');
+        await tx('outbox', 'readwrite', function (s) { s.put(item); });
+        emit('outbox:failed', { clientRef: item.clientRef, error: item.error });
+      }
+    } catch (e) {
+      console.error('outbox: sending stopped', e);
+    } finally {
+      sending = false;
+      showBadge();
+    }
+  }
+
+  // "N waiting to send" / "N not saved" note on supervisor pages; tap for the list.
+  async function showBadge() {
+    var items;
+    try { items = (await all()).filter(function (i) { return i.supervisorId === me(); }); } catch (e) { return; }
+    var el = document.getElementById('outboxBadge');
+    if (!items.length) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('button');
+      el.id = 'outboxBadge';
+      el.type = 'button';
+      el.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:900;border:0;border-radius:999px;padding:.5rem .95rem;font-size:.78rem;font-weight:600;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25)';
+      el.onclick = showList;
+      document.body.appendChild(el);
+    }
+    var failed = items.filter(function (i) { return i.status === 'failed'; }).length;
+    var waiting = items.length - failed;
+    el.style.background = failed ? 'var(--danger, #dc2626)' : 'var(--primary, #2563eb)';
+    el.textContent = failed
+      ? '⚠ ' + failed + ' not saved — tap to see'
+      : '⏳ ' + waiting + (waiting === 1 ? ' room' : ' rooms') + ' waiting to send';
+  }
+
+  async function showList() {
+    var items = (await all()).filter(function (i) { return i.supervisorId === me(); });
+    var rows = items.map(function (i) {
+      var when = new Date(i.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return '<div style="padding:.55rem 0;border-bottom:1px solid var(--border)"><b>' + App.esc(i.locationName || 'Room') + '</b> · ' + App.esc(when) +
+        (i.status === 'failed'
+          ? '<div style="color:var(--danger);font-size:.78rem">Not saved: ' + App.esc(i.error) + '</div><button type="button" class="btn btn-ghost btn-sm" data-remove="' + App.esc(i.clientRef) + '">Remove</button>'
+          : '<div style="color:var(--text-muted);font-size:.78rem">Waiting to send — it goes automatically when the network is back.</div>') +
+        '</div>';
+    }).join('');
+    var ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center';
+    ov.innerHTML = '<div style="background:var(--surface,#fff);color:var(--text);width:100%;max-width:480px;max-height:70vh;overflow:auto;border-radius:14px 14px 0 0;padding:1rem">' +
+      '<div style="font-weight:700;margin-bottom:.4rem">Cleaning records on this phone</div>' + (rows || 'Nothing waiting.') +
+      '<button type="button" class="btn btn-primary btn-block" id="outboxClose" style="margin-top:.8rem">Close</button></div>';
+    ov.onclick = function (e) {
+      var ref = e.target.getAttribute && e.target.getAttribute('data-remove');
+      if (ref) {
+        ov.remove(); // the question box must be on top
+        App.confirmDialog('Remove this record from the phone? It was not saved on the server.').then(function (yes) {
+          return yes ? remove(ref) : null;
+        }).then(showList);
+        return;
+      }
+      if (e.target === ov || e.target.id === 'outboxClose') ov.remove();
+    };
+    document.body.appendChild(ov);
+  }
+
+  window.addEventListener('online', function () { attempt = 0; sendNow(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') sendNow(); });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { showBadge(); sendNow(); });
+  else { showBadge(); sendNow(); }
+
+  window.Outbox = { add: add, sendNow: sendNow, all: all, remove: remove, store: tx };
+})();

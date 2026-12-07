@@ -88,6 +88,10 @@ test('old phone on 3G: one room with 5 camera photos', async ({ page, request },
   const u0 = Date.now();
   await page.locator('#submitBtn').click();
   await page.locator('#_cfmYes').click();
+  // Saved on the phone first (outbox): this is how long the supervisor waits.
+  await expect(page.locator('#successView')).toContainText('Cleaning Saved!', { timeout: 30_000 });
+  t.savedShownMs = Date.now() - u0;
+  // Then sent in the background while the supervisor can move on.
   await expect(page.locator('#successDetails')).toContainText('Photos uploaded: 5 of 5', { timeout: 240_000 });
   t.uploadMs = Date.now() - u0;
   t.roomTotalMs = Date.now() - t0;
@@ -104,6 +108,7 @@ test('old phone on 3G: one room with 5 camera photos', async ({ page, request },
   expect(pageErrors).toEqual([]);
   expect.soft(t.preparePhotosMs, 'waiting while 5 photos are prepared (ms)').toBeLessThanOrEqual(LIMITS.preparePhotosMs);
   expect.soft(t.firstPhotoShownMs, 'first photo shown well before the last is ready (ms)').toBeLessThanOrEqual(t.preparePhotosMs / 2);
+  expect.soft(t.savedShownMs, 'supervisor waits for "Saved" (ms)').toBeLessThanOrEqual(LIMITS.savedShownMs);
   expect.soft(t.uploadMs, 'upload of 5 photos on 3G (ms)').toBeLessThanOrEqual(LIMITS.uploadMs);
   expect.soft(t.roomTotalMs, 'one room, screen open to saved (ms)').toBeLessThanOrEqual(LIMITS.roomTotalMs);
   expect.soft(result.uploadKb, 'upload size for 5 photos (KB)').toBeLessThanOrEqual(LIMITS.uploadKb);
@@ -114,6 +119,7 @@ test('old phone on 3G: one room with 5 camera photos', async ({ page, request },
 // Measured 2026-12-07 on the owner's PC with photos at 800 px (3 runs): preparing 4.7-5.5 s,
 // first photo 2.0-2.2 s, upload 12.3-12.5 s, room 19.6-20.1 s, upload 885 KB (noise test
 // photos; real photos are smaller), page memory peak 9-11 MB. At 1280 px the upload was 33.5 s
-// and 2646 KB. Time limits leave room for slower CI machines; the upload time is set by the 3G
+// and 2646 KB. With the outbox (2026-12-07) the supervisor sees "Saved" before the upload.
+// Time limits leave room for slower CI machines; the upload time is set by the 3G
 // speed and its size, so those limits are tighter.
-const LIMITS = { preparePhotosMs: 15_000, uploadMs: 18_000, roomTotalMs: 35_000, uploadKb: 1_000, pageMemoryPeakMb: 30, pageMemoryKeptMb: 10 };
+const LIMITS = { savedShownMs: 3_000, preparePhotosMs: 15_000, uploadMs: 18_000, roomTotalMs: 35_000, uploadKb: 1_000, pageMemoryPeakMb: 30, pageMemoryKeptMb: 10 };
