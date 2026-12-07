@@ -58,6 +58,9 @@ Works in very low-network areas, so pages stay light. These rules win over any g
     - Database tests: start `node e2e/local-db.js` (throwaway Postgres on port 25432), then
       `INTEGRATION_DATABASE_URL=postgresql://e2e:e2e@127.0.0.1:25432/e2e npm test`
     - Phone journey: `cd e2e && npx playwright test` (starts its own database and app)
+    - Real Android (this PC only, before phone-screen changes): start the 2 GB virtual phone
+      `emulator -avd oldphone2gb -no-window -no-audio -no-snapshot-save`, then
+      `ANDROID_PHONE=1 npx playwright test tests/android-phone.spec.js` (add `ANDROID_MEMORY_FULL=1` for a full phone).
     - API path list: `test/routes.snapshot.txt` must match the app. Only when a path change is intended:
       `UPDATE_ROUTES=1 npm test -- test/routes-snapshot.test.js`, and say so in the PR.
     - Saved screen answers: `test/golden/` must match (database test, fixed clock 17 Sep 2026). Only when a
