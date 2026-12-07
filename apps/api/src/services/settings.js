@@ -1,0 +1,138 @@
+'use strict';
+
+// Hospital settings (owner decision 2026-12-07). Every setting a hospital can change is
+// listed here once, with its default; a hospital's own choice is an OrgSetting row. Only
+// hospital admins and the super admin change them (routes/settings.js), with the password
+// asked again, and each change is kept in AuditLog (action setting_changed) for history and
+// restore. New features add their settings here; screens and checks read getSettings().
+//
+// Fields: group (heading on the Settings page), label, help, type ('boolean' | 'choice'),
+// choices ({ VALUE: 'shown text' }) for 'choice', default (what every hospital gets), and
+// newHospitalDefault (a different starting value for hospitals created from now on).
+
+const { prisma } = require('../lib/prisma');
+const { auditInTransaction } = require('../lib/audit');
+
+const SETTINGS = Object.freeze({
+  'supervisor.floorCheckInRequired': {
+    group: 'Supervisors & floors',
+    label: 'Floor check-in before cleaning',
+    help: 'A supervisor must scan the floor\'s attendance QR before submitting cleaning for rooms on that floor. It lasts as set below; a supervisor can check in on any number of floors, and several supervisors can work the same floor.',
+    type: 'boolean',
+    default: false, // hospitals already working when this arrived keep working as before
+    newHospitalDefault: true
+  },
+  'supervisor.floorCheckInSelfie': {
+    group: 'Supervisors & floors',
+    label: 'Selfie when checking in on a floor',
+    help: 'The supervisor\'s own photo. "First of the day" means only the first check-in (their attendance) asks for it.',
+    type: 'choice',
+    choices: { FIRST_OF_DAY: 'First check-in of the day only', EVERY_FLOOR: 'Every floor' },
+    default: 'FIRST_OF_DAY'
+  },
+  'supervisor.roomQrChecksIn': {
+    group: 'Supervisors & floors',
+    label: 'A room\'s QR also counts as the floor check-in',
+    help: 'For buildings where the floor QR is far away or missing: scanning any room on the floor checks the supervisor in on that floor.',
+    type: 'boolean',
+    default: false
+  },
+  'supervisor.floorCheckInLasts': {
+    group: 'Supervisors & floors',
+    label: 'A floor check-in lasts until',
+    help: 'After this the supervisor scans the floor QR again.',
+    type: 'choice',
+    choices: { WORK_SHIFT_END: 'The end of the supervisor\'s work shift', DAY_END: 'The end of the day (midnight, India time)' },
+    default: 'WORK_SHIFT_END'
+  }
+});
+
+function isValid(def, value) {
+  if (def.type === 'boolean') return typeof value === 'boolean';
+  if (def.type === 'choice') return typeof value === 'string' && Object.prototype.hasOwnProperty.call(def.choices, value);
+  return false;
+}
+
+// { key: value } for every setting: the hospital's choice, or the default.
+async function getSettings(orgId) {
+  const rows = await prisma.orgSetting.findMany({ where: { orgId }, select: { key: true, value: true } });
+  const saved = new Map(rows.map((r) => [r.key, r.value]));
+  const out = {};
+  for (const [key, def] of Object.entries(SETTINGS)) {
+    out[key] = saved.has(key) && isValid(def, saved.get(key)) ? saved.get(key) : def.default;
+  }
+  return out;
+}
+
+// The Settings page: every setting with its value, default and who last changed it.
+async function describeSettings(orgId) {
+  const rows = await prisma.orgSetting.findMany({ where: { orgId } });
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const userIds = [...new Set(rows.map((r) => r.updatedById).filter(Boolean))];
+  const users = userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [];
+  const names = new Map(users.map((u) => [u.id, u.name]));
+  const groups = [];
+  for (const [key, def] of Object.entries(SETTINGS)) {
+    const row = byKey.get(key);
+    const value = row && isValid(def, row.value) ? row.value : def.default;
+    let group = groups.find((g) => g.name === def.group);
+    if (!group) { group = { name: def.group, settings: [] }; groups.push(group); }
+    group.settings.push({
+      key, group: def.group, label: def.label, help: def.help, type: def.type,
+      choices: def.choices || null, default: def.default, value,
+      isDefault: !row, // no choice saved: the default applies (a person's choice shows who made it)
+      changedAt: row ? row.updatedAt : null,
+      changedBy: row ? (names.get(row.updatedById) || null) : null
+    });
+  }
+  return { groups };
+}
+
+// Saves one setting and its history row together, so the history is never missing a change.
+async function changeSetting({ orgId, key, value, actor, ctx }) {
+  const def = SETTINGS[key];
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.orgSetting.findUnique({ where: { orgId_key: { orgId, key } } });
+    const oldValue = row && isValid(def, row.value) ? row.value : def.default;
+    await tx.orgSetting.upsert({
+      where: { orgId_key: { orgId, key } },
+      create: { orgId, key, value, updatedById: actor.id },
+      update: { value, updatedById: actor.id }
+    });
+    await auditInTransaction(tx, {
+      orgId, actorType: actor.role.toLowerCase(), actorId: actor.id,
+      action: 'setting_changed', entityType: 'OrgSetting', entityId: key,
+      oldValue: { value: oldValue }, newValue: { value },
+      ipAddress: ctx.ipAddress, userAgent: ctx.userAgent
+    });
+    return { key, oldValue, value };
+  });
+}
+
+async function settingHistory(orgId, key, limit = 20) {
+  const rows = await prisma.auditLog.findMany({
+    where: { orgId, action: 'setting_changed', entityType: 'OrgSetting', entityId: key },
+    orderBy: { createdAt: 'desc' },
+    take: limit,
+    select: { createdAt: true, actorId: true, actorType: true, oldValue: true, newValue: true }
+  });
+  const ids = [...new Set(rows.map((r) => r.actorId).filter(Boolean))];
+  const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
+  const names = new Map(users.map((u) => [u.id, u.name]));
+  return rows.map((r) => ({
+    at: r.createdAt,
+    by: names.get(r.actorId) || r.actorType,
+    oldValue: r.oldValue ? r.oldValue.value : null,
+    newValue: r.newValue ? r.newValue.value : null
+  }));
+}
+
+// Settings rows for a hospital created from now on, where its starting value differs from
+// the default (used inside the organization create).
+function newHospitalSettings() {
+  return Object.entries(SETTINGS)
+    .filter(([, def]) => 'newHospitalDefault' in def && def.newHospitalDefault !== def.default)
+    .map(([key, def]) => ({ key, value: def.newHospitalDefault }));
+}
+
+module.exports = { SETTINGS, isValid, getSettings, describeSettings, changeSetting, settingHistory, newHospitalSettings };

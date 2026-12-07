@@ -53,4 +53,25 @@ function auditCtx(request) {
   };
 }
 
-module.exports = { audit, auditCtx };
+/**
+ * Same row as audit(), written inside the caller's transaction, for history that must never
+ * be missing a change (e.g. hospital settings, whose restore reads it). Fails with the transaction.
+ */
+function auditInTransaction(tx, opts) {
+  return tx.auditLog.create({
+    data: {
+      orgId: opts.orgId || null,
+      actorType: opts.actorType || 'system',
+      actorId: opts.actorId || null,
+      action: opts.action,
+      entityType: opts.entityType || null,
+      entityId: opts.entityId || null,
+      oldValue: opts.oldValue || null,
+      newValue: opts.newValue || null,
+      ipAddress: opts.ipAddress || null,
+      userAgent: opts.userAgent || null
+    }
+  });
+}
+
+module.exports = { audit, auditCtx, auditInTransaction };

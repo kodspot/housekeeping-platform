@@ -55,6 +55,7 @@ model Organization {
   status OrgStatus @default(ACTIVE)
 
   aiUsageLogs AiUsageLog[]
+  settings    OrgSetting[]
 
   users             User[]
   workers           Worker[]
@@ -871,4 +872,18 @@ model LoginSession {
 
   @@index([orgId, userId, loginAt])
   @@index([userId, loginAt])
+}
+
+// A hospital's own choice for one setting (services/settings.js lists every setting and its
+// default). No row = the default. Changes are kept in AuditLog (action setting_changed).
+model OrgSetting {
+  id          String       @id @default(uuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  key         String
+  value       Json
+  updatedById String?
+  updatedAt   DateTime     @updatedAt
+
+  @@unique([orgId, key])
 }

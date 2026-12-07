@@ -416,7 +416,8 @@ window.App = (function () {
     { page: 'admin-tickets', label: 'Tickets' },
     { page: 'admin-attendance', label: 'Attendance' },
     { page: 'admin-work-shifts', label: 'Work Shifts' },
-    { page: 'admin-audit-logs', label: 'Audit Logs' }
+    { page: 'admin-audit-logs', label: 'Audit Logs' },
+    { page: 'admin-settings', label: 'Settings' }
   ];
 
   var ADMIN_PAGE_ALIASES = {
@@ -444,7 +445,9 @@ window.App = (function () {
     'admin-ai': 'admin-ai',
     'ai': 'admin-ai',
     'admin-nabh': 'admin-nabh',
-    'nabh': 'admin-nabh'
+    'nabh': 'admin-nabh',
+    'admin-settings': 'admin-settings',
+    'settings': 'admin-settings'
   };
 
   function _normalizeAdminPage(page) {

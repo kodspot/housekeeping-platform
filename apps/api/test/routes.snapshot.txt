@@ -27,6 +27,7 @@ GET /:orgSlug/:mod/admin-locations
 GET /:orgSlug/:mod/admin-login
 GET /:orgSlug/:mod/admin-nabh
 GET /:orgSlug/:mod/admin-qr-print
+GET /:orgSlug/:mod/admin-settings
 GET /:orgSlug/:mod/admin-supervisors
 GET /:orgSlug/:mod/admin-tickets
 GET /:orgSlug/:mod/admin-work-shifts
@@ -50,6 +51,7 @@ GET /:orgSlug/admin-locations
 GET /:orgSlug/admin-login
 GET /:orgSlug/admin-nabh
 GET /:orgSlug/admin-qr-print
+GET /:orgSlug/admin-settings
 GET /:orgSlug/admin-supervisors
 GET /:orgSlug/admin-tickets
 GET /:orgSlug/admin-work-shifts
@@ -141,6 +143,8 @@ GET /api/public/review/:token
 GET /api/public/ticket-status/:id
 GET /api/reports/full
 GET /api/reports/signatories
+GET /api/settings
+GET /api/settings/:key/history
 GET /api/shift-config
 GET /api/superadmin/ai-diagnostic
 GET /api/superadmin/ai-health
@@ -227,6 +231,7 @@ POST /api/public/attendance/mark
 POST /api/public/complaint
 POST /api/public/nursing-complaint
 POST /api/public/review/:token
+POST /api/settings/confirm-password
 POST /api/superadmin/organizations
 POST /api/superadmin/organizations/:id/logo
 POST /api/superadmin/organizations/:id/reset-data
@@ -249,5 +254,6 @@ POST /api/workers
 PUT /api/duty-roster/:id/workers
 PUT /api/locations/:id/schedule
 PUT /api/reports/signatories
+PUT /api/settings/:key
 PUT /api/shift-config
 PUT /api/workers/:id/assignments

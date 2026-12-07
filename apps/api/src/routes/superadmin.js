@@ -4,6 +4,7 @@ const bcrypt = require('bcrypt');
 const QRCode = require('qrcode');
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
+const { newHospitalSettings } = require('../services/settings');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII, encryptField, decryptField } = require('../lib/crypto');
@@ -61,7 +62,8 @@ async function superadminRoutes(fastify, opts) {
     if (existing) return reply.code(409).send({ error: 'Slug "' + slug + '" is already taken. Choose a different one.' });
     data.slug = slug;
 
-    const org = await prisma.organization.create({ data });
+    // New hospitals start with the settings meant for them (services/settings.js).
+    const org = await prisma.organization.create({ data: { ...data, settings: { create: newHospitalSettings() } } });
 
     await prisma.auditLog.create({
       data: {

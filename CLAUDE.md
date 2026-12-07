@@ -12,6 +12,9 @@ Works in very low-network areas, so pages stay light. These rules win over any g
 - Photos: S3-compatible bucket (Cloudflare R2 today), private, served only through `/api/images/*`.
   The database stores relative paths `/images/uploads/<orgId>/<file>`, never full URLs.
 - Tenancy: every query filters by `orgId`. There is no database row-level security.
+- Hospital settings: every per-hospital option is listed once in `services/settings.js` (default, and
+  the starting value for new hospitals). Only admins and the super admin change them, on the Settings
+  page, with the password asked again. New features put their switches there (docs/concept-map.md §7).
 
 ## Branches and releases
 - Work on a branch → PR into `dev` → CI → merge → auto-deploy to https://app.dev.kodspot.in (fake demo hospitals only).
