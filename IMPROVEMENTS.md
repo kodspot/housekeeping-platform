@@ -60,6 +60,10 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
   - Once in five full runs (PC at about 1 GB free memory), the outbox retried after a failed first attempt and the test added both uploads to its size and time budget (1770 KB, 35 s). The retry is correct and the server saved one record. Not reproduced in 4 later runs.
   - Fix: measure the size of one upload (the successful attempt) and report the number of attempts, so a retry shows clearly instead of looking like bigger photos.
   - Effort S.
+- **0.6 Hospital-wall test, part 2: GET paths with ids in the query test nothing (found 2026-12-07).**
+  - `hospital-wall-references.int.test.js` fills the whole path, query included, with hospital B's own ids, so `GET /api/cleaning-records?locationId=:room` and `GET /api/tickets?locationId=:room` never send hospital A's room. The file's comment says the query gets A's ids.
+  - Fix: fill the query part with the referenced hospital's ids (bodyRefs), then check those two paths still pass. Test change only.
+  - Effort S.
 
 ## B. Server code
 

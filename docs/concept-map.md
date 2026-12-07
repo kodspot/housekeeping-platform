@@ -71,3 +71,16 @@ asked again (15 min) and each change kept in AuditLog (`setting_changed`) for hi
 - Tests: test/integration/settings.int.test.js (rules, hospital wall), e2e settings-page.spec.js.
 - New features add their switches here and read getSettings(orgId); older settings still live on
   `Organization` (attendanceMode, weeklyOffDays, allowDuplicateCleaning, ...), not moved.
+
+## 8. FLOOR ROSTER (code: `DutyRoster` + `DutyRosterWorker`)
+What it is: the workers a supervisor added to one floor for one day. One roster per supervisor,
+floor and day: switching floors opens or starts that floor's roster, never moves one (bug A23).
+A worker is marked once a day and counts as present on every floor a supervisor added them to,
+and on the floor where they were marked (owner rule 2026-12-07).
+- Server: routes/duty-roster.js, routes/attendance.js (present-workers, GET /attendance?rosterId,
+  /attendance/floors, report floor filter, worker-shift, correct-worker), routes/analytics.js
+  (floor coverage), routes/time-punch.js, routes/leave.js (supervisor's workers), routes/public.js
+  (worker QR), routes/supervisors.js, routes/superadmin.js, services/attendance-calc.js.
+- Screens: supervisor-attendance (open/start a floor), supervisor-clean ("✓ Present" and
+  "Rostered" workers), admin-attendance (floors).
+- Tests: e2e floor-rosters.spec.js, test/integration/present-workers.int.test.js, hospital wall.

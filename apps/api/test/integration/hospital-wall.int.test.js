@@ -40,6 +40,7 @@ const ROUTES = [
   ['GET', '/api/cleaning-records/:record'],
   ['GET', '/api/tickets/:ticket'],
   ['GET', '/api/work-shifts/:workShift'],
+  ['GET', '/api/attendance/present-workers?date=:today&locationId=:floor'],
   ['PATCH', '/api/locations/:room', { name: 'Renamed room' }],
   ['PUT', '/api/locations/:room/schedule', { frequency: 'TWICE_DAILY', shifts: ['MORNING', 'EVENING'] }],
   ['PATCH', '/api/workers/:worker', { name: 'Renamed worker' }],

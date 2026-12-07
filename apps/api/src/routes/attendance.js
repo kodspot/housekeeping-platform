@@ -3668,10 +3668,11 @@ async function attendanceRoutes(fastify, opts) {
       }
       const uniqueRosterWorkerIds = [...new Set(rosterWorkerIds)];
 
+      // Marked on this floor, or added to this floor's roster by any supervisor today (a worker
+      // is marked once a day and shows on every floor they were added to; owner 2026-12-07).
       where.OR = [{ locationId }];
       if (uniqueRosterWorkerIds.length > 0) {
-        // Backward-compat fallback for older rows that missed locationId storage.
-        where.OR.push({ locationId: null, workerId: { in: uniqueRosterWorkerIds } });
+        where.OR.push({ workerId: { in: uniqueRosterWorkerIds } });
       }
     }
 
