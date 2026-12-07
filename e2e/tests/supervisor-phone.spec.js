@@ -133,7 +133,9 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     await page.locator('#submitBtn').click();
     await expect(page.getByText('Submit cleaning record?')).toBeVisible();
     await confirm();
-    await expect(page.locator('#successView')).toContainText('Cleaning Submitted!');
+    // Saved on the phone first (outbox); the screen is in the page from the start, so wait until it shows.
+    await expect(page.locator('#successView')).toBeVisible();
+    await expect(page.locator('#successView .success-title')).toHaveText('Cleaning Saved!');
     await expect(page.locator('#successDetails')).toContainText(`Photos uploaded: ${count} of ${count}`);
   };
   const addPhoto = async (...labels) => page.locator('#photoInput').setInputFiles(await Promise.all(labels.map((l) => photo(l))));

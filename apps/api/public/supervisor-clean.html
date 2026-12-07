@@ -93,7 +93,7 @@
     <!-- Cleaning Round -->
     <div class="form-section">
       <div class="form-section-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Cleaning Round</div>
-      <select class="form-select" id="shift" required onchange="checkShiftMismatch(); loadWorkers()">
+      <select class="form-select" id="shift" required onchange="checkShiftMismatch(); loadWorkers(); saveDraft()">
         <option value="">Loading rounds…</option>
       </select>
       <div id="shiftWarning" style="display:none;margin-top:.5rem;padding:.55rem .7rem;background:var(--warning-bg);border:1px solid var(--warning);border-radius:var(--radius-sm);font-size:.78rem;color:var(--warning-text)">
@@ -297,6 +297,48 @@ function checkShiftMismatch() {
   }
 }
 
+// ─── Form kept on the phone (plan P1, bug U5) ───
+// Android may close Chrome while the camera app is open; the page then reloads. The photos,
+// ticks, round and notes are kept on the phone (outbox.js storage) and restored here, for
+// the same India day and at most 12 hours. Cleared once the record is saved.
+var DRAFT_MAX_MS = 12 * 60 * 60 * 1000;
+var _draftTimer = null;
+function draftKey() { return (App.getSupUser() || {}).id + ':' + locationId; }
+function indiaDay(ms) { return new Date(ms + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10); }
+function loadDraft() {
+  if (!window.Outbox) return Promise.resolve(null);
+  return Outbox.store('drafts', 'readonly', function (st) { return st.get(draftKey()); }).then(function (d) {
+    if (!d || Date.now() - d.savedAt > DRAFT_MAX_MS || indiaDay(d.savedAt) !== indiaDay(Date.now())) return null;
+    return d;
+  }).catch(function (e) { console.error('draft: could not read', e); return null; });
+}
+function saveDraft() {
+  if (!window.Outbox || !locationId) return;
+  clearTimeout(_draftTimer);
+  _draftTimer = setTimeout(function () {
+    var empty = !photos.length && !Object.keys(workerChoices).length && !$('notes').value.trim() && !$('lateReason').value.trim();
+    var key = draftKey();
+    Outbox.store('drafts', 'readwrite', function (st) {
+      if (empty) st.delete(key);
+      else st.put({ key: key, shift: $('shift').value, workerChoices: workerChoices, notes: $('notes').value, lateReason: $('lateReason').value, photos: photos.slice(), savedAt: Date.now() });
+    }).catch(function (e) { console.error('draft: could not save', e); });
+  }, 300);
+}
+function clearDraft() {
+  if (!window.Outbox) return;
+  clearTimeout(_draftTimer);
+  Outbox.store('drafts', 'readwrite', function (st) { st.delete(draftKey()); }).catch(function (e) { console.error('draft: could not clear', e); });
+}
+var draftReady = loadDraft();
+draftReady.then(function (d) {
+  if (!d) return;
+  photos = (d.photos || []).slice(0, 5);
+  renderPhotos();
+  $('notes').value = d.notes || '';
+  $('lateReason').value = d.lateReason || '';
+  if (photos.length) App.toast('Restored ' + photos.length + (photos.length === 1 ? ' photo' : ' photos') + ' you took before', 'success');
+});
+
 async function loadShiftConfig() {
   // Fetch org shift timings and room schedule in parallel
   var defaults = {
@@ -367,6 +409,11 @@ async function loadShiftConfig() {
     sel.value = expected;
   } else if (shiftsToShow.length > 0) {
     sel.value = shiftsToShow[0];
+  }
+  var draft = await draftReady;
+  if (draft) {
+    if (shiftsToShow.indexOf(draft.shift) !== -1) sel.value = draft.shift;
+    workerChoices = draft.workerChoices || {};
   }
   var info = $('shiftInfo');
   if (info) {
@@ -491,7 +538,7 @@ function renderWorkerItems(workerList) {
     var badge = isPresent
       ? '<span style="font-size:.62rem;background:var(--success);color:#fff;padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">✓ Present</span>'
       : (w.tier === 1 ? '<span style="font-size:.62rem;background:var(--bg);color:var(--text-muted);border:1px solid var(--border);padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">Rostered</span>' : '');
-    return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + esc(w.id) + '"' + (checked ? ' checked' : '') + ' onchange="workerChoices[this.value] = this.checked; updateWorkerCount()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
+    return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + esc(w.id) + '"' + (checked ? ' checked' : '') + ' onchange="workerChoices[this.value] = this.checked; updateWorkerCount(); saveDraft()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
   }).join('');
   updateWorkerCount();
 }
@@ -559,6 +606,7 @@ $('photoInput').addEventListener('change', async function(e) {
     photos.push(ready);
     addedThisBatch++;
     renderPhotos(); // each photo shows as soon as it is ready
+    saveDraft();
   }
   } finally { photosPreparing--; $('photoStatus').textContent = ''; }
   renderPhotos();
@@ -590,7 +638,10 @@ function renderPhotos() {
 window.removePhoto = function(idx) {
   photos.splice(idx, 1);
   renderPhotos();
+  saveDraft();
 };
+$('notes').addEventListener('input', saveDraft);
+$('lateReason').addEventListener('input', saveDraft);
 
 function buildCleaningPayload(workerIds, lateVal) {
   return {
@@ -759,6 +810,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
         notes: payload.notes, workerIds: payload.workerIds, lateReason: payload.lateReason,
         photos: payload.photos, submittedAt: Date.now()
       });
+      clearDraft();
       showSavedOnPhone(payload, ref);
       return;
     } catch (storeErr) {
@@ -771,6 +823,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
     if (savedCount < (payload.photos || []).length) {
       App.toast(((payload.photos || []).length - savedCount) + ' photo(s) failed to upload, ' + savedCount + ' saved', 'warning');
     }
+    clearDraft();
     App.toast('Cleaning record submitted successfully!', 'success');
     applySuccessView(payload, savedCount, false);
   } catch (err) {
