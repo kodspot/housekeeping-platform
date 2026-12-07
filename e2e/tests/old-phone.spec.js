@@ -80,8 +80,7 @@ test('old phone on 3G: one room with 5 camera photos', async ({ page, request },
   sampling = false;
   await sampler;
   const heapAfter = await heapMb();
-  // Ticked after the photos: choosing the round reloads the worker list, and on 3G a tick made
-  // before that reload finishes is wiped (BUGS.md U4).
+  // Ticked after the photos, the usual order on a phone (ticks made earlier: worker-ticks.spec.js).
   const worker = page.locator('#workerList label', { hasText: s.workers[0].name }).locator('input');
   await worker.check();
   await expect(worker).toBeChecked();

@@ -473,6 +473,10 @@ async function loadWorkers() {
   renderWorkerItems(finalList);
 }
 
+// The supervisor's own ticks and unticks (worker id -> true/false). The list is redrawn when
+// the round changes; on a slow network two loads can overlap, so every redraw keeps these (U4).
+var workerChoices = {};
+
 // Render worker checkboxes. Each item: {id, name, employeeId, isPresent, tier}
 // tier 0 = present (pre-checked, green), tier 1 = rostered (grey), tier 2 = other (no badge)
 function renderWorkerItems(workerList) {
@@ -482,10 +486,11 @@ function renderWorkerItems(workerList) {
   }
   $('workerList').innerHTML = workerList.map(function(w) {
     var isPresent = w.isPresent;
+    var checked = w.id in workerChoices ? workerChoices[w.id] : isPresent;
     var badge = isPresent
       ? '<span style="font-size:.62rem;background:var(--success);color:#fff;padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">✓ Present</span>'
       : (w.tier === 1 ? '<span style="font-size:.62rem;background:var(--bg);color:var(--text-muted);border:1px solid var(--border);padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">Rostered</span>' : '');
-    return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + esc(w.id) + '"' + (isPresent ? ' checked' : '') + ' onchange="updateWorkerCount()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
+    return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + esc(w.id) + '"' + (checked ? ' checked' : '') + ' onchange="workerChoices[this.value] = this.checked; updateWorkerCount()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
   }).join('');
   updateWorkerCount();
 }
