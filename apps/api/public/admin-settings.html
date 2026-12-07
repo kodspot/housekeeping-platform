@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#1a7f64">
+<title>Settings — Kodspot</title>
+<link rel="stylesheet" href="/css/design-system.css?v=17">
+<style>
+.st-intro{font-size:.8rem;color:var(--text-muted);margin:-.25rem 0 1rem;max-width:720px}
+.st-group{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);margin-bottom:1rem}
+.st-group h3{font-size:.9rem;margin:0;padding:.75rem 1rem;border-bottom:1px solid var(--border-light)}
+.st-row{padding:.8rem 1rem;border-bottom:1px solid var(--border-light)}
+.st-row:last-child{border-bottom:0}
+.st-head{display:flex;gap:1rem;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.st-label{font-weight:600;font-size:.86rem}
+.st-help{font-size:.76rem;color:var(--text-muted);margin-top:.2rem;max-width:620px}
+.st-meta{font-size:.72rem;color:var(--text-muted);margin-top:.35rem}
+.st-meta button{background:none;border:0;color:var(--primary);cursor:pointer;font-size:.72rem;padding:0;margin-left:.4rem}
+.st-control select{min-width:220px}
+.st-hist{margin-top:.5rem;font-size:.75rem;border-top:1px dashed var(--border-light);padding-top:.4rem}
+.st-hist div{display:flex;gap:.5rem;align-items:center;padding:.15rem 0;flex-wrap:wrap}
+.st-modal .modal{max-width:440px}
+.st-change{background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:.6rem .75rem;font-size:.82rem;margin:.5rem 0 .75rem}
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="topbar-left">
+    <button class="nav-toggle" id="nav-toggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg></button>
+    <span class="topbar-brand">Kodspot</span>
+    <div class="topbar-nav" id="topbar-nav"></div>
+  </div>
+  <div class="topbar-right">
+    <span class="topbar-user" id="userName"></span>
+    <button class="btn btn-sm btn-ghost" onclick="App.logout()">Logout</button>
+  </div>
+</nav>
+<div class="sa-banner" id="sa-banner"></div>
+
+<main class="container">
+  <div class="toolbar"><h2 class="toolbar-title">Settings</h2></div>
+  <p class="st-intro">How this hospital's app works. Each change asks for your password and is kept in the history, where it can be restored. Only admins can change settings.</p>
+  <div id="stError" class="error-msg" style="display:none"></div>
+  <div id="stGroups"><div class="loading">Loading…</div></div>
+</main>
+
+<div class="modal-overlay st-modal" id="stModal">
+  <div class="modal">
+    <h3 style="margin:0 0 .25rem;font-size:1rem">Change setting?</h3>
+    <div class="st-change" id="stChange"></div>
+    <div id="stPwWrap">
+      <label class="form-label" for="stPassword">Your password</label>
+      <input type="password" class="form-input" id="stPassword" autocomplete="current-password">
+      <div class="st-help">Asked once; then changes for the next 15 minutes do not ask again.</div>
+    </div>
+    <div id="stModalError" class="error-msg" style="display:none;margin-top:.5rem"></div>
+    <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:1rem">
+      <button type="button" class="btn btn-ghost" id="stCancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="stSave">Save change</button>
+    </div>
+  </div>
+</div>
+
+<script src="/js/app.js?v=25"></script>
+<script>
+if (!App.initAdmin('settings')) throw '';
+App.initNotifications(App.apiFetch);
+var esc = App.esc, $ = App.$;
+var settings = {};          // key -> setting from GET /settings
+var confirmToken = null;    // password pass, kept only in this page
+var confirmUntil = 0;
+var pending = null;         // { key, value }
+
+function shown(s, v) {
+  if (s.type === 'boolean') return v ? 'On' : 'Off';
+  return (s.choices && s.choices[v]) || String(v);
+}
+function when(d) {
+  return new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+async function load() {
+  // No changes while the list reloads (the controls are about to be redrawn).
+  document.querySelectorAll('#stGroups select').forEach(function(sel) { sel.disabled = true; });
+  var res = await App.apiFetch('/settings');
+  if (!res || !res.ok) { App.showError('stError', 'Could not load settings.'); $('stGroups').innerHTML = ''; return; }
+  var data = await res.json();
+  settings = {};
+  $('stGroups').innerHTML = data.groups.map(function(g) {
+    return '<section class="st-group"><h3>' + esc(g.name) + '</h3>' + g.settings.map(function(s) {
+      settings[s.key] = s;
+      var control = s.type === 'boolean'
+        ? '<select class="form-select" data-key="' + esc(s.key) + '"><option value="true"' + (s.value ? ' selected' : '') + '>On</option><option value="false"' + (!s.value ? ' selected' : '') + '>Off</option></select>'
+        : '<select class="form-select" data-key="' + esc(s.key) + '">' + Object.keys(s.choices).map(function(c) {
+            return '<option value="' + esc(c) + '"' + (c === s.value ? ' selected' : '') + '>' + esc(s.choices[c]) + '</option>';
+          }).join('') + '</select>';
+      var meta = s.isDefault ? 'Default'
+        : !s.changedBy ? ('Starting value for new hospitals · general default: ' + esc(shown(s, s.default)))
+        : ('Changed by ' + esc(s.changedBy) + (s.changedAt ? ' on ' + esc(when(s.changedAt)) : '') + ' · default: ' + esc(shown(s, s.default)));
+      return '<div class="st-row"><div class="st-head"><div><div class="st-label">' + esc(s.label) + '</div><div class="st-help">' + esc(s.help) + '</div>' +
+        '<div class="st-meta">' + meta + '<button type="button" data-history="' + esc(s.key) + '">History</button></div></div>' +
+        '<div class="st-control">' + control + '</div></div><div class="st-hist" id="hist-' + esc(s.key) + '" style="display:none"></div></div>';
+    }).join('') + '</section>';
+  }).join('');
+}
+
+function ask(key, value) {
+  var s = settings[key];
+  pending = { key: key, value: value };
+  $('stChange').innerHTML = '<b>' + esc(s.label) + '</b><br>' + esc(shown(s, s.value)) + ' → <b>' + esc(shown(s, value)) + '</b>';
+  var needPw = !confirmToken || Date.now() > confirmUntil;
+  $('stPwWrap').style.display = needPw ? '' : 'none';
+  $('stPassword').value = '';
+  App.hideError('stModalError');
+  $('stModal').classList.add('show');
+  if (needPw) $('stPassword').focus();
+}
+
+function closeModal() {
+  $('stModal').classList.remove('show');
+  pending = null;
+  load(); // puts the controls back to the saved values
+}
+
+async function save() {
+  if (!pending) return;
+  $('stSave').disabled = true;
+  try {
+    if (!confirmToken || Date.now() > confirmUntil) {
+      var pw = $('stPassword').value;
+      if (!pw) { App.showError('stModalError', 'Enter your password.'); return; }
+      var cres = await App.apiFetch('/settings/confirm-password', { method: 'POST', body: JSON.stringify({ password: pw }) });
+      if (!cres) { App.showError('stModalError', 'No connection. Try again.'); return; }
+      var cdata = await cres.json().catch(function(e) { console.error('settings: bad answer', e); return {}; });
+      if (!cres.ok) { App.showError('stModalError', cdata.error || 'Password check failed.'); return; }
+      confirmToken = cdata.confirmToken;
+      confirmUntil = Date.now() + (cdata.expiresInSec - 30) * 1000;
+    }
+    var res = await App.apiFetch('/settings/' + encodeURIComponent(pending.key), {
+      method: 'PUT', body: JSON.stringify({ value: pending.value }), headers: { 'X-Confirm-Token': confirmToken }
+    });
+    if (!res) { App.showError('stModalError', 'No connection. Try again.'); return; }
+    var data = await res.json().catch(function(e) { console.error('settings: bad answer', e); return {}; });
+    if (res.status === 403 && data.code === 'CONFIRM_REQUIRED') {
+      confirmToken = null;
+      $('stPwWrap').style.display = '';
+      App.showError('stModalError', 'Please enter your password again.');
+      return;
+    }
+    if (!res.ok) { App.showError('stModalError', data.error || 'Could not save.'); return; }
+    App.toast('Setting saved', 'success');
+    closeModal();
+  } finally {
+    $('stSave').disabled = false;
+  }
+}
+
+async function toggleHistory(key) {
+  var box = $('hist-' + key);
+  if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+  box.style.display = '';
+  box.textContent = 'Loading…';
+  var res = await App.apiFetch('/settings/' + encodeURIComponent(key) + '/history');
+  if (!res || !res.ok) { box.textContent = 'Could not load the history.'; return; }
+  var rows = (await res.json()).history;
+  var s = settings[key];
+  box.innerHTML = rows.length ? rows.map(function(r) {
+    return '<div><span>' + esc(when(r.at)) + ' · ' + esc(r.by) + ': ' + esc(shown(s, r.oldValue)) + ' → ' + esc(shown(s, r.newValue)) + '</span>' +
+      (r.oldValue !== s.value ? '<button type="button" class="btn btn-ghost btn-sm" data-restore="' + esc(key) + '" data-value="' + esc(JSON.stringify(r.oldValue)) + '">Restore ' + esc(shown(s, r.oldValue)) + '</button>' : '') + '</div>';
+  }).join('') : 'No changes yet: this is the default.';
+}
+
+$('stGroups').addEventListener('change', function(e) {
+  var key = e.target.getAttribute('data-key');
+  if (!key) return;
+  var s = settings[key];
+  var value = s.type === 'boolean' ? e.target.value === 'true' : e.target.value;
+  if (value !== s.value) ask(key, value);
+});
+$('stGroups').addEventListener('click', function(e) {
+  var h = e.target.getAttribute('data-history');
+  if (h) { toggleHistory(h); return; }
+  var r = e.target.getAttribute('data-restore');
+  if (r) ask(r, JSON.parse(e.target.getAttribute('data-value')));
+});
+$('stCancel').onclick = closeModal;
+$('stSave').onclick = save;
+$('stPassword').addEventListener('keydown', function(e) { if (e.key === 'Enter') save(); });
+load();
+</script>
+</body>
+</html>

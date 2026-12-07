@@ -59,3 +59,15 @@ today (IMPROVEMENTS B5); they can disagree.
 ## 6. VACANT ROOM (planned, not built)
 Will touch: round status for a room (1), completion % (5), the supervisor cleaning screen, My Work,
 dashboard colours, overdue, heatmap, analytics, NABH, PDF reports, CSV export and AI answers.
+
+## 7. HOSPITAL SETTINGS (per hospital; owner decision 2026-12-07)
+What it is: switches a hospital sets to fit how it works. Every setting is listed once with its
+default in services/settings.js; a hospital's own choice is an `OrgSetting` row; no row = default.
+Only hospital admins and the super admin change them (never supervisors), with the password
+asked again (15 min) and each change kept in AuditLog (`setting_changed`) for history/restore.
+- Server: services/settings.js (list, getSettings, changeSetting), routes/settings.js,
+  routes/superadmin.js (new hospitals get `newHospitalDefault` values).
+- Screens: admin-settings (menu: Settings, js/app.js NAV_ITEMS).
+- Tests: test/integration/settings.int.test.js (rules, hospital wall), e2e settings-page.spec.js.
+- New features add their switches here and read getSettings(orgId); older settings still live on
+  `Organization` (attendanceMode, weeklyOffDays, allowDuplicateCleaning, ...), not moved.

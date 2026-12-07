@@ -51,6 +51,15 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
   - functions over 150 lines.
   - No mass reformatting, which would hide history.
   - Effort S · Risk none.
+- **0.4 The database and `schema.prisma` do not fully match (found 2026-12-07).**
+  - After applying every migration to an empty database, `prisma migrate diff` against `schema.prisma` still lists 39 lines of differences (mostly foreign-key definitions, e.g. DutyRoster's). They were there before the settings work; the new tables match exactly.
+  - Risk: `prisma migrate dev` would write a migration that drops and re-adds those constraints. Today only `migrate deploy` runs, so nothing changes by itself.
+  - Fix: read the diff line by line, then one add-only migration (or a schema correction) so the two match. Never run `migrate dev` against dev or production until then.
+  - Effort S–M · Risk low if reviewed.
+- **0.5 The old-phone test can count an upload twice when the PC is overloaded (found 2026-12-07).**
+  - Once in five full runs (PC at about 1 GB free memory), the outbox retried after a failed first attempt and the test added both uploads to its size and time budget (1770 KB, 35 s). The retry is correct and the server saved one record. Not reproduced in 4 later runs.
+  - Fix: measure the size of one upload (the successful attempt) and report the number of attempts, so a retry shows clearly instead of looking like bigger photos.
+  - Effort S.
 
 ## B. Server code
 
