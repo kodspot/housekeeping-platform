@@ -350,6 +350,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: supervisor-clean.html (photos and ticks only in page memory); same for the complaint and ticket photo screens.
   - blocks work · Proven on the emulator (Chrome killed); the reload losing the form follows from the code
   - **Partly fixed 2026-12-07 (P2):** records already submitted are kept on the phone through a Chrome kill. The unsent form (photos taken, ticks) is plan P1.
+  - **Fixed 2026-12-07 on dev (P1).** The cleaning form (photos, ticks, round, notes) is kept on the phone as it is filled and restored when the page reloads (same India day, up to 12 h); cleared once saved. Proven by e2e/tests/cleaning-draft.spec.js (failed before: 0 photos after reload) and on the 2 GB Android emulator (camera opened, Chrome force-stopped, room reopened: photos and ticks back). Complaint and ticket photo screens not covered yet.
 
 ## I. AI assistant
 
