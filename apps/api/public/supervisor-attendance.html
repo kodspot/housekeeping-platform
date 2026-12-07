@@ -664,12 +664,26 @@ function showView(v) {
   $('successView').style.display = v === 'success' ? 'block' : 'none';
 }
 
+// One roster per floor per day; the newest is the floor the supervisor opened last.
 async function fetchRosterByShift(date, shift) {
   if (!date || !shift) return null;
-  var res = await App.supFetch('/duty-roster/mine?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+  var res = await App.supFetch('/duty-roster/mine-all?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
   if (!res || !res.ok) return null;
   var data = await res.json();
-  return (data && data.id) ? data : null;
+  var rosters = (data && data.rosters) || [];
+  return rosters.length ? rosters[rosters.length - 1] : null;
+}
+
+// Opens this floor's roster for the day, or starts one. A roster is never moved to another
+// floor: each floor keeps its own workers (owner rule 2026-12-07).
+async function openFloorRoster(date, shift, locationId) {
+  var res = await App.supFetch('/duty-roster', {
+    method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: locationId })
+  });
+  if (!res) return null;
+  var data = await res.json();
+  if (data.error) { App.toast(data.error, 'error'); return null; }
+  return data;
 }
 
 function pickRosterCandidate(rosters) {
@@ -787,21 +801,9 @@ async function createRoster() {
   btn.disabled = true; btn.textContent = 'Creating…';
 
   try {
-    var res;
-    if (currentRoster) {
-      res = await App.supFetch('/duty-roster/' + encodeURIComponent(currentRoster.id), {
-        method: 'PATCH', body: JSON.stringify({ locationId: selectedLocId })
-      });
-    } else {
-      res = await App.supFetch('/duty-roster', {
-        method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: selectedLocId })
-      });
-    }
-
+    var data = await openFloorRoster(date, shift, selectedLocId);
     btn.disabled = false; btn.textContent = 'Start Roster';
-    if (!res) return;
-    var data = await res.json();
-    if (data.error) { App.toast(data.error, 'error'); return; }
+    if (!data) return;
 
     currentRoster = data;
     activeRosterShift = data.shift || shift || 'GENERAL';
@@ -1805,7 +1807,7 @@ function supCamClose(skipDoneCallback) {
   App.closeModal('cameraModal');
 }
 
-function resetAfterSave() { clearDraftChanges(); attendanceDraftContextKey = ''; workerPhotos = {}; checkRoster(); }
+function resetAfterSave() { clearDraftChanges(); attendanceDraftContextKey = ''; workerPhotos = {}; refreshAll(); } // stays on this floor
 function refreshAll() { currentRoster ? loadAttendance() : checkRoster(); }
 async function changeFloor() {
   var hasChanges = Object.keys(changes).length > 0 || Object.keys(workShiftChanges).length > 0;
@@ -2022,40 +2024,10 @@ async function resolveQrAndStart(code) {
     var date = $('dateSelect').value, shift = getShiftEnum();
     if (!date || !shift) { await checkRoster(); return; }
 
-    // Prefer existing roster for this date (fallback across enum shift buckets)
-    var rosterData = await findExistingRosterByDate(date);
-
-    if (rosterData && rosterData.id && rosterData.locationId === loc.id) {
-      // Roster already exists for this location
+    var rosterData = await openFloorRoster(date, shift, loc.id);
+    if (rosterData) {
       currentRoster = rosterData;
       activeRosterShift = rosterData.shift || shift || 'GENERAL';
-    } else if (rosterData && rosterData.id && rosterData.locationId !== loc.id) {
-      // Roster exists but for different location — update the location
-      var updateRes = await App.supFetch('/duty-roster/' + encodeURIComponent(rosterData.id), {
-        method: 'PATCH', body: JSON.stringify({ locationId: loc.id })
-      });
-      if (updateRes) {
-        var updateData = await updateRes.json();
-        if (!updateData.error) {
-          currentRoster = updateData;
-          activeRosterShift = updateData.shift || rosterData.shift || shift || 'GENERAL';
-        } else {
-          currentRoster = rosterData;
-          activeRosterShift = rosterData.shift || shift || 'GENERAL';
-        }
-      }
-    } else {
-      // No roster — create one
-      var createRes = await App.supFetch('/duty-roster', {
-        method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: loc.id })
-      });
-      if (createRes) {
-        var createData = await createRes.json();
-        if (!createData.error) {
-          currentRoster = createData;
-          activeRosterShift = createData.shift || shift || 'GENERAL';
-        }
-      }
     }
 
     // Clear qr param from URL to avoid re-trigger on refresh

@@ -13,7 +13,7 @@ scenario. Every entry below was re-sorted. **No entry is fixed until a failing t
 scenario** (CLAUDE.md rules 0 and 10).
 
 **1. Proven** (an automated test or a recorded run shows it):
-S4, S11, R1, R11, R12, C9.
+S4, S11, R1, R11, R12, C9, A23.
 
 **2. Traced in the code, not yet proven:** prove with a failing test before fixing; drop it if it cannot be reproduced.
 S1, S3, S5, S6, S7, S8, S12, D1, D2, D3, D4, D5, A1, A2, A6, A7, A8, A11, A14, A16, A17, A18, A19, A20,
@@ -183,6 +183,11 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A22 Creating a supervisor whose employee ID a worker already uses shows an error, but the login is still created.** That supervisor's own attendance screen then fails every time.
   - Where: supervisors.js:118-172, 220-264.
   - blocks work · Confirmed
+- **A23 ✔ A supervisor working two floors in a day: the cleaning screen's "✓ Present" workers were wrong on both floors.** Found 2026-12-07 (owner report), proven by a recorded run.
+  - Why: the Attendance screen kept one roster per supervisor per day and moved it to the new floor ("Change floor" or the floor's QR), so floor 1 lost its workers and floor 2 got floor 1's workers too. Also, a worker who marked themself at one floor's QR did not show on another floor where a supervisor added them.
+  - Where: supervisor-attendance.html createRoster/resolveQrAndStart (PATCH /duty-roster/:id), attendance.js GET /attendance/present-workers.
+  - Fixed on dev (branch fix/floor-rosters): one roster per floor, opened or started, never moved; present on a floor = marked there or added to that floor's roster by any supervisor (owner rule 2026-12-07). Tests: e2e floor-rosters.spec.js, test/integration/present-workers.int.test.js, hospital wall.
+  - blocks work · Fixed
 
 ## N. Night work (your current hospital works days only; matters for hospitals with night rounds or shifts)
 

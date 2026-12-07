@@ -122,6 +122,7 @@ function fill(value, refs, own) {
     const dates = { ':today': istDay(0), ':tomorrow': istDay(1), ':inTwoDays': istDay(2), ':inTwoWeeks': istDay(14), ':now': new Date().toISOString() };
     if (value in dates) return dates[value];
     return value
+      .replace(/:(today|tomorrow|inTwoDays|inTwoWeeks)/g, (m) => dates[m])
       .replace(/:own\.([a-zA-Z]+)/g, (m, k) => (k in own.ids ? own.ids[k] : m))
       .replace(/:([a-zA-Z]+)/g, (m, k) => (k in refs.ids ? refs.ids[k] : m));
   }
