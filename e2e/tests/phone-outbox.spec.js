@@ -140,12 +140,15 @@ test('a record waiting on a shared phone is sent only under the supervisor who m
   await ok(await request.post('/api/supervisors', { ...h, data: { name: `Second ${s.run}`, email: otherEmail, password: PASSWORD } }));
   await signIn(page, s);
   await fillRoom(page, s, s.rooms[0], files);
-  await cutNetwork(page);
+  // Only the cleaning upload is cut, so signing out and in still works.
+  const blockUpload = (r) => (r.request().method() === 'POST' ? r.abort('internetdisconnected') : r.continue());
+  await page.route('**/api/cleaning-records', blockUpload);
   await submit(page);
-  await restoreNetwork(page);
   await page.evaluate(() => { localStorage.removeItem('sup_token'); localStorage.removeItem('sup_user'); }); // signed out
   await signIn(page, s, otherEmail);
-  await page.waitForTimeout(5000);
+  await page.unroute('**/api/cleaning-records', blockUpload); // network fine while the second supervisor works
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(8000);
   await expect(page.locator('#outboxBadge')).toHaveCount(0); // not shown to the second supervisor
   expect((await records(request, s, s.rooms[0])).length, 'not sent under the second supervisor').toBe(0);
   await page.evaluate(() => { localStorage.removeItem('sup_token'); localStorage.removeItem('sup_user'); });
