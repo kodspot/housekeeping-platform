@@ -20,7 +20,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { test, expect, _android } = require('@playwright/test');
-const { setupHospital, trackUploads, cameraPhoto } = require('./helpers');
+const { setupHospital, trackUploads, cameraPhoto, auth, ok } = require('./helpers');
 
 const sdk = process.env.ANDROID_HOME || path.join(process.env.LOCALAPPDATA || '', 'Android', 'Sdk');
 const adbPath = fs.existsSync(path.join(sdk, 'platform-tools', 'adb.exe')) ? path.join(sdk, 'platform-tools', 'adb.exe') : 'adb';
@@ -136,5 +136,83 @@ test('2 GB Android phone on 3G: one room with 5 camera photos', async ({ request
     await context.close();
     await device.close();
     if (process.env.ANDROID_MEMORY_FULL) adb('shell', 'umount /mnt/memfill; rmdir /mnt/memfill 2>/dev/null; true');
+  }
+});
+
+// Android closes Chrome while a record waits to be sent (full memory, or the supervisor
+// swipes it away): the record is kept on the phone and sent once Chrome is opened again.
+test('Chrome closed by Android with a record waiting: sent once after reopening', async ({ request }, testInfo) => {
+  test.setTimeout(600_000);
+  const s = await setupHospital(request);
+  const room = s.rooms[0];
+  const photos = [];
+  for (let i = 1; i <= 3; i++) {
+    const p = await cameraPhoto(`IMG_20${i}.jpg`);
+    const file = testInfo.outputPath(p.name);
+    fs.writeFileSync(file, p.buffer);
+    photos.push(file);
+  }
+  const base = testInfo.project.use.baseURL;
+  const port = new URL(base).port;
+  const options = { timezoneId: 'Asia/Kolkata', locale: 'en-IN', extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.13' } };
+  let [device] = await _android.devices();
+  expect(device, 'an Android emulator or phone is connected').toBeTruthy();
+  adb('reverse', `tcp:${port}`, `tcp:${port}`);
+  adb('shell', 'pm', 'clear', 'com.android.chrome');
+  let context = await device.launchBrowser(options);
+  const page = await context.newPage();
+  await page.route('**/__test-photo/*', (route) => route.fulfill({ path: photos.find((f) => route.request().url().endsWith('/' + path.basename(f))), contentType: 'image/jpeg' }));
+  await page.goto(`${base}/${s.org.slug}/hk/supervisor-login`);
+  await page.locator('#email').fill(s.supEmail);
+  await page.locator('#password').fill(s.password);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page).toHaveURL(/supervisor-scan/, { timeout: 60_000 });
+  await page.goto(`${base}/s/${room.qrCode}`);
+  await expect(page.locator('#locName')).toHaveText(room.name, { timeout: 60_000 });
+  await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
+  await page.locator('.cs-option', { hasText: 'General' }).click();
+  await page.evaluate(async (names) => {
+    const dt = new DataTransfer();
+    for (const n of names) dt.items.add(new File([await (await fetch('/__test-photo/' + n)).blob()], n, { type: 'image/jpeg' }));
+    const input = document.getElementById('photoInput');
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, photos.map((f) => path.basename(f)));
+  await expect(page.locator('#photoCount')).toHaveText('3', { timeout: 120_000 });
+  const worker = page.locator('#workerList label', { hasText: s.workers[0].name }).locator('input');
+  await worker.check();
+
+  // No network when Submit is pressed.
+  await page.route('**/api/**', (r) => r.abort('internetdisconnected'));
+  await page.locator('#submitBtn').click();
+  await page.locator('#_cfmYes').click();
+  await expect(page.locator('#successView')).toContainText('Cleaning Saved!');
+  await expect(page.locator('#sendStatus')).toContainText('No network', { timeout: 30_000 });
+  expect(await page.evaluate(() => Outbox.all().then((i) => i.length))).toBe(1);
+
+  // Android closes Chrome.
+  await context.close().catch((e) => console.warn('context already gone', e.message));
+  adb('shell', 'am', 'force-stop', 'com.android.chrome');
+  await device.close();
+  const recordsNow = async () => {
+    const b = await ok(await request.get(`/api/cleaning-records?locationId=${room.id}&limit=50`, { headers: auth(s.admin) }));
+    return (b.records || b.data || b).length;
+  };
+  expect(await recordsNow(), 'nothing reached the server yet').toBe(0);
+
+  // The supervisor opens the app again; the network is fine now.
+  [device] = await _android.devices();
+  context = await device.launchBrowser(options);
+  try {
+    const again = await context.newPage();
+    await again.goto(`${base}/${s.org.slug}/hk/supervisor-scan`);
+    await expect(again.locator('#outboxBadge')).toHaveCount(0, { timeout: 60_000 });
+    await expect.poll(recordsNow, { timeout: 60_000 }).toBe(1);
+    await again.waitForTimeout(3000);
+    expect(await recordsNow(), 'saved exactly once').toBe(1);
+    console.log('Android: record waiting through a Chrome force-stop was sent once after reopening');
+  } finally {
+    await context.close();
+    await device.close();
   }
 });

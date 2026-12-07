@@ -152,6 +152,7 @@
 <script src="/js/app.js?v=24"></script>
 <script src="/js/custom-select.js"></script>
 <script src="/js/photo-shrink.js?v=2" defer></script>
+<script src="/js/outbox.js?v=1"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -660,6 +661,44 @@ function applySuccessView(payload, savedCount, queued) {
   window.scrollTo(0, 0);
 }
 
+// Success screen for a record saved on the phone; the status line follows the outbox.
+function showSavedOnPhone(payload, ref) {
+  applySuccessView(payload, 0, false);
+  document.querySelector('#successView .success-title').textContent = 'Cleaning Saved!';
+  var sub = document.querySelector('#successView .success-sub');
+  sub.textContent = 'Saved on this phone. You can scan the next room now.';
+  var photoLine = $('successDetails').querySelector('div:nth-child(4)');
+  photoLine.innerHTML = '<b>📸 Photos:</b> ' + payload.photos.length;
+  var status = document.createElement('div');
+  status.id = 'sendStatus';
+  status.style.cssText = 'margin-top:.45rem;font-weight:600';
+  status.textContent = '⏳ Sending to the office…';
+  $('successDetails').appendChild(status);
+  function mine(e) { return e.detail && e.detail.clientRef === ref; }
+  window.addEventListener('outbox:sent', function (e) {
+    if (!mine(e)) return;
+    var rec = e.detail.record || {};
+    var saved = (rec.images && rec.images.length) || payload.photos.length;
+    photoLine.innerHTML = '<b>📸 Photos uploaded:</b> ' + saved + ' of ' + payload.photos.length;
+    status.style.color = 'var(--success)';
+    status.textContent = '✅ Sent to the office';
+    sub.textContent = 'Record has been saved successfully.';
+  });
+  window.addEventListener('outbox:waiting', function (e) {
+    if (!mine(e)) return;
+    status.style.color = 'var(--warning, #b45309)';
+    status.textContent = '📶 No network right now. It will be sent automatically — you can carry on.';
+  });
+  window.addEventListener('outbox:failed', function (e) {
+    if (!mine(e)) return;
+    status.style.color = 'var(--danger)';
+    status.textContent = '⚠ Not saved: ' + e.detail.error;
+    document.querySelector('#successView .success-title').textContent = 'Not Saved';
+    document.querySelector('#successView .success-check').style.background = 'var(--danger)';
+    sub.textContent = 'The office did not accept this record. It stays in the list at the bottom until you remove it.';
+  });
+}
+
 function showSubmitError(err) {
   var data = err && err.data ? err.data : {};
   if (data.code === 'DUPLICATE_CLEANING') {
@@ -711,6 +750,21 @@ $('cleanForm').addEventListener('submit', async function(e) {
 
   $('submitBtn').disabled = true;
   $('submitBtn').textContent = 'Submitting…';
+
+  // Saved on the phone first, sent in the background (outbox.js); the supervisor can go on.
+  if (window.Outbox) {
+    try {
+      var ref = await Outbox.add({
+        locationId: payload.locationId, locationName: payload.locationName, shift: payload.shift,
+        notes: payload.notes, workerIds: payload.workerIds, lateReason: payload.lateReason,
+        photos: payload.photos, submittedAt: Date.now()
+      });
+      showSavedOnPhone(payload, ref);
+      return;
+    } catch (storeErr) {
+      console.error('outbox: could not save on the phone, sending directly', storeErr);
+    }
+  }
   try {
     var out = await submitCleaningPayload(payload);
     var savedCount = out.savedCount;

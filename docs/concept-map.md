@@ -15,6 +15,7 @@ and which rounds each room needs.
   (legacy break fields only when no WorkShift).
 - Screens: admin-dashboard, admin-cleaning, admin-attendance (round editor), admin-locations,
   supervisor-clean, supervisor-attendance.
+- Phone outbox: js/outbox.js (cleaning submits saved on the phone, sent from every supervisor page).
 - Tests: golden screens (dashboard, overdue, room-status, heatmap, analytics-report, nabh-preview),
   phone journey (cleaning steps), wall tests.
 
