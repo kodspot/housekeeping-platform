@@ -253,10 +253,15 @@ model CleaningRecord {
 
   flagReason String? // Reason provided when admin flags the record
 
-  cleanedAt DateTime @default(now())
-  createdAt DateTime @default(now())
+  cleanedAt DateTime @default(now()) // when Submit was pressed on the phone (see clientRef)
+  createdAt DateTime @default(now()) // when the server received it
   updatedAt DateTime @updatedAt
 
+  // Number the phone gives each record, so a record sent again from the phone's outbox
+  // is saved once. Null for records from older pages.
+  clientRef String?
+
+  @@unique([orgId, clientRef])
   @@index([orgId, cleanedAt])
   @@index([orgId, locationId])
   @@index([supervisorId, cleanedAt])
