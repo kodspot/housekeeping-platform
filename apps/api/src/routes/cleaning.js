@@ -73,8 +73,7 @@ async function cleaningRoutes(fastify, opts) {
   // submissions and for analytics overdue/coverage hints. Frontend uses the
   // same picker (supervisor-clean.html getExpectedShift), so backend and UI
   // never disagree when admins configure overlapping windows.
-  function getExpectedShiftFromConfig(configs) {
-    const now = new Date();
+  function getExpectedShiftFromConfig(configs, now) {
     const nowMins = timeInMinutes(now.getHours(), now.getMinutes());
     let best = null;
     let bestElapsed = Infinity;
@@ -97,19 +96,17 @@ async function cleaningRoutes(fastify, opts) {
   // expectedShift` which broke when admins set overlapping cleaning windows
   // (e.g. MORNING 06–14, AFTERNOON 12–18 — at 13:30 both are valid, but the
   // old code picked MORNING first and rejected AFTERNOON as SHIFT_MISMATCH).
-  function isWithinShiftWindowConfig(shift, configs) {
+  function isWithinShiftWindowConfig(shift, configs, now) {
     if (shift === 'GENERAL') return true;
-    const now = new Date();
     const nowMins = timeInMinutes(now.getHours(), now.getMinutes());
     return isInsideShiftWindow(shift, configs, nowMins);
   }
 
   // Check if a shift's time window has already started (rejects future shifts)
-  function hasShiftStarted(shift, configs) {
+  function hasShiftStarted(shift, configs, now) {
     if (shift === 'GENERAL') return true;
     const c = configs[shift];
     if (!c) return true;
-    const now = new Date();
     const nowMins = timeInMinutes(now.getHours(), now.getMinutes());
     const startMins = timeInMinutes(c.startHour, c.startMin);
     const endMins = timeInMinutes(c.endHour, c.endMin);
@@ -120,6 +117,18 @@ async function cleaningRoutes(fastify, opts) {
       return nowMins >= startMins || nowMins < endMins;
     }
   }
+
+  // What a submit answers with (also when a record is sent again).
+  const SUBMIT_INCLUDE = {
+    location: { select: { id: true, name: true, type: true } },
+    supervisor: { select: { id: true, name: true } },
+    workers: { select: { id: true, name: true } },
+    images: { select: { id: true, imageUrl: true, createdAt: true } }
+  };
+  const CLIENT_REF_RE = /^[A-Za-z0-9-]{10,64}$/;
+  const MAX_SEND_DELAY_MS = 24 * 60 * 60 * 1000; // owner decision 2026-12-07
+  const findByClientRef = (orgId, clientRef) =>
+    prisma.cleaningRecord.findFirst({ where: { orgId, clientRef }, include: SUBMIT_INCLUDE });
 
   // Submit cleaning record (Supervisor) — multipart form
   fastify.post('/cleaning-records', {
@@ -138,8 +147,28 @@ async function cleaningRoutes(fastify, opts) {
     const shift = fieldValue(request.body.shift) || 'GENERAL';
     const notes = fieldValue(request.body.notes);
     const lateReason = fieldValue(request.body.lateReason);
+    const clientRef = fieldValue(request.body.clientRef) || null;
+    const submittedAt = Number(fieldValue(request.body.submittedAt));
+    const sentAt = Number(fieldValue(request.body.sentAt));
 
     if (!locationId) return reply.code(400).send({ error: 'locationId is required' });
+    if (clientRef && !CLIENT_REF_RE.test(clientRef)) return reply.code(400).send({ error: 'Invalid clientRef' });
+
+    // Sent again from the phone's outbox (lost answer, retry): answer with the saved record.
+    if (clientRef) {
+      const saved = await findByClientRef(orgId, clientRef);
+      if (saved) return saved;
+    }
+
+    // Every check below is made at the moment Submit was pressed on the phone (outbox sends
+    // may arrive later). Only the phone's "how long ago" is used (sentAt - submittedAt, both
+    // from the phone's clock), so a wrong or changed phone clock cannot move the time; the
+    // same correction analytics SDKs use. Up to 24 hours back; otherwise the arrival time.
+    const receivedMs = Date.now();
+    const waitedMs = sentAt - submittedAt;
+    const at = Number.isFinite(waitedMs) && waitedMs >= 0 && waitedMs <= MAX_SEND_DELAY_MS
+      ? new Date(receivedMs - waitedMs)
+      : new Date(receivedMs);
 
     // Validate location belongs to same org and is active
     const location = await prisma.location.findFirst({
@@ -173,7 +202,7 @@ async function cleaningRoutes(fastify, opts) {
 
     // Block future shifts: cannot submit cleaning for a shift that hasn't started yet
     const shiftConfigs = await orgRoundTimes(prisma, orgId);
-    if (!hasShiftStarted(shift, shiftConfigs)) {
+    if (!hasShiftStarted(shift, shiftConfigs, at)) {
       return reply.code(400).send({
         error: 'Cannot submit cleaning for ' + shift + ' shift — it has not started yet.',
         code: 'FUTURE_SHIFT'
@@ -188,7 +217,7 @@ async function cleaningRoutes(fastify, opts) {
 
     if (!org?.allowDuplicateCleaning) {
       // Use IST day boundaries for duplicate check (server may run in UTC)
-      const nowMs = Date.now();
+      const nowMs = at.getTime();
       const istDateStr = new Date(nowMs + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
       const todayStart = new Date(istDateStr + 'T00:00:00+05:30');
       const todayEnd = new Date(istDateStr + 'T23:59:59.999+05:30');
@@ -253,8 +282,8 @@ async function cleaningRoutes(fastify, opts) {
     }
 
     // Shift validation: detect if submission is outside the shift window
-    const expectedShift = getExpectedShiftFromConfig(shiftConfigs);
-    const isLate = !isWithinShiftWindowConfig(shift, shiftConfigs);
+    const expectedShift = getExpectedShiftFromConfig(shiftConfigs, at);
+    const isLate = !isWithinShiftWindowConfig(shift, shiftConfigs, at);
 
     // If submitting outside the shift window, lateReason is required
     if (isLate && (!lateReason || !lateReason.trim())) {
@@ -268,7 +297,7 @@ async function cleaningRoutes(fastify, opts) {
     const record = await prisma.$transaction(async (tx) => {
       // Re-check duplicate inside transaction for atomicity (prevents race between two concurrent submissions)
       if (!org?.allowDuplicateCleaning) {
-        const nowMs = Date.now();
+        const nowMs = at.getTime();
         const istDateStr = new Date(nowMs + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
         const txTodayStart = new Date(istDateStr + 'T00:00:00+05:30');
         const txTodayEnd = new Date(istDateStr + 'T23:59:59.999+05:30');
@@ -295,19 +324,21 @@ async function cleaningRoutes(fastify, opts) {
           isLate,
           lateReason: isLate ? (lateReason || '').trim() : null,
           notes: notes || null,
+          cleanedAt: at,
+          clientRef,
           workers: { connect: workerIdList.map(id => ({ id })) },
           images: {
             create: uploadedUrls.map(url => ({ imageUrl: url }))
           }
         },
-        include: {
-          location: { select: { id: true, name: true, type: true } },
-          supervisor: { select: { id: true, name: true } },
-          workers: { select: { id: true, name: true } },
-          images: { select: { id: true, imageUrl: true, createdAt: true } }
-        }
+        include: SUBMIT_INCLUDE
       });
-    }).catch(err => {
+    }).catch(async err => {
+      // The same record arrived twice at the same moment: the other copy was saved.
+      if (err.code === 'P2002' && clientRef) {
+        const saved = await findByClientRef(orgId, clientRef);
+        if (saved) { reply.send(saved); return null; }
+      }
       if (err.statusCode === 409) {
         reply.code(409).send({ error: err.message, code: err.code, existingRecordId: err.existingRecordId });
         return null;

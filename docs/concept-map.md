@@ -8,7 +8,8 @@ Generated from the code on 2026-12-06 (`grep`); when you add a place, add it her
 What it is: the time windows in which rooms must be cleaned (Morning, Afternoon, Evening, Night),
 and which rounds each room needs.
 - Server: services/round-times.js (default round times + the hospital's saved times; use it, do
-  not copy the defaults), routes/cleaning.js (submit, late, duplicate checks, GET /shift-config),
+  not copy the defaults), routes/cleaning.js (submit, late, duplicate checks, GET /shift-config; a submit is judged at the
+  moment Submit was pressed: arrival minus the phone's sentAt - submittedAt, up to 24 h; clientRef = saved once),
   routes/attendance.js (PUT /shift-config), routes/locations.js (room schedules),
   routes/analytics.js, routes/nabh.js, routes/reports.js, routes/ai.js, services/attendance-calc.js
   (legacy break fields only when no WorkShift).
