@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#1a7f64">
+<title>Floor check-ins — Kodspot</title>
+<link rel="stylesheet" href="/css/design-system.css?v=17">
+<style>
+.fc-intro{font-size:.8rem;color:var(--text-muted);margin:-.25rem 0 1rem;max-width:760px}
+.fc-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1rem;margin-bottom:1rem}
+.fc-box h3{font-size:.9rem;margin:0 0 .6rem}
+.fc-form{display:flex;gap:.6rem;flex-wrap:wrap;align-items:flex-end}
+.fc-form > div{flex:1;min-width:180px}
+.fc-reason{font-size:.75rem;color:var(--text-muted)}
+.fc-active{color:var(--success);font-weight:600}
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="topbar-left">
+    <button class="nav-toggle" id="nav-toggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg></button>
+    <span class="topbar-brand">Kodspot</span>
+    <div class="topbar-nav" id="topbar-nav"></div>
+  </div>
+  <div class="topbar-right">
+    <span class="topbar-user" id="userName"></span>
+    <button class="btn btn-sm btn-ghost" onclick="App.logout()">Logout</button>
+  </div>
+</nav>
+<div class="sa-banner" id="sa-banner"></div>
+
+<main class="container">
+  <div class="toolbar">
+    <h2 class="toolbar-title">Floor check-ins</h2>
+    <input type="date" class="form-input" id="fcDate" style="max-width:170px">
+  </div>
+  <p class="fc-intro">Supervisors check in on a floor by scanning its check-in poster (switched on in Settings › Supervisors &amp; floors). If a poster is torn or a phone camera is broken, check a supervisor in here; the reason is kept in the audit log.</p>
+
+  <section class="fc-box">
+    <h3>Check in for a supervisor</h3>
+    <div class="fc-form">
+      <div><label class="form-label" for="fcSup">Supervisor</label><select class="form-select" id="fcSup"><option value="">Loading…</option></select></div>
+      <div><label class="form-label" for="fcFloor">Floor</label><select class="form-select" id="fcFloor"><option value="">Loading…</option></select></div>
+      <div style="flex:2"><label class="form-label" for="fcReason">Reason (required)</label><input class="form-input" id="fcReason" maxlength="300" placeholder="e.g. Floor 2 poster torn"></div>
+      <button type="button" class="btn btn-primary" id="fcSave">Check in</button>
+    </div>
+    <div id="fcFormError" class="error-msg" style="display:none;margin-top:.5rem"></div>
+  </section>
+
+  <section class="fc-box">
+    <h3 id="fcListTitle">Check-ins</h3>
+    <div id="fcList"><div class="loading">Loading…</div></div>
+  </section>
+</main>
+
+<script src="/js/app.js?v=25"></script>
+<script>
+if (!App.initAdmin('settings')) throw '';
+App.initNotifications(App.apiFetch);
+var esc = App.esc, $ = App.$;
+var HOW = { FLOOR_QR: 'Floor poster', ROOM_QR: 'Room QR', ADMIN: 'By admin' };
+
+function istToday() {
+  return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+}
+function time(d) {
+  return new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+}
+
+async function loadList() {
+  var date = $('fcDate').value;
+  $('fcListTitle').textContent = 'Check-ins on ' + date;
+  var res = await App.apiFetch('/floor-check-ins?date=' + encodeURIComponent(date));
+  if (!res || !res.ok) { $('fcList').innerHTML = '<div class="error-msg">Could not load check-ins.</div>'; return; }
+  var rows = (await res.json()).checkIns;
+  if (!rows.length) { $('fcList').innerHTML = '<div class="empty-state" style="padding:1rem;font-size:.85rem;color:var(--text-muted)">No check-ins on this day.</div>'; return; }
+  $('fcList').innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>Supervisor</th><th>Floor</th><th>Checked in</th><th>Until</th><th>How</th></tr></thead><tbody>' +
+    rows.map(function(r) {
+      var late = new Date(r.createdAt) - new Date(r.scannedAt) > 120000; // sent later from the phone
+      return '<tr><td>' + esc(r.supervisorName || '—') + '</td><td>' + esc(r.floorName) + '</td>' +
+        '<td>' + esc(time(r.scannedAt)) + (late ? ' <span class="fc-reason">(sent ' + esc(time(r.createdAt)) + ')</span>' : '') + '</td>' +
+        '<td>' + esc(time(r.endsAt)) + (r.active ? ' <span class="fc-active">· now</span>' : '') + '</td>' +
+        '<td>' + esc(HOW[r.method] || r.method) + (r.method === 'ADMIN' ? '<div class="fc-reason">' + esc(r.byName || '') + ': ' + esc(r.reason || '') + '</div>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+async function loadChoices() {
+  var supRes = await App.apiFetch('/supervisors?limit=200&active=true');
+  var sups = supRes && supRes.ok ? ((await supRes.json()).supervisors || []) : [];
+  $('fcSup').innerHTML = '<option value="">Choose…</option>' + sups.map(function(s) {
+    return '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>';
+  }).join('');
+  // Every FLOOR in the building tree, named with its path (as the QR print page does).
+  var treeRes = await App.apiFetch('/locations/tree?active=true');
+  var tree = treeRes && treeRes.ok ? await treeRes.json() : [];
+  var floors = [];
+  (function walk(nodes, prefix) {
+    (nodes || []).forEach(function(n) {
+      if (n.type === 'FLOOR') floors.push({ id: n.id, name: prefix + n.name });
+      walk(n.children, prefix + n.name + ' → ');
+    });
+  })(Array.isArray(tree) ? tree : [], '');
+  $('fcFloor').innerHTML = '<option value="">Choose…</option>' + floors.map(function(f) {
+    return '<option value="' + esc(f.id) + '">' + esc(f.name) + '</option>';
+  }).join('');
+}
+
+$('fcSave').addEventListener('click', async function() {
+  App.hideError('fcFormError');
+  var body = { supervisorId: $('fcSup').value, locationId: $('fcFloor').value, reason: $('fcReason').value.trim() };
+  if (!body.supervisorId || !body.locationId) { App.showError('fcFormError', 'Choose a supervisor and a floor.'); return; }
+  if (body.reason.length < 5) { App.showError('fcFormError', 'Give a reason (at least 5 letters).'); return; }
+  $('fcSave').disabled = true;
+  try {
+    var res = await App.apiFetch('/floor-check-ins/on-behalf', { method: 'POST', body: JSON.stringify(body) });
+    var data = res ? await res.json().catch(function(e) { console.error('check-in: bad answer', e); return {}; }) : {};
+    if (!res || !res.ok) { App.showError('fcFormError', (data && (data.error || (data.details && data.details[0]))) || 'Could not check in.'); return; }
+    App.toast(data.checkIn.supervisorName + ' checked in on ' + data.checkIn.floorName, 'success');
+    $('fcReason').value = '';
+    $('fcDate').value = istToday();
+    await loadList();
+  } finally {
+    $('fcSave').disabled = false;
+  }
+});
+
+$('fcDate').value = istToday();
+$('fcDate').addEventListener('change', loadList);
+loadChoices();
+loadList();
+</script>
+</body>
+</html>

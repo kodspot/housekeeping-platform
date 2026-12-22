@@ -13,7 +13,7 @@ const { withAncestors, pathName, endsAtFor, checkInRules, checkInNeeded, istDate
 const MAX_AGE_MS = 24 * 60 * 60 * 1000; // an offline check-in may arrive up to 24 h after its scan
 const CLOCK_SLACK_MS = 2 * 60 * 1000; // a phone clock a little ahead of the server
 
-async function floorCheckInRoutes(fastify) {
+async function supervisorFloorCheckInRoutes(fastify) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('SUPERVISOR'));
 
@@ -119,6 +119,74 @@ async function floorCheckInRoutes(fastify) {
     });
     return reply.code(201).send({ checkIn: { ...checkIn, floorName: pathName(chain, floor.id) } });
   });
+}
+
+// ── Admin: the day's check-ins, and checking in for a supervisor (decision 8) ──
+async function adminFloorCheckInRoutes(fastify) {
+  fastify.addHook('preHandler', authenticateJWT);
+  fastify.addHook('preHandler', requireRole('ADMIN'));
+
+  // Every check-in made on an India date, newest first, with names for the screen.
+  fastify.get('/floor-check-ins', async (request, reply) => {
+    const orgId = request.user.orgId;
+    if (!orgId) return reply.code(400).send({ error: 'Choose a hospital first' });
+    const { date } = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(request.query);
+    const rows = await prisma.floorCheckIn.findMany({
+      where: { orgId, date: new Date(date + 'T00:00:00Z') },
+      orderBy: { scannedAt: 'desc' },
+      take: 500
+    });
+    const userIds = [...new Set(rows.flatMap((r) => [r.supervisorId, r.byUserId]))];
+    const users = userIds.length ? await prisma.user.findMany({ where: { orgId, id: { in: userIds } }, select: { id: true, name: true } }) : [];
+    const names = new Map(users.map((u) => [u.id, u.name]));
+    const now = new Date();
+    const checkIns = [];
+    for (const r of rows) {
+      const chain = await withAncestors(orgId, r.locationId);
+      checkIns.push({
+        id: r.id, supervisorId: r.supervisorId, supervisorName: names.get(r.supervisorId) || null,
+        locationId: r.locationId, floorName: pathName(chain, r.locationId),
+        scannedAt: r.scannedAt, endsAt: r.endsAt, createdAt: r.createdAt, method: r.method,
+        byName: names.get(r.byUserId) || null, reason: r.reason, active: r.scannedAt <= now && r.endsAt > now
+      });
+    }
+    return { checkIns };
+  });
+
+  fastify.post('/floor-check-ins/on-behalf', async (request, reply) => {
+    const orgId = request.user.orgId;
+    if (!orgId) return reply.code(400).send({ error: 'Choose a hospital first' });
+    const body = z.object({
+      supervisorId: z.string().uuid(),
+      locationId: z.string().uuid(),
+      reason: z.string().trim().min(5, 'Give a reason (at least 5 letters)').max(300)
+    }).parse(request.body);
+    const sup = await prisma.user.findFirst({ where: { id: body.supervisorId, orgId, role: 'SUPERVISOR', isActive: true }, select: { id: true, name: true } });
+    if (!sup) return reply.code(404).send({ error: 'Supervisor not found' });
+    const chain = await withAncestors(orgId, body.locationId);
+    if (!chain.length || chain[0].isActive === false) return reply.code(404).send({ error: 'Location not found' });
+    if (chain[0].type !== 'FLOOR') return reply.code(400).send({ error: 'Choose a floor', code: 'NOT_A_FLOOR' });
+    const rules = await checkInRules(orgId);
+    const scannedAt = new Date();
+    const endsAt = await endsAtFor(orgId, sup.id, scannedAt, rules.lasts);
+    const checkIn = await prisma.floorCheckIn.create({
+      data: {
+        orgId, supervisorId: sup.id, locationId: chain[0].id, date: new Date(istDateStr(scannedAt) + 'T00:00:00Z'),
+        scannedAt, endsAt, method: 'ADMIN', byUserId: request.user.id, reason: body.reason
+      }
+    });
+    audit({
+      ...auditCtx(request), action: 'floor_check_in_by_admin', entityType: 'FloorCheckIn', entityId: checkIn.id,
+      newValue: { supervisorId: sup.id, supervisorName: sup.name, locationId: chain[0].id, floorName: pathName(chain, chain[0].id), reason: body.reason, endsAt }
+    });
+    return reply.code(201).send({ checkIn: { ...checkIn, floorName: pathName(chain, chain[0].id), supervisorName: sup.name } });
+  });
+}
+
+// Supervisors and admins get separate role checks (each plugin keeps its own hooks).
+async function floorCheckInRoutes(fastify) {
+  fastify.register(supervisorFloorCheckInRoutes);
+  fastify.register(adminFloorCheckInRoutes);
 }
 
 module.exports = floorCheckInRoutes;

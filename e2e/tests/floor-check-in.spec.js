@@ -169,3 +169,32 @@ test.describe('check-in waiting on the phone, then a room on that floor', () => 
     expect((body.records || body.data || body).length).toBe(1);
   });
 });
+
+test.describe('admin', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
+
+  test('an admin checks a supervisor in with a reason (torn poster) and sees it in the day\'s list', async ({ page, request }) => {
+    const s = await setupHospital(request, undefined, { floorCheckIn: true });
+    await page.goto(`/${s.org.slug}/hk/admin-login`);
+    await page.locator('#email').fill(s.adminEmail);
+    await page.locator('#password').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page).toHaveURL(/admin-dashboard/);
+    await page.goto(`/${s.org.slug}/hk/admin-settings`);
+    await page.getByRole('link', { name: /See floor check-ins/ }).click();
+    await expect(page).toHaveURL(/admin-floor-check-ins/);
+    await expect(page.locator('#fcList')).toContainText('No check-ins on this day.');
+
+    await page.locator('#fcSup').selectOption({ label: s.supName });
+    await page.locator('#fcFloor').selectOption({ label: 'Main Building → Floor 2' });
+    await page.locator('#fcSave').click();
+    await expect(page.locator('#fcFormError')).toContainText('Give a reason');
+    await page.locator('#fcReason').fill('Floor 2 poster torn');
+    await page.locator('#fcSave').click();
+    await expect(page.locator('.toast', { hasText: `${s.supName} checked in on Main Building → Floor 2` }).last()).toBeVisible();
+    const row = page.locator('#fcList tr', { hasText: s.supName });
+    await expect(row).toContainText('Main Building → Floor 2');
+    await expect(row).toContainText('By admin');
+    await expect(row).toContainText('E2E Admin: Floor 2 poster torn');
+  });
+});

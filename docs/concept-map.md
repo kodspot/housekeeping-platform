@@ -104,5 +104,7 @@ Asked only when the setting `supervisor.floorCheckInRequired` is on and attendan
 - Offline (step 4): a check-in pressed or scanned without network is an outbox item (kind
   'checkin', js/outbox.js), sent in scan order before later cleaning records, judged by how long
   the phone held it (scannedAgoMs). The cleaning screen does not ask while one is waiting.
-- Still to build: admin view and
-  check-in on behalf with a reason (5), selfie on every floor (6).
+- Admin (step 5): admin-floor-check-ins page (linked from Settings › Supervisors & floors):
+  GET /api/floor-check-ins?date= (the day's check-ins) and POST /api/floor-check-ins/on-behalf
+  (method ADMIN, required reason, audit action floor_check_in_by_admin).
+- Still to build: selfie on every floor (6).
