@@ -161,12 +161,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   // Supervisor redirect
   var supToken = null;
   try { supToken = localStorage.getItem('sup_token'); } catch(e) {}
+  function toSupervisorClean(slug, mod) {
+    location.href = '/' + encodeURIComponent(slug) + '/' + encodeURIComponent(mod) + '/supervisor-clean?qr=' + encodeURIComponent(qrCode);
+  }
   if (supToken) {
-    var slug = localStorage.getItem('orgSlug') || '';
-    var mod = localStorage.getItem('activeModule') || 'hk';
-    var cleanPath = slug ? '/' + slug + '/' + mod + '/supervisor-clean' : '/supervisor-clean';
-    location.href = cleanPath + '?qr=' + encodeURIComponent(qrCode);
-    return;
+    var savedSlug = localStorage.getItem('orgSlug') || '';
+    // No saved hospital address: the location lookup below gives it (BUGS.md C10).
+    if (savedSlug) { toSupervisorClean(savedSlug, localStorage.getItem('activeModule') || 'hk'); return; }
   }
 
   // Check if there's a recent ticket we can show status for
@@ -188,6 +189,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         return;
       }
       var loc = await res.json();
+      if (supToken) { toSupervisorClean(loc.orgSlug, (loc.enabledModules && loc.enabledModules[0]) || 'hk'); return; }
 
       // If there's a recent complaint for this location, show its status
       if (recentTicket) {

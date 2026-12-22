@@ -166,7 +166,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     try {
       var svToken = localStorage.getItem('sup_token');
       if (svToken) {
-        var orgSlug = localStorage.getItem('orgSlug') || '';
+        var orgSlug = localStorage.getItem('orgSlug') || loc.orgSlug || ''; // C10: no saved address
         var mod = localStorage.getItem('activeModule') || 'hk';
         var svUrl = orgSlug ? '/' + orgSlug + '/' + mod + '/supervisor-attendance?qr=' + encodeURIComponent(code) : '/supervisor-attendance?qr=' + encodeURIComponent(code);
         var svUser = {};
