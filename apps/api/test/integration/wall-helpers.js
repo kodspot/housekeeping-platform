@@ -72,7 +72,10 @@ async function seedHospital(label) {
   const roster = await prisma.dutyRoster.create({ data: { orgId, date: today, shift: 'GENERAL', locationId: floor.id, supervisorId: supUser.id, workers: { create: [{ workerId: worker.id }] } } });
   const holiday = await prisma.holiday.create({ data: { orgId, date: new Date('2027-01-26T00:00:00Z'), name: `${marker} Holiday` } });
   const policy = await prisma.leavePolicy.create({ data: { orgId, name: `${marker} Leave`, code: `L${tag.slice(0, 4)}`, type: 'PAID' } });
-  await prisma.leaveBalance.create({ data: { orgId, workerId: worker.id, policyId: policy.id, year: new Date().getFullYear(), balance: 10 } });
+  // Balance for this year and for the year of ':inTwoWeeks' (the leave request date): late December they differ.
+  for (const year of new Set([0, 14].map((d) => new Date(Date.now() + d * 86400000).getFullYear()))) {
+    await prisma.leaveBalance.create({ data: { orgId, workerId: worker.id, policyId: policy.id, year, balance: 10 } });
+  }
   const leaveRequest = await prisma.leaveRequest.create({ data: { orgId, workerId: worker.id, policyId: policy.id, fromDate: dateOnly(7), toDate: dateOnly(7), days: 1 } });
   const notification = await prisma.notification.create({ data: { orgId, userId: admin.id, type: 'ticket_created', title: `${marker} Note` } });
 
