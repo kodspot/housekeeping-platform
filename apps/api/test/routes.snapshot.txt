@@ -113,6 +113,7 @@ GET /api/employee360/:id
 GET /api/employee360/:id/days
 GET /api/employee360/:id/report.pdf
 GET /api/floor-check-ins/mine
+GET /api/floor-check-ins/needed
 GET /api/health
 GET /api/health/live
 GET /api/holidays

@@ -92,11 +92,14 @@ work shift (today's own attendance shift, else the hospital default; night shift
 after the shift, or none known: midnight) or midnight (setting). Rooms with no FLOOR above need
 none. NOT a floor roster (§8): rosters are the workers list and feed analytics floor coverage.
 Asked only when the setting `supervisor.floorCheckInRequired` is on and attendance mode is not off.
-- Server: routes/floor-check-ins.js (GET mine, POST), services/floor-check-in.js (end time, floor
-  of a location, rules), services/settings.js (4 `supervisor.*` settings), routes/superadmin.js (reset).
-- Screens: supervisor-scan (check-in box on a scanned floor), attendance.html (`/a/` poster in
+- Server: routes/floor-check-ins.js (GET mine, GET needed, POST), services/floor-check-in.js (end
+  time, floor of a location, rules, checkInNeeded), routes/cleaning.js (refuses CHECK_IN_REQUIRED at
+  press time; room QR counts = the submit checks in; pressed before the switch-on = never refused), services/settings.js (4 `supervisor.*` settings), routes/superadmin.js (reset).
+- Screens: supervisor-scan (check-in box on a scanned floor), supervisor-clean (asks before photos), attendance.html (`/a/` poster in
   basic/semi), admin-qr-print (posters in every mode except off).
-- Tests: test/floor-check-in-ends.test.js, test/integration/floor-check-ins.int.test.js, hospital
+- Tests: test/floor-check-in-ends.test.js, test/integration/floor-check-ins.int.test.js,
+  test/integration/cleaning-check-in.int.test.js, hospital
   wall (ids in request), e2e floor-posters.spec.js and floor-check-in.spec.js.
-- Still to build: enforcement on cleaning (step 3), offline check-in (4), admin view and
+- e2e helper setupHospital switches check-in off unless { floorCheckIn: true }.
+- Still to build: offline check-in (4), admin view and
   check-in on behalf with a reason (5), selfie on every floor (6).

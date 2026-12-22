@@ -8,7 +8,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { audit, auditCtx } = require('../lib/audit');
-const { withAncestors, pathName, endsAtFor, checkInRules, istDateStr } = require('../services/floor-check-in');
+const { withAncestors, pathName, endsAtFor, checkInRules, checkInNeeded, istDateStr } = require('../services/floor-check-in');
 
 const MAX_AGE_MS = 24 * 60 * 60 * 1000; // an offline check-in may arrive up to 24 h after its scan
 const CLOCK_SLACK_MS = 2 * 60 * 1000; // a phone clock a little ahead of the server
@@ -37,6 +37,15 @@ async function floorCheckInRoutes(fastify) {
       checkIns.push({ ...r, floorName: pathName(chain, r.locationId), active: r.scannedAt <= now && r.endsAt > now });
     }
     return { rules, checkIns };
+  });
+
+  // Before the cleaning screen takes photos: does this place need a check-in now?
+  // { needed: false } or { needed: true, floorId, floorName, roomQrChecksIn }.
+  fastify.get('/floor-check-ins/needed', async (request) => {
+    const { locationId } = z.object({ locationId: z.string().uuid() }).parse(request.query);
+    const needs = await checkInNeeded(request.user.orgId, request.user.id, locationId, new Date());
+    if (!needs) return { needed: false };
+    return { needed: true, floorId: needs.floorId, floorName: needs.floorName, roomQrChecksIn: needs.roomQrChecksIn };
   });
 
   // Check in by scan: the floor's poster, or a room under it when the hospital allows that.

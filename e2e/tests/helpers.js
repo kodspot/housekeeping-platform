@@ -40,7 +40,9 @@ async function ok(response) {
 // A fresh hospital of its own for one test file: owner login, hospital in "semi"
 // attendance mode, admin, one work shift, a building with two floors and three
 // rooms, three workers and a supervisor. `shift` sets the work shift's hours.
-async function setupHospital(request, shift = { startHour: 0, startMin: 0, endHour: 23, endMin: 59 }) {
+// New hospitals start with floor check-in on (owner decision 2026-12-07). The journeys here test
+// other things, so it is switched off (as for the live hospital) unless opts.floorCheckIn is true.
+async function setupHospital(request, shift = { startHour: 0, startMin: 0, endHour: 23, endMin: 59 }, opts = {}) {
   const run = Date.now().toString(36) + Math.random().toString(36).slice(2, 5); // unique names if the database is reused
   const s = { run, password: PASSWORD };
   const key = process.env.E2E_ADMIN_KEY;
@@ -54,6 +56,10 @@ async function setupHospital(request, shift = { startHour: 0, startMin: 0, endHo
   await ok(await request.post(`/api/superadmin/organizations/${s.org.id}/admins`, { headers: auth(s.owner), data: { name: 'E2E Admin', email: s.adminEmail, password: PASSWORD } }));
   s.admin = (await ok(await request.post('/api/auth/login', { data: { email: s.adminEmail, password: PASSWORD } }))).token;
   const h = { headers: auth(s.admin) };
+  if (!opts.floorCheckIn) {
+    const { confirmToken } = await ok(await request.post('/api/settings/confirm-password', { ...h, data: { password: PASSWORD } }));
+    await ok(await request.put('/api/settings/supervisor.floorCheckInRequired', { headers: { ...auth(s.admin), 'x-confirm-token': confirmToken }, data: { value: false } }));
+  }
 
   s.workShift = await ok(await request.post('/api/work-shifts', { ...h, data: { name: 'Day shift', ...shift, isDefault: true } }));
 
