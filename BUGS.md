@@ -190,10 +190,10 @@ A6, C3, C4, R8 (very large exports or lists).
   - blocks work · Fixed
 - **A24 ✔ The audit log shows a supervisor's work-shift change under a raw name.** The screen's label list has `attendance_worker_shift_updated_by_supervisor`, but the server writes `worker_work_shift_updated_by_supervisor`. Found 2026-12-07 (floor check-in research).
   - Where: admin-audit-logs.html:228; attendance.js:3420.
-  - cosmetic · Confirmed (not yet proven by a test)
+  - cosmetic · Fixed on dev (PR #65; test/audit-labels.test.js failed before)
 - **A25 ✔ Floor roster actions (`duty_roster_*`) have no readable label in the audit log.** Found 2026-12-07.
   - Where: admin-audit-logs.html label list; duty-roster routes.
-  - cosmetic · Confirmed (not yet proven by a test). Planned with floor check-in step 5.
+  - cosmetic · Fixed on dev (PR #65; test/audit-labels.test.js failed before)
 
 ## N. Night work (your current hospital works days only; matters for hospitals with night rounds or shifts)
 
