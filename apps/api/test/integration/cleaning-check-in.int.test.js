@@ -153,5 +153,10 @@ test('selfie on every floor: a supervisor adds a selfie to their own check-in, o
   assert.equal(ok.statusCode, 200, ok.body);
   assert.match(ok.json().checkIn.photoUrl, new RegExp(`^/images/uploads/${org.id}/`));
   assert.equal((await upload(sups.late, id)).statusCode, 409, 'one selfie per check-in');
-  assert.ok(await prisma.auditLog.findFirst({ where: { orgId: org.id, action: 'floor_check_in_photo', entityId: id } }));
+  let logged = null; // audit rows are written without waiting (lib/audit.js): up to 2 s
+  for (let i = 0; i < 20 && !logged; i++) {
+    logged = await prisma.auditLog.findFirst({ where: { orgId: org.id, action: 'floor_check_in_photo', entityId: id } });
+    if (!logged) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(logged, 'audit row written');
 });
