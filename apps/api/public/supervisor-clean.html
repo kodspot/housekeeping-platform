@@ -159,7 +159,7 @@
 <script src="/js/app.js?v=25"></script>
 <script src="/js/custom-select.js"></script>
 <script src="/js/photo-shrink.js?v=2" defer></script>
-<script src="/js/outbox.js?v=1"></script>
+<script src="/js/outbox.js?v=2"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -206,6 +206,10 @@ $('locName').textContent = decodeURIComponent(locName);
     if (!res || !res.ok) return;
     var n = await res.json();
     if (!n.needed || n.roomQrChecksIn) return; // room QR counts: submitting this room checks in
+    // A check-in saved on this phone without network is sent before this room's record.
+    var me = (App.getSupUser() || {}).id;
+    var waiting = (await Outbox.all()).filter(function (i) { return i.kind === 'checkin' && i.status === 'waiting' && i.supervisorId === me; });
+    if (waiting.length) return;
     $('cleanForm').style.display = 'none';
     $('checkInGateText').textContent = 'Check in on ' + n.floorName + ' first. Scan the floor\'s check-in poster on the Scan screen, then scan this room again.';
     $('checkInGateScan').href = App.orgPath('supervisor-scan');

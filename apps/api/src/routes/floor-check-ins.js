@@ -49,19 +49,24 @@ async function floorCheckInRoutes(fastify) {
   });
 
   // Check in by scan: the floor's poster, or a room under it when the hospital allows that.
+  // A phone without network keeps the scan in its outbox and sends it later with the scanned
+  // code and how long it waited (scannedAgoMs, by the phone's own clock, as cleaning records).
   fastify.post('/floor-check-ins', async (request, reply) => {
     const orgId = request.user.orgId;
     const body = z.object({
-      locationId: z.string().uuid(),
+      locationId: z.string().uuid().optional(),
+      qrCode: z.string().min(4).max(32).regex(/^[A-Za-z0-9_-]+$/).optional(),
       scannedAt: z.string().datetime().optional(),
+      scannedAgoMs: z.number().int().min(0).max(MAX_AGE_MS).optional(),
       clientRef: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/).optional()
-    }).parse(request.body);
+    }).refine((b) => b.locationId || b.qrCode, { message: 'locationId or qrCode is required' }).parse(request.body);
 
     const rules = await checkInRules(orgId);
     if (!rules.required) return reply.code(409).send({ error: 'Floor check-in is not used in this hospital', code: 'CHECK_IN_OFF' });
 
     const now = Date.now();
-    const scannedAt = body.scannedAt ? new Date(body.scannedAt) : new Date(now);
+    const scannedAt = body.scannedAgoMs != null ? new Date(now - body.scannedAgoMs)
+      : body.scannedAt ? new Date(body.scannedAt) : new Date(now);
     if (scannedAt.getTime() > now + CLOCK_SLACK_MS || scannedAt.getTime() < now - MAX_AGE_MS) {
       return reply.code(400).send({ error: 'Scan time is not within the last 24 hours', code: 'BAD_SCAN_TIME' });
     }
@@ -72,7 +77,13 @@ async function floorCheckInRoutes(fastify) {
       if (prev) return reply.code(409).send({ error: 'Duplicate request', code: 'DUPLICATE' });
     }
 
-    const chain = await withAncestors(orgId, body.locationId);
+    let locationId = body.locationId;
+    if (!locationId) {
+      const byCode = await prisma.location.findFirst({ where: { orgId, qrCode: { in: [body.qrCode, body.qrCode.toUpperCase()] } }, select: { id: true } });
+      if (!byCode) return reply.code(404).send({ error: 'Location not found' });
+      locationId = byCode.id;
+    }
+    const chain = await withAncestors(orgId, locationId);
     if (!chain.length || chain[0].isActive === false) return reply.code(404).send({ error: 'Location not found' });
     let floor = null;
     let method = 'FLOOR_QR';

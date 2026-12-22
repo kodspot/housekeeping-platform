@@ -145,7 +145,7 @@
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
 <script src="/js/app.js?v=25"></script>
-<script src="/js/outbox.js?v=1"></script>
+<script src="/js/outbox.js?v=2"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -275,8 +275,19 @@ async function lookupCode(raw) {
   // Load supervisor's worker record + active work shifts in parallel for the self-attendance flow.
   loadAttendanceContext();
   } catch(e) {
-    $('locationCard').classList.remove('show');
-    App.toast('Failed to look up location', 'error');
+    var rules = null;
+    try { rules = JSON.parse(localStorage.getItem('floorCheckInRules') || 'null'); } catch (e2) { console.warn('floor check-in: rules unreadable', e2); }
+    if (rules && rules.required && code && typeof Outbox !== 'undefined') {
+      // No network: a floor poster can still be checked in on the phone (sent later).
+      $('locationCard').innerHTML =
+        '<div style="padding:1rem;font-size:.82rem;text-align:center">No network, so this code (' + esc(code) + ') could not be looked up.' +
+        '<br>If it is a floor\'s check-in poster, save the check-in on this phone; it is sent when the network is back.</div>' +
+        '<button type="button" class="att-mark-btn" onclick="queueCheckInByCode(\'' + esc(App.escJs(code)) + '\')">Save floor check-in on this phone</button>';
+      $('locationCard').classList.add('show');
+    } else {
+      $('locationCard').classList.remove('show');
+      App.toast('Failed to look up location', 'error');
+    }
   } finally { _lookingUp = false; }
 }
 
@@ -310,6 +321,7 @@ async function loadCheckIn() {
   try {
     var res = await App.supFetch('/floor-check-ins/mine?_t=' + Date.now(), { cache: 'no-store' });
     _checkIn = res && res.ok ? await res.json() : null;
+    if (_checkIn) try { localStorage.setItem('floorCheckInRules', JSON.stringify(_checkIn.rules)); } catch (e2) { console.warn('floor check-in: rules not kept', e2); }
   } catch (e) {
     console.warn('floor check-in: could not load', e);
     _checkIn = null;
@@ -359,10 +371,30 @@ window.checkInHere = async function() {
     App.toast('Checked in on ' + data.checkIn.floorName, 'success');
     await loadCheckIn();
   } catch (e) {
-    console.error('floor check-in failed', e);
-    App.toast('Could not check in. Check your connection.', 'error');
-    if (btn) btn.disabled = false;
+    console.warn('floor check-in: no network, saving on the phone', e);
+    await queueCheckIn({ locationId: currentLoc.id, locationName: currentLoc.name });
   }
+};
+
+// No network: the check-in is kept in the phone's outbox with its scan time and sent first
+// when the network is back (before the cleaning records pressed after it).
+async function queueCheckIn(item) {
+  try {
+    item.kind = 'checkin';
+    item.submittedAt = Date.now();
+    await Outbox.add(item);
+    App.toast('No network: check-in saved on this phone. It is sent when the network is back.', 'success');
+    var box = $('checkInSection');
+    if (box) box.innerHTML = '<div class="att-section-label">Floor Check-in</div><div class="att-status-msg">⏳ Check-in saved on this phone</div>';
+  } catch (e) {
+    console.error('floor check-in: phone storage unavailable', e);
+    App.toast('Could not save the check-in on this phone. Try again with network.', 'error');
+  }
+}
+
+window.queueCheckInByCode = function(code) {
+  queueCheckIn({ qrCode: code, locationName: code });
+  $('locationCard').classList.remove('show');
 };
 
 async function loadAttendanceContext() {
