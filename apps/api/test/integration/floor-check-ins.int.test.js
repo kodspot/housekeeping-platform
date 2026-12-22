@@ -170,3 +170,51 @@ test('hospital wall: a code from another hospital is not found', { skip }, async
   assert.ok(!res.body.includes('Their Floor'));
   assert.equal(await prisma.floorCheckIn.count({ where: { locationId: otherFloor.id } }), 0);
 });
+
+test('admin: checks a supervisor in with a required reason (kept in the audit log) and sees the day', { skip }, async () => {
+  await setSetting('supervisor.floorCheckInRequired', true);
+  const noReason = await call('POST', '/api/floor-check-ins/on-behalf', { supervisorId: sup.id, locationId: floor2.id, reason: ' ' }, adminToken);
+  assert.equal(noReason.statusCode, 400, noReason.body);
+  const notFloor = await call('POST', '/api/floor-check-ins/on-behalf', { supervisorId: sup.id, locationId: room201.id, reason: 'poster torn' }, adminToken);
+  assert.equal(notFloor.statusCode, 400, notFloor.body);
+  const bySup = await call('POST', '/api/floor-check-ins/on-behalf', { supervisorId: sup.id, locationId: floor2.id, reason: 'poster torn' });
+  assert.equal(bySup.statusCode, 403, 'a supervisor cannot check someone in');
+
+  const res = await call('POST', '/api/floor-check-ins/on-behalf', { supervisorId: sup.id, locationId: floor2.id, reason: 'Floor 2 poster torn' }, adminToken);
+  assert.equal(res.statusCode, 201, res.body);
+  const c = res.json().checkIn;
+  assert.equal(c.method, 'ADMIN');
+  assert.equal(c.supervisorId, sup.id);
+  assert.equal(c.reason, 'Floor 2 poster torn');
+  // Audit rows are written without waiting (lib/audit.js): give it up to 2 s.
+  let logged = null;
+  for (let i = 0; i < 20 && !logged; i++) {
+    logged = await prisma.auditLog.findFirst({ where: { orgId: org.id, action: 'floor_check_in_by_admin', entityId: c.id } });
+    if (!logged) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(logged, 'audit row written');
+  assert.equal(logged.newValue.reason, 'Floor 2 poster torn');
+
+  const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+  const list = await call('GET', `/api/floor-check-ins?date=${today}`, undefined, adminToken);
+  assert.equal(list.statusCode, 200, list.body);
+  const mine = list.json().checkIns.find((x) => x.id === c.id);
+  assert.equal(mine.supervisorName, 'Ravi');
+  assert.equal(mine.byName, 'Admin');
+  assert.equal(mine.floorName, 'Main Building → Floor 2');
+  assert.equal((await call('GET', `/api/floor-check-ins?date=${today}`)).statusCode, 403, 'supervisors do not see the admin list');
+});
+
+test('hospital wall: another hospital\'s admin sees none of these check-ins and cannot check this hospital\'s supervisor in', { skip }, async () => {
+  const tag = crypto.randomUUID().slice(0, 8).toLowerCase();
+  const other = await prisma.organization.create({ data: { name: 'Other Admins', slug: `oadm-${tag}` } });
+  const a = await prisma.user.create({ data: { orgId: other.id, name: 'Other Admin', role: 'ADMIN', email: `oa-${tag}@example.invalid`, passwordHash: 'x' } });
+  const token = require('jsonwebtoken').sign({ userId: a.id, orgId: other.id, role: 'ADMIN' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+  const list = await call('GET', `/api/floor-check-ins?date=${today}`, undefined, token);
+  assert.equal(list.statusCode, 200, list.body);
+  assert.deepEqual(list.json().checkIns, []);
+  const res = await call('POST', '/api/floor-check-ins/on-behalf', { supervisorId: sup.id, locationId: floor2.id, reason: 'wall test' }, token);
+  assert.equal(res.statusCode, 404, res.body);
+  assert.equal(await prisma.floorCheckIn.count({ where: { orgId: other.id } }), 0);
+});

@@ -51,7 +51,8 @@ const ROUTES = [
   ['GET', '/api/cleaning-records?locationId=:room'],
   ['GET', '/api/tickets?locationId=:room'],
   ['GET', '/api/workers/by-location/:room'],
-  ['POST', '/api/floor-check-ins', { locationId: ':floor' }]
+  ['POST', '/api/floor-check-ins', { locationId: ':floor' }],
+  ['POST', '/api/floor-check-ins/on-behalf', { supervisorId: ':supUser', locationId: ':floor', reason: 'wall test' }]
 ];
 
 // "METHOD path" -> BUGS.md id, for holes found and not yet fixed.
