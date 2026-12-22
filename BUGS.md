@@ -245,6 +245,9 @@ A6, C3, C4, R8 (very large exports or lists).
 - **C9 ✔ A room without a cleaning schedule makes every phone log an error.** The cleaning page asks for the room's schedule; the server answers 404 "No schedule found", which the page reads as "no schedule", so it works, but each phone logs a failed request. Found 2026-12-05 by the phone-journey console check, which allows it for now.
   - Where: locations.js:526; supervisor-clean.html:311.
   - Fix: answer 200 with no schedule (keep the page working with both during the change). cosmetic · Confirmed
+- **C10 ✔ A supervisor page link without the hospital's address gives "page not found".** When a phone has a supervisor login but no saved hospital address, the floor poster's "Supervisor Panel" link (advanced mode) goes to `/supervisor-attendance?qr=…` and a room QR sends the supervisor to `/supervisor-clean?qr=…`. Such one-part addresses are caught by the hospital-address route and answer 404 "Organization not found". Proven 2026-12-23 on app.dev.kodspot.in: `/supervisor-scan` → 404, `/demo-city-hospital/hk/supervisor-scan` → 200. (Floor check-in step 1, PR #59, first called this "not a bug" from reading errors.js; the real server proved otherwise.) Rare: the address is saved at sign-in.
+  - Where: attendance.html:171, scan.html:167 (fallbacks); routes/pages.js hospital-address route.
+  - Fix idea: use the location's own hospital address (`loc.orgSlug`, as the step-1 poster page does). blocks work (rare) · Proven on dev, not fixed
 
 ## T. Tickets and notifications
 
