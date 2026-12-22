@@ -247,7 +247,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Fix: answer 200 with no schedule (keep the page working with both during the change). cosmetic · Confirmed
 - **C10 ✔ A supervisor page link without the hospital's address gives "page not found".** When a phone has a supervisor login but no saved hospital address, the floor poster's "Supervisor Panel" link (advanced mode) goes to `/supervisor-attendance?qr=…` and a room QR sends the supervisor to `/supervisor-clean?qr=…`. Such one-part addresses are caught by the hospital-address route and answer 404 "Organization not found". Proven 2026-12-23 on app.dev.kodspot.in: `/supervisor-scan` → 404, `/demo-city-hospital/hk/supervisor-scan` → 200. (Floor check-in step 1, PR #59, first called this "not a bug" from reading errors.js; the real server proved otherwise.) Rare: the address is saved at sign-in.
   - Where: attendance.html:171, scan.html:167 (fallbacks); routes/pages.js hospital-address route.
-  - Fix idea: use the location's own hospital address (`loc.orgSlug`, as the step-1 poster page does). blocks work (rare) · Proven on dev, not fixed
+  - Fixed on dev (branch fix/supervisor-links-hospital-address): both links use the location's own hospital address when none is saved. Test: e2e supervisor-links.spec.js (failed before with the one-part addresses). blocks work (rare) · Fixed
 
 ## T. Tickets and notifications
 
