@@ -79,6 +79,8 @@ async function seedHospital(label) {
   const leaveRequest = await prisma.leaveRequest.create({ data: { orgId, workerId: worker.id, policyId: policy.id, fromDate: dateOnly(7), toDate: dateOnly(7), days: 1 } });
   // Floor check-in on, so its routes can be tried (off is the default for these made-up hospitals).
   await prisma.orgSetting.create({ data: { orgId, key: 'supervisor.floorCheckInRequired', value: true } });
+  // The supervisor is checked in on the floor all day, so cleaning there is allowed (step 3).
+  await prisma.floorCheckIn.create({ data: { orgId, supervisorId: supUser.id, locationId: floor.id, date: today, scannedAt: new Date(Date.now() - 3600000), endsAt: new Date(Date.now() + 12 * 3600000), method: 'FLOOR_QR', byUserId: supUser.id } });
   const notification = await prisma.notification.create({ data: { orgId, userId: admin.id, type: 'ticket_created', title: `${marker} Note` } });
 
   const jwt = require('jsonwebtoken');

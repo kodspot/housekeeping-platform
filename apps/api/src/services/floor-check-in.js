@@ -114,4 +114,38 @@ async function checkInRules(orgId) {
   };
 }
 
-module.exports = { checkInEndsAt, withAncestors, pathName, endsAtFor, checkInRules, istDateStr };
+// Whether a supervisor needs a floor check-in to submit cleaning for a location at time `at`
+// (the moment Submit was pressed). null = no check-in needed (setting off, attendance off,
+// no FLOOR above the location, pressed before the setting was switched on, or covered by a
+// check-in on any FLOOR above it). Otherwise { floorId, floorName } of the nearest floor.
+async function checkInNeeded(orgId, supervisorId, locationId, at) {
+  const rules = await checkInRules(orgId);
+  if (!rules.required) return null;
+  const row = await prisma.orgSetting.findUnique({
+    where: { orgId_key: { orgId, key: 'supervisor.floorCheckInRequired' } }, select: { updatedAt: true }
+  });
+  if (row && at < row.updatedAt) return null; // pressed before an admin switched it on (decision 7)
+  const chain = await withAncestors(orgId, locationId);
+  const floors = chain.filter((l) => l.type === 'FLOOR');
+  if (!floors.length) return null; // decision 10
+  const covering = await prisma.floorCheckIn.findFirst({
+    where: { orgId, supervisorId, locationId: { in: floors.map((f) => f.id) }, scannedAt: { lte: at }, endsAt: { gt: at } },
+    select: { id: true }
+  });
+  if (covering) return null;
+  return { floorId: floors[0].id, floorName: pathName(chain, floors[0].id), roomQrChecksIn: rules.roomQrChecksIn, lasts: rules.lasts };
+}
+
+// With "a room's QR counts", the room scanned for cleaning checks the supervisor in on its
+// floor, as of the moment Submit was pressed.
+async function roomQrCheckIn(orgId, supervisorId, needs, at) {
+  const endsAt = await endsAtFor(orgId, supervisorId, at, needs.lasts);
+  return prisma.floorCheckIn.create({
+    data: {
+      orgId, supervisorId, locationId: needs.floorId, date: new Date(istDateStr(at) + 'T00:00:00Z'),
+      scannedAt: at, endsAt, method: 'ROOM_QR', byUserId: supervisorId
+    }
+  });
+}
+
+module.exports = { checkInEndsAt, withAncestors, pathName, endsAtFor, checkInRules, checkInNeeded, roomQrCheckIn, istDateStr };
