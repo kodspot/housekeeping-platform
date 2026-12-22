@@ -50,3 +50,35 @@ test('worker QR attendance sends a photo of at most 800 px', async ({ page, requ
   console.log('Attendance photo sent:', JSON.stringify(sent));
   expect(Math.max(sent.width, sent.height)).toBeLessThanOrEqual(800);
 });
+
+test('a supervisor\'s own selfie on the Scan screen is sent at most 800 px', async ({ page, request }) => {
+  const s = await setupHospital(request);
+  await writeCameraFeed(CAMERA_FEED, 'camera', 1280, 960);
+  await page.addInitScript(() => {
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (c) => real({ ...c, video: { facingMode: 'user', width: 1280, height: 960 } });
+    const realFetch = window.fetch;
+    window.fetch = function (input, init) {
+      const body = init && init.body;
+      if (body instanceof FormData && body.get('photo') instanceof Blob) {
+        createImageBitmap(body.get('photo')).then((b) => { window.__sentPhoto = { width: b.width, height: b.height }; });
+      }
+      return realFetch.apply(this, arguments);
+    };
+  });
+  await page.goto(`/${s.org.slug}/hk/supervisor-login`);
+  await page.locator('#email').fill(s.supEmail);
+  await page.locator('#password').fill(s.password);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page).toHaveURL(/supervisor-scan/);
+  await page.evaluate((code) => window.lookupCode(code), s.rooms[0].qrCode);
+  await expect(page.locator('#attMarkBtn')).toBeEnabled();
+  await page.locator('#attMarkBtn').click();
+  await page.waitForFunction(() => document.getElementById('selfieVideo').videoWidth > 0);
+  expect(await page.locator('#selfieVideo').evaluate((v) => v.videoWidth), 'this phone gives a 1280 px picture').toBe(1280);
+  await page.locator('#selfieCaptureBtn').click();
+  await page.waitForFunction(() => window.__sentPhoto, null, { timeout: 30_000 });
+  const sent = await page.evaluate(() => window.__sentPhoto);
+  console.log('Supervisor selfie sent:', JSON.stringify(sent));
+  expect(Math.max(sent.width, sent.height)).toBeLessThanOrEqual(800);
+});
