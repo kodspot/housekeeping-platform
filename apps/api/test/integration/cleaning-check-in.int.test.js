@@ -135,3 +135,28 @@ test('hospital wall: another hospital\'s supervisor learns nothing about this ho
   assert.equal(res.statusCode, 200, res.body);
   assert.deepEqual(res.json(), { needed: false });
 });
+
+test('selfie on every floor: a supervisor adds a selfie to their own check-in, once', { skip }, async () => {
+  const photoForm = () => {
+    const boundary = `----sf${crypto.randomUUID()}`;
+    const payload = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="selfie.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`), photo, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+    return { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } };
+  };
+  const upload = (token, id) => { const f = photoForm(); return app.inject({ method: 'POST', url: `/api/floor-check-ins/${id}/photo`, payload: f.payload, headers: { ...f.headers, authorization: `Bearer ${token}` } }); };
+  const ci = await call('POST', '/api/floor-check-ins', sups.late, { locationId: room.parentId });
+  assert.equal(ci.statusCode, 201, ci.body);
+  const id = ci.json().checkIn.id;
+
+  assert.equal((await upload(sups.ravi, id)).statusCode, 404, 'not someone else\'s check-in');
+  assert.equal((await upload(otherSupToken, id)).statusCode, 404, 'hospital wall');
+  const ok = await upload(sups.late, id);
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.match(ok.json().checkIn.photoUrl, new RegExp(`^/images/uploads/${org.id}/`));
+  assert.equal((await upload(sups.late, id)).statusCode, 409, 'one selfie per check-in');
+  let logged = null; // audit rows are written without waiting (lib/audit.js): up to 2 s
+  for (let i = 0; i < 20 && !logged; i++) {
+    logged = await prisma.auditLog.findFirst({ where: { orgId: org.id, action: 'floor_check_in_photo', entityId: id } });
+    if (!logged) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(logged, 'audit row written');
+});

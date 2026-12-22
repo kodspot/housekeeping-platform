@@ -79,13 +79,14 @@ async function loadList() {
   if (!res || !res.ok) { $('fcList').innerHTML = '<div class="error-msg">Could not load check-ins.</div>'; return; }
   var rows = (await res.json()).checkIns;
   if (!rows.length) { $('fcList').innerHTML = '<div class="empty-state" style="padding:1rem;font-size:.85rem;color:var(--text-muted)">No check-ins on this day.</div>'; return; }
-  $('fcList').innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>Supervisor</th><th>Floor</th><th>Checked in</th><th>Until</th><th>How</th></tr></thead><tbody>' +
+  $('fcList').innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>Supervisor</th><th>Floor</th><th>Checked in</th><th>Until</th><th>How</th><th>Selfie</th></tr></thead><tbody>' +
     rows.map(function(r) {
       var late = new Date(r.createdAt) - new Date(r.scannedAt) > 120000; // sent later from the phone
       return '<tr><td>' + esc(r.supervisorName || '—') + '</td><td>' + esc(r.floorName) + '</td>' +
         '<td>' + esc(time(r.scannedAt)) + (late ? ' <span class="fc-reason">(sent ' + esc(time(r.createdAt)) + ')</span>' : '') + '</td>' +
         '<td>' + esc(time(r.endsAt)) + (r.active ? ' <span class="fc-active">· now</span>' : '') + '</td>' +
-        '<td>' + esc(HOW[r.method] || r.method) + (r.method === 'ADMIN' ? '<div class="fc-reason">' + esc(r.byName || '') + ': ' + esc(r.reason || '') + '</div>' : '') + '</td></tr>';
+        '<td>' + esc(HOW[r.method] || r.method) + (r.method === 'ADMIN' ? '<div class="fc-reason">' + esc(r.byName || '') + ': ' + esc(r.reason || '') + '</div>' : '') + '</td>' +
+        '<td>' + (r.photoUrl ? '<a href="' + esc(App.imgUrl(r.photoUrl)) + '" target="_blank" rel="noopener"><img src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Selfie" loading="lazy" style="width:44px;height:44px;object-fit:cover;border-radius:6px"></a>' : '<span class="fc-reason">—</span>') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
 }
 

@@ -107,4 +107,7 @@ Asked only when the setting `supervisor.floorCheckInRequired` is on and attendan
 - Admin (step 5): admin-floor-check-ins page (linked from Settings › Supervisors & floors):
   GET /api/floor-check-ins?date= (the day's check-ins) and POST /api/floor-check-ins/on-behalf
   (method ADMIN, required reason, audit action floor_check_in_by_admin).
-- Still to build: selfie on every floor (6).
+- Selfie (step 6): setting supervisor.floorCheckInSelfie = EVERY_FLOOR: the Scan screen takes a
+  selfie before checking in and sends it to POST /api/floor-check-ins/:id/photo (own check-in,
+  once; audit floor_check_in_photo); shown on the admin list. An offline check-in keeps no
+  selfie (shortcut, commented in supervisor-scan.html). FIRST_OF_DAY: the attendance selfie.

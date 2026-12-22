@@ -224,6 +224,7 @@ POST /api/cleaning-records
 POST /api/duty-roster
 POST /api/duty-roster/bulk
 POST /api/floor-check-ins
+POST /api/floor-check-ins/:id/photo
 POST /api/floor-check-ins/on-behalf
 POST /api/holidays
 POST /api/holidays/bulk

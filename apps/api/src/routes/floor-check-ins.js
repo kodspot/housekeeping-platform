@@ -8,6 +8,9 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { audit, auditCtx } = require('../lib/audit');
+const { uploadToR2 } = require('../lib/r2');
+const { validateImageBuffer } = require('../errors');
+const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { withAncestors, pathName, endsAtFor, checkInRules, checkInNeeded, istDateStr } = require('../services/floor-check-in');
 
 const MAX_AGE_MS = 24 * 60 * 60 * 1000; // an offline check-in may arrive up to 24 h after its scan
@@ -16,6 +19,7 @@ const CLOCK_SLACK_MS = 2 * 60 * 1000; // a phone clock a little ahead of the ser
 async function supervisorFloorCheckInRoutes(fastify) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('SUPERVISOR'));
+  fastify.register(checkInPhotoRoute);
 
   // The phone's view: the hospital's check-in rules (read-only) and my check-ins today.
   fastify.get('/floor-check-ins/mine', async (request) => {
@@ -121,6 +125,30 @@ async function supervisorFloorCheckInRoutes(fastify) {
   });
 }
 
+// The supervisor's selfie for one of their own check-ins (setting "Selfie on every floor").
+// Sent right after the check-in; stored like attendance selfies (private bucket, relative path).
+async function checkInPhotoRoute(fastify) {
+  fastify.post('/floor-check-ins/:id/photo', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    if (!request.isMultipart()) return reply.code(400).send({ error: 'Multipart form data required' });
+    const checkIn = await prisma.floorCheckIn.findFirst({ where: { id, orgId, supervisorId: request.user.id } });
+    if (!checkIn) return reply.code(404).send({ error: 'Check-in not found' });
+    if (checkIn.photoUrl) return reply.code(409).send({ error: 'This check-in already has a photo', code: 'PHOTO_EXISTS' });
+    const photo = request.body && request.body.photo;
+    const file = Array.isArray(photo) ? photo[0] : photo;
+    if (!file || !file.mimetype) return reply.code(400).send({ error: 'Photo is required' });
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) return reply.code(400).send({ error: 'Invalid image type' });
+    const buffer = await file.toBuffer();
+    if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) return reply.code(400).send({ error: 'Photo must be under ' + MAX_IMAGE_UPLOAD_MB + 'MB' });
+    if (!validateImageBuffer(buffer, file.mimetype)) return reply.code(400).send({ error: 'Invalid image file' });
+    const photoUrl = await uploadToR2(buffer, file.mimetype, orgId);
+    const updated = await prisma.floorCheckIn.update({ where: { id }, data: { photoUrl } });
+    audit({ ...auditCtx(request), action: 'floor_check_in_photo', entityType: 'FloorCheckIn', entityId: id, newValue: { photoUrl } });
+    return { checkIn: updated };
+  });
+}
+
 // ── Admin: the day's check-ins, and checking in for a supervisor (decision 8) ──
 async function adminFloorCheckInRoutes(fastify) {
   fastify.addHook('preHandler', authenticateJWT);
@@ -147,7 +175,7 @@ async function adminFloorCheckInRoutes(fastify) {
         id: r.id, supervisorId: r.supervisorId, supervisorName: names.get(r.supervisorId) || null,
         locationId: r.locationId, floorName: pathName(chain, r.locationId),
         scannedAt: r.scannedAt, endsAt: r.endsAt, createdAt: r.createdAt, method: r.method,
-        byName: names.get(r.byUserId) || null, reason: r.reason, active: r.scannedAt <= now && r.endsAt > now
+        byName: names.get(r.byUserId) || null, reason: r.reason, photoUrl: r.photoUrl, active: r.scannedAt <= now && r.endsAt > now
       });
     }
     return { checkIns };
