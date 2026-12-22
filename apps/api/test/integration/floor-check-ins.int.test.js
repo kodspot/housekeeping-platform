@@ -186,7 +186,12 @@ test('admin: checks a supervisor in with a required reason (kept in the audit lo
   assert.equal(c.method, 'ADMIN');
   assert.equal(c.supervisorId, sup.id);
   assert.equal(c.reason, 'Floor 2 poster torn');
-  const logged = await prisma.auditLog.findFirst({ where: { orgId: org.id, action: 'floor_check_in_by_admin', entityId: c.id } });
+  // Audit rows are written without waiting (lib/audit.js): give it up to 2 s.
+  let logged = null;
+  for (let i = 0; i < 20 && !logged; i++) {
+    logged = await prisma.auditLog.findFirst({ where: { orgId: org.id, action: 'floor_check_in_by_admin', entityId: c.id } });
+    if (!logged) await new Promise((r) => setTimeout(r, 100));
+  }
   assert.ok(logged, 'audit row written');
   assert.equal(logged.newValue.reason, 'Floor 2 poster torn');
 
