@@ -112,6 +112,7 @@ GET /api/duty-roster/worker-floors
 GET /api/employee360/:id
 GET /api/employee360/:id/days
 GET /api/employee360/:id/report.pdf
+GET /api/floor-check-ins/mine
 GET /api/health
 GET /api/health/live
 GET /api/holidays
@@ -218,6 +219,7 @@ POST /api/auth/logout
 POST /api/cleaning-records
 POST /api/duty-roster
 POST /api/duty-roster/bulk
+POST /api/floor-check-ins
 POST /api/holidays
 POST /api/holidays/bulk
 POST /api/leave/accrue

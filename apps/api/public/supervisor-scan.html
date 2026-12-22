@@ -229,6 +229,8 @@ var _lookingUp = false;
 // `attendance` (work-shift driven) is intentionally kept separate from cleaning-shift logic.
 var currentLoc = null;
 var myWorker = null;
+var _checkIn = null;      // floor check-in: { rules, checkIns } from /floor-check-ins/mine
+var _myAttMarked = false; // own attendance marked today (asked before the first check-in)
 var workShifts = [];
 var todayStr = (function() {
   var d = new Date();
@@ -269,6 +271,7 @@ async function lookupCode(raw) {
   // Render the location header + a placeholder for the attendance section while we load context.
   renderLocationCard();
   App.toast('Location found!', 'success');
+  loadCheckIn();
   // Load supervisor's worker record + active work shifts in parallel for the self-attendance flow.
   loadAttendanceContext();
   } catch(e) {
@@ -294,12 +297,73 @@ function renderLocationCard(attBodyHtml) {
     '</div>' +
     '<p class="loc-result-type">' + esc(loc.type + (loc.parent ? ' in ' + loc.parent.name : '')) + '</p>' +
     attHtml +
+    '<div class="att-section" id="checkInSection" style="display:none"></div>' +
     '<div class="att-action-row">' +
       '<a href="' + _cleanHref(loc) + '" class="btn btn-success" style="text-decoration:none;display:flex;align-items:center;justify-content:center;gap:.3rem">' +
         '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h4L20.06 7.94a1.5 1.5 0 00-2.12-2.12L4.88 18.88H3v2.12z"/></svg> Cleaning Record' +
       '</a>' +
     '</div>';
 }
+
+// ── Floor check-in (shown only when the hospital asks for it) ──
+async function loadCheckIn() {
+  try {
+    var res = await App.supFetch('/floor-check-ins/mine?_t=' + Date.now(), { cache: 'no-store' });
+    _checkIn = res && res.ok ? await res.json() : null;
+  } catch (e) {
+    console.warn('floor check-in: could not load', e);
+    _checkIn = null;
+  }
+  renderCheckIn();
+}
+
+function _istTime(iso) {
+  return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+}
+
+function renderCheckIn() {
+  var box = $('checkInSection');
+  if (!box || !currentLoc) return;
+  var r = _checkIn && _checkIn.rules;
+  var isFloor = currentLoc.type === 'FLOOR';
+  var onFloor = currentLoc.parent && currentLoc.parent.type === 'FLOOR';
+  if (!r || !r.required || !(isFloor || (r.roomQrChecksIn && onFloor))) { box.style.display = 'none'; return; }
+  var floorId = isFloor ? currentLoc.id : currentLoc.parent.id;
+  var active = (_checkIn.checkIns || []).filter(function(c) { return c.active && c.locationId === floorId; })[0];
+  var label = '<div class="att-section-label">Floor Check-in</div>';
+  box.style.display = '';
+  if (active) {
+    box.innerHTML = label + '<div class="att-status-msg">✓ Checked in on ' + esc(active.floorName) + ' until ' + esc(_istTime(active.endsAt)) + '</div>';
+    return;
+  }
+  box.innerHTML = label +
+    (_myAttMarked ? '' : '<div style="font-size:.75rem;color:var(--text-muted);text-align:center;margin-bottom:.4rem">Mark your own attendance above first.</div>') +
+    '<button type="button" class="att-mark-btn" id="checkInBtn"' + (_myAttMarked ? '' : ' disabled') + ' onclick="checkInHere()">' +
+      (isFloor ? 'Check in on this floor' : 'Check in on this room\'s floor') +
+    '</button>';
+}
+
+window.checkInHere = async function() {
+  if (!currentLoc) return;
+  if (!_myAttMarked) { App.toast('Mark your own attendance first', 'warning'); return; }
+  var btn = $('checkInBtn');
+  if (btn) btn.disabled = true;
+  try {
+    var res = await App.supFetch('/floor-check-ins', { method: 'POST', body: JSON.stringify({ locationId: currentLoc.id }) });
+    var data = res ? await res.json().catch(function() { return {}; }) : {};
+    if (!res || !res.ok) {
+      App.toast((data && data.error) || 'Could not check in', 'error');
+      if (btn) btn.disabled = false;
+      return;
+    }
+    App.toast('Checked in on ' + data.checkIn.floorName, 'success');
+    await loadCheckIn();
+  } catch (e) {
+    console.error('floor check-in failed', e);
+    App.toast('Could not check in. Check your connection.', 'error');
+    if (btn) btn.disabled = false;
+  }
+};
 
 async function loadAttendanceContext() {
   try {
@@ -319,7 +383,9 @@ async function loadAttendanceContext() {
     myWorker = meData && meData.worker ? meData.worker : null;
     workShifts = (wsData && Array.isArray(wsData.shifts)) ? wsData.shifts : [];
     var alreadyMarked = !!(meData && meData.attendance && meData.attendance.status);
+    _myAttMarked = alreadyMarked;
     renderAttendanceSection(alreadyMarked, meData && meData.attendance);
+    renderCheckIn();
   } catch (e) {
     renderAttendanceSection(false, null, 'Could not load shifts. Please retry.');
   }

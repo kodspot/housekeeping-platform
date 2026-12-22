@@ -84,3 +84,19 @@ and on the floor where they were marked (owner rule 2026-12-07).
 - Screens: supervisor-attendance (open/start a floor), supervisor-clean ("✓ Present" and
   "Rostered" workers), admin-attendance (floors).
 - Tests: e2e floor-rosters.spec.js, test/integration/present-workers.int.test.js, hospital wall.
+
+## 9. FLOOR CHECK-IN (code: `FloorCheckIn`; owner decisions 2026-12-23; being built in 6 steps)
+What it is: a supervisor's proof of being on a floor. Scanning the floor's poster (a FLOOR-type
+location, `/a/<code>`) checks in on that floor and everything under it, until the end of their
+work shift (today's own attendance shift, else the hospital default; night shift until morning;
+after the shift, or none known: midnight) or midnight (setting). Rooms with no FLOOR above need
+none. NOT a floor roster (§8): rosters are the workers list and feed analytics floor coverage.
+Asked only when the setting `supervisor.floorCheckInRequired` is on and attendance mode is not off.
+- Server: routes/floor-check-ins.js (GET mine, POST), services/floor-check-in.js (end time, floor
+  of a location, rules), services/settings.js (4 `supervisor.*` settings), routes/superadmin.js (reset).
+- Screens: supervisor-scan (check-in box on a scanned floor), attendance.html (`/a/` poster in
+  basic/semi), admin-qr-print (posters in every mode except off).
+- Tests: test/floor-check-in-ends.test.js, test/integration/floor-check-ins.int.test.js, hospital
+  wall (ids in request), e2e floor-posters.spec.js and floor-check-in.spec.js.
+- Still to build: enforcement on cleaning (step 3), offline check-in (4), admin view and
+  check-in on behalf with a reason (5), selfie on every floor (6).
