@@ -351,7 +351,7 @@ function renderCheckIn() {
   box.innerHTML = label +
     (_myAttMarked ? '' : '<div style="font-size:.75rem;color:var(--text-muted);text-align:center;margin-bottom:.4rem">Mark your own attendance above first.</div>') +
     '<button type="button" class="att-mark-btn" id="checkInBtn"' + (_myAttMarked ? '' : ' disabled') + ' onclick="checkInHere()">' +
-      (isFloor ? 'Check in on this floor' : 'Check in on this room\'s floor') +
+      (r.selfie === 'EVERY_FLOOR' ? 'Take selfie & ' : '') + (isFloor ? 'Check in on this floor' : 'Check in on this room\'s floor') +
     '</button>';
 }
 
@@ -359,6 +359,11 @@ window.checkInHere = async function() {
   if (!currentLoc) return;
   if (!_myAttMarked) { App.toast('Mark your own attendance first', 'warning'); return; }
   var btn = $('checkInBtn');
+  var selfie = null;
+  if (_checkIn && _checkIn.rules && _checkIn.rules.selfie === 'EVERY_FLOOR') {
+    selfie = await openSelfieCamera(); // hospital setting: a selfie with every floor check-in
+    if (!selfie) { App.toast('A selfie is needed to check in on a floor', 'error'); return; }
+  }
   if (btn) btn.disabled = true;
   try {
     var res = await App.supFetch('/floor-check-ins', { method: 'POST', body: JSON.stringify({ locationId: currentLoc.id }) });
@@ -369,9 +374,18 @@ window.checkInHere = async function() {
       return;
     }
     App.toast('Checked in on ' + data.checkIn.floorName, 'success');
+    if (selfie) {
+      var form = new FormData();
+      form.append('photo', selfie, 'selfie.jpg');
+      var up = await App.supFetch('/floor-check-ins/' + encodeURIComponent(data.checkIn.id) + '/photo', { method: 'POST', body: form }).catch(function(e) { console.warn('check-in selfie upload failed', e); return null; });
+      if (!up || !up.ok) App.toast('Checked in, but the selfie did not upload.', 'warning');
+      selfie = null;
+    }
     await loadCheckIn();
   } catch (e) {
     console.warn('floor check-in: no network, saving on the phone', e);
+    // shortcut: the selfie needs the network and is not kept with an offline check-in; the
+    // admin list shows "no photo" for it. Keep it in the outbox if hospitals ask for it.
     await queueCheckIn({ locationId: currentLoc.id, locationName: currentLoc.name });
   }
 };
