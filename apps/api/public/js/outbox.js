@@ -1,4 +1,5 @@
-// Phone outbox for cleaning records (plan P2, owner OK 2026-12-07). Pressing Submit saves
+// Phone outbox for cleaning records (plan P2, owner OK 2026-12-07) and floor check-ins
+// (item.kind 'checkin', floor check-in step 4: scanned without network, sent later). Pressing Submit saves
 // the record and its photos on the phone first (IndexedDB, built into every browser), so
 // the supervisor can go to the next room at once. Records are sent from here, one at a
 // time, on any supervisor page, and kept until the server has them: a bad network, the
@@ -90,6 +91,18 @@
     return fd;
   }
 
+  // A floor check-in: the scanned place (id, or the code when it could not be looked up) and
+  // how long ago it was scanned by this phone's clock, so a wrong clock cannot move it.
+  function checkInRequest(item) {
+    var body = { clientRef: item.clientRef, scannedAgoMs: Math.max(0, Date.now() - item.submittedAt) };
+    if (item.locationId) body.locationId = item.locationId; else body.qrCode = item.qrCode;
+    return fetch('/api/floor-check-ins', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, App.supHeaders()),
+      body: JSON.stringify(body)
+    });
+  }
+
   function retryLater(ref) {
     emit('outbox:waiting', { clientRef: ref });
     clearTimeout(retryTimer);
@@ -110,7 +123,9 @@
         var item = items[k];
         var res;
         try {
-          res = await fetch('/api/cleaning-records', { method: 'POST', headers: App.supHeaders(), body: formFor(item) });
+          res = item.kind === 'checkin'
+            ? await checkInRequest(item)
+            : await fetch('/api/cleaning-records', { method: 'POST', headers: App.supHeaders(), body: formFor(item) });
         } catch (netErr) {
           console.warn('outbox: no network, will retry', netErr);
           retryLater(item.clientRef);
@@ -121,7 +136,7 @@
           var record = await res.json().catch(function (e) { console.warn('outbox: answer was not JSON', e); return {}; });
           await remove(item.clientRef);
           attempt = 0;
-          emit('outbox:sent', { clientRef: item.clientRef, record: record, photoCount: (item.photos || []).length });
+          emit('outbox:sent', { clientRef: item.clientRef, kind: item.kind || 'cleaning', record: record, photoCount: (item.photos || []).length });
           continue;
         }
         if (res.status >= 500 || res.status === 429 || res.status === 408) {
@@ -160,18 +175,23 @@
       document.body.appendChild(el);
     }
     var failed = items.filter(function (i) { return i.status === 'failed'; }).length;
-    var waiting = items.length - failed;
+    var checkIns = items.filter(function (i) { return i.status !== 'failed' && i.kind === 'checkin'; }).length;
+    var waiting = items.length - failed - checkIns;
+    var parts = [];
+    if (waiting) parts.push(waiting + (waiting === 1 ? ' room' : ' rooms'));
+    if (checkIns) parts.push(checkIns + (checkIns === 1 ? ' floor check-in' : ' floor check-ins'));
     el.style.background = failed ? 'var(--danger, #dc2626)' : 'var(--primary, #2563eb)';
     el.textContent = failed
       ? '⚠ ' + failed + ' not saved — tap to see'
-      : '⏳ ' + waiting + (waiting === 1 ? ' room' : ' rooms') + ' waiting to send';
+      : '⏳ ' + parts.join(' and ') + ' waiting to send';
   }
 
   async function showList() {
     var items = (await all()).filter(function (i) { return i.supervisorId === me(); });
     var rows = items.map(function (i) {
       var when = new Date(i.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      return '<div style="padding:.55rem 0;border-bottom:1px solid var(--border)"><b>' + App.esc(i.locationName || 'Room') + '</b> · ' + App.esc(when) +
+      var what = i.kind === 'checkin' ? 'Floor check-in: ' + (i.locationName || i.qrCode || '') : (i.locationName || 'Room');
+      return '<div style="padding:.55rem 0;border-bottom:1px solid var(--border)"><b>' + App.esc(what) + '</b> · ' + App.esc(when) +
         (i.status === 'failed'
           ? '<div style="color:var(--danger);font-size:.78rem">Not saved: ' + App.esc(i.error) + '</div><button type="button" class="btn btn-ghost btn-sm" data-remove="' + App.esc(i.clientRef) + '">Remove</button>'
           : '<div style="color:var(--text-muted);font-size:.78rem">Waiting to send — it goes automatically when the network is back.</div>') +
@@ -180,7 +200,7 @@
     var ov = document.createElement('div');
     ov.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center';
     ov.innerHTML = '<div style="background:var(--surface,#fff);color:var(--text);width:100%;max-width:480px;max-height:70vh;overflow:auto;border-radius:14px 14px 0 0;padding:1rem">' +
-      '<div style="font-weight:700;margin-bottom:.4rem">Cleaning records on this phone</div>' + (rows || 'Nothing waiting.') +
+      '<div style="font-weight:700;margin-bottom:.4rem">Waiting on this phone</div>' + (rows || 'Nothing waiting.') +
       '<button type="button" class="btn btn-primary btn-block" id="outboxClose" style="margin-top:.8rem">Close</button></div>';
     ov.onclick = function (e) {
       var ref = e.target.getAttribute && e.target.getAttribute('data-remove');

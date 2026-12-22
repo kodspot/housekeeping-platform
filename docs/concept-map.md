@@ -101,5 +101,8 @@ Asked only when the setting `supervisor.floorCheckInRequired` is on and attendan
   test/integration/cleaning-check-in.int.test.js, hospital
   wall (ids in request), e2e floor-posters.spec.js and floor-check-in.spec.js.
 - e2e helper setupHospital switches check-in off unless { floorCheckIn: true }.
-- Still to build: offline check-in (4), admin view and
+- Offline (step 4): a check-in pressed or scanned without network is an outbox item (kind
+  'checkin', js/outbox.js), sent in scan order before later cleaning records, judged by how long
+  the phone held it (scannedAgoMs). The cleaning screen does not ask while one is waiting.
+- Still to build: admin view and
   check-in on behalf with a reason (5), selfie on every floor (6).

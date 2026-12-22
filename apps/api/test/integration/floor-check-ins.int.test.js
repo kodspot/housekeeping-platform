@@ -141,3 +141,32 @@ test('hospital wall: another hospital\'s supervisor sees none of these check-ins
   assert.equal(res.statusCode, 404, res.body);
   assert.equal(await prisma.floorCheckIn.count({ where: { orgId: other.id } }), 0);
 });
+
+test('offline check-in: sent later with the scanned code and how long the phone held it', { skip }, async () => {
+  await setSetting('supervisor.floorCheckInRequired', true);
+  const clientRef = 'off-' + crypto.randomUUID().slice(0, 12);
+  const sent = Date.now();
+  const { qrCode } = await prisma.location.findUnique({ where: { id: floor2.id }, select: { qrCode: true } }); // as stored
+  const res = await call('POST', '/api/floor-check-ins', { qrCode, scannedAgoMs: 40 * 60000, clientRef });
+  assert.equal(res.statusCode, 201, res.body);
+  const c = res.json().checkIn;
+  assert.equal(c.locationId, floor2.id);
+  const scanned = new Date(c.scannedAt).getTime();
+  assert.ok(Math.abs(scanned - (sent - 40 * 60000)) < 5000, `scanned about 40 min ago, got ${c.scannedAt}`);
+  // Held longer than 24 h: refused by the schema (the phone shows it as not saved).
+  const old = await call('POST', '/api/floor-check-ins', { qrCode, scannedAgoMs: 25 * 3600000 });
+  assert.equal(old.statusCode, 400, old.body);
+  // Neither a place nor a code: refused.
+  assert.equal((await call('POST', '/api/floor-check-ins', { scannedAgoMs: 0 })).statusCode, 400);
+});
+
+test('hospital wall: a code from another hospital is not found', { skip }, async () => {
+  const tag = crypto.randomUUID().slice(0, 8).toUpperCase();
+  const other = await prisma.organization.create({ data: { name: 'Other Codes', slug: `codes-${tag.toLowerCase()}` } });
+  const otherFloor = await prisma.location.create({ data: { orgId: other.id, name: 'Their Floor', type: 'FLOOR', qrCode: `OF${tag}` } });
+  const { qrCode } = await prisma.location.findUnique({ where: { id: otherFloor.id }, select: { qrCode: true } });
+  const res = await call('POST', '/api/floor-check-ins', { qrCode });
+  assert.equal(res.statusCode, 404, res.body);
+  assert.ok(!res.body.includes('Their Floor'));
+  assert.equal(await prisma.floorCheckIn.count({ where: { locationId: otherFloor.id } }), 0);
+});
