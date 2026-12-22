@@ -117,15 +117,45 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       }
       var loc = await res.json();
 
-      if (loc.attendanceMode !== 'advanced') {
+      if (loc.attendanceMode === 'off' || !loc.attendanceMode) {
         showError('Attendance Not Available', 'Self-service attendance is not enabled for this location.');
         return;
       }
+      // basic / semi: the poster is the supervisors' floor check-in, not worker self-attendance.
+      if (loc.attendanceMode !== 'advanced') { showSupervisorPoster(loc, code); return; }
 
       showAttendanceFlow(loc, code);
     } catch(e) {
       showError('Connection Error', 'Could not connect. Please check your internet.');
     }
+  }
+
+  function showSupervisorPoster(loc, code) {
+    var parentInfo = loc.parentName ? esc(loc.parentName) + ' → ' + esc(loc.name) : esc(loc.name);
+    var slug = '', mod = '', signedIn = false;
+    try {
+      signedIn = !!localStorage.getItem('sup_token');
+      slug = localStorage.getItem('orgSlug') || '';
+      mod = localStorage.getItem('activeModule') || '';
+    } catch (e) { console.warn('attendance: storage unavailable', e); }
+    slug = slug || loc.orgSlug || '';
+    mod = mod || (loc.enabledModules && loc.enabledModules[0]) || 'hk';
+    var base = slug ? '/' + encodeURIComponent(slug) + '/' + encodeURIComponent(mod) + '/' : '/';
+    var action = signedIn
+      ? '<a class="sv-banner-btn" href="' + base + 'supervisor-attendance?qr=' + encodeURIComponent(code) + '">Open this floor →</a>'
+      : '<a class="sv-banner-btn" href="' + base + 'supervisor-login">Supervisor sign in →</a>';
+    root.innerHTML =
+      '<div class="loc-card"><div class="loc-name">' + parentInfo + '</div>' +
+      '<div class="loc-meta">' + esc(loc.type.replace(/_/g, ' ')) + '</div>' +
+      '<div class="loc-org">' + esc(loc.orgName) + '</div></div>' +
+      '<div class="sv-banner">' +
+        '<div class="sv-banner-icon">👤</div>' +
+        '<div class="sv-banner-info">' +
+          '<div class="sv-banner-title">Supervisor floor check-in</div>' +
+          '<div class="sv-banner-sub">' + (signedIn ? 'Open the supervisor panel for this floor.' : 'This poster is for supervisors. Sign in, then scan it again.') + '</div>' +
+        '</div>' + action +
+      '</div>' +
+      '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
   }
 
   function showAttendanceFlow(loc, code) {
