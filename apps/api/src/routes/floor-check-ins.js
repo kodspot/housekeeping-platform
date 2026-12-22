@@ -1,0 +1,104 @@
+'use strict';
+
+// Floor check-in API for supervisors (owner decisions 2026-12-23). Rules and data model:
+// services/floor-check-in.js and prisma FloorCheckIn. Every query is limited to the
+// user's hospital (orgId).
+
+const { z } = require('zod');
+const { prisma } = require('../lib/prisma');
+const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { audit, auditCtx } = require('../lib/audit');
+const { withAncestors, pathName, endsAtFor, checkInRules, istDateStr } = require('../services/floor-check-in');
+
+const MAX_AGE_MS = 24 * 60 * 60 * 1000; // an offline check-in may arrive up to 24 h after its scan
+const CLOCK_SLACK_MS = 2 * 60 * 1000; // a phone clock a little ahead of the server
+
+async function floorCheckInRoutes(fastify) {
+  fastify.addHook('preHandler', authenticateJWT);
+  fastify.addHook('preHandler', requireRole('SUPERVISOR'));
+
+  // The phone's view: the hospital's check-in rules (read-only) and my check-ins today.
+  fastify.get('/floor-check-ins/mine', async (request) => {
+    const orgId = request.user.orgId;
+    const now = new Date();
+    const rules = await checkInRules(orgId);
+    const rows = await prisma.floorCheckIn.findMany({
+      where: {
+        orgId, supervisorId: request.user.id,
+        OR: [{ date: new Date(istDateStr(now) + 'T00:00:00Z') }, { endsAt: { gt: now } }]
+      },
+      orderBy: { scannedAt: 'desc' },
+      take: 50,
+      select: { id: true, locationId: true, scannedAt: true, endsAt: true, method: true }
+    });
+    const checkIns = [];
+    for (const r of rows) {
+      const chain = await withAncestors(orgId, r.locationId);
+      checkIns.push({ ...r, floorName: pathName(chain, r.locationId), active: r.scannedAt <= now && r.endsAt > now });
+    }
+    return { rules, checkIns };
+  });
+
+  // Check in by scan: the floor's poster, or a room under it when the hospital allows that.
+  fastify.post('/floor-check-ins', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const body = z.object({
+      locationId: z.string().uuid(),
+      scannedAt: z.string().datetime().optional(),
+      clientRef: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/).optional()
+    }).parse(request.body);
+
+    const rules = await checkInRules(orgId);
+    if (!rules.required) return reply.code(409).send({ error: 'Floor check-in is not used in this hospital', code: 'CHECK_IN_OFF' });
+
+    const now = Date.now();
+    const scannedAt = body.scannedAt ? new Date(body.scannedAt) : new Date(now);
+    if (scannedAt.getTime() > now + CLOCK_SLACK_MS || scannedAt.getTime() < now - MAX_AGE_MS) {
+      return reply.code(400).send({ error: 'Scan time is not within the last 24 hours', code: 'BAD_SCAN_TIME' });
+    }
+
+    if (body.clientRef) { // the same offline check-in sent again: saved once
+      const prev = await prisma.floorCheckIn.findUnique({ where: { orgId_clientRef: { orgId, clientRef: body.clientRef } } });
+      if (prev && prev.supervisorId === request.user.id) return reply.code(200).send({ checkIn: prev, duplicate: true });
+      if (prev) return reply.code(409).send({ error: 'Duplicate request', code: 'DUPLICATE' });
+    }
+
+    const chain = await withAncestors(orgId, body.locationId);
+    if (!chain.length || chain[0].isActive === false) return reply.code(404).send({ error: 'Location not found' });
+    let floor = null;
+    let method = 'FLOOR_QR';
+    if (chain[0].type === 'FLOOR') floor = chain[0];
+    else if (rules.roomQrChecksIn) { floor = chain.find((l) => l.type === 'FLOOR') || null; method = 'ROOM_QR'; }
+    if (!floor) {
+      return reply.code(400).send({
+        error: rules.roomQrChecksIn ? 'This place is not on a floor; no check-in is needed' : 'Scan the floor\'s check-in poster to check in',
+        code: 'NOT_A_FLOOR'
+      });
+    }
+
+    const endsAt = await endsAtFor(orgId, request.user.id, scannedAt, rules.lasts);
+    let checkIn;
+    try {
+      checkIn = await prisma.floorCheckIn.create({
+        data: {
+          orgId, supervisorId: request.user.id, locationId: floor.id,
+          date: new Date(istDateStr(scannedAt) + 'T00:00:00Z'), scannedAt, endsAt,
+          method, byUserId: request.user.id, clientRef: body.clientRef || null
+        }
+      });
+    } catch (err) {
+      if (err && err.code === 'P2002' && body.clientRef) { // two copies of one offline check-in raced
+        const prev = await prisma.floorCheckIn.findUnique({ where: { orgId_clientRef: { orgId, clientRef: body.clientRef } } });
+        if (prev && prev.supervisorId === request.user.id) return reply.code(200).send({ checkIn: prev, duplicate: true });
+      }
+      throw err;
+    }
+    audit({
+      ...auditCtx(request), action: 'floor_check_in', entityType: 'FloorCheckIn', entityId: checkIn.id,
+      newValue: { locationId: floor.id, method, scannedAt, endsAt }
+    });
+    return reply.code(201).send({ checkIn: { ...checkIn, floorName: pathName(chain, floor.id) } });
+  });
+}
+
+module.exports = floorCheckInRoutes;
