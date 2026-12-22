@@ -13,7 +13,7 @@ scenario. Every entry below was re-sorted. **No entry is fixed until a failing t
 scenario** (CLAUDE.md rules 0 and 10).
 
 **1. Proven** (an automated test or a recorded run shows it):
-S4, S11, R1, R11, R12, C9, A23.
+S4, S11, R1, R11, R12, C9, A23, C6.
 
 **2. Traced in the code, not yet proven:** prove with a failing test before fixing; drop it if it cannot be reproduced.
 S1, S3, S5, S6, S7, S8, S12, D1, D2, D3, D4, D5, A1, A2, A6, A7, A8, A11, A14, A16, A17, A18, A19, A20,
@@ -32,7 +32,7 @@ Prove them with a real offline run before changing anything.
 - A5: no join date → absent before the worker was added (use the creation date instead?).
 - A9: the supervisor's Save overwrites admin and QR marks (who wins?).
 - A10: the "no selfie" reason is asked again on every save (compliance vs. effort).
-- C6: the supervisor's scanner refuses attendance QR posters (maybe intended: it scans rooms only).
+- ~~C6~~: decided 2026-12-23 (floor check-in decision 2): supervisors scan floor posters. Fixed.
 - T2: open tickets older than 30 days hidden from supervisors. Side effect of the deliberate 30-day
   list window (25 May 2026).
 - T9: the bell chimes on every page load while anything is unread (reminder or noise?).
@@ -188,6 +188,12 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: supervisor-attendance.html createRoster/resolveQrAndStart (PATCH /duty-roster/:id), attendance.js GET /attendance/present-workers.
   - Fixed on dev (branch fix/floor-rosters): one roster per floor, opened or started, never moved; present on a floor = marked there or added to that floor's roster by any supervisor (owner rule 2026-12-07). Tests: e2e floor-rosters.spec.js, test/integration/present-workers.int.test.js, hospital wall.
   - blocks work · Fixed
+- **A24 ✔ The audit log shows a supervisor's work-shift change under a raw name.** The screen's label list has `attendance_worker_shift_updated_by_supervisor`, but the server writes `worker_work_shift_updated_by_supervisor`. Found 2026-12-07 (floor check-in research).
+  - Where: admin-audit-logs.html:228; attendance.js:3420.
+  - cosmetic · Confirmed (not yet proven by a test)
+- **A25 ✔ Floor roster actions (`duty_roster_*`) have no readable label in the audit log.** Found 2026-12-07.
+  - Where: admin-audit-logs.html label list; duty-roster routes.
+  - cosmetic · Confirmed (not yet proven by a test). Planned with floor check-in step 5.
 
 ## N. Night work (your current hospital works days only; matters for hospitals with night rounds or shifts)
 
@@ -225,9 +231,10 @@ A6, C3, C4, R8 (very large exports or lists).
 - **C5 Printed QR cards show a web address that goes nowhere (`https://<slug>.kodspot.com/<code>`).**
   - Where: public/js/qr-card.js:516-520.
   - wrong data · Confirmed
-- **C6 The supervisor's in-app scanner rejects attendance QR posters (`/a/` links).**
+- **C6 ✔ The supervisor's in-app scanner rejects attendance QR posters (`/a/` links).**
   - Where: supervisor-scan.html:250.
-  - blocks work · Confirmed
+  - Fixed on dev (branch feat/floor-posters, floor check-in step 1): the Scan screen reads `/a/` links; floor posters print in every attendance mode except off ("Supervisor floor check-in" outside advanced); the poster opened by the phone camera in basic/semi leads the supervisor on instead of "Attendance Not Available". Test: e2e floor-posters.spec.js.
+  - blocks work · Fixed
 - **C7 Two supervisors submitting the same room and round at the same moment can both be saved.**
   - Where: cleaning.js:296-315.
   - wrong data · Likely (rare)
