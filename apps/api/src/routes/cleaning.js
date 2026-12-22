@@ -9,6 +9,7 @@ const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { DEFAULT_ROUND_TIMES, orgRoundTimes } = require('../services/round-times');
+const { checkInNeeded, roomQrCheckIn } = require('../services/floor-check-in');
 
 function normalizeImageMime(file) {
   const raw = (file && file.mimetype ? String(file.mimetype) : '').toLowerCase().trim();
@@ -175,6 +176,17 @@ async function cleaningRoutes(fastify, opts) {
       where: { id: locationId, orgId, isActive: true }
     });
     if (!location) return reply.code(404).send({ error: 'Location not found or inactive' });
+
+    // Floor check-in (hospital setting; owner decisions 2026-12-23), judged at press time.
+    const needs = await checkInNeeded(orgId, request.user.id, location.id, at);
+    if (needs && needs.roomQrChecksIn) {
+      await roomQrCheckIn(orgId, request.user.id, needs, at);
+    } else if (needs) {
+      return reply.code(409).send({
+        error: `Check in on ${needs.floorName} first: scan the floor's check-in poster.`,
+        code: 'CHECK_IN_REQUIRED', floorId: needs.floorId, floorName: needs.floorName
+      });
+    }
 
     // Parse worker IDs
     let workerIdList = [];

@@ -23,6 +23,7 @@ GET /:orgSlug/:mod/admin-audit-logs
 GET /:orgSlug/:mod/admin-cleaning
 GET /:orgSlug/:mod/admin-dashboard
 GET /:orgSlug/:mod/admin-employee
+GET /:orgSlug/:mod/admin-floor-check-ins
 GET /:orgSlug/:mod/admin-locations
 GET /:orgSlug/:mod/admin-login
 GET /:orgSlug/:mod/admin-nabh
@@ -47,6 +48,7 @@ GET /:orgSlug/admin-audit-logs
 GET /:orgSlug/admin-cleaning
 GET /:orgSlug/admin-dashboard
 GET /:orgSlug/admin-employee
+GET /:orgSlug/admin-floor-check-ins
 GET /:orgSlug/admin-locations
 GET /:orgSlug/admin-login
 GET /:orgSlug/admin-nabh
@@ -112,6 +114,9 @@ GET /api/duty-roster/worker-floors
 GET /api/employee360/:id
 GET /api/employee360/:id/days
 GET /api/employee360/:id/report.pdf
+GET /api/floor-check-ins
+GET /api/floor-check-ins/mine
+GET /api/floor-check-ins/needed
 GET /api/health
 GET /api/health/live
 GET /api/holidays
@@ -218,6 +223,9 @@ POST /api/auth/logout
 POST /api/cleaning-records
 POST /api/duty-roster
 POST /api/duty-roster/bulk
+POST /api/floor-check-ins
+POST /api/floor-check-ins/:id/photo
+POST /api/floor-check-ins/on-behalf
 POST /api/holidays
 POST /api/holidays/bulk
 POST /api/leave/accrue

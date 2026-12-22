@@ -50,7 +50,9 @@ const ROUTES = [
   ['POST', '/api/cleaning-records', { multipart: { locationId: ':emptyRoom', shift: 'GENERAL', workerIds: [':worker'] } }],
   ['GET', '/api/cleaning-records?locationId=:room'],
   ['GET', '/api/tickets?locationId=:room'],
-  ['GET', '/api/workers/by-location/:room']
+  ['GET', '/api/workers/by-location/:room'],
+  ['POST', '/api/floor-check-ins', { locationId: ':floor' }],
+  ['POST', '/api/floor-check-ins/on-behalf', { supervisorId: ':supUser', locationId: ':floor', reason: 'wall test' }]
 ];
 
 // "METHOD path" -> BUGS.md id, for holes found and not yet fixed.
@@ -60,7 +62,7 @@ const KNOWN_HOLES = {
 };
 
 // Paths only supervisors may use (admins get a plain 403).
-const SUPERVISOR_ONLY = new Set(['POST /api/cleaning-records']);
+const SUPERVISOR_ONLY = new Set(['POST /api/cleaning-records', 'POST /api/floor-check-ins']);
 
 before(async () => { if (!skip) await startApp(); });
 after(stopApp);

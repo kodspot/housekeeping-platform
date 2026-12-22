@@ -77,6 +77,10 @@ async function seedHospital(label) {
     await prisma.leaveBalance.create({ data: { orgId, workerId: worker.id, policyId: policy.id, year, balance: 10 } });
   }
   const leaveRequest = await prisma.leaveRequest.create({ data: { orgId, workerId: worker.id, policyId: policy.id, fromDate: dateOnly(7), toDate: dateOnly(7), days: 1 } });
+  // Floor check-in on, so its routes can be tried (off is the default for these made-up hospitals).
+  await prisma.orgSetting.create({ data: { orgId, key: 'supervisor.floorCheckInRequired', value: true } });
+  // The supervisor is checked in on the floor all day, so cleaning there is allowed (step 3).
+  await prisma.floorCheckIn.create({ data: { orgId, supervisorId: supUser.id, locationId: floor.id, date: today, scannedAt: new Date(Date.now() - 3600000), endsAt: new Date(Date.now() + 12 * 3600000), method: 'FLOOR_QR', byUserId: supUser.id } });
   const notification = await prisma.notification.create({ data: { orgId, userId: admin.id, type: 'ticket_created', title: `${marker} Note` } });
 
   const jwt = require('jsonwebtoken');
@@ -94,7 +98,7 @@ async function seedHospital(label) {
 }
 
 const SNAPSHOT_TABLES = ['organization', 'user', 'worker', 'location', 'cleaningSchedule', 'workerAssignment', 'workShift',
-  'cleaningRecord', 'ticket', 'attendance', 'timePunch', 'dutyRoster', 'holiday', 'leavePolicy', 'leaveRequest', 'notification', 'leaveBalance'];
+  'cleaningRecord', 'ticket', 'attendance', 'timePunch', 'dutyRoster', 'holiday', 'leavePolicy', 'leaveRequest', 'notification', 'leaveBalance', 'floorCheckIn'];
 
 // Names of the tables whose rows differ between two snapshots.
 function changedTables(before, after) {
@@ -114,7 +118,7 @@ async function snapshot(orgId) {
     prisma.ticket.findMany({ where }), prisma.attendance.findMany({ where }), prisma.timePunch.findMany({ where }),
     prisma.dutyRoster.findMany({ where, include: { workers: true } }), prisma.holiday.findMany({ where }),
     prisma.leavePolicy.findMany({ where }), prisma.leaveRequest.findMany({ where }), prisma.notification.findMany({ where }),
-    prisma.leaveBalance.findMany({ where })
+    prisma.leaveBalance.findMany({ where }), prisma.floorCheckIn.findMany({ where })
   ]);
   return JSON.stringify(rows, (k, v) => (Array.isArray(v) ? [...v].sort((a, b) => String(a && a.id).localeCompare(String(b && b.id))) : v));
 }

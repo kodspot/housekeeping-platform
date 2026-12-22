@@ -220,6 +220,7 @@ App.initNotifications(App.apiFetch);
 var esc = App.esc, $ = App.$;
 var _orgInfo = null, _logoUrl = '';
 var _generating = false;
+var _supervisorPoster = false; // floor posters outside "advanced" attendance mode are for supervisors only
 var _blobUrls = [];
 var _failCount = 0;
 
@@ -350,7 +351,10 @@ async function loadLocations() {
 
     /* ── Section 3: Attendance QRs — FLOOR-ONLY (uses /a/ URL — separate from nursing) ── */
     var attMode = App.getAttendanceMode ? await App.getAttendanceMode() : '';
-    if (attMode === 'advanced' && allFloors.length > 0) {
+    // Every mode except off: outside "advanced" the poster is the supervisors' floor check-in.
+    _supervisorPoster = attMode !== 'advanced';
+    if (attMode && attMode !== 'off' && allFloors.length > 0) {
+      if (_supervisorPoster) $('attendanceTitle').value = 'Supervisor floor check-in';
       SEC.attendance.locs = allFloors;
       $('attendanceSection').style.display = '';
       $('attendanceCount').textContent = '(' + allFloors.length + ')';
@@ -466,7 +470,13 @@ async function generateAllSections() {
   /* ── Attendance Cards (per-section title + theme, floor-only, /a/ endpoint) ── */
   if ($('attendanceSection').style.display !== 'none') {
     var attTitle = $('attendanceTitle').value.trim() || 'Attendance';
-    done = await genLocationCards('att', SEC.attendance.locs, {
+    done = await genLocationCards('att', SEC.attendance.locs, _supervisorPoster ? {
+      theme: getSecTheme('attendance'), orgName: orgName, serviceTitle: attTitle,
+      features: ['Supervisors check in on this floor', 'Scan from the supervisor app', 'Not for worker attendance'],
+      qrLabel: 'Supervisor Floor Check-in',
+      qrSublabel: 'Supervisors only \u2014 scan before working this floor',
+      qrType: 'attendance'
+    } : {
       theme: getSecTheme('attendance'), orgName: orgName, serviceTitle: attTitle,
       features: ['Mark daily attendance', 'Photo verification', 'Shift tracking'],
       qrLabel: 'Scan for Daily Attendance',

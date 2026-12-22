@@ -89,6 +89,13 @@
     </div>
   </div>
 
+  <!-- Floor check-in needed (hospital setting): shown instead of the form, before any photo is taken -->
+  <div class="form-section" id="checkInGate" style="display:none">
+    <div class="form-section-title">Floor check-in needed</div>
+    <div id="checkInGateText" style="font-size:.85rem;margin-bottom:.7rem"></div>
+    <a class="btn btn-primary btn-block" id="checkInGateScan" style="text-decoration:none;text-align:center">Scan the floor's check-in poster</a>
+  </div>
+
   <form id="cleanForm">
     <!-- Cleaning Round -->
     <div class="form-section">
@@ -152,7 +159,7 @@
 <script src="/js/app.js?v=25"></script>
 <script src="/js/custom-select.js"></script>
 <script src="/js/photo-shrink.js?v=2" defer></script>
-<script src="/js/outbox.js?v=1"></script>
+<script src="/js/outbox.js?v=2"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -190,6 +197,27 @@ if (!locationId && qrParam) {
 
 if (!locationId) { location.href = App.orgPath('supervisor-scan'); throw ''; }
 $('locName').textContent = decodeURIComponent(locName);
+
+// Floor check-in (hospital setting): ask before photos are taken, because a refused record
+// is not sent again from the outbox. Offline or unsure: the form stays; the server decides.
+(async function checkInGate() {
+  try {
+    var res = await App.supFetch('/floor-check-ins/needed?locationId=' + encodeURIComponent(locationId));
+    if (!res || !res.ok) return;
+    var n = await res.json();
+    if (!n.needed || n.roomQrChecksIn) return; // room QR counts: submitting this room checks in
+    // A check-in saved on this phone without network is sent before this room's record.
+    var me = (App.getSupUser() || {}).id;
+    var waiting = (await Outbox.all()).filter(function (i) { return i.kind === 'checkin' && i.status === 'waiting' && i.supervisorId === me; });
+    if (waiting.length) return;
+    $('cleanForm').style.display = 'none';
+    $('checkInGateText').textContent = 'Check in on ' + n.floorName + ' first. Scan the floor\'s check-in poster on the Scan screen, then scan this room again.';
+    $('checkInGateScan').href = App.orgPath('supervisor-scan');
+    $('checkInGate').style.display = '';
+  } catch (e) {
+    console.warn('floor check-in: could not check', e);
+  }
+})();
 
 // ── Shift config: fetch org timings + room schedule, then set up dropdown ──
 var _shiftConfigs = {}; // { MORNING: {startHour,startMin,endHour,endMin}, ... }

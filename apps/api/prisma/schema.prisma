@@ -70,6 +70,7 @@ model Organization {
   workerAssignments WorkerAssignment[]
   attendance        Attendance[]
   dutyRosters       DutyRoster[]
+  floorCheckIns     FloorCheckIn[]
   holidays          Holiday[]
   timePunches       TimePunch[]
   leavePolicies     LeavePolicy[]
@@ -201,6 +202,7 @@ model Location {
   tickets           Ticket[]
   workerAssignments WorkerAssignment[]
   dutyRosters       DutyRoster[]
+  floorCheckIns     FloorCheckIn[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -618,6 +620,34 @@ model DutyRosterWorker {
 
   @@unique([rosterId, workerId])
   @@index([workerId])
+}
+
+// A supervisor's check-in on a floor (owner decisions 2026-12-23, floor check-in): while it
+// lasts, the supervisor may submit cleaning for rooms under that floor (when the hospital's
+// setting asks for it). Every check-in is kept; none is moved or overwritten. Supervisor and
+// "made by" are plain ids (no link), so deleting a login never deletes or blocks history.
+model FloorCheckIn {
+  id    String       @id @default(uuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  supervisorId String // User (SUPERVISOR) checked in
+  locationId   String // the FLOOR-type location; covers every location under it
+  location     Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  date         DateTime @db.Date // India date of scannedAt
+  scannedAt    DateTime // when the QR was scanned on the phone (may be earlier than createdAt when sent offline)
+  endsAt       DateTime // worked out once when made: end of work shift or midnight (setting)
+  method       String // FLOOR_QR | ROOM_QR | ADMIN
+  byUserId     String // who made it: the supervisor, or the admin for ADMIN
+  reason       String? // required for ADMIN
+  photoUrl     String? // selfie, when the hospital asks for one on every floor
+  clientRef    String? // phone's id for an offline check-in, so a resend is saved once
+
+  createdAt DateTime @default(now())
+
+  @@unique([orgId, clientRef])
+  @@index([orgId, supervisorId, endsAt])
+  @@index([orgId, date])
 }
 
 model Holiday {

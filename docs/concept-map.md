@@ -84,3 +84,30 @@ and on the floor where they were marked (owner rule 2026-12-07).
 - Screens: supervisor-attendance (open/start a floor), supervisor-clean ("✓ Present" and
   "Rostered" workers), admin-attendance (floors).
 - Tests: e2e floor-rosters.spec.js, test/integration/present-workers.int.test.js, hospital wall.
+
+## 9. FLOOR CHECK-IN (code: `FloorCheckIn`; owner decisions 2026-12-23; being built in 6 steps)
+What it is: a supervisor's proof of being on a floor. Scanning the floor's poster (a FLOOR-type
+location, `/a/<code>`) checks in on that floor and everything under it, until the end of their
+work shift (today's own attendance shift, else the hospital default; night shift until morning;
+after the shift, or none known: midnight) or midnight (setting). Rooms with no FLOOR above need
+none. NOT a floor roster (§8): rosters are the workers list and feed analytics floor coverage.
+Asked only when the setting `supervisor.floorCheckInRequired` is on and attendance mode is not off.
+- Server: routes/floor-check-ins.js (GET mine, GET needed, POST), services/floor-check-in.js (end
+  time, floor of a location, rules, checkInNeeded), routes/cleaning.js (refuses CHECK_IN_REQUIRED at
+  press time; room QR counts = the submit checks in; pressed before the switch-on = never refused), services/settings.js (4 `supervisor.*` settings), routes/superadmin.js (reset).
+- Screens: supervisor-scan (check-in box on a scanned floor), supervisor-clean (asks before photos), attendance.html (`/a/` poster in
+  basic/semi), admin-qr-print (posters in every mode except off).
+- Tests: test/floor-check-in-ends.test.js, test/integration/floor-check-ins.int.test.js,
+  test/integration/cleaning-check-in.int.test.js, hospital
+  wall (ids in request), e2e floor-posters.spec.js and floor-check-in.spec.js.
+- e2e helper setupHospital switches check-in off unless { floorCheckIn: true }.
+- Offline (step 4): a check-in pressed or scanned without network is an outbox item (kind
+  'checkin', js/outbox.js), sent in scan order before later cleaning records, judged by how long
+  the phone held it (scannedAgoMs). The cleaning screen does not ask while one is waiting.
+- Admin (step 5): admin-floor-check-ins page (linked from Settings › Supervisors & floors):
+  GET /api/floor-check-ins?date= (the day's check-ins) and POST /api/floor-check-ins/on-behalf
+  (method ADMIN, required reason, audit action floor_check_in_by_admin).
+- Selfie (step 6): setting supervisor.floorCheckInSelfie = EVERY_FLOOR: the Scan screen takes a
+  selfie before checking in and sends it to POST /api/floor-check-ins/:id/photo (own check-in,
+  once; audit floor_check_in_photo); shown on the admin list. An offline check-in keeps no
+  selfie (shortcut, commented in supervisor-scan.html). FIRST_OF_DAY: the attendance selfie.

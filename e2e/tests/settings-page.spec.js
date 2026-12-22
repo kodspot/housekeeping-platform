@@ -9,7 +9,7 @@ const { setupHospital } = require('./helpers');
 test.use({ extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.18' } });
 
 test('an admin changes a setting with the password, sees the history and restores it', async ({ page, request }) => {
-  const s = await setupHospital(request);
+  const s = await setupHospital(request, undefined, { floorCheckIn: true }); // as created: check-in on
   const pageErrors = [];
   page.on('pageerror', (e) => { if (e.message) pageErrors.push(e.message); });
   await page.goto(`/${s.org.slug}/hk/admin-login`);

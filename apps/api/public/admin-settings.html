@@ -105,7 +105,8 @@ async function load() {
       return '<div class="st-row"><div class="st-head"><div><div class="st-label">' + esc(s.label) + '</div><div class="st-help">' + esc(s.help) + '</div>' +
         '<div class="st-meta">' + meta + '<button type="button" data-history="' + esc(s.key) + '">History</button></div></div>' +
         '<div class="st-control">' + control + '</div></div><div class="st-hist" id="hist-' + esc(s.key) + '" style="display:none"></div></div>';
-    }).join('') + '</section>';
+    }).join('') + (g.name === 'Supervisors & floors'
+      ? '<div class="st-row"><a href="' + App.orgPath('admin-floor-check-ins') + '">See floor check-ins, or check in for a supervisor →</a></div>' : '') + '</section>';
   }).join('');
 }
 

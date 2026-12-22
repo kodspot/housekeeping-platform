@@ -145,7 +145,7 @@
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
 <script src="/js/app.js?v=25"></script>
-<script src="/js/outbox.js?v=1"></script>
+<script src="/js/outbox.js?v=2"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -229,6 +229,8 @@ var _lookingUp = false;
 // `attendance` (work-shift driven) is intentionally kept separate from cleaning-shift logic.
 var currentLoc = null;
 var myWorker = null;
+var _checkIn = null;      // floor check-in: { rules, checkIns } from /floor-check-ins/mine
+var _myAttMarked = false; // own attendance marked today (asked before the first check-in)
 var workShifts = [];
 var todayStr = (function() {
   var d = new Date();
@@ -247,8 +249,8 @@ async function lookupCode(raw) {
   _lookingUp = true;
   try {
   var code = raw;
-  // Extract code from full URL patterns: /s/CODE, /scan/CODE, or just the code
-  var urlMatch = raw.match(/\/s(?:can)?\/([A-Za-z0-9_-]+)/i);
+  // Extract code from full URL patterns: /s/CODE, /scan/CODE, /a/CODE (floor poster), or just the code
+  var urlMatch = raw.match(/\/(?:s|scan|a)\/([A-Za-z0-9_-]+)/i);
   if (urlMatch) code = urlMatch[1];
   code = code.toUpperCase().trim();
   $('manualCode').value = code;
@@ -269,11 +271,23 @@ async function lookupCode(raw) {
   // Render the location header + a placeholder for the attendance section while we load context.
   renderLocationCard();
   App.toast('Location found!', 'success');
+  loadCheckIn();
   // Load supervisor's worker record + active work shifts in parallel for the self-attendance flow.
   loadAttendanceContext();
   } catch(e) {
-    $('locationCard').classList.remove('show');
-    App.toast('Failed to look up location', 'error');
+    var rules = null;
+    try { rules = JSON.parse(localStorage.getItem('floorCheckInRules') || 'null'); } catch (e2) { console.warn('floor check-in: rules unreadable', e2); }
+    if (rules && rules.required && code && typeof Outbox !== 'undefined') {
+      // No network: a floor poster can still be checked in on the phone (sent later).
+      $('locationCard').innerHTML =
+        '<div style="padding:1rem;font-size:.82rem;text-align:center">No network, so this code (' + esc(code) + ') could not be looked up.' +
+        '<br>If it is a floor\'s check-in poster, save the check-in on this phone; it is sent when the network is back.</div>' +
+        '<button type="button" class="att-mark-btn" onclick="queueCheckInByCode(\'' + esc(App.escJs(code)) + '\')">Save floor check-in on this phone</button>';
+      $('locationCard').classList.add('show');
+    } else {
+      $('locationCard').classList.remove('show');
+      App.toast('Failed to look up location', 'error');
+    }
   } finally { _lookingUp = false; }
 }
 
@@ -294,12 +308,108 @@ function renderLocationCard(attBodyHtml) {
     '</div>' +
     '<p class="loc-result-type">' + esc(loc.type + (loc.parent ? ' in ' + loc.parent.name : '')) + '</p>' +
     attHtml +
+    '<div class="att-section" id="checkInSection" style="display:none"></div>' +
     '<div class="att-action-row">' +
       '<a href="' + _cleanHref(loc) + '" class="btn btn-success" style="text-decoration:none;display:flex;align-items:center;justify-content:center;gap:.3rem">' +
         '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h4L20.06 7.94a1.5 1.5 0 00-2.12-2.12L4.88 18.88H3v2.12z"/></svg> Cleaning Record' +
       '</a>' +
     '</div>';
 }
+
+// ── Floor check-in (shown only when the hospital asks for it) ──
+async function loadCheckIn() {
+  try {
+    var res = await App.supFetch('/floor-check-ins/mine?_t=' + Date.now(), { cache: 'no-store' });
+    _checkIn = res && res.ok ? await res.json() : null;
+    if (_checkIn) try { localStorage.setItem('floorCheckInRules', JSON.stringify(_checkIn.rules)); } catch (e2) { console.warn('floor check-in: rules not kept', e2); }
+  } catch (e) {
+    console.warn('floor check-in: could not load', e);
+    _checkIn = null;
+  }
+  renderCheckIn();
+}
+
+function _istTime(iso) {
+  return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+}
+
+function renderCheckIn() {
+  var box = $('checkInSection');
+  if (!box || !currentLoc) return;
+  var r = _checkIn && _checkIn.rules;
+  var isFloor = currentLoc.type === 'FLOOR';
+  var onFloor = currentLoc.parent && currentLoc.parent.type === 'FLOOR';
+  if (!r || !r.required || !(isFloor || (r.roomQrChecksIn && onFloor))) { box.style.display = 'none'; return; }
+  var floorId = isFloor ? currentLoc.id : currentLoc.parent.id;
+  var active = (_checkIn.checkIns || []).filter(function(c) { return c.active && c.locationId === floorId; })[0];
+  var label = '<div class="att-section-label">Floor Check-in</div>';
+  box.style.display = '';
+  if (active) {
+    box.innerHTML = label + '<div class="att-status-msg">✓ Checked in on ' + esc(active.floorName) + ' until ' + esc(_istTime(active.endsAt)) + '</div>';
+    return;
+  }
+  box.innerHTML = label +
+    (_myAttMarked ? '' : '<div style="font-size:.75rem;color:var(--text-muted);text-align:center;margin-bottom:.4rem">Mark your own attendance above first.</div>') +
+    '<button type="button" class="att-mark-btn" id="checkInBtn"' + (_myAttMarked ? '' : ' disabled') + ' onclick="checkInHere()">' +
+      (r.selfie === 'EVERY_FLOOR' ? 'Take selfie & ' : '') + (isFloor ? 'Check in on this floor' : 'Check in on this room\'s floor') +
+    '</button>';
+}
+
+window.checkInHere = async function() {
+  if (!currentLoc) return;
+  if (!_myAttMarked) { App.toast('Mark your own attendance first', 'warning'); return; }
+  var btn = $('checkInBtn');
+  var selfie = null;
+  if (_checkIn && _checkIn.rules && _checkIn.rules.selfie === 'EVERY_FLOOR') {
+    selfie = await openSelfieCamera(); // hospital setting: a selfie with every floor check-in
+    if (!selfie) { App.toast('A selfie is needed to check in on a floor', 'error'); return; }
+  }
+  if (btn) btn.disabled = true;
+  try {
+    var res = await App.supFetch('/floor-check-ins', { method: 'POST', body: JSON.stringify({ locationId: currentLoc.id }) });
+    var data = res ? await res.json().catch(function() { return {}; }) : {};
+    if (!res || !res.ok) {
+      App.toast((data && data.error) || 'Could not check in', 'error');
+      if (btn) btn.disabled = false;
+      return;
+    }
+    App.toast('Checked in on ' + data.checkIn.floorName, 'success');
+    if (selfie) {
+      var form = new FormData();
+      form.append('photo', selfie, 'selfie.jpg');
+      var up = await App.supFetch('/floor-check-ins/' + encodeURIComponent(data.checkIn.id) + '/photo', { method: 'POST', body: form }).catch(function(e) { console.warn('check-in selfie upload failed', e); return null; });
+      if (!up || !up.ok) App.toast('Checked in, but the selfie did not upload.', 'warning');
+      selfie = null;
+    }
+    await loadCheckIn();
+  } catch (e) {
+    console.warn('floor check-in: no network, saving on the phone', e);
+    // shortcut: the selfie needs the network and is not kept with an offline check-in; the
+    // admin list shows "no photo" for it. Keep it in the outbox if hospitals ask for it.
+    await queueCheckIn({ locationId: currentLoc.id, locationName: currentLoc.name });
+  }
+};
+
+// No network: the check-in is kept in the phone's outbox with its scan time and sent first
+// when the network is back (before the cleaning records pressed after it).
+async function queueCheckIn(item) {
+  try {
+    item.kind = 'checkin';
+    item.submittedAt = Date.now();
+    await Outbox.add(item);
+    App.toast('No network: check-in saved on this phone. It is sent when the network is back.', 'success');
+    var box = $('checkInSection');
+    if (box) box.innerHTML = '<div class="att-section-label">Floor Check-in</div><div class="att-status-msg">⏳ Check-in saved on this phone</div>';
+  } catch (e) {
+    console.error('floor check-in: phone storage unavailable', e);
+    App.toast('Could not save the check-in on this phone. Try again with network.', 'error');
+  }
+}
+
+window.queueCheckInByCode = function(code) {
+  queueCheckIn({ qrCode: code, locationName: code });
+  $('locationCard').classList.remove('show');
+};
 
 async function loadAttendanceContext() {
   try {
@@ -319,7 +429,9 @@ async function loadAttendanceContext() {
     myWorker = meData && meData.worker ? meData.worker : null;
     workShifts = (wsData && Array.isArray(wsData.shifts)) ? wsData.shifts : [];
     var alreadyMarked = !!(meData && meData.attendance && meData.attendance.status);
+    _myAttMarked = alreadyMarked;
     renderAttendanceSection(alreadyMarked, meData && meData.attendance);
+    renderCheckIn();
   } catch (e) {
     renderAttendanceSection(false, null, 'Could not load shifts. Please retry.');
   }
