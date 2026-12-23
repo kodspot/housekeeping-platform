@@ -230,7 +230,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     required: typeStats[t].required,
     done: typeStats[t].done,
     rate: typeStats[t].required > 0 ? Math.round((typeStats[t].done / typeStats[t].required) * 1000) / 10 : null
-  })).sort((a, b) => b.required - a.required);
+  })).sort((a, b) => (b.required - a.required) || a.type.localeCompare(b.type)); // equal entries by name (bug R12)
 
   return {
     org,

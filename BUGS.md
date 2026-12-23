@@ -328,6 +328,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: analytics.js:1272 (`locationBreakdown`), nabh.js:226 (`types`); also ai.js `fetchRoomStatusData` (no ORDER BY at all; seen on CI 2026-12-06).
   - Fix: add a second sort key (name). cosmetic · Confirmed
 
+  - **Fixed 2026-12-24 on dev (branch fix/equal-entries-fixed-order).** It showed itself as a failed saved-answer check in CI on a change with no app code (the analytics report's "tickets by room" list came back in another order). Three lists now order equal entries by name in the app: analytics report rooms by completion, analytics report tickets by room (top 10), NABH per-type table. Proven first by test/integration/equal-entries-order.int.test.js (rooms created in the other order gave the other answer). The saved-answer test no longer re-sorts anything itself; all saved answers are unchanged.
 - **R13 The NABH report calls a score "Excellent — exceeds NABH expectations" (90%+) and "Good — within NABH benchmarks" (75%+) with no source for those numbers.** Found 2026-12-23 while planning vacant rooms. No NABH document for these thresholds was found; the wording could be read as an official grading.
   - Where: nabh.js:386-389 (PDF); admin-nabh.html:257-260 (screen).
   - Owner decides the wording (for example plain "90% or more of scheduled rounds done"). Not changed by the vacant-room work: that only adds a separate, labelled "excluding vacant rooms" figure beside the score.

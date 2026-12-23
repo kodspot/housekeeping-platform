@@ -284,11 +284,11 @@
       },
       {
         "count": 1,
-        "name": "Floor 2 → Room 203"
+        "name": "Floor 1 → Room 101"
       },
       {
         "count": 1,
-        "name": "Floor 1 → Room 101"
+        "name": "Floor 2 → Room 203"
       }
     ],
     "total": 10
