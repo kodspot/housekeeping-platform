@@ -6,6 +6,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
+const { vacantRounds } = require('../services/room-vacancy');
 
 // ── Date / IST helpers (UTC server, India users) ──
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -87,6 +88,11 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   // Result: completion percentage that reflects schedule (handles orgs using any subset of shifts).
   let totalRequired = 0;
   let totalDone = 0;
+  // Vacant rooms (owner decision 2026-12-23): the compliance score above stays "cleaned ÷
+  // all scheduled rounds"; rounds of rooms vacant at the round's start, and not cleaned, are
+  // counted beside it so the report can also show the figure with them left out.
+  const vac = await vacantRounds(orgId, fromDate, toDate);
+  let totalVacant = 0;
   const recordsByLocDayShift = new Map(); // "locId|YYYY-MM-DD|SHIFT" → 1
   for (const r of cleaningRecords) {
     const dk = isoDateKey(r.cleanedAt);
@@ -144,6 +150,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
         let done = 0;
         for (const dateKey of allDates) {
           if (recordsByLocDayShift.has(loc.id + '|' + dateKey + '|' + shift)) done++;
+          else if (vac.isVacant(loc.id, dateKey, shift)) totalVacant++;
         }
         shiftStats[shift].done += done;
         typeStats[loc.type].done += done;
@@ -234,6 +241,10 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
       complianceRate,
       totalRequired,
       totalDone,
+      ...(vac.any ? {
+        vacantRounds: totalVacant,
+        rateExcludingVacant: totalRequired - totalVacant > 0 ? Math.round((totalDone / (totalRequired - totalVacant)) * 1000) / 10 : null
+      } : {}),
       totalRecords,
       recordsWithPhotos,
       documentationRate,

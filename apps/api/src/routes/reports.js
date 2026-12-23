@@ -19,6 +19,7 @@ const { normalizeReportSignatories, drawReportSignatories } = require('../lib/re
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
 const { getReportActivity } = require('../services/report-activity');
+const { vacantRounds } = require('../services/room-vacancy');
 const sharp = require('sharp');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -684,13 +685,19 @@ async function gatherReportData(orgId, fromDate, toDate) {
     const completed = new Set(todayRecs.map(r => r.locationId + '|' + r.shift));
     const req = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     const done = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
+    // Vacant rooms: a round is not required when the room was vacant at its start and was
+    // not cleaned. No vacancies: { req, done } exactly as before.
+    const vac = await vacantRounds(orgId, todayStart, todayEnd);
+    const vacant = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     for (const s of schedules) {
       for (const sh of s.shifts) {
+        const isDone = completed.has(s.locationId + '|' + sh);
+        if (!isDone && vac.isVacant(s.locationId, todayStr, sh)) { vacant[sh] = (vacant[sh] || 0) + 1; continue; }
         req[sh] = (req[sh] || 0) + 1;
-        if (completed.has(s.locationId + '|' + sh)) done[sh] = (done[sh] || 0) + 1;
+        if (isDone) done[sh] = (done[sh] || 0) + 1;
       }
     }
-    shiftProgress = { req, done };
+    shiftProgress = vac.any ? { req, done, vacant } : { req, done };
   } catch (_) { /* optional */ }
 
   // Overdue cleanings today (locations × shifts whose window has passed without a record).
