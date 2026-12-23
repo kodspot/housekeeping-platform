@@ -1,5 +1,6 @@
-// Phone outbox for cleaning records (plan P2, owner OK 2026-12-07) and floor check-ins
-// (item.kind 'checkin', floor check-in step 4: scanned without network, sent later). Pressing Submit saves
+// Phone outbox for cleaning records (plan P2, owner OK 2026-12-07), floor check-ins
+// (item.kind 'checkin', floor check-in step 4: scanned without network, sent later) and
+// vacant-room marks (kind 'vacant' with one photo, kind 'occupied'). Pressing Submit saves
 // the record and its photos on the phone first (IndexedDB, built into every browser), so
 // the supervisor can go to the next room at once. Records are sent from here, one at a
 // time, on any supervisor page, and kept until the server has them: a bad network, the
@@ -103,6 +104,26 @@
     });
   }
 
+  // Vacant rooms: "Room empty" (one photo) and "Patient is here now", with how long ago
+  // each was pressed by this phone's clock.
+  function vacantRequest(item) {
+    var fd = new FormData();
+    fd.append('locationId', item.locationId);
+    fd.append('clientRef', item.clientRef);
+    fd.append('agoMs', String(Math.max(0, Date.now() - item.submittedAt)));
+    fd.append('image', item.photos[0], 'vacant.jpg');
+    return fetch('/api/room-vacancies', { method: 'POST', headers: App.supHeaders(), body: fd });
+  }
+  function occupiedRequest(item) {
+    return fetch('/api/room-vacancies/occupied', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, App.supHeaders()),
+      body: JSON.stringify({ locationId: item.locationId, agoMs: Math.max(0, Date.now() - item.submittedAt) })
+    });
+  }
+  var SENDERS = { checkin: checkInRequest, vacant: vacantRequest, occupied: occupiedRequest };
+  var isMark = function (i) { return i.kind === 'vacant' || i.kind === 'occupied'; };
+
   function retryLater(ref) {
     emit('outbox:waiting', { clientRef: ref });
     clearTimeout(retryTimer);
@@ -123,8 +144,8 @@
         var item = items[k];
         var res;
         try {
-          res = item.kind === 'checkin'
-            ? await checkInRequest(item)
+          res = SENDERS[item.kind]
+            ? await SENDERS[item.kind](item)
             : await fetch('/api/cleaning-records', { method: 'POST', headers: App.supHeaders(), body: formFor(item) });
         } catch (netErr) {
           console.warn('outbox: no network, will retry', netErr);
@@ -185,9 +206,11 @@
     }
     var failed = items.filter(function (i) { return i.status === 'failed'; }).length;
     var checkIns = items.filter(function (i) { return i.status !== 'failed' && i.kind === 'checkin'; }).length;
-    var waiting = items.length - failed - checkIns;
+    var marks = items.filter(function (i) { return i.status !== 'failed' && isMark(i); }).length;
+    var waiting = items.length - failed - checkIns - marks;
     var parts = [];
     if (waiting) parts.push(waiting + (waiting === 1 ? ' room' : ' rooms'));
+    if (marks) parts.push(marks + (marks === 1 ? ' room update' : ' room updates'));
     if (checkIns) parts.push(checkIns + (checkIns === 1 ? ' floor check-in' : ' floor check-ins'));
     el.style.background = failed ? 'var(--danger, #dc2626)' : 'var(--primary, #2563eb)';
     el.textContent = failed
@@ -199,7 +222,10 @@
     var items = (await all()).filter(function (i) { return i.supervisorId === me(); });
     var rows = items.map(function (i) {
       var when = new Date(i.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      var what = i.kind === 'checkin' ? 'Floor check-in: ' + (i.locationName || i.qrCode || '') : (i.locationName || 'Room');
+      var what = i.kind === 'checkin' ? 'Floor check-in: ' + (i.locationName || i.qrCode || '')
+        : i.kind === 'vacant' ? 'Room empty: ' + (i.locationName || '')
+        : i.kind === 'occupied' ? 'Patient is here now: ' + (i.locationName || '')
+        : (i.locationName || 'Room');
       return '<div style="padding:.55rem 0;border-bottom:1px solid var(--border)"><b>' + App.esc(what) + '</b> · ' + App.esc(when) +
         (i.status === 'failed'
           ? '<div style="color:var(--danger);font-size:.78rem">Not saved: ' + App.esc(i.error) + '</div><button type="button" class="btn btn-ghost btn-sm" data-remove="' + App.esc(i.clientRef) + '">Remove</button>'

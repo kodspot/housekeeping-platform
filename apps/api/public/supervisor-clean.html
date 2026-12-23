@@ -96,6 +96,20 @@
     <a class="btn btn-primary btn-block" id="checkInGateScan" style="text-decoration:none;text-align:center">Scan the floor's check-in poster</a>
   </div>
 
+  <!-- Vacant rooms (hospital setting): this room is marked empty; the supervisor says which it is now -->
+  <div class="form-section" id="vacantBanner" style="display:none">
+    <div class="form-section-title">This room is marked empty</div>
+    <div id="vacantBannerText" style="font-size:.85rem;margin-bottom:.7rem"></div>
+    <button type="button" class="btn btn-primary btn-block" id="vacantOccupiedBtn">Patient is here now</button>
+    <button type="button" class="btn btn-ghost btn-block" id="vacantStillBtn" style="margin-top:.5rem">Still empty, record cleaning</button>
+  </div>
+  <!-- Vacant rooms: mark this room empty with one photo -->
+  <div id="vacantMark" style="display:none;margin-bottom:.75rem;text-align:right">
+    <label class="btn btn-ghost btn-sm" id="vacantMarkBtn" style="cursor:pointer">Room empty (no patient)
+      <input type="file" accept="image/*" capture="environment" hidden id="vacantPhotoInput">
+    </label>
+  </div>
+
   <form id="cleanForm">
     <!-- Cleaning Round -->
     <div class="form-section">
@@ -159,7 +173,7 @@
 <script src="/js/app.js?v=25"></script>
 <script src="/js/custom-select.js"></script>
 <script src="/js/photo-shrink.js?v=2" defer></script>
-<script src="/js/outbox.js?v=3"></script>
+<script src="/js/outbox.js?v=4"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -200,24 +214,154 @@ $('locName').textContent = decodeURIComponent(locName);
 
 // Floor check-in (hospital setting): ask before photos are taken, because a refused record
 // is not sent again from the outbox. Offline or unsure: the form stays; the server decides.
-(async function checkInGate() {
+async function checkInGate() {
   try {
     var res = await App.supFetch('/floor-check-ins/needed?locationId=' + encodeURIComponent(locationId));
-    if (!res || !res.ok) return;
+    if (!res || !res.ok) return false;
     var n = await res.json();
-    if (!n.needed || n.roomQrChecksIn) return; // room QR counts: submitting this room checks in
+    if (!n.needed || n.roomQrChecksIn) return false; // room QR counts: submitting this room checks in
     // A check-in saved on this phone without network is sent before this room's record.
     var me = (App.getSupUser() || {}).id;
     var waiting = (await Outbox.all()).filter(function (i) { return i.kind === 'checkin' && i.status === 'waiting' && i.supervisorId === me; });
-    if (waiting.length) return;
+    if (waiting.length) return false;
     $('cleanForm').style.display = 'none';
     $('checkInGateText').textContent = 'Check in on ' + n.floorName + ' first. Scan the floor\'s check-in poster on the Scan screen, then scan this room again.';
     $('checkInGateScan').href = App.orgPath('supervisor-scan');
     $('checkInGate').style.display = '';
+    return true;
   } catch (e) {
     console.warn('floor check-in: could not check', e);
+    return false;
   }
-})();
+}
+
+// Vacant rooms (hospital setting; owner rules 2026-12-23). A room marked empty shows that
+// first: "Patient is here now" ends it, "Still empty" records a cleaning of the empty room.
+// Otherwise a patient room offers "Room empty (no patient)" with one photo. Marks are saved
+// on the phone and sent like cleaning records (outbox.js), in the order they were pressed.
+var VACANT_ON_KEY = 'vacantRoomsOn';
+function roomName() { return decodeURIComponent(locName) || 'Room'; }
+async function vacantInit() {
+  var info = null;
+  try {
+    var res = await App.supFetch('/room-vacancies/room?locationId=' + encodeURIComponent(locationId));
+    if (res && res.ok) { info = await res.json(); localStorage.setItem(VACANT_ON_KEY, info.enabled ? '1' : '0'); }
+  } catch (e) {
+    console.warn('vacant rooms: could not check', e);
+  }
+  if (!info) { // no network: offer the button if the hospital uses it; the server decides
+    if (localStorage.getItem(VACANT_ON_KEY) === '1') $('vacantMark').style.display = '';
+    return;
+  }
+  if (info.vacancy) {
+    var since = new Date(info.vacancy.vacantAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    $('vacantBannerText').textContent = 'Marked empty on ' + since + (info.vacancy.byName ? ' by ' + info.vacancy.byName : '') + '. Is a patient in this room now?';
+    $('cleanForm').style.display = 'none';
+    $('vacantBanner').style.display = '';
+  } else if (info.canMark) {
+    $('vacantMark').style.display = '';
+  }
+}
+checkInGate().then(function (gated) { if (!gated) vacantInit(); });
+
+function showCleanForm() {
+  $('vacantBanner').style.display = 'none';
+  $('cleanForm').style.display = '';
+}
+$('vacantStillBtn').addEventListener('click', showCleanForm);
+$('vacantOccupiedBtn').addEventListener('click', async function () {
+  var btn = this;
+  btn.disabled = true;
+  try {
+    if (!window.Outbox) throw new Error('no outbox');
+    await Outbox.add({ kind: 'occupied', locationId: locationId, locationName: roomName(), submittedAt: Date.now() });
+  } catch (storeErr) {
+    console.error('outbox: could not save on the phone, sending directly', storeErr);
+    try {
+      var res = await App.supFetch('/room-vacancies/occupied', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ locationId: locationId }) });
+      if (!res || !res.ok) throw new Error('refused');
+    } catch (sendErr) {
+      console.error('vacant rooms: could not mark occupied', sendErr);
+      App.toast('Could not mark the room occupied. Check the network and try again.', 'error');
+      btn.disabled = false;
+      return;
+    }
+  }
+  App.toast('Room marked occupied', 'success');
+  showCleanForm();
+});
+
+$('vacantPhotoInput').addEventListener('change', async function (e) {
+  var file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  var type = inferImageType(file);
+  if (!type || _allowedTypes.indexOf(type) === -1) { App.toast('That is not a supported photo (JPG/PNG/WebP/HEIC)', 'error'); return; }
+  if (!(await App.confirmDialog('Mark this room empty?\n\n📍 ' + roomName() + '\n📸 1 photo of the empty room\n\nIt stays empty until someone marks it occupied.'))) return;
+  var ready = window.shrinkPhoto ? await window.shrinkPhoto(file) : file;
+  var ref = null;
+  try {
+    if (!window.Outbox) throw new Error('no outbox');
+    ref = await Outbox.add({ kind: 'vacant', locationId: locationId, locationName: roomName(), photos: [ready], submittedAt: Date.now() });
+  } catch (storeErr) {
+    console.error('outbox: could not save on the phone, sending directly', storeErr);
+    try {
+      var fd = new FormData();
+      fd.append('locationId', locationId);
+      fd.append('image', ready, 'vacant.jpg');
+      var res = await App.supFetch('/room-vacancies', { method: 'POST', body: fd });
+      if (!res || !res.ok) {
+        var d = res ? await res.json().catch(function () { return {}; }) : {};
+        throw new Error(d.error || 'Could not mark the room empty. Check the network and try again.');
+      }
+    } catch (sendErr) {
+      console.error('vacant rooms: could not mark empty', sendErr);
+      App.toast(sendErr.message, 'error', 7000);
+      return;
+    }
+  }
+  showVacantSaved(ref);
+});
+
+// Success screen for a room marked empty; the status line follows the outbox.
+function showVacantSaved(ref) {
+  var title = document.querySelector('#successView .success-title');
+  var sub = document.querySelector('#successView .success-sub');
+  title.textContent = 'Room Marked Empty';
+  sub.textContent = ref ? 'Saved on this phone. You can scan the next room now.' : 'Saved. Cleaning rounds that start while it is empty are not required.';
+  $('successDetails').innerHTML =
+    '<div><b>📍 Location:</b> ' + esc(roomName()) + '</div>' +
+    '<div><b>📸 Photo:</b> 1</div>' +
+    '<div>When a patient comes, scan this room and tap <b>Patient is here now</b>.</div>';
+  $('formView').style.display = 'none';
+  $('successView').style.display = 'block';
+  window.scrollTo(0, 0);
+  if (!ref) return;
+  var status = document.createElement('div');
+  status.id = 'sendStatus';
+  status.style.cssText = 'margin-top:.45rem;font-weight:600';
+  status.textContent = '⏳ Sending to the office…';
+  $('successDetails').appendChild(status);
+  function mine(ev) { return ev.detail && ev.detail.clientRef === ref; }
+  window.addEventListener('outbox:sent', function (ev) {
+    if (!mine(ev)) return;
+    status.style.color = 'var(--success)';
+    status.textContent = '✅ Sent to the office';
+  });
+  window.addEventListener('outbox:waiting', function (ev) {
+    if (!mine(ev)) return;
+    status.style.color = 'var(--warning, #b45309)';
+    status.textContent = '📶 No network right now. It will be sent automatically — you can carry on.';
+  });
+  window.addEventListener('outbox:failed', function (ev) {
+    if (!mine(ev)) return;
+    status.style.color = 'var(--danger)';
+    status.textContent = '⚠ Not saved: ' + ev.detail.error;
+    title.textContent = 'Not Saved';
+    document.querySelector('#successView .success-check').style.background = 'var(--danger)';
+    sub.textContent = 'The office did not accept this. It stays in the list at the bottom until you remove it.';
+  });
+}
 
 // ── Shift config: fetch org timings + room schedule, then set up dropdown ──
 var _shiftConfigs = {}; // { MORNING: {startHour,startMin,endHour,endMin}, ... }
