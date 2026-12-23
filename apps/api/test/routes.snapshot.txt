@@ -148,6 +148,8 @@ GET /api/public/review/:token
 GET /api/public/ticket-status/:id
 GET /api/reports/full
 GET /api/reports/signatories
+GET /api/room-vacancies
+GET /api/room-vacancies/room
 GET /api/settings
 GET /api/settings/:key/history
 GET /api/shift-config
@@ -239,6 +241,11 @@ POST /api/public/attendance/mark
 POST /api/public/complaint
 POST /api/public/nursing-complaint
 POST /api/public/review/:token
+POST /api/room-vacancies
+POST /api/room-vacancies/:id/end
+POST /api/room-vacancies/:id/reject
+POST /api/room-vacancies/:id/unreject
+POST /api/room-vacancies/occupied
 POST /api/settings/confirm-password
 POST /api/superadmin/organizations
 POST /api/superadmin/organizations/:id/logo

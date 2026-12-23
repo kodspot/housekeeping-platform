@@ -148,4 +148,4 @@ async function roomQrCheckIn(orgId, supervisorId, needs, at) {
   });
 }
 
-module.exports = { checkInEndsAt, withAncestors, pathName, endsAtFor, checkInRules, checkInNeeded, roomQrCheckIn, istDateStr };
+module.exports = { istAt, checkInEndsAt, withAncestors, pathName, endsAtFor, checkInRules, checkInNeeded, roomQrCheckIn, istDateStr };

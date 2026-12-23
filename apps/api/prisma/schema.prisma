@@ -71,6 +71,7 @@ model Organization {
   attendance        Attendance[]
   dutyRosters       DutyRoster[]
   floorCheckIns     FloorCheckIn[]
+  roomVacancies     RoomVacancy[]
   holidays          Holiday[]
   timePunches       TimePunch[]
   leavePolicies     LeavePolicy[]
@@ -203,6 +204,7 @@ model Location {
   workerAssignments WorkerAssignment[]
   dutyRosters       DutyRoster[]
   floorCheckIns     FloorCheckIn[]
+  roomVacancies     RoomVacancy[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -648,6 +650,38 @@ model FloorCheckIn {
   @@unique([orgId, clientRef])
   @@index([orgId, supervisorId, endsAt])
   @@index([orgId, date])
+}
+
+// A patient room with nobody in it (owner rules 2026-12-23). A round is not required when
+// the room was vacant at the round's start; a cleaning record always counts as cleaned.
+// Rows are never edited or deleted: a vacancy ends (occupiedAt) or is rejected by an admin
+// (rejectedAt; then the cleaning sums ignore it).
+model RoomVacancy {
+  id    String       @id @default(uuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  locationId String
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  vacantAt   DateTime // when "Room empty" was pressed on the phone (may be earlier than createdAt when sent offline)
+  vacantById String // User (SUPERVISOR)
+  photoUrl   String // one photo of the empty room (required)
+
+  occupiedAt   DateTime? // null = still vacant
+  occupiedById String? // the supervisor ("Patient is here now") or the admin who ended it
+  endReason    String? // given by an admin who ended it
+
+  rejectedAt   DateTime? // an admin judged it was never true
+  rejectedById String?
+  rejectReason String?
+
+  clientRef String? // phone's id for an offline mark, so a resend is saved once
+  createdAt DateTime @default(now())
+
+  @@unique([orgId, clientRef])
+  @@index([orgId, locationId, vacantAt])
+  @@index([orgId, occupiedAt])
 }
 
 model Holiday {

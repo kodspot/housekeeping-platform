@@ -56,9 +56,24 @@ today (IMPROVEMENTS B5); they can disagree.
 - Any change here (including the planned vacant-room status) must reach every place above, ideally
   after B5 puts the calculation in one shared module.
 
-## 6. VACANT ROOM (planned, not built)
-Will touch: round status for a room (1), completion % (5), the supervisor cleaning screen, My Work,
-dashboard colours, overdue, heatmap, analytics, NABH, PDF reports, CSV export and AI answers.
+## 6. VACANT ROOM (code: `RoomVacancy`; owner rules 2026-12-23; built in steps V1–V4)
+A patient room (type ROOM, ICU or WARD, with a daily schedule; not WEEKLY) with nobody in it.
+- Rules: marked empty by a supervisor with one photo; stays vacant until "Patient is here now"
+  (no photo) or an admin ends it. A round is not required only if the room was vacant when the
+  round STARTED. A cleaning record always counts as cleaned, once; cleaning is allowed in a
+  vacant room. Completion = cleaned ÷ (required − vacant), always shown with the counts.
+  A vacancy never expires. An admin can reject one (the sums then ignore it) and undo that.
+  Rows are never edited or deleted.
+- Setting `cleaning.vacantRooms` (off for hospitals from before, on for new ones) only gates
+  NEW marks; stored vacancies always count, so switching it off never rewrites past reports.
+- Code: services/room-vacancy.js, routes/room-vacancies.js (supervisor: GET /room-vacancies/room,
+  POST /room-vacancies (multipart `image`), POST /room-vacancies/occupied; admin: GET
+  /room-vacancies, POST /room-vacancies/:id/end|reject|unreject). Press time = now − agoMs
+  (≤ 24 h), as cleaning records. Same floor check-in rule as cleaning. Super admin reset
+  deletes the rows.
+- Tests: test/integration/room-vacancies.int.test.js, both hospital-wall tests, audit-labels.
+- Not built: weekly rooms, bed-level vacancy, enforced discharge cleaning, reminders.
+- Started-rounds reporting (bugs R2, R4, R5, R6) is separate work needing the owner's approval.
 
 ## 7. HOSPITAL SETTINGS (per hospital; owner decision 2026-12-07)
 What it is: switches a hospital sets to fit how it works. Every setting is listed once with its

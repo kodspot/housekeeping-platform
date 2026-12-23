@@ -1199,6 +1199,8 @@ async function superadminRoutes(fastify, opts) {
       deleted.dutyRosters = r6.count;
       const r6b = await prisma.floorCheckIn.deleteMany({ where: { orgId: id } });
       deleted.floorCheckIns = r6b.count;
+      const r6c = await prisma.roomVacancy.deleteMany({ where: { orgId: id } });
+      deleted.roomVacancies = r6c.count;
 
       // 7. Attendance
       const r7 = await prisma.attendance.deleteMany({ where: { orgId: id } });

@@ -28,6 +28,7 @@ const reportsRoutes = require('./reports');
 const employee360Routes = require('./employee360');
 const settingsRoutes = require('./settings');
 const floorCheckInRoutes = require('./floor-check-ins');
+const roomVacancyRoutes = require('./room-vacancies');
 const pageRoutes = require('./pages');
 
 function registerRoutes(fastify) {
@@ -61,6 +62,7 @@ function registerRoutes(fastify) {
     api.register(employee360Routes);
     api.register(settingsRoutes);
     api.register(floorCheckInRoutes);
+    api.register(roomVacancyRoutes);
   }, { prefix: '/api' });
 
   // Page-serving routes (org-scoped URLs, short QR, etc.)
