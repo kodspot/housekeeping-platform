@@ -477,11 +477,12 @@ async function analyticsRoutes(fastify, opts) {
     const sinceStr = sinceIST.toISOString().split('T')[0];
     const since = istDayStart(sinceStr);
 
+    // The column holds UTC without a zone: say so first, then move to India time (bug R14).
     const trend = await prisma.$queryRaw`
-      SELECT DATE("cleanedAt" AT TIME ZONE 'Asia/Kolkata') as date, COUNT(*)::int as count
+      SELECT DATE(("cleanedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata') as date, COUNT(*)::int as count
        FROM "CleaningRecord"
        WHERE "orgId"::text = ${orgId} AND "cleanedAt" >= ${since}
-       GROUP BY DATE("cleanedAt" AT TIME ZONE 'Asia/Kolkata')
+       GROUP BY DATE(("cleanedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')
        ORDER BY date ASC`;
 
     // Fill in all days in range (include 0-count days for proper chart)
