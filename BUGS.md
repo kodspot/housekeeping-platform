@@ -64,6 +64,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **S4 ✔ Hospital A can link its workers to hospital B's work shift.** The work shift ID is not checked against the hospital. B's shift IDs are visible on B's public QR page. Afterwards B cannot delete that shift.
   - Where: workers.js:122, 153, 194, 246.
   - Proven by test 2026-12-05: `test/integration/hospital-wall-references.int.test.js` shows B linking its worker to A's work shift through POST /api/workers and PATCH /api/workers/:id, with A's shift details in the answer. Listed there as a known hole until fixed.
+  - **Fixed 2026-12-24 on dev (branch fix/worker-work-shift-own-hospital).** POST /workers and PATCH /workers/:id refuse a work shift that is not the hospital's own. The two entries were taken off the wall test's known-holes list first (both then failed), and pass now. Also added: `test/wall-coverage.test.js` (every id path must be in a wall test or have a stated reason; it found two paths never tried, both now tried and refused) and `test/integration/superadmin-only.int.test.js` (every super admin path refuses hospital users).
   - security · Confirmed
 - **S5 Supervisors' Aadhaar and blood group are stored unencrypted.** Workers' are encrypted. Old and new Aadhaar values are also written into the audit log.
   - Where: supervisors.js:131-133, 165-169, 228-229, 255-264; attendance.js:3027.

@@ -125,6 +125,11 @@ async function workerRoutes(fastify, opts) {
     const data = schema.parse(request.body);
     const orgId = request.user.orgId;
 
+    // The work shift must be this hospital's own (bug S4).
+    if (data.workShiftId && !(await prisma.workShift.findFirst({ where: { id: data.workShiftId, orgId }, select: { id: true } }))) {
+      return reply.code(400).send({ error: 'Work shift not found' });
+    }
+
     // Check duplicate name within org (scoped to WORKER type only)
     const dupName = await prisma.worker.findFirst({ where: { orgId, name: data.name, type: 'WORKER' } });
     if (dupName) return reply.code(409).send({ error: 'A worker with this name already exists' });
@@ -201,6 +206,11 @@ async function workerRoutes(fastify, opts) {
       where: { id, orgId: request.user.orgId }
     });
     if (!worker) return reply.code(404).send({ error: 'Worker not found' });
+
+    // The work shift must be this hospital's own (bug S4).
+    if (data.workShiftId && !(await prisma.workShift.findFirst({ where: { id: data.workShiftId, orgId: request.user.orgId }, select: { id: true } }))) {
+      return reply.code(400).send({ error: 'Work shift not found' });
+    }
 
     // Check duplicate name (scoped to WORKER type, exclude self)
     if (data.name && data.name !== worker.name) {
