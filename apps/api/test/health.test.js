@@ -69,6 +69,14 @@ test('liveness does not depend on the database', async () => {
   }
 });
 
+test('liveness says which commit is running (set at build by the deploy)', async () => {
+  process.env.GIT_SHA = 'abc1234';
+  try {
+    assert.equal((await app.inject({ method: 'GET', url: '/api/health/live' })).json().commit, 'abc1234');
+  } finally { delete process.env.GIT_SHA; }
+  assert.equal((await app.inject({ method: 'GET', url: '/api/health/live' })).json().commit, null);
+});
+
 test('also served under /api', async () => {
   assert.equal((await app.inject({ method: 'GET', url: '/api/health' })).statusCode, 200);
 });

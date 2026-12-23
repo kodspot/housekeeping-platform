@@ -112,6 +112,8 @@ jobs:
           git fetch --prune "$AUTH_REPO_URL" main
           git checkout main
           git reset --hard FETCH_HEAD
+          # Built into the image, so /api/health/live says which commit is running (also after a rollback).
+          export GIT_SHA="$DEPLOY_SHA"
 
           CURRENT_SHA=$(git rev-parse HEAD)
           if [ "$CURRENT_SHA" != "$DEPLOY_SHA" ]; then
