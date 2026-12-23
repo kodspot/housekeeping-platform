@@ -285,6 +285,12 @@ function renderPreview(data) {
     ['Attendance Rate', s.attendanceRate == null ? '—' : s.attendanceRate + '%', ''],
     ['Rounds Completed', (s.totalDone || 0) + ' / ' + (s.totalRequired || 0), 'scheduled vs done']
   ];
+  // Vacant rooms (only sent when the period has any). The score above counts these rounds
+  // as not done; this is the hospital's own additional figure, not part of the score.
+  if (s.vacantRounds != null) {
+    ops.push(['Done, excluding vacant rooms', s.rateExcludingVacant == null ? '—' : s.rateExcludingVacant + '%',
+      s.vacantRounds + ' round' + (s.vacantRounds === 1 ? '' : 's') + ' in rooms recorded vacant with a photo; not part of the score']);
+  }
   $('opsGrid').innerHTML = ops.map(kpiCard).join('');
 
   // Shifts

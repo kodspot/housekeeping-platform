@@ -472,7 +472,17 @@ function renderNabhPdf(data, reportSignatories) {
       ['Complaints Received', String(s.totalTickets || 0)],
       ['Complaints Resolved', String(s.resolvedTickets || 0)]
     ];
+    // Vacant rooms (owner decision 2026-12-23): shown beside the score, never as the score.
+    if (s.vacantRounds != null) {
+      ops.push(['Rounds in Vacant Rooms', String(s.vacantRounds)]);
+      ops.push(['Done excl. Vacant Rooms', s.rateExcludingVacant == null ? '—' : s.rateExcludingVacant + '%']);
+    }
     drawKeyValueGrid(doc, ops, 40, doc.y, pageW, C, 4);
+    if (s.vacantRounds != null) {
+      doc.fontSize(7).font('Helvetica-Oblique').fillColor(C.sub).text(
+        'Rounds in rooms recorded as vacant (no patient, with a photo) count as not done in the compliance score. ' +
+        '"Done excl. Vacant Rooms" is the hospital\'s own additional figure with those rounds left out.', 40, doc.y + 2, { width: pageW });
+    }
 
     // ── SHIFT BREAKDOWN ──────────────────────────────────────────────────
     sectionTitle('Schedule Adherence by Cleaning Round');

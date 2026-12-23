@@ -31,6 +31,7 @@ GET /:orgSlug/:mod/admin-qr-print
 GET /:orgSlug/:mod/admin-settings
 GET /:orgSlug/:mod/admin-supervisors
 GET /:orgSlug/:mod/admin-tickets
+GET /:orgSlug/:mod/admin-vacant-rooms
 GET /:orgSlug/:mod/admin-work-shifts
 GET /:orgSlug/:mod/admin-workers
 GET /:orgSlug/:mod/manifest.json
@@ -56,6 +57,7 @@ GET /:orgSlug/admin-qr-print
 GET /:orgSlug/admin-settings
 GET /:orgSlug/admin-supervisors
 GET /:orgSlug/admin-tickets
+GET /:orgSlug/admin-vacant-rooms
 GET /:orgSlug/admin-work-shifts
 GET /:orgSlug/admin-workers
 GET /:orgSlug/supervisor-attendance

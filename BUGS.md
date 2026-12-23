@@ -327,6 +327,11 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: analytics.js:1272 (`locationBreakdown`), nabh.js:226 (`types`); also ai.js `fetchRoomStatusData` (no ORDER BY at all; seen on CI 2026-12-06).
   - Fix: add a second sort key (name). cosmetic · Confirmed
 
+- **R13 The NABH report calls a score "Excellent — exceeds NABH expectations" (90%+) and "Good — within NABH benchmarks" (75%+) with no source for those numbers.** Found 2026-12-23 while planning vacant rooms. No NABH document for these thresholds was found; the wording could be read as an official grading.
+  - Where: nabh.js:386-389 (PDF); admin-nabh.html:257-260 (screen).
+  - Owner decides the wording (for example plain "90% or more of scheduled rounds done"). Not changed by the vacant-room work: that only adds a separate, labelled "excluding vacant rooms" figure beside the score.
+  - misleading wording · Confirmed (text read in the code)
+
 ## G. Super admin
 
 - **G1 Super admin forms fail or drop settings.**

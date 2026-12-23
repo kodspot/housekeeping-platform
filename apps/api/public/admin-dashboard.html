@@ -596,6 +596,13 @@ async function loadKPIs() {
   // Completion rate display
   var compVal = d.completionRate != null ? d.completionRate + '%' : '—';
   var compSub = d.completionRate != null ? (d.completionRate >= 80 ? 'On track ✓' : d.completionRate >= 50 ? 'Needs attention' : 'Behind schedule') : 'No schedules set';
+  // Vacant rooms (only sent for hospitals that have one): the counts behind the percentage.
+  if (d.vacantRounds != null) {
+    compSub = d.completionRate != null
+      ? d.doneRounds + ' cleaned of ' + d.requiredRounds + ' required · ' + d.vacantRounds + ' vacant'
+      : 'No cleaning required · ' + d.vacantRounds + ' vacant';
+    if (d.vacantRoomsNow > 0) compSub += ' · <a href="' + App.orgPath('admin-vacant-rooms') + '">' + d.vacantRoomsNow + (d.vacantRoomsNow === 1 ? ' room' : ' rooms') + ' vacant now</a>';
+  }
 
   // Trend arrows
   var cleanedTrend = '';
@@ -640,19 +647,19 @@ function renderShiftProgress(sp, sc, configuredShifts) {
   // assigned) used to surface as a "no rooms scheduled" tile — that produced
   // permanent noise on dashboards for orgs that don't run Evening/Night yet.
   // Once admins schedule rooms into the shift it reappears automatically.
-  var hasAny = shifts.some(function(s) { return sp[s] && sp[s].required > 0; });
+  var hasAny = shifts.some(function(s) { return sp[s] && (sp[s].required > 0 || sp[s].vacant > 0); });
   if (!hasAny) { $('shiftProgressSection').style.display = 'none'; return; }
   var html = '<div class="sp-grid">';
   for (var i = 0; i < shifts.length; i++) {
     var s = shifts[i];
     var data = sp[s] || { required: 0, done: 0 };
-    if (data.required === 0) continue;
+    if (data.required === 0 && !data.vacant) continue;
     var pct = data.required > 0 ? Math.round(data.done / data.required * 100) : 0;
     var timeLabel = '';
     if (sc && sc[s] && s !== 'GENERAL') {
       timeLabel = ' <span style="font-size:.62rem;color:var(--text-muted);font-weight:400">' + fmtTime(sc[s].startHour, sc[s].startMin) + '–' + fmtTime(sc[s].endHour, sc[s].endMin) + '</span>';
     }
-    var rightSide = data.done + ' / ' + data.required + ' rooms';
+    var rightSide = (data.required > 0 ? data.done + ' / ' + data.required + ' rooms' : 'No cleaning required') + (data.vacant ? ' · ' + data.vacant + ' vacant' : '');
     var barWidth = Math.max(pct, pct > 0 ? 8 : 0);
     html += '<div class="sp-item">' +
       '<div class="sp-label"><b>' + icons[s] + ' ' + s.charAt(0) + s.slice(1).toLowerCase() + timeLabel + '</b><span>' + rightSide + '</span></div>' +
@@ -863,6 +870,19 @@ async function openRoomDetail(locationId) {
     '</div>';
   }
   html += '</div></div>';
+
+  // Vacant periods (only sent when the room has any in these days)
+  if (data.vacancies && data.vacancies.length) {
+    var vWhen = function(d) { return new Date(d).toLocaleString([], {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}); };
+    html += '<div class="rd-section"><div class="rd-section-title">Vacant (no patient)</div>';
+    for (var v = 0; v < data.vacancies.length; v++) {
+      var vac = data.vacancies[v];
+      html += '<div style="font-size:.78rem;margin-bottom:.2rem">Vacant ' + esc(vWhen(vac.vacantAt)) + ' → ' +
+        (vac.occupiedAt ? 'occupied ' + esc(vWhen(vac.occupiedAt)) : '<b style="color:#8b5cf6">still vacant</b>') +
+        (vac.rejectedAt ? ' <span style="color:var(--danger)">(rejected: not counted)</span>' : '') + '</div>';
+    }
+    html += '</div>';
+  }
 
   // Recent cleaning records
   if (data.recentRecords.length > 0) {

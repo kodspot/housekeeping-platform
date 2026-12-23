@@ -98,6 +98,7 @@ test('dashboard: 10 cleaned of 16 required, 4 vacant -> 63%', { skip }, async ()
   const d = await get('/api/analytics/dashboard');
   assert.equal(d.completionRate, 63);
   assert.deepEqual([d.doneRounds, d.requiredRounds, d.vacantRounds], [10, 16, 4]);
+  assert.equal(d.vacantRoomsNow, 2, 'Rooms 05 and 09 are empty now');
   assert.deepEqual(d.shiftProgress.MORNING, { required: 8, done: 7, vacant: 2 });
   assert.deepEqual(d.shiftProgress.AFTERNOON, { required: 8, done: 3, vacant: 2 });
 });
@@ -151,6 +152,8 @@ test('heatmap and room history: a day with every round vacant is VACANT, not mis
   assert.deepEqual(day(1, TODAY), { date: TODAY, status: 'CLEANED', done: 2, required: 2 });
 
   const hist = await get(`/api/analytics/room/${room[9].id}/history?days=2`);
+  assert.deepEqual(hist.vacancies.map((v) => [v.occupiedAt, v.rejectedAt]), [[null, null]], 'vacant 16 Sep 15:00 → still vacant');
+  assert.ok(!('vacancies' in (await get(`/api/analytics/room/${room[1].id}/history?days=2`))));
   assert.deepEqual(hist.dailyStatus.map((d) => [d.date, d.status, d.required, d.vacant]), [[TODAY, 'VACANT', 0, 2], ['2026-09-16', 'NOT_CLEANED', 2, undefined]]);
 });
 

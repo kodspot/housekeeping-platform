@@ -106,7 +106,9 @@ async function load() {
         '<div class="st-meta">' + meta + '<button type="button" data-history="' + esc(s.key) + '">History</button></div></div>' +
         '<div class="st-control">' + control + '</div></div><div class="st-hist" id="hist-' + esc(s.key) + '" style="display:none"></div></div>';
     }).join('') + (g.name === 'Supervisors & floors'
-      ? '<div class="st-row"><a href="' + App.orgPath('admin-floor-check-ins') + '">See floor check-ins, or check in for a supervisor →</a></div>' : '') + '</section>';
+      ? '<div class="st-row"><a href="' + App.orgPath('admin-floor-check-ins') + '">See floor check-ins, or check in for a supervisor →</a></div>' : '') +
+      (g.name === 'Cleaning'
+      ? '<div class="st-row"><a href="' + App.orgPath('admin-vacant-rooms') + '">See vacant rooms, end or reject a vacancy →</a></div>' : '') + '</section>';
   }).join('');
 }
 

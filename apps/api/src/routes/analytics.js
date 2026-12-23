@@ -370,6 +370,9 @@ async function analyticsRoutes(fastify, opts) {
         }
       }
     }
+    const vacantRoomsNow = vac.any
+      ? (await prisma.roomVacancy.findMany({ where: { orgId, occupiedAt: null, rejectedAt: null }, distinct: ['locationId'], select: { locationId: true } })).length
+      : 0;
     // Shown only for hospitals with vacancies: { required, done } stays as before for others.
     const progress = (shift) => (vac.any
       ? { required: shiftRequired[shift], done: shiftDone[shift], vacant: shiftVacant[shift] }
@@ -409,7 +412,7 @@ async function analyticsRoutes(fastify, opts) {
       totalRecords,
       scheduledLocations: scheduledCount,
       completionRate,
-      ...(vac.any ? { vacantRounds: totalVacant, doneRounds: totalDone, requiredRounds: totalRequired } : {}),
+      ...(vac.any ? { vacantRounds: totalVacant, doneRounds: totalDone, requiredRounds: totalRequired, vacantRoomsNow } : {}),
       shiftProgress: {
         MORNING: progress('MORNING'),
         AFTERNOON: progress('AFTERNOON'),
@@ -1573,6 +1576,12 @@ async function analyticsRoutes(fastify, opts) {
 
     const todayStr = istToday();
     const vac = await vacantRounds(orgId, since, new Date());
+    // The room's vacant periods in the window ("vacant 10:30 → occupied 15:10"), newest first.
+    const vacancies = await prisma.roomVacancy.findMany({
+      where: { orgId, locationId: id, OR: [{ occupiedAt: null }, { occupiedAt: { gte: since } }] },
+      orderBy: { vacantAt: 'desc' }, take: 10,
+      select: { id: true, vacantAt: true, occupiedAt: true, rejectedAt: true }
+    });
     const dailyStatus = [];
     for (let i = 0; i < days; i++) {
       const d = new Date(istNow().getTime() - i * 86400000);
@@ -1620,6 +1629,7 @@ async function analyticsRoutes(fastify, opts) {
         schedule: location.cleaningSchedules[0] || null
       },
       dailyStatus,
+      ...(vacancies.length ? { vacancies } : {}),
       recentRecords: records.slice(0, 10).map(r => ({
         id: r.id,
         shift: r.shift,
