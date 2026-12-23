@@ -56,10 +56,11 @@ async function setupHospital(request, shift = { startHour: 0, startMin: 0, endHo
   await ok(await request.post(`/api/superadmin/organizations/${s.org.id}/admins`, { headers: auth(s.owner), data: { name: 'E2E Admin', email: s.adminEmail, password: PASSWORD } }));
   s.admin = (await ok(await request.post('/api/auth/login', { data: { email: s.adminEmail, password: PASSWORD } }))).token;
   const h = { headers: auth(s.admin) };
-  if (!opts.floorCheckIn) {
-    const { confirmToken } = await ok(await request.post('/api/settings/confirm-password', { ...h, data: { password: PASSWORD } }));
-    await ok(await request.put('/api/settings/supervisor.floorCheckInRequired', { headers: { ...auth(s.admin), 'x-confirm-token': confirmToken }, data: { value: false } }));
-  }
+  // The same for vacant rooms (owner decision 2026-12-23): on for new hospitals, off here unless opts.vacantRooms.
+  const { confirmToken } = await ok(await request.post('/api/settings/confirm-password', { ...h, data: { password: PASSWORD } }));
+  const switchOff = async (key) => ok(await request.put(`/api/settings/${key}`, { headers: { ...auth(s.admin), 'x-confirm-token': confirmToken }, data: { value: false } }));
+  if (!opts.floorCheckIn) await switchOff('supervisor.floorCheckInRequired');
+  if (!opts.vacantRooms) await switchOff('cleaning.vacantRooms');
 
   s.workShift = await ok(await request.post('/api/work-shifts', { ...h, data: { name: 'Day shift', ...shift, isDefault: true } }));
 
