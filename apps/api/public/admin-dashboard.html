@@ -56,6 +56,7 @@
 .rs-dirty{background:#fef2f2;border-color:#fecaca}.rs-dirty .rs-dot{background:#ef4444}
 .rs-nosched{background:var(--bg);border-color:var(--border)}.rs-nosched .rs-dot{background:#cbd5e1}
 .rs-upcoming{background:#eff6ff;border-color:#bfdbfe}.rs-upcoming .rs-dot{background:#3b82f6}
+.rs-vacant{background:#f5f3ff;border-color:#ddd6fe}.rs-vacant .rs-dot{background:#8b5cf6}
 
 /* ── Trend/Bar Chart ── */
 .trend-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;padding-bottom:.2rem}
@@ -256,6 +257,7 @@
 .rd-day.rd-partial{background:#fffbeb;border-color:#fde68a}.rd-day.rd-partial .rd-day-dot{background:#f59e0b}
 .rd-day.rd-dirty{background:#fef2f2;border-color:#fecaca}.rd-day.rd-dirty .rd-day-dot{background:#ef4444}
 .rd-day.rd-nosched{background:var(--bg)}.rd-day.rd-nosched .rd-day-dot{background:#cbd5e1}
+.rd-day.rd-vacant{background:#f5f3ff}.rd-day.rd-vacant .rd-day-dot{background:#8b5cf6}
 .rd-section{margin-bottom:.65rem}
 .rd-section-title{font-size:.78rem;font-weight:600;color:var(--text);margin-bottom:.4rem}
 .rd-record{padding:.5rem .65rem;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:.35rem;font-size:.75rem}
@@ -779,17 +781,18 @@ async function loadRoomStatus() {
     $('statusSummary').innerHTML = '';
     return;
   }
-  var c = {CLEANED:0, PARTIAL:0, NOT_CLEANED:0, UPCOMING:0, NO_SCHEDULE:0};
+  var c = {CLEANED:0, PARTIAL:0, NOT_CLEANED:0, UPCOMING:0, NO_SCHEDULE:0, VACANT:0}; // VACANT: no patient, no round required
   for (var i = 0; i < data.length; i++) c[data[i].status] = (c[data[i].status] || 0) + 1;
-  var scheduledTotal = data.length - (c.NO_SCHEDULE || 0);
+  var scheduledTotal = data.length - (c.NO_SCHEDULE || 0) - (c.VACANT || 0);
   $('roomBadge').textContent = c.CLEANED + '/' + scheduledTotal + ' cleaned';
   $('statusSummary').innerHTML =
     '<span><b style="color:#16a34a">' + c.CLEANED + '</b> Cleaned</span>' +
     '<span><b style="color:#f59e0b">' + c.PARTIAL + '</b> Partial</span>' +
     '<span><b style="color:#ef4444">' + c.NOT_CLEANED + '</b> Pending</span>' +
     (c.UPCOMING > 0 ? '<span><b style="color:#3b82f6">' + c.UPCOMING + '</b> Upcoming</span>' : '') +
+    (c.VACANT > 0 ? '<span><b style="color:#8b5cf6">' + c.VACANT + '</b> Vacant</span>' : '') +
     '<span><b style="color:#94a3b8">' + c.NO_SCHEDULE + '</b> No schedule</span>';
-  var cls = {CLEANED:'rs-cleaned', PARTIAL:'rs-partial', NOT_CLEANED:'rs-dirty', UPCOMING:'rs-upcoming', NO_SCHEDULE:'rs-nosched'};
+  var cls = {CLEANED:'rs-cleaned', PARTIAL:'rs-partial', NOT_CLEANED:'rs-dirty', UPCOMING:'rs-upcoming', NO_SCHEDULE:'rs-nosched', VACANT:'rs-vacant'};
 
   // Group rooms by parent (floor)
   var groups = {};
@@ -834,7 +837,7 @@ async function openRoomDetail(locationId) {
 
   // Stats summary
   var cleanedDays = data.dailyStatus.filter(function(d) { return d.status === 'CLEANED'; }).length;
-  var totalScheduled = data.dailyStatus.filter(function(d) { return d.status !== 'NO_SCHEDULE'; }).length;
+  var totalScheduled = data.dailyStatus.filter(function(d) { return d.status !== 'NO_SCHEDULE' && d.status !== 'VACANT'; }).length;
   var rate = totalScheduled > 0 ? Math.round(cleanedDays / totalScheduled * 100) : 0;
   html += '<div class="rd-stats">';
   html += '<span>Type: <b>' + esc(loc.type.replace('_', ' ')) + '</b></span>';
@@ -845,7 +848,7 @@ async function openRoomDetail(locationId) {
   // Daily status dots (most recent first → reversed for left-to-right = oldest first display)
   html += '<div class="rd-section"><div class="rd-section-title">Daily Status (last ' + data.days + ' days)</div>';
   html += '<div class="rd-daily">';
-  var dayCls = {CLEANED:'rd-cleaned', PARTIAL:'rd-partial', NOT_CLEANED:'rd-dirty', NO_SCHEDULE:'rd-nosched'};
+  var dayCls = {CLEANED:'rd-cleaned', PARTIAL:'rd-partial', NOT_CLEANED:'rd-dirty', NO_SCHEDULE:'rd-nosched', VACANT:'rd-vacant'};
   var reversed = data.dailyStatus.slice().reverse();
   for (var i = 0; i < reversed.length; i++) {
     var day = reversed[i];

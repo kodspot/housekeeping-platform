@@ -132,6 +132,7 @@
 .hm-dirty{background:#ef4444;border-color:#dc2626}
 .hm-upcoming{background:#93c5fd;border-color:#60a5fa}
 .hm-nosched{background:#e2e8f0;border-color:#cbd5e1}
+.hm-vacant{background:#ddd6fe;border-color:#c4b5fd}
 .hm-score{font-size:.68rem;font-weight:600;min-width:38px;text-align:right}
 .hm-toolbar{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem;flex-wrap:wrap}
 .hm-search{padding:.3rem .5rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.72rem;background:var(--surface);color:var(--text);flex:1;min-width:120px;max-width:220px}
@@ -758,6 +759,7 @@ async function loadHeatmap(from, to) {
     '<div class="hm-legend-item"><div class="hm-legend-dot hm-dirty"></div>Not cleaned</div>' +
     '<div class="hm-legend-item"><div class="hm-legend-dot hm-upcoming"></div>Upcoming</div>' +
     '<div class="hm-legend-item"><div class="hm-legend-dot hm-nosched"></div>No schedule</div>' +
+    (data.locations.some(function(l) { return l.days.some(function(d) { return d.status === 'VACANT'; }); }) ? '<div class="hm-legend-item"><div class="hm-legend-dot hm-vacant"></div>Vacant (no patient)</div>' : '') +
   '</div>';
 
   renderHeatmap();
@@ -792,8 +794,8 @@ function renderHeatmap() {
 
   if (!locs.length) { $('hmBody').innerHTML = '<div class="an-empty">No matching rooms</div>'; return; }
 
-  var statusCls = { CLEANED: 'hm-cleaned', PARTIAL: 'hm-partial', NOT_CLEANED: 'hm-dirty', UPCOMING: 'hm-upcoming', NO_SCHEDULE: 'hm-nosched' };
-  var statusTip = { CLEANED: 'Cleaned', PARTIAL: 'Partial', NOT_CLEANED: 'Not cleaned', UPCOMING: 'Upcoming', NO_SCHEDULE: 'No schedule' };
+  var statusCls = { CLEANED: 'hm-cleaned', PARTIAL: 'hm-partial', NOT_CLEANED: 'hm-dirty', UPCOMING: 'hm-upcoming', NO_SCHEDULE: 'hm-nosched', VACANT: 'hm-vacant' };
+  var statusTip = { CLEANED: 'Cleaned', PARTIAL: 'Partial', NOT_CLEANED: 'Not cleaned', UPCOMING: 'Upcoming', NO_SCHEDULE: 'No schedule', VACANT: 'Vacant (no patient)' };
 
   var dates = data.dates;
   var showLabels = dates.length <= 31;

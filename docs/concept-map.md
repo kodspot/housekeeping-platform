@@ -72,6 +72,17 @@ A patient room (type ROOM, ICU or WARD, with a daily schedule; not WEEKLY) with 
   (≤ 24 h), as cleaning records. Same floor check-in rule as cleaning. Super admin reset
   deletes the rows.
 - Tests: test/integration/room-vacancies.int.test.js, both hospital-wall tests, audit-labels.
+- Sums (V3): `vacantRounds(orgId, from, to)` in services/room-vacancy.js answers "vacant at this
+  round's start?" for every screen: analytics dashboard, overdue, problem-locations, room-status,
+  report (shiftCompletion + locationBreakdown), room-heatmap, room history; nabh.js (adds
+  vacantRounds + rateExcludingVacant; the score itself is unchanged); reports.js gatherReportData;
+  ai.js fetchDashboardData / fetchOverdueData / fetchRoomStatusData / sqlRoomInfo. `required`
+  in those answers is after the deduction. Vacancy fields (`vacant`, `vacantRounds`,
+  `vacantShifts`, status `VACANT`) appear only for hospitals that have a vacancy in the period,
+  so the saved screen answers (test/golden) are unchanged. A round not started yet is judged as
+  of now. Night rounds are judged at the start of the India day (shortcut; bugs N1–N5).
+  Tests: test/vacant-rounds.test.js (the rule), test/integration/vacant-completion.int.test.js
+  (the owner's worked example on every screen).
 - Not built: weekly rooms, bed-level vacancy, enforced discharge cleaning, reminders.
 - Started-rounds reporting (bugs R2, R4, R5, R6) is separate work needing the owner's approval.
 
