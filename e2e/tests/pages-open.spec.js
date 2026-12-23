@@ -61,6 +61,29 @@ function watch(page) {
   };
 }
 
+// Signing in. On a PC and in CI the real sign-in page is used (it is part of what is checked).
+// On the dev server the password must never reach a public log, report or screenshot: the
+// sign-in is made as an API call (its body is not recorded) and the session is handed to the page.
+async function signIn(page, request, { email, loginPage, landing, keys }) {
+  if (!ON_DEV && !process.env.PAGES_API_SIGN_IN) { // PAGES_API_SIGN_IN=1 tries the dev way on a PC
+    await page.goto(`/${SLUG}/hk/${loginPage}`);
+    await page.locator('#email').fill(email);
+    await page.locator('#password').fill(DEMO_PASSWORD);
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page).toHaveURL(new RegExp(landing));
+    return;
+  }
+  const res = await request.post('/api/auth/login', { data: { email, password: DEMO_PASSWORD } });
+  if (!res.ok()) throw new Error(`sign-in as ${email} -> ${res.status()}`);
+  const data = await res.json();
+  await page.addInitScript(({ k, token, user, slug }) => {
+    localStorage.setItem(k.token, token);
+    localStorage.setItem(k.user, JSON.stringify(user));
+    localStorage.setItem('activeModule', 'hk');
+    localStorage.setItem('orgSlug', slug);
+  }, { k: keys, token: data.token, user: data.user, slug: SLUG });
+}
+
 test.use({ extraHTTPHeaders: ON_DEV ? {} : { 'X-Forwarded-For': '10.99.0.40' } });
 test.describe.configure({ mode: 'serial' });
 
@@ -90,14 +113,10 @@ test('the server is the one expected, and the demo hospital is there', async ({ 
   roomCode = room.qrCode;
 });
 
-test('admin: every screen opens and loads its data', async ({ page }) => {
+test('admin: every screen opens and loads its data', async ({ page, request }) => {
   test.setTimeout(240_000);
   const w = watch(page);
-  await page.goto(`/${SLUG}/hk/admin-login`);
-  await page.locator('#email').fill(ADMIN);
-  await page.locator('#password').fill(DEMO_PASSWORD);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page).toHaveURL(/admin-dashboard/);
+  await signIn(page, request, { email: ADMIN, loginPage: 'admin-login', landing: 'admin-dashboard', keys: { token: 'token', user: 'user' } });
   for (const name of ADMIN_PAGES) {
     await w.open(name, `/${SLUG}/hk/${name}`, async () => {
       await expect(page, 'stays on the page (not sent back to sign-in)').toHaveURL(new RegExp(name));
@@ -111,14 +130,10 @@ test('admin: every screen opens and loads its data', async ({ page }) => {
 test.describe('on a phone', () => {
   test.use({ viewport: devices['Pixel 7'].viewport, userAgent: devices['Pixel 7'].userAgent, isMobile: true, hasTouch: true });
 
-  test('supervisor: every screen opens and loads its data', async ({ page }) => {
+  test('supervisor: every screen opens and loads its data', async ({ page, request }) => {
     test.setTimeout(180_000);
     const w = watch(page);
-    await page.goto(`/${SLUG}/hk/supervisor-login`);
-    await page.locator('#email').fill(SUPERVISOR);
-    await page.locator('#password').fill(DEMO_PASSWORD);
-    await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page).toHaveURL(/supervisor-scan/);
+    await signIn(page, request, { email: SUPERVISOR, loginPage: 'supervisor-login', landing: 'supervisor-scan', keys: { token: 'sup_token', user: 'sup_user' } });
     for (const name of SUPERVISOR_PAGES) {
       await w.open(name, `/${SLUG}/hk/${name}`, async () => {
         await expect(page, 'stays on the page (not sent back to sign-in)').toHaveURL(new RegExp(name));

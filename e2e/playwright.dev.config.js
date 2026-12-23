@@ -18,7 +18,9 @@ module.exports = defineConfig({
   retries: 1, // a real server on a real network: one retry, and the report says when it was needed
   timeout: 120_000,
   expect: { timeout: 15_000 },
-  reporter: [['list'], ['html', { open: 'never' }]],
-  use: { baseURL, actionTimeout: 20_000, trace: 'retain-on-failure', screenshot: 'only-on-failure', timezoneId: 'Asia/Kolkata', locale: 'en-IN' },
+  // This repository and its Actions logs are public. No trace and no HTML report (both record what
+  // a test types and sends); only the list of results and a screenshot of a failed screen.
+  reporter: [['list']],
+  use: { baseURL, actionTimeout: 20_000, trace: 'off', video: 'off', screenshot: 'only-on-failure', timezoneId: 'Asia/Kolkata', locale: 'en-IN' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }]
 });

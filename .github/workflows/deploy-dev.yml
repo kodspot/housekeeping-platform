@@ -360,3 +360,53 @@ jobs:
           path: ${{ runner.temp }}/release-snapshot.txt
           if-no-files-found: ignore
           retention-days: 30
+
+  # After the deploy: check that dev runs this commit, then open every screen on it as the
+  # demo hospital's admin and supervisor and as a visitor (e2e/tests/pages-open.spec.js).
+  # Read-only: page loads and sign-ins; nothing is written on dev. The demo password is used
+  # only for the sign-in API call and never appears in the log, a report or a screenshot.
+  # A failure here means the deploy itself worked but something on dev is broken: the run's
+  # summary names the screen, and the dev-check-screenshots artifact shows it.
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15 # usually about 2 min
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Install Playwright and Chromium
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install chromium
+      - name: Open every screen on dev
+        working-directory: e2e
+        env:
+          DEV_BASE_URL: https://app.dev.kodspot.in
+          DEMO_PASSWORD: ${{ secrets.DEV_DEMO_PASSWORD }}
+          EXPECT_COMMIT: ${{ github.sha }}
+        run: |
+          set -o pipefail
+          npx playwright test -c playwright.dev.config.js 2>&1 | tee "$RUNNER_TEMP/dev-check.log"
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Dev check for ${GITHUB_SHA:0:7}"
+            echo '```'
+            grep -E "^ +(ok|x|-|✓|✘) |passed|failed|flaky|did not run|^ +\+ " "$RUNNER_TEMP/dev-check.log" 2>/dev/null | head -60 || echo "the check did not run"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep screenshots of failed screens
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-check-screenshots
+          path: e2e/test-results/**/*.png
+          if-no-files-found: ignore
+          retention-days: 14
