@@ -44,6 +44,14 @@ const SETTINGS = Object.freeze({
     type: 'choice',
     choices: { WORK_SHIFT_END: 'The end of the supervisor\'s work shift', DAY_END: 'The end of the day (midnight, India time)' },
     default: 'WORK_SHIFT_END'
+  },
+  'cleaning.vacantRooms': {
+    group: 'Cleaning',
+    label: 'Vacant rooms',
+    help: 'A supervisor can mark a patient room (Room, ICU, Ward) empty with one photo. Until someone marks it occupied, cleaning rounds that start while it is empty are not required and are shown as "vacant", not "missed". Switching this off stops new marks; rooms already marked stay as they are.',
+    type: 'boolean',
+    default: false, // hospitals already working when this arrived keep working as before
+    newHospitalDefault: true
   }
 });
 

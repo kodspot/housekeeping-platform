@@ -81,6 +81,12 @@ async function seedHospital(label) {
   await prisma.orgSetting.create({ data: { orgId, key: 'supervisor.floorCheckInRequired', value: true } });
   // The supervisor is checked in on the floor all day, so cleaning there is allowed (step 3).
   await prisma.floorCheckIn.create({ data: { orgId, supervisorId: supUser.id, locationId: floor.id, date: today, scannedAt: new Date(Date.now() - 3600000), endsAt: new Date(Date.now() + 12 * 3600000), method: 'FLOOR_QR', byUserId: supUser.id } });
+  // Vacant rooms on, with one room vacant now and one rejected vacancy, so those routes can be tried.
+  await prisma.orgSetting.create({ data: { orgId, key: 'cleaning.vacantRooms', value: true } });
+  const vacantRoom = await prisma.location.create({ data: { orgId, name: `${marker} Vacant`, type: 'ROOM', parentId: floor.id, qrCode: `WALL${TAG}V` } });
+  await prisma.cleaningSchedule.create({ data: { orgId, locationId: vacantRoom.id, frequency: 'ONCE_DAILY', shifts: ['MORNING'] } });
+  const vacancy = await prisma.roomVacancy.create({ data: { orgId, locationId: vacantRoom.id, vacantAt: new Date(Date.now() - 7200000), vacantById: supUser.id, photoUrl: `/images/uploads/${orgId}/vacant.webp` } });
+  const rejectedVacancy = await prisma.roomVacancy.create({ data: { orgId, locationId: vacantRoom.id, vacantAt: new Date(Date.now() - 3 * 86400000), vacantById: supUser.id, photoUrl: `/images/uploads/${orgId}/vacant-old.webp`, occupiedAt: new Date(Date.now() - 2 * 86400000), occupiedById: admin.id, rejectedAt: new Date(Date.now() - 86400000), rejectedById: admin.id, rejectReason: `${marker} never empty` } });
   const notification = await prisma.notification.create({ data: { orgId, userId: admin.id, type: 'ticket_created', title: `${marker} Note` } });
 
   const jwt = require('jsonwebtoken');
@@ -92,13 +98,14 @@ async function seedHospital(label) {
       room: room.id, floor: floor.id, emptyRoom: emptyRoom.id, worker: worker.id, otherWorker: otherWorker.id,
       inactiveWorker: inactiveWorker.id, inactiveSup: inactiveSup.id, supUser: supUser.id, record: record.id,
       ticket: ticket.id, assignedTicket: assignedTicket.id, attendance: attendance.id, punch: punch.id, roster: roster.id,
-      holiday: holiday.id, workShift: workShift.id, policy: policy.id, leaveRequest: leaveRequest.id, notification: notification.id
+      holiday: holiday.id, workShift: workShift.id, policy: policy.id, leaveRequest: leaveRequest.id, notification: notification.id,
+      vacantRoom: vacantRoom.id, vacancy: vacancy.id, rejectedVacancy: rejectedVacancy.id
     }
   };
 }
 
 const SNAPSHOT_TABLES = ['organization', 'user', 'worker', 'location', 'cleaningSchedule', 'workerAssignment', 'workShift',
-  'cleaningRecord', 'ticket', 'attendance', 'timePunch', 'dutyRoster', 'holiday', 'leavePolicy', 'leaveRequest', 'notification', 'leaveBalance', 'floorCheckIn'];
+  'cleaningRecord', 'ticket', 'attendance', 'timePunch', 'dutyRoster', 'holiday', 'leavePolicy', 'leaveRequest', 'notification', 'leaveBalance', 'floorCheckIn', 'roomVacancy'];
 
 // Names of the tables whose rows differ between two snapshots.
 function changedTables(before, after) {
@@ -118,7 +125,7 @@ async function snapshot(orgId) {
     prisma.ticket.findMany({ where }), prisma.attendance.findMany({ where }), prisma.timePunch.findMany({ where }),
     prisma.dutyRoster.findMany({ where, include: { workers: true } }), prisma.holiday.findMany({ where }),
     prisma.leavePolicy.findMany({ where }), prisma.leaveRequest.findMany({ where }), prisma.notification.findMany({ where }),
-    prisma.leaveBalance.findMany({ where }), prisma.floorCheckIn.findMany({ where })
+    prisma.leaveBalance.findMany({ where }), prisma.floorCheckIn.findMany({ where }), prisma.roomVacancy.findMany({ where })
   ]);
   return JSON.stringify(rows, (k, v) => (Array.isArray(v) ? [...v].sort((a, b) => String(a && a.id).localeCompare(String(b && b.id))) : v));
 }
@@ -161,4 +168,4 @@ async function call({ method, path, body }, { pathRefs, bodyRefs, caller, role }
 
 const leakedFrom = (hospital, text) => [hospital.marker, ...Object.values(hospital.ids)].filter((s) => text.includes(s));
 
-module.exports = { startApp, stopApp, seedHospital, snapshot, changedTables, call, leakedFrom };
+module.exports = { startApp, stopApp, seedHospital, snapshot, changedTables, call, leakedFrom, inject: (opts) => app.inject(opts) };

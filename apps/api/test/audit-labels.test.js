@@ -22,6 +22,12 @@ test('every floor roster action has a readable name (A25)', () => {
   assert.deepEqual(actions.filter((a) => !labelled.has(a)), []);
 });
 
+test('every vacant-room action has a readable name', () => {
+  const actions = [...new Set(written('room-vacancies.js'))];
+  assert.ok(actions.length >= 5, 'found the vacancy actions');
+  assert.deepEqual(actions.filter((a) => !labelled.has(a)), []);
+});
+
 test('a supervisor\'s work-shift change has a readable name (A24)', () => {
   assert.ok(written('attendance.js').includes('worker_work_shift_updated_by_supervisor'));
   assert.ok(labelled.has('worker_work_shift_updated_by_supervisor'));
