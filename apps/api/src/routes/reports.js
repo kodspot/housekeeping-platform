@@ -595,13 +595,14 @@ async function gatherReportData(orgId, fromDate, toDate) {
   ]);
 
   // Daily cleaning trend across the period (capped at 31 rows displayed).
+  // The column holds UTC without a zone: say so first, then move to India time (bug R14).
   const trendRows = await prisma.$queryRaw`
-    SELECT DATE("cleanedAt" AT TIME ZONE 'Asia/Kolkata') as date, COUNT(*)::int as count
+    SELECT DATE(("cleanedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata') as date, COUNT(*)::int as count
     FROM "CleaningRecord"
     WHERE "orgId"::text = ${orgId}
       AND "cleanedAt" >= ${fromDate}
       AND "cleanedAt" <= ${toDate}
-    GROUP BY DATE("cleanedAt" AT TIME ZONE 'Asia/Kolkata')
+    GROUP BY DATE(("cleanedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')
     ORDER BY date DESC
   `;
 

@@ -336,6 +336,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: analytics.js:481-484 (`/analytics/cleaning-trend`); reports.js:599-604 (PDF).
   - Fix: `("cleanedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'`. The saved answers `cleaning-trend` and `pdf-report-data` will change, on purpose.
   - wrong data · Proven (SQL result above)
+  - **Fixed 2026-12-23 on dev (branch fix/cleaning-trend-india-day).** Proven first by test/integration/cleaning-trend-day.int.test.js (3 of 5 cleanings of one India day were filed on the day before). Both queries now read the column as UTC before moving to India time, which also ends their dependence on the database's time zone (R11) for these two. Saved answers `cleaning-trend` and `pdf-report-data` changed on purpose: days moved; the 14-day chart total went from 85 to 89 because 4 early-morning cleanings on the first day of the window used to fall outside it.
 - **R15 The PDF report prints the arrow in location names as `!'`** ("Floor 1 !' Room 01" instead of "Floor 1 → Room 01"): the PDF's built-in font has no arrow character. Found 2026-12-23 in the same test PDF.
   - Where: reports.js `locationLabel` (section 6, Location Activity; also Problem Locations).
   - Fix: use a character the font has (for example "›" or "-").
