@@ -42,7 +42,8 @@ async function healthRoutes(fastify, opts) {
   fastify.get('/health/live', { config: { rateLimit: false } }, async () => ({
     status: 'ok',
     time: new Date().toISOString(),
-    uptimeSec: Math.round(process.uptime())
+    uptimeSec: Math.round(process.uptime()),
+    commit: process.env.GIT_SHA || null // the commit this image was built from (set by the deploy)
   }));
 }
 

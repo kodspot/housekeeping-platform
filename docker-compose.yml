@@ -25,7 +25,10 @@ services:
           memory: 100M
 
   api:
-    build: ./apps/api
+    build:
+      context: ./apps/api
+      args:
+        GIT_SHA: ${GIT_SHA:-} # the commit being deployed, for /api/health/live
     container_name: housekeeping-api
     restart: unless-stopped
     # Host networking: shares VM's network stack so the container can reach

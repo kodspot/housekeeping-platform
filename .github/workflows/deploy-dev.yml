@@ -116,6 +116,8 @@ jobs:
 
           # Dev-only settings (domain, AI off) are layered on the production compose file.
           export COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml
+          # Built into the image, so /api/health/live says which commit is running (also after a rollback).
+          export GIT_SHA="$DEPLOY_SHA"
 
           CURRENT_SHA=$(git rev-parse HEAD)
           if [ "$CURRENT_SHA" != "$DEPLOY_SHA" ]; then
