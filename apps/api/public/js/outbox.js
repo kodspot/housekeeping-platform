@@ -189,18 +189,19 @@
     var spacer = document.getElementById('outboxSpacer');
     if (!items.length) { if (el) el.remove(); if (spacer) spacer.remove(); return; }
     if (!spacer) {
-      // The note floats above the pages' sticky Submit/Save bars, and this room lets the
-      // last content scroll out from under it (BUGS.md U6).
+      // Room at the end of the page for the note: scrolled to the end, the last content
+      // (the Submit or Save button) rests above it (BUGS.md U6). Keep it taller than the
+      // note's own strip (8 px + the note's height).
       spacer = document.createElement('div');
       spacer.id = 'outboxSpacer';
-      spacer.style.height = '76px';
+      spacer.style.height = '56px';
       document.body.appendChild(spacer);
     }
     if (!el) {
       el = document.createElement('button');
       el.id = 'outboxBadge';
       el.type = 'button';
-      el.style.cssText = 'position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:900;border:0;border-radius:999px;padding:.5rem .95rem;font-size:.78rem;font-weight:600;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25)';
+      el.style.cssText = 'position:fixed;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:900;border:0;border-radius:999px;padding:.5rem .95rem;font-size:.78rem;font-weight:600;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25)';
       el.onclick = showList;
       document.body.appendChild(el);
     }
