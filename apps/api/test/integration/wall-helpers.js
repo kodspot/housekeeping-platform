@@ -80,7 +80,7 @@ async function seedHospital(label) {
   // Floor check-in on, so its routes can be tried (off is the default for these made-up hospitals).
   await prisma.orgSetting.create({ data: { orgId, key: 'supervisor.floorCheckInRequired', value: true } });
   // The supervisor is checked in on the floor all day, so cleaning there is allowed (step 3).
-  await prisma.floorCheckIn.create({ data: { orgId, supervisorId: supUser.id, locationId: floor.id, date: today, scannedAt: new Date(Date.now() - 3600000), endsAt: new Date(Date.now() + 12 * 3600000), method: 'FLOOR_QR', byUserId: supUser.id } });
+  const checkIn = await prisma.floorCheckIn.create({ data: { orgId, supervisorId: supUser.id, locationId: floor.id, date: today, scannedAt: new Date(Date.now() - 3600000), endsAt: new Date(Date.now() + 12 * 3600000), method: 'FLOOR_QR', byUserId: supUser.id } });
   // Vacant rooms on, with one room vacant now and one rejected vacancy, so those routes can be tried.
   await prisma.orgSetting.create({ data: { orgId, key: 'cleaning.vacantRooms', value: true } });
   const vacantRoom = await prisma.location.create({ data: { orgId, name: `${marker} Vacant`, type: 'ROOM', parentId: floor.id, qrCode: `WALL${TAG}V` } });
@@ -99,7 +99,8 @@ async function seedHospital(label) {
       inactiveWorker: inactiveWorker.id, inactiveSup: inactiveSup.id, supUser: supUser.id, record: record.id,
       ticket: ticket.id, assignedTicket: assignedTicket.id, attendance: attendance.id, punch: punch.id, roster: roster.id,
       holiday: holiday.id, workShift: workShift.id, policy: policy.id, leaveRequest: leaveRequest.id, notification: notification.id,
-      vacantRoom: vacantRoom.id, vacancy: vacancy.id, rejectedVacancy: rejectedVacancy.id
+      vacantRoom: vacantRoom.id, vacancy: vacancy.id, rejectedVacancy: rejectedVacancy.id,
+      roomQr: room.qrCode, checkIn: checkIn.id
     }
   };
 }

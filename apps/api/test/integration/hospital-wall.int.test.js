@@ -41,6 +41,7 @@ const ROUTES = [
   ['GET', '/api/tickets/:ticket'],
   ['GET', '/api/work-shifts/:workShift'],
   ['GET', '/api/attendance/present-workers?date=:today&locationId=:floor'],
+  ['GET', '/api/locations/qr/:roomQr'],
   ['PATCH', '/api/locations/:room', { name: 'Renamed room' }],
   ['PUT', '/api/locations/:room/schedule', { frequency: 'TWICE_DAILY', shifts: ['MORNING', 'EVENING'] }],
   ['PATCH', '/api/workers/:worker', { name: 'Renamed worker' }],
@@ -80,8 +81,10 @@ const ROUTES = [
 
 // Paths whose control request cannot be built here; the attack is still checked.
 // POST /api/attendance/:id/photo needs a camera upload in "advanced" mode.
-const ATTACK_ONLY = new Set(['POST /api/attendance/:attendance/photo']);
+// POST /api/floor-check-ins/:id/photo wants its photo in a field these helpers do not send.
+const ATTACK_ONLY = new Set(['POST /api/attendance/:attendance/photo', 'POST /api/floor-check-ins/:checkIn/photo']);
 ROUTES.push(['POST', '/api/attendance/:attendance/photo', null]);
+ROUTES.push(['POST', '/api/floor-check-ins/:checkIn/photo', { multipart: {} }]);
 
 // "METHOD path" -> BUGS.md id, for holes found and not yet fixed. Empty means none known.
 const KNOWN_HOLES = {};

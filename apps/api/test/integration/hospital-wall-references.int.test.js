@@ -58,10 +58,7 @@ const ROUTES = [
 ];
 
 // "METHOD path" -> BUGS.md id, for holes found and not yet fixed.
-const KNOWN_HOLES = {
-  'POST /api/workers': 'S4',
-  'PATCH /api/workers/:own.worker': 'S4'
-};
+const KNOWN_HOLES = {};
 
 // Paths only supervisors may use (admins get a plain 403).
 const SUPERVISOR_ONLY = new Set(['POST /api/cleaning-records', 'POST /api/floor-check-ins', 'POST /api/room-vacancies', 'POST /api/room-vacancies/occupied']);
