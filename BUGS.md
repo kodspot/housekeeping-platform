@@ -13,7 +13,7 @@ scenario. Every entry below was re-sorted. **No entry is fixed until a failing t
 scenario** (CLAUDE.md rules 0 and 10).
 
 **1. Proven** (an automated test or a recorded run shows it):
-S4, S11, R1, R11, R12, C9, A23, C6.
+S4, S11, R1, R11, R12, R14, C9, A23, C6.
 
 **2. Traced in the code, not yet proven:** prove with a failing test before fixing; drop it if it cannot be reproduced.
 S1, S3, S5, S6, S7, S8, S12, D1, D2, D3, D4, D5, A1, A2, A6, A7, A8, A11, A14, A16, A17, A18, A19, A20,
@@ -331,6 +331,15 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: nabh.js:386-389 (PDF); admin-nabh.html:257-260 (screen).
   - Owner decides the wording (for example plain "90% or more of scheduled rounds done"). Not changed by the vacant-room work: that only adds a separate, labelled "excluding vacant rooms" figure beside the score.
   - misleading wording · Confirmed (text read in the code)
+
+- **R14 ✔ The daily cleaning trend files every cleaning done before 11:00 am India time under the previous day.** The dashboard's "Cleaning Activity" chart and the PDF report's "Cleaning Trend (Daily)" group by `DATE("cleanedAt" AT TIME ZONE 'Asia/Kolkata')`. The column holds UTC without a zone, so PostgreSQL reads the stored UTC time as if it were India time and moves it 5½ hours the wrong way. Found 2026-12-23 in a test PDF: seven cleanings at 10:00–11:20 on 17 Sep showed as 6 on 16 Sep and 4 on 17 Sep. Proven on a UTC database (production's setting): `DATE(TIMESTAMP '2026-09-17 04:30' AT TIME ZONE 'Asia/Kolkata')` gives 2026-09-16; the India date is 2026-09-17. Totals are right; only the day is wrong. Morning rounds are the ones affected.
+  - Where: analytics.js:481-484 (`/analytics/cleaning-trend`); reports.js:599-604 (PDF).
+  - Fix: `("cleanedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'`. The saved answers `cleaning-trend` and `pdf-report-data` will change, on purpose.
+  - wrong data · Proven (SQL result above)
+- **R15 The PDF report prints the arrow in location names as `!'`** ("Floor 1 !' Room 01" instead of "Floor 1 → Room 01"): the PDF's built-in font has no arrow character. Found 2026-12-23 in the same test PDF.
+  - Where: reports.js `locationLabel` (section 6, Location Activity; also Problem Locations).
+  - Fix: use a character the font has (for example "›" or "-").
+  - cosmetic · Confirmed (seen in the PDF)
 
 ## G. Super admin
 

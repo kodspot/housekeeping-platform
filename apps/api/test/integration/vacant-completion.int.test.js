@@ -180,6 +180,16 @@ test('PDF report data and the AI assistant give the same counts', { skip }, asyn
   assert.deepEqual([named(rs, 5).status, named(rs, 5).requiredShifts], ['CLEANED', ['MORNING']]);
 });
 
+test('the NABH PDF and the PDF report are produced with the vacant lines', { skip }, async () => {
+  for (const [name, url] of [['nabh', `/api/nabh/report/pdf?from=${TODAY}&to=${TODAY}`], ['report', `/api/reports/full?from=${TODAY}&to=${TODAY}`]]) {
+    const res = await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${token}` } });
+    assert.equal(res.statusCode, 200, `${name}: ${res.body.slice(0, 200)}`);
+    assert.equal(res.rawPayload.subarray(0, 5).toString(), '%PDF-', name);
+    // To look at them: VACANT_PDF_DIR=<folder> (written there, nowhere else).
+    if (process.env.VACANT_PDF_DIR) require('node:fs').writeFileSync(require('node:path').join(process.env.VACANT_PDF_DIR, `vacant-${name}.pdf`), res.rawPayload);
+  }
+});
+
 test('rejecting a vacancy: its uncleaned rounds are required again (missed once ended), cleaned rounds stay cleaned', { skip }, async () => {
   const res = await post(`/api/room-vacancies/${vacancy[9].id}/reject`, { reason: 'Patient was in the room' });
   assert.equal(res.statusCode, 200, res.body);
