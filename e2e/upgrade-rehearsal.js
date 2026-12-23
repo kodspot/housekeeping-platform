@@ -18,6 +18,7 @@
 //   6. every screen is opened on the upgraded data (tests/pages-open.spec.js);
 //   7. the OLD version is started again on the upgraded database (a roll-back): it must still
 //      answer every screen and see the work done on the new version.
+// Speed of each screen answer is compared too (DEMO_DAYS=45 gives more history).
 // Exit code 1 when a step fails or a screen that answered before no longer does. Results:
 // e2e/.upgrade-rehearsal/ (changed.json lists the differences).
 //
@@ -104,6 +105,7 @@ const SCREENS = [
   '/workers', '/supervisors', '/locations', '/locations/tree', '/work-shifts', '/holidays', '/duty-roster?date=' + Y, '/notifications',
   `/nabh/preview?from=${F}&to=${Y}`, '/audit-logs?limit=30', '/leave/policies', '/shift-config'
 ];
+const timings = {}; // label -> screen -> milliseconds
 async function capture(label) {
   const out = {};
   for (const [who, email] of [['city', 'admin.city@example.com'], ['care', 'admin.care@example.com']]) {
@@ -111,7 +113,10 @@ async function capture(label) {
     if (login.status !== 200) throw new Error(`${label}: sign-in ${email} -> ${login.status} ${login.text.slice(0, 200)}`);
     const token = login.json().token;
     for (const s of SCREENS) {
+      const t0 = Date.now();
       const r = await api('GET', s, token);
+      timings[label] = timings[label] || {};
+      timings[label][`${who} GET ${s}`] = Date.now() - t0;
       let body = r.text;
       try { body = JSON.parse(r.text); } catch { /* text (CSV) */ }
       out[`${who} GET ${s}`] = { status: r.status, body };
@@ -301,6 +306,14 @@ async function oldPageOnNewServer() {
     for (const k of Object.keys(before)) {
       if (before[k].status === 200 && after[k].status !== 200) { log(`  NO LONGER ANSWERS ${k} -> ${after[k].status}`); problems.push(`${k} answered before the upgrade, now ${after[k].status}`); }
     }
+
+    // Speed: a screen that takes clearly longer on the new version, on the same data.
+    const slower = Object.keys(timings.before).filter((k) => timings.after[k] > 300 && timings.after[k] > 2 * timings.before[k])
+      .map((k) => `${k}: ${timings.before[k]} ms -> ${timings.after[k]} ms`);
+    const slowest = Object.entries(timings.after).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, ms]) => `${k.split('?')[0]} ${ms} ms`);
+    log(`speed on the same data: slowest after the upgrade: ${slowest.join('; ')}`);
+    for (const line of slower) log(`  SLOWER ${line}`);
+    if (slower.length) problems.push(`${slower.length} screen(s) more than twice as slow after the upgrade`);
 
     if (process.env.REHEARSAL_PAGES !== '0') {
       log('5. every screen opened on the upgraded data');
