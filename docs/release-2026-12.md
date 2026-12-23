@@ -72,6 +72,10 @@ Hospitals created after the release start with both on.
   success screen; the record was saved once with its photo.
 - Database changes in this release only add: one empty column and three new tables. No
   existing row is changed.
+- Going back: production's version, started again on the upgraded database, answers all 60
+  screens, keeps the login and sees the cleaning made on the new version.
+- Speed with 45 days of history (about 1,000 cleaning records): no screen got slower; the
+  slowest answer after the upgrade took 170 ms.
 - No new setting is needed in production's `.env`.
 
 ## 4. What only you can check before the release
