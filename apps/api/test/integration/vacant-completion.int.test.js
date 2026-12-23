@@ -98,6 +98,7 @@ test('dashboard: 10 cleaned of 16 required, 4 vacant -> 63%', { skip }, async ()
   const d = await get('/api/analytics/dashboard');
   assert.equal(d.completionRate, 63);
   assert.deepEqual([d.doneRounds, d.requiredRounds, d.vacantRounds], [10, 16, 4]);
+  assert.equal(d.vacantRoomsNow, 2, 'Rooms 05 and 09 are empty now');
   assert.deepEqual(d.shiftProgress.MORNING, { required: 8, done: 7, vacant: 2 });
   assert.deepEqual(d.shiftProgress.AFTERNOON, { required: 8, done: 3, vacant: 2 });
 });
@@ -151,6 +152,8 @@ test('heatmap and room history: a day with every round vacant is VACANT, not mis
   assert.deepEqual(day(1, TODAY), { date: TODAY, status: 'CLEANED', done: 2, required: 2 });
 
   const hist = await get(`/api/analytics/room/${room[9].id}/history?days=2`);
+  assert.deepEqual(hist.vacancies.map((v) => [v.occupiedAt, v.rejectedAt]), [[null, null]], 'vacant 16 Sep 15:00 → still vacant');
+  assert.ok(!('vacancies' in (await get(`/api/analytics/room/${room[1].id}/history?days=2`))));
   assert.deepEqual(hist.dailyStatus.map((d) => [d.date, d.status, d.required, d.vacant]), [[TODAY, 'VACANT', 0, 2], ['2026-09-16', 'NOT_CLEANED', 2, undefined]]);
 });
 
@@ -175,6 +178,16 @@ test('PDF report data and the AI assistant give the same counts', { skip }, asyn
   const rs = await ai.fetchRoomStatusData(orgId);
   assert.deepEqual([named(rs, 9).status, named(rs, 9).vacantShifts], ['VACANT', ['MORNING', 'AFTERNOON']]);
   assert.deepEqual([named(rs, 5).status, named(rs, 5).requiredShifts], ['CLEANED', ['MORNING']]);
+});
+
+test('the NABH PDF and the PDF report are produced with the vacant lines', { skip }, async () => {
+  for (const [name, url] of [['nabh', `/api/nabh/report/pdf?from=${TODAY}&to=${TODAY}`], ['report', `/api/reports/full?from=${TODAY}&to=${TODAY}`]]) {
+    const res = await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${token}` } });
+    assert.equal(res.statusCode, 200, `${name}: ${res.body.slice(0, 200)}`);
+    assert.equal(res.rawPayload.subarray(0, 5).toString(), '%PDF-', name);
+    // To look at them: VACANT_PDF_DIR=<folder> (written there, nowhere else).
+    if (process.env.VACANT_PDF_DIR) require('node:fs').writeFileSync(require('node:path').join(process.env.VACANT_PDF_DIR, `vacant-${name}.pdf`), res.rawPayload);
+  }
 });
 
 test('rejecting a vacancy: its uncleaned rounds are required again (missed once ended), cleaned rounds stay cleaned', { skip }, async () => {

@@ -496,6 +496,12 @@ function renderSummary(s) {
   var flagSub = s.flaggedRate > 0 ? s.flaggedRate + '% flagged rate' : '';
   var compVal = s.overallCompletionRate != null ? s.overallCompletionRate + '%' : '—';
   var compSub = s.overallCompletionRate != null ? (s.overallCompletionRate >= 80 ? 'On track ✓' : s.overallCompletionRate >= 50 ? 'Needs attention' : 'Behind schedule') : 'No schedules';
+  // Vacant rooms (only sent for hospitals that have one): the counts behind the percentage.
+  if (s.vacantRounds != null) {
+    compSub = s.overallCompletionRate != null
+      ? s.cleanedRounds + ' cleaned of ' + s.expectedRounds + ' required · ' + s.vacantRounds + ' vacant'
+      : 'No cleaning required · ' + s.vacantRounds + ' vacant';
+  }
 
   $('sumGrid').innerHTML =
     card('sc-clean', s.totalRecords, 'Cleaning Records', s.changePercent, null) +
@@ -637,14 +643,14 @@ function renderShiftCompletion(sc) {
   for (var i = 0; i < shifts.length; i++) {
     var s = shifts[i];
     var d = sc[s];
-    if (!d || d.required === 0) continue;
+    if (!d || (d.required === 0 && !d.vacant)) continue;
     hasAny = true;
     var rate = d.rate !== null ? d.rate + '%' : '—';
     var rateColor = d.rate === null ? '#94a3b8' : d.rate >= 80 ? '#10b981' : d.rate >= 50 ? '#f59e0b' : '#ef4444';
     html += '<div class="sc-card ' + cls[s] + '">' +
       '<div class="sc-label">' + s.charAt(0) + s.slice(1).toLowerCase() + '</div>' +
       '<div class="sc-rate" style="color:' + rateColor + '">' + rate + '</div>' +
-      '<div class="sc-detail">' + d.done + ' / ' + d.required + ' done</div></div>';
+      '<div class="sc-detail">' + (d.required > 0 ? d.done + ' / ' + d.required + ' done' : 'No cleaning required') + (d.vacant ? ' · ' + d.vacant + ' vacant' : '') + '</div></div>';
   }
   html += '</div>';
   if (!hasAny) { $('shiftCompletion').innerHTML = '<div class="an-empty">No scheduled rounds</div>'; return; }
@@ -894,10 +900,10 @@ function renderLocTable(locs) {
     var l = filtered[i];
     var rate = l.completionRate;
     var color = rate === null ? '#cbd5e1' : rate >= 80 ? '#10b981' : rate >= 50 ? '#f59e0b' : '#ef4444';
-    var rateText = rate !== null ? rate + '%' : '—';
+    var rateText = rate !== null ? rate + '%' : (l.vacant ? 'No cleaning required' : '—');
     var parent = l.parentName ? esc(l.parentName) + ' → ' : '';
     html += '<tr><td>' + parent + esc(l.name) + '<br><span style="font-size:.65rem;color:var(--text-light)">' + l.type.replace('_',' ') + '</span></td>' +
-      '<td>' + l.cleaned + '</td><td>' + l.expected + '</td>' +
+      '<td>' + l.cleaned + '</td><td>' + l.expected + (l.vacant ? ' <span style="font-size:.65rem;color:#8b5cf6">+ ' + l.vacant + ' vacant</span>' : '') + '</td>' +
       '<td><div class="comp-bar"><div class="comp-fill" style="width:' + (rate || 0) + '%;background:' + color + '"></div></div><span style="font-size:.72rem;font-weight:600;color:' + color + '">' + rateText + '</span></td>' +
       '<td>' + (l.tickets > 0 ? '<span style="color:var(--danger);font-weight:600">' + l.tickets + '</span>' : '0') + '</td></tr>';
   }

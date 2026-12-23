@@ -820,6 +820,7 @@ function buildReportPDF(data, fromStr, toStr, meta) {
         const pct = req > 0 ? Math.round((done / req) * 100) : 0;
         return { shift: k, required: req, completed: done, percentValue: pct, percent: pct + '%' };
       });
+    const vacantToday = sp.vacant ? Object.values(sp.vacant).reduce((s, n) => s + n, 0) : 0;
     if (progressRows.length) {
       // Chart by % done per shift.
       barChart(doc, progressRows.map(r => ({ label: r.shift.slice(0, 3), value: r.percentValue })), {
@@ -836,10 +837,11 @@ function buildReportPDF(data, fromStr, toStr, meta) {
       ], progressRows);
       doc.fontSize(7).font('Helvetica-Oblique').fillColor('#94a3b8')
         .text('Overdue (required - completed) so far today: ' + fmtInt(data.overdueToday));
+      if (vacantToday > 0) doc.text('Rounds not required today because the room is vacant (no patient): ' + fmtInt(vacantToday));
       doc.fillColor('#0f172a');
     } else {
       doc.fontSize(8).font('Helvetica-Oblique').fillColor('#94a3b8')
-        .text('No active cleaning schedules configured.');
+        .text(vacantToday > 0 ? 'No cleaning required today: every scheduled room is vacant (' + fmtInt(vacantToday) + ' rounds).' : 'No active cleaning schedules configured.');
       doc.fillColor('#0f172a');
     }
   } else {

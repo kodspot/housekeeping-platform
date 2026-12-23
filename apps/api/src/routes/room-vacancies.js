@@ -168,6 +168,8 @@ async function adminRoomVacancyRoutes(fastify) {
     const userIds = [...new Set(rows.flatMap((r) => [r.vacantById, r.occupiedById, r.rejectedById]).filter(Boolean))];
     const users = userIds.length ? await prisma.user.findMany({ where: { orgId, id: { in: userIds } }, select: { id: true, name: true } }) : [];
     const names = new Map(users.map((u) => [u.id, u.name]));
+    // shortcut: a few queries per row (room path, first cleaning); fine for one hospital's
+    // list (at most 500 rows); batch them if lists grow.
     const vacancies = [];
     for (const r of rows) {
       const chain = await withAncestors(orgId, r.locationId);

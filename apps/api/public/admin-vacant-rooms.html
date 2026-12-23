@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#1a7f64">
+<title>Vacant rooms — Kodspot</title>
+<link rel="stylesheet" href="/css/design-system.css?v=17">
+<style>
+.vr-intro{font-size:.8rem;color:var(--text-muted);margin:-.25rem 0 1rem;max-width:760px}
+.vr-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1rem;margin-bottom:1rem}
+.vr-box h3{font-size:.9rem;margin:0 0 .6rem}
+.vr-note{font-size:.75rem;color:var(--text-muted)}
+.vr-yes{color:var(--success);font-weight:600}
+.vr-no{color:var(--danger);font-weight:600}
+.vr-range{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-bottom:.6rem}
+.vr-photo{width:44px;height:44px;object-fit:cover;border-radius:6px}
+.vr-actions{display:flex;gap:.35rem;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="topbar-left">
+    <button class="nav-toggle" id="nav-toggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg></button>
+    <span class="topbar-brand">Kodspot</span>
+    <div class="topbar-nav" id="topbar-nav"></div>
+  </div>
+  <div class="topbar-right">
+    <span class="topbar-user" id="userName"></span>
+    <button class="btn btn-sm btn-ghost" onclick="App.logout()">Logout</button>
+  </div>
+</nav>
+<div class="sa-banner" id="sa-banner"></div>
+
+<main class="container">
+  <div class="toolbar">
+    <h2 class="toolbar-title">Vacant rooms</h2>
+  </div>
+  <p class="vr-intro">A supervisor marks a patient room empty with one photo (switched on in Settings › Cleaning). Until someone marks it occupied, cleaning rounds that start while it is empty are not required and show as vacant, not missed. A cleaning recorded in the room always counts. If a room was never really empty, reject the vacancy: its uncleaned rounds count as missed again. Nothing is deleted.</p>
+
+  <section class="vr-box">
+    <h3 id="vrOpenTitle">Vacant now</h3>
+    <div id="vrOpen"><div class="loading">Loading…</div></div>
+  </section>
+
+  <section class="vr-box">
+    <h3>History</h3>
+    <div class="vr-range">
+      <label class="vr-note" for="vrFrom">Marked empty from</label><input type="date" class="form-input" id="vrFrom" style="max-width:170px">
+      <label class="vr-note" for="vrTo">to</label><input type="date" class="form-input" id="vrTo" style="max-width:170px">
+      <button type="button" class="btn btn-ghost btn-sm" id="vrCsv">Download CSV</button>
+    </div>
+    <div id="vrAll"><div class="loading">Loading…</div></div>
+  </section>
+</main>
+
+<script src="/js/app.js?v=25"></script>
+<script>
+if (!App.initAdmin('settings')) throw '';
+App.initNotifications(App.apiFetch);
+var esc = App.esc, $ = App.$;
+var allRows = [];
+
+function istDay(offsetDays) {
+  return new Date(Date.now() + 330 * 60000 + (offsetDays || 0) * 86400000).toISOString().slice(0, 10);
+}
+function when(d) {
+  return new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+}
+function howLong(from) {
+  var days = Math.floor((Date.now() - new Date(from)) / 86400000);
+  return days < 1 ? 'today' : days + (days === 1 ? ' day' : ' days');
+}
+function photo(v) {
+  var url = esc(App.imgUrl(v.photoUrl));
+  return '<a href="' + url + '" target="_blank" rel="noopener"><img class="vr-photo" src="' + url + '" alt="Photo of the empty room" loading="lazy"></a>';
+}
+function cleaned(v) {
+  return v.cleanedSince ? '<span class="vr-yes">Yes</span> <span class="vr-note">' + esc(when(v.cleanedSince)) + '</span>' : '<span class="vr-no">No</span>';
+}
+function sentLater(v) { // a mark that waited on the phone
+  return new Date(v.createdAt) - new Date(v.vacantAt) > 120000 ? ' <span class="vr-note">(sent ' + esc(when(v.createdAt)) + ')</span>' : '';
+}
+function button(action, v, label, cls) {
+  return '<button type="button" class="btn btn-sm ' + cls + '" data-action="' + action + '" data-id="' + esc(v.id) + '">' + label + '</button>';
+}
+function empty(text) {
+  return '<div class="empty-state" style="padding:1rem;font-size:.85rem;color:var(--text-muted)">' + text + '</div>';
+}
+
+async function fetchList(query) {
+  var res = await App.apiFetch('/room-vacancies' + query);
+  if (!res || !res.ok) return null;
+  return (await res.json()).vacancies;
+}
+
+async function loadOpen() {
+  var rows = await fetchList('?state=open');
+  if (!rows) { $('vrOpen').innerHTML = '<div class="error-msg">Could not load vacant rooms.</div>'; return; }
+  $('vrOpenTitle').textContent = 'Vacant now (' + rows.length + ')';
+  if (!rows.length) { $('vrOpen').innerHTML = empty('No room is marked empty.'); return; }
+  $('vrOpen').innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>Room</th><th>Vacant since</th><th>Marked by</th><th>Photo</th><th>Cleaned since vacated</th><th></th></tr></thead><tbody>' +
+    rows.map(function(v) {
+      return '<tr><td>' + esc(v.roomName || '—') + '</td>' +
+        '<td>' + esc(when(v.vacantAt)) + sentLater(v) + '<div class="vr-note">' + esc(howLong(v.vacantAt)) + '</div></td>' +
+        '<td>' + esc(v.vacantByName || '—') + '</td><td>' + photo(v) + '</td><td>' + cleaned(v) + '</td>' +
+        '<td><div class="vr-actions">' + button('end', v, 'Patient is here', 'btn-primary') + button('reject', v, 'Reject', 'btn-ghost') + '</div></td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+var STATUS = { VACANT: 'Vacant now', ENDED: 'Ended', REJECTED: 'Rejected' };
+async function loadAll() {
+  var rows = await fetchList('?state=all&from=' + encodeURIComponent($('vrFrom').value) + '&to=' + encodeURIComponent($('vrTo').value));
+  if (!rows) { $('vrAll').innerHTML = '<div class="error-msg">Could not load the history.</div>'; return; }
+  allRows = rows;
+  if (!rows.length) { $('vrAll').innerHTML = empty('No room was marked empty in these days.'); return; }
+  $('vrAll').innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>Room</th><th>Vacant from</th><th>Until</th><th>Marked by</th><th>Photo</th><th>Cleaned since vacated</th><th>Status</th><th></th></tr></thead><tbody>' +
+    rows.map(function(v) {
+      var note = v.status === 'REJECTED' ? (v.rejectedByName || '') + ': ' + (v.rejectReason || '')
+        : v.endReason ? (v.occupiedByName || '') + ': ' + v.endReason
+        : v.occupiedByName ? 'Patient is here now: ' + v.occupiedByName : '';
+      return '<tr><td>' + esc(v.roomName || '—') + '</td><td>' + esc(when(v.vacantAt)) + sentLater(v) + '</td>' +
+        '<td>' + (v.occupiedAt ? esc(when(v.occupiedAt)) : '—') + '</td>' +
+        '<td>' + esc(v.vacantByName || '—') + '</td><td>' + photo(v) + '</td><td>' + cleaned(v) + '</td>' +
+        '<td>' + esc(STATUS[v.status] || v.status) + (note ? '<div class="vr-note">' + esc(note) + '</div>' : '') + '</td>' +
+        '<td>' + (v.status === 'REJECTED' ? button('unreject', v, 'Undo rejection', 'btn-ghost') : button('reject', v, 'Reject', 'btn-ghost')) + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+var ASK = {
+  end: 'A patient is in this room now?\n\nThe vacancy ends now and the next round is required. Give a reason:',
+  reject: 'Reject this vacancy (the room was not really empty)?\n\nIts rounds that were not cleaned count as missed again. Give a reason:'
+};
+document.addEventListener('click', async function(e) {
+  var btn = e.target.closest && e.target.closest('button[data-action]');
+  if (!btn) return;
+  var action = btn.getAttribute('data-action');
+  var body = {};
+  if (ASK[action]) {
+    var reason = await App.promptDialog(ASK[action], 'Reason (at least 5 letters)');
+    if (reason == null) return;
+    reason = String(reason).trim();
+    if (reason.length < 5) { App.toast('Give a reason (at least 5 letters).', 'warning'); return; }
+    body.reason = reason;
+  } else if (!(await App.confirmDialog('Undo this rejection?\n\nThe vacancy counts again for the time it ran.'))) {
+    return;
+  }
+  btn.disabled = true;
+  try {
+    var res = await App.apiFetch('/room-vacancies/' + encodeURIComponent(btn.getAttribute('data-id')) + '/' + action, { method: 'POST', body: JSON.stringify(body) });
+    var data = res ? await res.json().catch(function(err) { console.error('vacant rooms: bad answer', err); return {}; }) : {};
+    if (!res || !res.ok) { App.toast((data && (data.error || (data.details && data.details[0]))) || 'Could not save.', 'error'); return; }
+    App.toast(action === 'end' ? 'Room marked occupied' : action === 'reject' ? 'Vacancy rejected' : 'Rejection undone', 'success');
+    await Promise.all([loadOpen(), loadAll()]);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// The history as shown, for a spreadsheet. Cells starting with = + - @ get a ' so a
+// spreadsheet does not run them as formulas.
+function csvCell(x) {
+  var s = x == null ? '' : String(x);
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+$('vrCsv').addEventListener('click', function() {
+  var lines = [['Room', 'Vacant from', 'Until', 'Marked by', 'Cleaned since vacated', 'Status', 'Ended or rejected by', 'Reason']].concat(allRows.map(function(v) {
+    return [v.roomName, when(v.vacantAt), v.occupiedAt ? when(v.occupiedAt) : '', v.vacantByName, v.cleanedSince ? when(v.cleanedSince) : 'No',
+      STATUS[v.status] || v.status, v.status === 'REJECTED' ? v.rejectedByName : v.occupiedByName, v.status === 'REJECTED' ? v.rejectReason : v.endReason];
+  }));
+  var blob = new Blob(['\ufeff' + lines.map(function(l) { return l.map(csvCell).join(','); }).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'vacant-rooms-' + $('vrFrom').value + '-to-' + $('vrTo').value + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function() { URL.revokeObjectURL(a.href); }, 1000);
+});
+
+$('vrFrom').value = istDay(-7);
+$('vrTo').value = istDay(0);
+$('vrFrom').addEventListener('change', loadAll);
+$('vrTo').addEventListener('change', loadAll);
+loadOpen();
+loadAll();
+</script>
+</body>
+</html>

@@ -83,6 +83,13 @@ A patient room (type ROOM, ICU or WARD, with a daily schedule; not WEEKLY) with 
   of now. Night rounds are judged at the start of the India day (shortcut; bugs N1–N5).
   Tests: test/vacant-rounds.test.js (the rule), test/integration/vacant-completion.int.test.js
   (the owner's worked example on every screen).
+- Admin (V4): admin-vacant-rooms page (linked from Settings › Cleaning and from the dashboard's
+  completion tile): vacant now (longest first, photo, "cleaned since vacated"), history by date,
+  end / reject / undo with a reason, CSV made in the page. Dashboard: counts under the
+  completion %, `vacantRoomsNow`, vacant colour on the room board and room history (with the
+  room's vacant periods, `vacancies`). Analytics: vacant per round and per room. NABH screen and
+  PDF: "Done excl. vacant rooms" beside the score, never as the score. PDF report: one line.
+  Tests: e2e vacant-rooms.spec.js (phone), vacant-rooms-admin.spec.js (phone → admin → reject).
 - Not built: weekly rooms, bed-level vacancy, enforced discharge cleaning, reminders.
 - Started-rounds reporting (bugs R2, R4, R5, R6) is separate work needing the owner's approval.
 
