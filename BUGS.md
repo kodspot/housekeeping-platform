@@ -43,7 +43,7 @@ Prove them with a real offline run before changing anything.
   since May, with no reason given; probably accidental.
 - Leave module: not reachable; build it or remove it.
 
-**4. Real, but not urgent for the current hospital** (no night rounds, under 100 workers):
+**4. Real, but not urgent for the current hospital** (under 100 workers; corrected 2026-12-24: the live hospital DOES have a Night round, 8 PM-6 AM, so N3-N5 matter now):
 N1–N5 (night work), A12, A13 (phone set to a non-India time zone), A15 (over 100 workers),
 A6, C3, C4, R8 (very large exports or lists).
 
@@ -216,6 +216,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **N3 A room cleaned after midnight is blocked from the next night's round ("already cleaned today").** Two cleanings in the same night are both saved.
   - Where: cleaning.js:219-228, 299-304.
   - blocks work · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/night-round-clean-again-next-night):** "once per round" now means once per night for a round over midnight (`roundOccurrence` in `services/round-times.js`): 1 AM belongs to the night that began the evening before. Tests: `test/round-occurrence.test.js`, `test/integration/night-round-next-night.int.test.js`. Reports still file an after-midnight cleaning under the next calendar day (N5, open). The live hospital has the Night round switched on (owner's screens, 2026-12-24).
 - **N4 A night round cannot be submitted after 06:00, even late with a reason, and the error says "not started yet".**
   - Where: cleaning.js:144-149; supervisor-clean.html:268-272.
   - blocks work · Confirmed
