@@ -344,6 +344,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Fix: use a character the font has (for example "›" or "-").
   - cosmetic · Confirmed (seen in the PDF)
 
+  - **Fixed 2026-12-24 on dev (branch fix/pdf-arrow).** The PDF report writes "Floor 1 > Room 01". `test/pdf-text-characters.test.js` scans all three PDF files for any character the built-in font lacks (it failed first on this arrow). Saved answer `pdf-report-data` changed on purpose (the room names).
 ## G. Super admin
 
 - **G1 Super admin forms fail or drop settings.**
