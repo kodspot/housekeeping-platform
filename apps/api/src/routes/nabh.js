@@ -184,13 +184,15 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
 
   // Ticket summary
   const totalTickets = tickets.length;
-  const resolvedTickets = tickets.filter(t => t.status === 'RESOLVED' || t.status === 'CLOSED' || !!t.resolvedAt).length;
+  // Resolved now: a complaint the patient rejected is open again and is not counted (bug T6).
+  const isResolved = t => t.status === 'RESOLVED' || t.status === 'CLOSED';
+  const resolvedTickets = tickets.filter(isResolved).length;
   const openTickets = tickets.filter(t => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
   const ticketResolutionRate = totalTickets > 0 ? Math.round((resolvedTickets / totalTickets) * 1000) / 10 : null;
 
   // Mean time to resolve (hours)
   let mttrHours = null;
-  const resolvedWithTimes = tickets.filter(t => t.resolvedAt && t.createdAt);
+  const resolvedWithTimes = tickets.filter(t => isResolved(t) && t.resolvedAt && t.createdAt);
   if (resolvedWithTimes.length) {
     const totalMs = resolvedWithTimes.reduce((s, t) => s + (new Date(t.resolvedAt).getTime() - new Date(t.createdAt).getTime()), 0);
     mttrHours = Math.round((totalMs / resolvedWithTimes.length) / 36000) / 100; // hours, 2-decimal
