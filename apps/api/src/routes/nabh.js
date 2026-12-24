@@ -2,6 +2,7 @@
 
 const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
+const { heavyGate } = require('../lib/heavy-gate');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 // Single authority for effective attendance — see services/attendance-calendar.js
@@ -289,7 +290,7 @@ async function nabhRoutes(fastify) {
   });
 
   // JSON preview — used by the admin UI to show numbers before generating PDF
-  fastify.get('/nabh/preview', async (request, reply) => {
+  fastify.get('/nabh/preview', heavyGate.routeOptions, async (request, reply) => {
     const orgId = request.user.orgId;
     if (!(await ensureNabhEnabled(orgId, reply))) return;
     const { from, to } = request.query;
@@ -302,7 +303,7 @@ async function nabhRoutes(fastify) {
   });
 
   // PDF download
-  fastify.get('/nabh/report/pdf', async (request, reply) => {
+  fastify.get('/nabh/report/pdf', heavyGate.routeOptions, async (request, reply) => {
     const orgId = request.user.orgId;
     if (!(await ensureNabhEnabled(orgId, reply))) return;
     const { from, to } = request.query;

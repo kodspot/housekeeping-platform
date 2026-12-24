@@ -13,6 +13,7 @@
 
 const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
+const { heavyGate } = require('../lib/heavy-gate');
 const { getFromR2 } = require('../lib/r2');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { normalizeReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
@@ -1008,7 +1009,7 @@ async function reportsRoutes(fastify, _opts) {
 
   // GET /reports/full?from=YYYY-MM-DD&to=YYYY-MM-DD
   // Returns an organization-wide multi-section PDF.
-  fastify.get('/reports/full', async (request, reply) => {
+  fastify.get('/reports/full', heavyGate.routeOptions, async (request, reply) => {
     try {
       const orgId = request.user.orgId;
       const todayStr = istToday();
