@@ -1404,6 +1404,7 @@ async function analyticsRoutes(fastify, opts) {
       shiftCompletion: {
         MORNING: { ...shiftCompletionData.MORNING, rate: shiftCompletionData.MORNING.required > 0 ? Math.min(100, Math.round(shiftCompletionData.MORNING.done / shiftCompletionData.MORNING.required * 100)) : null },
         AFTERNOON: { ...shiftCompletionData.AFTERNOON, rate: shiftCompletionData.AFTERNOON.required > 0 ? Math.min(100, Math.round(shiftCompletionData.AFTERNOON.done / shiftCompletionData.AFTERNOON.required * 100)) : null },
+        EVENING: { ...shiftCompletionData.EVENING, rate: shiftCompletionData.EVENING.required > 0 ? Math.min(100, Math.round(shiftCompletionData.EVENING.done / shiftCompletionData.EVENING.required * 100)) : null },
         NIGHT: { ...shiftCompletionData.NIGHT, rate: shiftCompletionData.NIGHT.required > 0 ? Math.min(100, Math.round(shiftCompletionData.NIGHT.done / shiftCompletionData.NIGHT.required * 100)) : null },
         GENERAL: { ...shiftCompletionData.GENERAL, rate: shiftCompletionData.GENERAL.required > 0 ? Math.min(100, Math.round(shiftCompletionData.GENERAL.done / shiftCompletionData.GENERAL.required * 100)) : null }
       },

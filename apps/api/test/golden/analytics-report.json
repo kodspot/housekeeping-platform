@@ -89,6 +89,11 @@
       "rate": null,
       "required": 0
     },
+    "EVENING": {
+      "done": 28,
+      "rate": 88,
+      "required": 32
+    },
     "GENERAL": {
       "done": 0,
       "rate": null,

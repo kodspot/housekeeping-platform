@@ -308,6 +308,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **R6 The Evening round is missing from "Round Completion Rates", and Evening progress bars are invisible.**
   - Where: analytics.js:1368-1373; CSS in admin-dashboard.html and admin-analytics.html.
   - wrong data · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/evening-round-shown).** The analytics report answers EVENING in "Round Completion Rates", and Evening bars have a colour on the dashboard (round progress) and analytics (rounds chart) pages. Test: test/evening-round-shown.test.js (failed first on all three). Saved answer `analytics-report` gains the EVENING entry on purpose.
 - **R7 Supervisors are counted as workers in NABH "Active Workers", Analytics and dashboard performance.**
   - Where: nabh.js:74; analytics.js:1115-1118; worker-performance.js:37.
   - wrong data · Confirmed
@@ -336,6 +337,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Owner decides the wording (for example plain "90% or more of scheduled rounds done"). Not changed by the vacant-room work: that only adds a separate, labelled "excluding vacant rooms" figure beside the score.
   - misleading wording · Confirmed (text read in the code)
 
+  - **Fixed 2026-12-24 on dev (branch fix/nabh-score-wording; the owner left the wording to engineering judgment).** The two labels now state the figure: "Excellent: 90% or more of scheduled rounds done" and "Good: 75% or more of scheduled rounds done", on the screen and in the PDF. The score itself and the two lower labels are unchanged. Test: test/nabh-wording.test.js.
 - **R14 ✔ The daily cleaning trend files every cleaning done before 11:00 am India time under the previous day.** The dashboard's "Cleaning Activity" chart and the PDF report's "Cleaning Trend (Daily)" group by `DATE("cleanedAt" AT TIME ZONE 'Asia/Kolkata')`. The column holds UTC without a zone, so PostgreSQL reads the stored UTC time as if it were India time and moves it 5½ hours the wrong way. Found 2026-12-23 in a test PDF: seven cleanings at 10:00–11:20 on 17 Sep showed as 6 on 16 Sep and 4 on 17 Sep. Proven on a UTC database (production's setting): `DATE(TIMESTAMP '2026-09-17 04:30' AT TIME ZONE 'Asia/Kolkata')` gives 2026-09-16; the India date is 2026-09-17. Totals are right; only the day is wrong. Morning rounds are the ones affected.
   - Where: analytics.js:481-484 (`/analytics/cleaning-trend`); reports.js:599-604 (PDF).
   - Fix: `("cleanedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'`. The saved answers `cleaning-trend` and `pdf-report-data` will change, on purpose.
@@ -346,6 +348,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Fix: use a character the font has (for example "›" or "-").
   - cosmetic · Confirmed (seen in the PDF)
 
+  - **Fixed 2026-12-24 on dev (branch fix/pdf-arrow).** The PDF report writes "Floor 1 > Room 01". `test/pdf-text-characters.test.js` scans all three PDF files for any character the built-in font lacks (it failed first on this arrow). Saved answer `pdf-report-data` changed on purpose (the room names).
 ## G. Super admin
 
 - **G1 Super admin forms fail or drop settings.**
