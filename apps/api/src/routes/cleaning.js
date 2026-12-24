@@ -8,7 +8,7 @@ const { audit, auditCtx } = require('../lib/audit');
 const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
-const { DEFAULT_ROUND_TIMES, orgRoundTimes } = require('../services/round-times');
+const { DEFAULT_ROUND_TIMES, orgRoundTimes, roundOccurrence } = require('../services/round-times');
 const { checkInNeeded, roomQrCheckIn } = require('../services/floor-check-in');
 
 function normalizeImageMime(file) {
@@ -228,17 +228,14 @@ async function cleaningRoutes(fastify, opts) {
     });
 
     if (!org?.allowDuplicateCleaning) {
-      // Use IST day boundaries for duplicate check (server may run in UTC)
-      const nowMs = at.getTime();
-      const istDateStr = new Date(nowMs + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
-      const todayStart = new Date(istDateStr + 'T00:00:00+05:30');
-      const todayEnd = new Date(istDateStr + 'T23:59:59.999+05:30');
+      // Once per round: the India day, or the whole night for a round over midnight (bug N3).
+      const round = roundOccurrence(shiftConfigs, shift, at);
       const existingRecord = await prisma.cleaningRecord.findFirst({
         where: {
           orgId,
           locationId,
           shift,
-          cleanedAt: { gte: todayStart, lte: todayEnd }
+          cleanedAt: { gte: round.from, lt: round.to }
         },
         select: {
           id: true,
@@ -309,12 +306,9 @@ async function cleaningRoutes(fastify, opts) {
     const record = await prisma.$transaction(async (tx) => {
       // Re-check duplicate inside transaction for atomicity (prevents race between two concurrent submissions)
       if (!org?.allowDuplicateCleaning) {
-        const nowMs = at.getTime();
-        const istDateStr = new Date(nowMs + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
-        const txTodayStart = new Date(istDateStr + 'T00:00:00+05:30');
-        const txTodayEnd = new Date(istDateStr + 'T23:59:59.999+05:30');
+        const round = roundOccurrence(shiftConfigs, shift, at);
         const dup = await tx.cleaningRecord.findFirst({
-          where: { orgId, locationId, shift, cleanedAt: { gte: txTodayStart, lte: txTodayEnd } },
+          where: { orgId, locationId, shift, cleanedAt: { gte: round.from, lt: round.to } },
           select: { id: true, cleanedAt: true, supervisor: { select: { name: true } } }
         });
         if (dup) {

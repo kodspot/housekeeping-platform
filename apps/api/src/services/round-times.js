@@ -56,8 +56,24 @@ function roundState(times, shift, dateStr, now) {
   return mins >= start || mins < end ? 'running' : 'upcoming';
 }
 
+// The one occurrence of a round that the moment `at` belongs to, as { from, to } (to is
+// exclusive): the India day for a daytime round. A round over midnight (20:00-06:00) is one
+// night: it runs from its start to the next day's start, so 01:00 belongs to the night that
+// began the evening before, and that evening's round is a new one (bug N3).
+function roundOccurrence(times, shift, at) {
+  const dayStart = new Date(toISTDateKey(at) + 'T00:00:00+05:30');
+  const DAY = 24 * 60 * 60 * 1000;
+  const c = shift === 'GENERAL' ? null : times[shift];
+  const start = c ? c.startHour * 60 + (c.startMin || 0) : 0;
+  const end = c ? c.endHour * 60 + (c.endMin || 0) : 0;
+  if (!c || end >= start) return { from: dayStart, to: new Date(dayStart.getTime() + DAY) };
+  const mins = (at.getTime() - dayStart.getTime()) / 60000;
+  const from = new Date(dayStart.getTime() + (mins < start ? start - 1440 : start) * 60000);
+  return { from, to: new Date(from.getTime() + DAY) };
+}
+
 function forgetRoundTimes(orgId) {
   cache.delete(orgId);
 }
 
-module.exports = { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, forgetRoundTimes, roundState };
+module.exports = { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, forgetRoundTimes, roundState, roundOccurrence };
