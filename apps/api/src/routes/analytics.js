@@ -1053,6 +1053,8 @@ async function analyticsRoutes(fastify, opts) {
     const periodEnd = istDayEnd(periodEndStr);
     if (isNaN(periodStart.getTime()) || isNaN(periodEnd.getTime())) return reply.code(400).send({ error: 'Invalid date value.' });
     if (periodStart > periodEnd) return reply.code(400).send({ error: 'from date must be before or equal to to date.' });
+    // Every room is looped over every day below, on the thread all hospitals share (MASTER_SAAS_PLAN M3).
+    if (Math.round((periodEnd - periodStart) / 86400000) > 366) return reply.code(400).send({ error: 'Choose a period of up to 366 days.' });
 
     // Calculate days in period (minimum 1 for single-day)
     const periodMs = periodEnd - periodStart;

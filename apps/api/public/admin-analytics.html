@@ -397,6 +397,7 @@ $('periodBar').addEventListener('click', function(e) {
     var f = $('fromDate').value, t = $('toDate').value;
     if (!f || !t) { App.toast('Select both dates', 'warning'); return; }
     if (f > t) { App.toast('From date must be before To date', 'warning'); return; }
+    if ((new Date(t) - new Date(f)) / 86400000 > 365) { App.toast('Choose a period of up to 366 days', 'warning'); return; }
     currentPeriod = 'custom';
     setActive(btn);
     loadReport(f, t);
@@ -442,8 +443,8 @@ async function loadReport(from, to) {
   App.showSkeleton('supPerf');
 
   var data = await App.apiFetchJson('/analytics/report?from=' + from + '&to=' + to);
-  if (!data) {
-    sectionError('sumGrid', 'Failed to load analytics. Please try again.');
+  if (!data || !data.period) {
+    sectionError('sumGrid', (data && data.error) || 'Failed to load analytics. Please try again.');
     ['floorCoverage','supervisorCoverage','trendChart','shiftChart','shiftCompletion','shiftTrendChart','hmBody','locTable','ticketStats','issueTypes','ticketLocations','workerPerf','supPerf'].forEach(function(id) { sectionError(id, 'No data'); });
     return;
   }
