@@ -69,6 +69,10 @@ Works in very low-network areas, so pages stay light. These rules win over any g
     - Saved screen answers: `test/golden/` must match (database test, fixed clock 17 Sep 2026). Only when a
       change to a screen is intended: `UPDATE_GOLDEN=1 INTEGRATION_DATABASE_URL=... npm test --
       test/integration/golden-screens.int.test.js`, and list the changed screens in the PR.
+    - Every screen opens: `e2e/tests/pages-open.spec.js` (part of the phone journey run; also run against
+      dev after each deploy by the `verify` job, read-only).
+    - Before a production release: `node e2e/upgrade-rehearsal.js` (production's version makes the data,
+      this version takes over; every difference it lists must be intended). Results go in `docs/release-*.md`.
 
 ## After merging to dev
 14. Watch the dev deploy, check its log for new errors, and tell the owner in plain words what changed
