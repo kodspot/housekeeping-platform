@@ -27,8 +27,12 @@ test('rotates to error.log.1 instead of discarding history', async () => {
   const current = path.join(DIR, 'error.log');
   const previous = path.join(DIR, 'error.log.1');
   assert.ok(fs.existsSync(previous), 'previous file kept');
-  assert.ok(fs.statSync(current).size <= 2000 + 4096, 'current file stays near the limit');
-  assert.match(fs.readFileSync(previous, 'utf8') + fs.readFileSync(current, 'utf8'), /entry 29/);
+  // When the last entry is the one that fills the file, the file has just been moved to
+  // error.log.1 and the new error.log does not exist until the next entry (entry lengths
+  // depend on the Node version and the time zone; seen on Node 22).
+  const currentText = fs.existsSync(current) ? fs.readFileSync(current, 'utf8') : '';
+  assert.ok(Buffer.byteLength(currentText) <= 2000 + 4096, 'current file stays near the limit');
+  assert.match(fs.readFileSync(previous, 'utf8') + currentText, /entry 29/);
 });
 
 test('entries are written with credentials removed', async () => {

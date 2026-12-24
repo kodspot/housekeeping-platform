@@ -341,6 +341,7 @@ Proof (✔ measured):
     - @fastify/static
   - Step 1: `npm audit fix` (non-breaking fixes) → dev → tests.
   - Step 2: Node 22 (Node 20 reached end of life in April 2026), sharp 0.34, bcrypt 6, nodemailer 7.
+    *Done 2026-12-24 on dev: Node 22 (server image and CI) and sharp 0.35.6. Left: bcrypt 6, nodemailer, Fastify 5, zod 4.*
   - Step 3, a separate project: Fastify 5.
   - Turn on Dependabot alerts (free).
   - Effort S → M → L.
