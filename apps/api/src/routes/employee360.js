@@ -16,6 +16,7 @@
 
 const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
+const { heavyGate } = require('../lib/heavy-gate');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 // Shared with routes/attendance.js — see services/employee-days.js
@@ -505,7 +506,7 @@ async function employee360Routes(fastify) {
   });
 
   // ── Detailed day-by-day employee PDF (read-only) ──
-  fastify.get('/employee360/:id/report.pdf', async (request, reply) => {
+  fastify.get('/employee360/:id/report.pdf', heavyGate.routeOptions, async (request, reply) => {
     const orgId = request.user.orgId;
     const type = (request.query.type === 'supervisor') ? 'supervisor' : 'worker';
     const range = resolveRange(request.query);

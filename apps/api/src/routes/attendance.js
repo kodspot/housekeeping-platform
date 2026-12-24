@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { z } = require('zod');
 const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
+const { heavyGate } = require('../lib/heavy-gate');
 const { forgetRoundTimes } = require('../services/round-times');
 const { uploadToR2, getFromR2 } = require('../lib/r2');
 const { validateImageBuffer } = require('../errors');
@@ -1856,7 +1857,7 @@ async function attendanceRoutes(fastify, opts) {
 
   // ── Attendance report (aggregated stats) ──
   fastify.get('/attendance/report', {
-    preHandler: [requireRole('ADMIN')]
+    preHandler: [requireRole('ADMIN'), heavyGate.enter], onResponse: heavyGate.leave, onRequestAbort: heavyGate.leave
   }, async (request, reply) => {
     const orgId = request.user.orgId;
     const { from, to, workerId, workerIds, workerType, locationId, shift, workShiftId } = request.query;
@@ -2082,7 +2083,7 @@ async function attendanceRoutes(fastify, opts) {
 
   // ── Download attendance report as CSV ──
   fastify.get('/attendance/report/csv', {
-    preHandler: [requireRole('ADMIN')]
+    preHandler: [requireRole('ADMIN'), heavyGate.enter], onResponse: heavyGate.leave, onRequestAbort: heavyGate.leave
   }, async (request, reply) => {
     const orgId = request.user.orgId;
     const { from, to, workerId, workerIds, workerType, locationId, shift, workShiftId } = request.query;
@@ -2250,7 +2251,7 @@ async function attendanceRoutes(fastify, opts) {
 
   // ── Download attendance report as PDF ──
   fastify.get('/attendance/report/pdf', {
-    preHandler: [requireRole('ADMIN')]
+    preHandler: [requireRole('ADMIN'), heavyGate.enter], onResponse: heavyGate.leave, onRequestAbort: heavyGate.leave
   }, async (request, reply) => {
     const orgId = request.user.orgId;
     const { from, to, workerId, workerIds, workerType, locationId, shift, workShiftId } = request.query;

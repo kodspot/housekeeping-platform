@@ -1,6 +1,7 @@
 'use strict';
 
 const { prisma } = require('../lib/prisma');
+const { heavyGate } = require('../lib/heavy-gate');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getWorkerPerformance } = require('../services/worker-performance');
 const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState } = require('../services/round-times');
@@ -1039,7 +1040,7 @@ async function analyticsRoutes(fastify, opts) {
   // ── Comprehensive report for analytics page (period-based) ──
   // Accepts ?from=YYYY-MM-DD&to=YYYY-MM-DD
   // Returns: summary, cleaning by shift, location breakdown, ticket stats, top workers, top supervisors
-  fastify.get('/analytics/report', async (request, reply) => {
+  fastify.get('/analytics/report', heavyGate.routeOptions, async (request, reply) => {
     const orgId = request.user.orgId;
     const { from, to } = request.query;
 
