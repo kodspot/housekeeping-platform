@@ -105,6 +105,10 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: analytics.js /analytics/report; attendance.js /attendance/report, /csv, /pdf; nabh.js /nabh/preview, /nabh/report/pdf; reports.js /reports/full; employee360.js /employee360/:id/report.pdf.
   - **Fixed 2026-12-25 on dev (branch fix/heavy-report-gate).** At most one of these runs per hospital and two in all (lib/heavy-gate.js); the rest get 503 with Retry-After 3, which the admin pages retry by themselves (a 503, unlike a 429, does not pause the whole page). One worker's report, the 90-day heatmap and the screens' other calls are not limited. Proven first by test/heavy-gate.test.js. Still open: a database time limit per query (needs a separate address for migrations) and the pool size (owner's production reading).
   - security / every hospital · Fixed
+- **S16 Every page address, also a made-up hospital address, ran a database look-up and had no request limit at all.** The page routes were all marked `rateLimit: false`, and each one asked the database whether the hospital exists, so one script requesting random addresses loaded the database every hospital shares. Found 2026-12-24 (master audit).
+  - Where: routes/pages.js `pageRateLimit` and `validateOrg`.
+  - **Fixed 2026-12-25 on dev (branch fix/page-routes-limits).** Each hospital address's answer (also "no such hospital") is kept for 60 seconds, and the page routes share one allowance of 1,200 requests a minute per address (each page load also brings its CSS, JS, icons and service worker through these routes). A new hospital, or a module switched on, can take up to a minute to show if its address was asked for just before. The manifest and service-worker routes keep their own look-up. Proven first by test/page-routes-limits.test.js (50 requests, 50 look-ups).
+  - security / every hospital · Fixed
 - **S10 Module pages open even when that module is switched off.** No data is exposed.
   - Where: pages.js:199-206.
   - cosmetic · Confirmed
