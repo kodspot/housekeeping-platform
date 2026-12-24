@@ -609,7 +609,7 @@ async function gatherReportData(orgId, fromDate, toDate) {
   // Worker, supervisor and location counts, aggregated in SQL (each list is
   // in name order, so the stable sorts below break ties by name).
   const activity = await getReportActivity(prisma, orgId, fromDate, toDate);
-  const locationLabel = l => (l.parentName !== null ? l.parentName + ' → ' : '') + safe(l.name, 28);
+  const locationLabel = l => (l.parentName !== null ? l.parentName + ' > ' : '') + safe(l.name, 28); // not an arrow: the PDF font has none (bug R15)
 
   // Top workers by cleaning count + flag count in period.
   const workerRows = activity.workers.map(w => ({

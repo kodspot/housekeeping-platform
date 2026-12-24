@@ -22,37 +22,37 @@
     {
       "cleanings": 26,
       "flagged": 1,
-      "name": "Floor 1 → Room 103",
+      "name": "Floor 1 > Room 103",
       "type": "WASHROOM"
     },
     {
       "cleanings": 26,
       "flagged": 0,
-      "name": "Floor 2 → Room 203",
+      "name": "Floor 2 > Room 203",
       "type": "WASHROOM"
     },
     {
       "cleanings": 15,
       "flagged": 0,
-      "name": "Floor 2 → Room 201",
+      "name": "Floor 2 > Room 201",
       "type": "ROOM"
     },
     {
       "cleanings": 12,
       "flagged": 0,
-      "name": "Floor 1 → Room 101",
+      "name": "Floor 1 > Room 101",
       "type": "ROOM"
     },
     {
       "cleanings": 12,
       "flagged": 0,
-      "name": "Floor 1 → Room 102",
+      "name": "Floor 1 > Room 102",
       "type": "ROOM"
     },
     {
       "cleanings": 12,
       "flagged": 1,
-      "name": "Floor 2 → Room 202",
+      "name": "Floor 2 > Room 202",
       "type": "ROOM"
     }
   ],
