@@ -302,6 +302,14 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
  */
 async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById, workShiftId) {
   if (!markedById) throw new Error('recalculateAndPersist requires markedById');
+  // A worker without a work shift follows the hospital's default one (bug A2), as the
+  // roster and the attendance QR already do. No default: the cleaning round's times, as before.
+  if (!workShiftId) {
+    const o = await prisma.organization.findUnique({ where: { id: orgId }, select: { defaultWorkShiftId: true } });
+    const def = o?.defaultWorkShiftId
+      && await prisma.workShift.findFirst({ where: { id: o.defaultWorkShiftId, orgId, isActive: true }, select: { id: true } });
+    if (def) workShiftId = def.id;
+  }
   const summary = await calculateDailySummary(orgId, workerId, dateStr, shift, workShiftId);
   if (!summary) return null;
 
