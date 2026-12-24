@@ -14,7 +14,11 @@ const assert = require('node:assert/strict');
 const crypto = require('crypto');
 
 const DB_URL = process.env.INTEGRATION_DATABASE_URL;
-const skip = !DB_URL && 'INTEGRATION_DATABASE_URL not set';
+// Whether a round has started is read from the server's own clock (cleaning.js, getHours), and
+// production runs with TZ=Asia/Kolkata. Under another zone this scenario cannot be set up
+// (BUGS.md C11), so it runs in the India-time pass only.
+const skip = (!DB_URL && 'INTEGRATION_DATABASE_URL not set')
+  || (new Date().getTimezoneOffset() !== -330 && 'server clock is not India time (BUGS.md C11)');
 
 const FIXED_NOW = Date.parse('2026-09-17T21:00:00+05:30'); // 9 PM in India
 const RealDate = Date;

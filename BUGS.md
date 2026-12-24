@@ -260,6 +260,10 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: attendance.html:171, scan.html:167 (fallbacks); routes/pages.js hospital-address route.
   - Fixed on dev (branch fix/supervisor-links-hospital-address): both links use the location's own hospital address when none is saved. Test: e2e supervisor-links.spec.js (failed before with the one-part addresses). blocks work (rare) · Fixed
 
+- **C11 Whether a round has started, and whether a cleaning is late, is read from the server's own clock, not India time.** Found 2026-12-24. `cleaning.js` uses `now.getHours()` in three places (expected round, inside the round's window, round started). Correct only because production and dev run with `TZ=Asia/Kolkata` (docker-compose.yml); a server started without it would refuse or mark late at the wrong hours. Two existing tests (`cleaning-outbox`, `round-times-cache`) are written around the server clock, so changing it means changing them: owner's OK needed.
+  - Where: cleaning.js:78, 102, 111.
+  - blocks work · Confirmed (CI's UTC pass: the night-round test got 400 "not started yet" at 9 PM India time)
+
 ## T. Tickets and notifications
 
 - **T1 If an admin reopens a resolved QR complaint, it closes itself within 30 minutes as "Guest Confirmed".** The patient's old link can also still close it.
