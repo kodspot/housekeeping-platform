@@ -306,6 +306,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **R6 The Evening round is missing from "Round Completion Rates", and Evening progress bars are invisible.**
   - Where: analytics.js:1368-1373; CSS in admin-dashboard.html and admin-analytics.html.
   - wrong data · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/evening-round-shown).** The analytics report answers EVENING in "Round Completion Rates", and Evening bars have a colour on the dashboard (round progress) and analytics (rounds chart) pages. Test: test/evening-round-shown.test.js (failed first on all three). Saved answer `analytics-report` gains the EVENING entry on purpose.
 - **R7 Supervisors are counted as workers in NABH "Active Workers", Analytics and dashboard performance.**
   - Where: nabh.js:74; analytics.js:1115-1118; worker-performance.js:37.
   - wrong data · Confirmed
