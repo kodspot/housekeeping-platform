@@ -93,6 +93,10 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: public.js:120-166, 748-785; tickets.js:69-96.
   - security (input validation) · Confirmed
   - **Fixed 2026-12-06 on dev (Step 4).** Proven first by test/integration/form-limits-with-photo.int.test.js. Each form's existing rules now apply with or without a photo (complaint, nursing report, staff ticket); no rule was added or changed. The page's own field limits match, so nothing a real visitor sends is refused.
+- **S13 Anyone could fill the database every hospital shares by calling the public attendance address with made-up room codes.** Each refused call wrote an audit row with no hospital, holding whatever code and browser text the caller sent, and the route's limit counted per address AND code, so every made-up code got a fresh allowance. No public route had a limit per address alone. Found 2026-12-24 (master audit).
+  - Where: public.js auditPublicAttendance (about line 31) and its callers with no hospital (GET /public/attendance/workers, POST /public/attendance/mark); the per-code key at about line 994.
+  - **Fixed 2026-12-25 on dev (branch fix/public-routes-audit-flood).** A refusal where no hospital was identified writes no audit row (an info log line only; nobody's audit log is affected, and no hospital screen ever showed these rows). Rows that do belong to a hospital keep the same fields, with the caller's text cut to 64 characters (browser text 200). All public routes also share one allowance of 300 requests a minute per address, counted before any body is read, on top of each route's own limit (a small counter of our own: @fastify/rate-limit skips a route's own limit once another of its limiters ran). Proven first by test/integration/public-audit-flood.int.test.js (2 rows written) and test/rate-limit-real-ip.test.js (301 made-up codes all answered).
+  - security / scale · Fixed
 - **S10 Module pages open even when that module is switched off.** No data is exposed.
   - Where: pages.js:199-206.
   - cosmetic · Confirmed

@@ -64,6 +64,19 @@ test('login tries are counted per account, so colleagues on one network do not l
   await app.close();
 });
 
+// Bug S13: per-room / per-code keys give a script a fresh allowance for every made-up code, so
+// all public routes also share one allowance per address, counted before any body is read.
+test('one address has one allowance across all public routes, whatever codes it sends', async () => {
+  const app = await buildApp((a) => a.register(require('../src/routes/public'), { prefix: '/api' }));
+  const madeUp = (i) => ({ method: 'GET', url: `/api/public/attendance/workers?locationCode=${'Z'.repeat(25)}${i}` });
+  const out = await statuses(app, Array.from({ length: 301 }, (_, i) => madeUp(i)));
+  assert.ok(out.slice(0, 300).every((s) => s === 400), 'each made-up code is refused as invalid');
+  assert.equal(out[300], 429, 'the 301st public request from one address in a minute is refused');
+  const other = await app.inject({ remoteAddress: '198.51.100.9', ...madeUp(0) });
+  assert.equal(other.statusCode, 400, 'another address is not affected');
+  await app.close();
+});
+
 test('complaints are counted per room, so visitors on one network can report different rooms', async () => {
   const app = await buildApp((a) => a.register(require('../src/routes/public'), { prefix: '/api' }));
   const complain = (locationId) => ({ method: 'POST', url: '/api/public/complaint', payload: { locationId, issueType: 'OTHER' } });
