@@ -1282,7 +1282,7 @@ async function analyticsRoutes(fastify, opts) {
         tickets: ticketCountByLoc.get(loc.id) || 0,
         hasSchedule: requiredShifts.length > 0
       };
-    }).sort((a, b) => (a.completionRate ?? 999) - (b.completionRate ?? 999));
+    }).sort((a, b) => ((a.completionRate ?? 999) - (b.completionRate ?? 999)) || a.name.localeCompare(b.name)); // equal entries by name (bug R12)
 
     // Overall completion rate across all scheduled locations
     const totalExpected = locationBreakdown.reduce((s, l) => s + l.expected, 0);
@@ -1315,7 +1315,8 @@ async function analyticsRoutes(fastify, opts) {
     }
     const avgResolutionMs = resolvedCount > 0 ? Math.round(resolutionTotal / resolvedCount) : 0;
 
-    const ticketLocations = [...ticketsByLocation.values()].sort((a, b) => b.count - a.count).slice(0, 10);
+    // Equal entries by name, so they keep their place between page loads (bug R12).
+    const ticketLocations = [...ticketsByLocation.values()].sort((a, b) => (b.count - a.count) || a.name.localeCompare(b.name)).slice(0, 10);
 
     // ── Worker performance (with quality metrics), aggregated in the database ──
     const workerRows = await prisma.$queryRaw`

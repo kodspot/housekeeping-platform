@@ -157,16 +157,8 @@ async function seed() {
 
 // Lists the server sorts by one number only: equal entries come back in database order
 // (bug R12). Ties are ordered by name here, so only real changes fail.
-const TIE_ORDER = {
-  'analytics-report': (body) => {
-    body.locationBreakdown.sort((a, b) => ((a.completionRate ?? 999) - (b.completionRate ?? 999)) || a.name.localeCompare(b.name));
-    return body;
-  },
-  'nabh-preview': (body) => {
-    body.types.sort((a, b) => (b.required - a.required) || a.type.localeCompare(b.type));
-    return body;
-  }
-};
+// Lists with equal entries are ordered by name in the app itself (bug R12, fixed 2026-12-24),
+// so the answers are compared exactly as the app gives them.
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const VOLATILE_KEYS = new Set(['createdAt', 'updatedAt', 'generatedAt', 'requestId', 'qrCode', 'slug']);
@@ -223,7 +215,7 @@ for (const [name, url] of SCREENS) {
     const res = await app.inject({ method: 'GET', url: url.replace(/:([a-zA-Z0-9]+)/g, (m, k) => ids[k] || m), headers: { authorization: `Bearer ${token}` } });
     assert.equal(res.statusCode, 200, `${name}: ${res.body.slice(0, 200)}`);
     const isJson = String(res.headers['content-type']).includes('json');
-    const body = isJson ? (TIE_ORDER[name] ? TIE_ORDER[name](res.json()) : res.json()) : null;
+    const body = isJson ? res.json() : null;
     const actual = isJson ? JSON.stringify(normalize(body), null, 2) + '\n' : normalize(res.body).replace(/\r\n/g, '\n');
     const file = path.join(GOLDEN_DIR, `${name}.${isJson ? 'json' : 'txt'}`);
     if (process.env.UPDATE_GOLDEN === '1') { fs.mkdirSync(GOLDEN_DIR, { recursive: true }); fs.writeFileSync(file, actual); }
