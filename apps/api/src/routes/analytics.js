@@ -1592,14 +1592,14 @@ async function analyticsRoutes(fastify, opts) {
         workers: { select: { name: true } },
         images: { select: { id: true } }
       },
-      orderBy: { cleanedAt: 'desc' }
+      orderBy: [{ cleanedAt: 'desc' }, { id: 'asc' }] // equal times keep a fixed order (bug R12)
     });
 
     // Fetch active tickets for this location
     const activeTickets = await prisma.ticket.findMany({
       where: { locationId: id, orgId, status: { in: ['OPEN', 'IN_PROGRESS'] } },
       select: { id: true, title: true, priority: true, status: true, createdAt: true },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], // equal times keep a fixed order (bug R12)
       take: 5
     });
 
