@@ -1,6 +1,7 @@
 'use strict';
 
 const { prisma } = require('../lib/prisma');
+const { perAddressLimit } = require('../middleware/rateLimits');
 
 // Valid module codes (keep in sync with superadmin.js VALID_MODULES)
 const VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints', 'nursing'];
@@ -41,13 +42,25 @@ async function pageRoutes(fastify) {
     return reply.sendFile(file);
   };
 
+  // Every page request, also for a made-up hospital address, used to be a database look-up with
+  // no limit (bug S16). One allowance per address for these routes (each page load also brings its
+  // CSS, JS, icons and service worker through here), and each address's answer is kept a minute.
+  fastify.addHook('onRequest', perAddressLimit(1200));
+  const ORG_TTL_MS = 60000;
+  const orgCache = new Map();
+
   // Helper: validate org slug exists and is active
   async function validateOrg(slug) {
-    const org = await prisma.organization.findUnique({
+    const hit = orgCache.get(slug);
+    if (hit && Date.now() - hit.at < ORG_TTL_MS) return hit.org;
+    const found = await prisma.organization.findUnique({
       where: { slug },
       select: { id: true, status: true, enabledModules: true }
     });
-    if (!org || org.status === 'DELETED') return null;
+    const org = !found || found.status === 'DELETED' ? null : found;
+    // shortcut: made-up addresses could grow the map, so it is emptied at 5,000 entries; an LRU if that ever matters.
+    if (orgCache.size >= 5000) orgCache.clear();
+    orgCache.set(slug, { org, at: Date.now() });
     return org;
   }
 
