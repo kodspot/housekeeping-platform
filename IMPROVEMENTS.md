@@ -304,6 +304,7 @@ Proof (✔ measured):
   - Then mount the folder and reload on deploy.
   - Needed before the S11 fix can take effect.
   - Effort S.
+- **O14 A docs-only merge right after code merges leaves dev on older code (found 2026-12-24).** The deploy takes the branch's newest commit on the server and then refuses to continue if that is not the commit the run was started for. Docs-only merges start no deploy. So when several code PRs are merged and a docs-only PR last, every queued run fails the check and nothing deploys until someone starts a deploy by hand ("Deploy to Dev" → Run workflow). Fix: check out the run's own commit on the server instead of the branch head, in both deploy scripts, with the deploy-script tests updated. Not urgent for production (a release is one merge).
 - **O6 Each deploy gives users about 10–20 seconds of errors.**
   - Caddy can hold requests until the new app is ready (`lb_try_duration 30s`).
   - Effort S.
