@@ -263,6 +263,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **C11 Whether a round has started, and whether a cleaning is late, is read from the server's own clock, not India time.** Found 2026-12-24. `cleaning.js` uses `now.getHours()` in three places (expected round, inside the round's window, round started). Correct only because production and dev run with `TZ=Asia/Kolkata` (docker-compose.yml); a server started without it would refuse or mark late at the wrong hours. Two existing tests (`cleaning-outbox`, `round-times-cache`) are written around the server clock, so changing it means changing them: owner's OK needed.
   - Where: cleaning.js:78, 102, 111.
   - blocks work · Confirmed (CI's UTC pass: the night-round test got 400 "not started yet" at 9 PM India time)
+  - **Fixed for cleaning 2026-12-24 on dev (branch fix/round-checks-india-time-c11):** the three round checks use India time whatever the server clock; the night-round test now runs in CI's UTC pass too. Two tests that read the server's hour now read the India hour (owner left the approach to engineering, 2026-12-24). Still open, same cause: the attendance QR's work-shift window in `public.js:972, 1333` (no test yet).
 
 ## T. Tickets and notifications
 

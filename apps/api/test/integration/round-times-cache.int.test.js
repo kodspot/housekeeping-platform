@@ -81,7 +81,7 @@ after(async () => {
 });
 
 test('new round times apply to the very next cleaning submission', { skip }, async () => {
-  const hour = new Date().getHours(); // the server reads the hour the same way (cleaning.js)
+  const hour = Math.floor(((Date.now() + 5.5 * 3600 * 1000) % 86400000) / 3600000); // the hour in India, as the server reads it (cleaning.js, bug C11)
   // The Afternoon round starts 2 hours from now: a submission is refused...
   assert.equal((await setAfternoon(hour + 2, hour + 3)).statusCode, 200);
   const early = await submitAfternoon();

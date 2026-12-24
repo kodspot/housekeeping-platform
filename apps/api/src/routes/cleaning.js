@@ -55,6 +55,8 @@ async function cleaningRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
 
   function timeInMinutes(h, m) { return h * 60 + m; }
+  // Minutes since midnight in India, whatever zone the server's own clock is set to (bug C11).
+  function indiaMinutes(now) { return Math.floor(((now.getTime() + 5.5 * 60 * 60 * 1000) % 86400000) / 60000); }
 
   // True when `nowMins` falls inside the shift's own configured window.
   // Handles both normal (start < end) and overnight (start > end) ranges.
@@ -75,7 +77,7 @@ async function cleaningRoutes(fastify, opts) {
   // same picker (supervisor-clean.html getExpectedShift), so backend and UI
   // never disagree when admins configure overlapping windows.
   function getExpectedShiftFromConfig(configs, now) {
-    const nowMins = timeInMinutes(now.getHours(), now.getMinutes());
+    const nowMins = indiaMinutes(now);
     let best = null;
     let bestElapsed = Infinity;
     for (const shift of ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT']) {
@@ -99,7 +101,7 @@ async function cleaningRoutes(fastify, opts) {
   // old code picked MORNING first and rejected AFTERNOON as SHIFT_MISMATCH).
   function isWithinShiftWindowConfig(shift, configs, now) {
     if (shift === 'GENERAL') return true;
-    const nowMins = timeInMinutes(now.getHours(), now.getMinutes());
+    const nowMins = indiaMinutes(now);
     return isInsideShiftWindow(shift, configs, nowMins);
   }
 
@@ -108,7 +110,7 @@ async function cleaningRoutes(fastify, opts) {
     if (shift === 'GENERAL') return true;
     const c = configs[shift];
     if (!c) return true;
-    const nowMins = timeInMinutes(now.getHours(), now.getMinutes());
+    const nowMins = indiaMinutes(now);
     const startMins = timeInMinutes(c.startHour, c.startMin);
     const endMins = timeInMinutes(c.endHour, c.endMin);
     if (endMins > startMins) {
