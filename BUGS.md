@@ -72,6 +72,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **S6 Photo links keep working with an old login after a password reset, a forced logout or a hospital suspension.**
   - Where: images.js:15-22.
   - security (low) · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/photo-links-follow-login).** The photo path now applies the same checks as every other request: a login from before a password change or forced logout gets 401, a suspended hospital's logins get 403. Proven first by test/integration/photo-links-login.int.test.js (both got through before).
 - **S7 Login limits are looser than intended, and login leaks account details.** The adminKey gets 10 tries per 15 min instead of 5, and bootstrap gives 5 more. For an email used in several hospitals, login lists those hospitals before checking the password.
   - Where: auth.js:93-94, 172-176; rateLimits.js:9-13.
   - security (low) · Confirmed

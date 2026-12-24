@@ -17,9 +17,15 @@ async function imageRoutes(fastify, opts) {
       if (!decoded || typeof decoded.userId !== 'string') return reply.code(401).send({ error: 'Unauthorized' });
       user = await prisma.user.findUnique({
         where: { id: decoded.userId },
-        select: { id: true, orgId: true, role: true, isActive: true }
+        select: { id: true, orgId: true, role: true, isActive: true, tokenInvalidBefore: true, org: { select: { status: true } } }
       });
       if (!user || !user.isActive) return reply.code(401).send({ error: 'Unauthorized' });
+      // The same checks as every other request (middleware/auth.js; bug S6): a login from before
+      // a password change or forced logout is over, and so is a suspended hospital's.
+      if (user.tokenInvalidBefore && decoded.iat && decoded.iat < Math.floor(user.tokenInvalidBefore.getTime() / 1000)) {
+        return reply.code(401).send({ error: 'Session expired. Please log in again.' });
+      }
+      if (user.orgId && (!user.org || user.org.status !== 'ACTIVE')) return reply.code(403).send({ error: 'Organization is not active' });
     } catch (err) {
       // Bad token -> 401; database/pool failure -> 503 (temporary, not an auth failure).
       if (err instanceof jwt.JsonWebTokenError) {
