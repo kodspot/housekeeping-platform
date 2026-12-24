@@ -265,6 +265,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **C7 Two supervisors submitting the same room and round at the same moment can both be saved.**
   - Where: cleaning.js:296-315.
   - wrong data · Likely (rare)
+  - **Proven and fixed 2026-12-25 on dev (branch fix/cleaning-same-moment-c7).** The in-transaction re-check was a read then a write with no lock; two supervisors' submits both read nothing and both wrote (test/integration/cleaning-same-moment.int.test.js: two records on the first try). The transaction now first takes a Postgres advisory lock on hospital + room + round (only when duplicates are not allowed), so the second waits and gets "already cleaned". The loser's photos are still uploaded before the check (left in the bucket, as for any refused submit). The same gap for two open vacancies of one room is not fixed here.
 - **C8 HEIC photos (some Samsung phones) are probably rejected.**
   - Where: cleaning.js:36-46.
   - blocks work · Likely
