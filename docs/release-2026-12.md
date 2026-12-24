@@ -1,7 +1,7 @@
 # December 2026 release: review notes for the owner
 
 Production runs the version of 19 October 2026 (commit `9684978`). This release brings
-everything merged to `dev` since then (pull requests #12 to #81). This page says what a
+everything merged to `dev` since then (pull requests #12 to #97). This page says what a
 hospital that is already working will notice, what was checked and how, what only you can
 check, and how the release and a roll-back go.
 
@@ -34,6 +34,18 @@ work are switched off for hospitals that already exist.
 - The audit log shows readable names for more actions.
 - In the analytics report and the NABH table, entries with exactly equal figures keep a fixed
   order (by name).
+- **The completion percentage changes in four ways** (each is a correction; see `BUGS.md`):
+  - During the day it counts only rounds that have started (R2). A round is missed only after
+    it has ended. Before the first round starts the tile says "No round has started yet today".
+    End-of-day and past figures are as before.
+  - In Analytics it counts required rounds that were done, not every record (R5). Where extra
+    records hid missed rounds, the true (lower) figure now shows; the table says "Rounds done".
+  - Rooms scheduled "Weekly" are due once a week, not every day (R4): cleaned within the last
+    six days shows as "Not due", not as missed.
+  - The Evening round appears in "Round Completion Rates" and its bars are drawn (R6).
+- The NABH report states its score plainly ("Excellent: 90% or more of scheduled rounds
+  done") and no longer says "exceeds NABH expectations" (R13). The score is unchanged.
+- The PDF report prints room names as "Floor 1 > Room 01" (the arrow printed as rubbish).
 - Photos attached to a visitor's QR complaint are now saved (they were being dropped).
 - A visitor complaint with a photo is limited to the same text length as one without.
 - Floor check-in posters can be printed in every attendance mode except "off".
@@ -46,6 +58,13 @@ work are switched off for hospitals that already exist.
   each signed-in user, and per network address for everyone else. See 4a.
 - Names containing quote marks can no longer run code in another user's browser.
 - A hospital can no longer link its worker to another hospital's work shift.
+- Photo links stop working when the login ends (password change, forced logout, suspension).
+- Sign-in no longer tells which hospitals an e-mail has accounts in before the password is right.
+- A supervisor's Aadhaar number and blood group are stored encrypted like a worker's (existing
+  rows are encrypted the next time they are saved; nothing is rewritten at release).
+- Super admin: editing a user can no longer move them to another hospital by accident;
+  supervisors are not moved at all.
+- The server runs on Node 22 (Node 20 is past end of life) and a patched image library.
 - `/api/health/live` reports the running version (`commit`).
 
 ## 2. What stays off until you switch it on
@@ -59,16 +78,16 @@ Hospitals created after the release start with both on.
 | Check | What it shows | Result |
 |---|---|---|
 | Upgrade rehearsal (`node e2e/upgrade-rehearsal.js`) | Production's own code builds two hospitals with two weeks of history and starts a working day; that database is upgraded to this version; the day carries on with the same logins; a phone still showing the old cleaning page submits to the new server; about 60 screen answers are compared before and after; every screen is opened; the old version is started again on the upgraded database | See 3a |
-| Unit and database tests | Rules, calculations, 21 saved screen answers, every API path that takes an id refuses another hospital | 287 pass |
-| Browser tests | Supervisor phone journeys with real photos, no network, slow 3G; admin screens; every screen opens | 56 pass, 3 skipped (need the Android emulator) |
+| Unit and database tests | Rules, calculations, 21 saved screen answers, every API path that takes an id refuses another hospital | 320 pass |
+| Browser tests | Supervisor phone journeys with real photos, no network, slow 3G; the admin's everyday forms; every screen opens | 57 pass, 3 skipped (need the Android emulator) |
 | Dev server check after every deploy | Dev runs the deployed commit; every screen opens there | Passing |
 
-### 3a. Upgrade rehearsal result (24 Dec 2026)
-- Of 60 screen answers for two hospitals, 50 are identical before and after the upgrade.
-- The 10 that differ are intended: the daily trend (right day); in the analytics report, rooms
-  with exactly equal figures now come in name order (they used to swap between loads); one
-  added field on cleaning records (`clientRef`, empty for old records); and the audit log (the
-  comparison's own sign-ins).
+### 3a. Upgrade rehearsal result (24 Dec 2026, against the final dev)
+- Of 60 screen answers for two hospitals, 46 are identical before and after the upgrade.
+- The 14 that differ are all intended and listed in section 1: the dashboard and room history
+  for today (only started rounds count), the analytics report (rounds done, the Evening
+  round, equal rooms in name order), the daily trend (right day), one added field on cleaning
+  records (`clientRef`, empty for old records), and the audit log (the comparison's own sign-ins).
 - The working day carried over: same login still valid, the morning's photo opens, the room
   cleaned in the morning is refused as a duplicate, the ticket picked up in the morning is
   resolved, the workers punched in are punched out.
@@ -95,6 +114,11 @@ c. **A real Android phone on dev** (5 minutes): sign in as a demo supervisor, cl
 d. **Read the supervisor screens on dev** for wording you want changed before staff see them.
 e. **Tell the supervisors** about the three things they will see (section 1).
 f. **Uptime alert** (UptimeRobot), so you hear about an outage after the release.
+g. **`DATA_ENCRYPTION_KEY` in production's `.env`.** Aadhaar numbers and blood groups (workers'
+   and now supervisors') are encrypted only when this is set. Confirm the line is there; do not
+   change its value if it is.
+h. **Supervisors cannot be moved between hospitals** from the super admin's edit form any more
+   (it broke their attendance). Tell me if you rely on that.
 
 ## 5. Release and roll-back
 
@@ -114,13 +138,11 @@ upgraded database and sees work done on the new one.
 **When:** Saturday evening is the sensible slot: lowest activity, Sunday to watch real use,
 and you are available.
 
-## 6. Deliberately left for after this release
-Each of these changes what people see or carries its own risk, and none makes the live
-hospital less safe than it is today.
-- Completion % counting only rounds that have started (R2), weekly rooms (R4), the over-100%
-  analytics figure (R5), the missing Evening card (R6), NABH wording (R13), PDF arrow (R15).
-- Remaining security items that need a decision or a data change: S2, S3, S5, S6, S7, S9, S10.
-- Package upgrades (image library, Node 22, Fastify 5).
+## 6. Left for after this release
+- Security items that need your decision: S2 (anyone with a room's QR can mark workers present
+  in advanced mode), S9 (the server still accepts attendance when the mode is "off"), S10
+  (pages of a switched-off module still open).
+- Package upgrades that need code changes: Fastify 5, zod 4, nodemailer, bcrypt 6.
 - Night-round bugs (N1 to N5): before the first hospital that cleans at night.
-- More browser journeys for admin forms and worker QR attendance.
 - The Submit bar that does not stay at the bottom (U7), design clean-up, server clean-up.
+- More browser journeys: admin attendance edits, supervisors page, super admin forms.
