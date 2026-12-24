@@ -306,8 +306,11 @@ async function cleaningRoutes(fastify, opts) {
     }
 
     const record = await prisma.$transaction(async (tx) => {
-      // Re-check duplicate inside transaction for atomicity (prevents race between two concurrent submissions)
+      // Re-check duplicate inside transaction. A read then a write is not enough on its own: two
+      // supervisors at the same moment both read nothing (bug C7). Lock this room and round until
+      // the transaction ends, so the second one waits and then sees the first record.
       if (!org?.allowDuplicateCleaning) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orgId + '|' + locationId + '|' + shift}))`;
         const round = roundOccurrence(shiftConfigs, shift, at);
         const dup = await tx.cleaningRecord.findFirst({
           where: { orgId, locationId, shift, cleanedAt: { gte: round.from, lt: round.to } },
