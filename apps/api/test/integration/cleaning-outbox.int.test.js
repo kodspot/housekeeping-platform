@@ -104,7 +104,7 @@ test('the same record sent twice (same clientRef) is saved once', { skip }, asyn
 });
 
 test('a record pressed inside its round is on time even if it arrives after the round', { skip }, async () => {
-  const hour = new Date().getHours();
+  const hour = Math.floor(((Date.now() + 5.5 * 3600 * 1000) % 86400000) / 3600000); // the hour in India, as the server reads it (bug C11)
   // Afternoon ran from 3 h ago until 1 h ago; Submit was pressed 2 h ago. This phone's
   // clock is 5 hours behind: only the 2 hours of waiting count.
   assert.equal((await setAfternoon(hour - 3, hour - 1)).statusCode, 200);
