@@ -800,8 +800,8 @@ function renderHeatmap() {
 
   if (!locs.length) { $('hmBody').innerHTML = '<div class="an-empty">No matching rooms</div>'; return; }
 
-  var statusCls = { CLEANED: 'hm-cleaned', PARTIAL: 'hm-partial', NOT_CLEANED: 'hm-dirty', UPCOMING: 'hm-upcoming', NO_SCHEDULE: 'hm-nosched', VACANT: 'hm-vacant' };
-  var statusTip = { CLEANED: 'Cleaned', PARTIAL: 'Partial', NOT_CLEANED: 'Not cleaned', UPCOMING: 'Upcoming', NO_SCHEDULE: 'No schedule', VACANT: 'Vacant (no patient)' };
+  var statusCls = { CLEANED: 'hm-cleaned', PARTIAL: 'hm-partial', NOT_CLEANED: 'hm-dirty', UPCOMING: 'hm-upcoming', NO_SCHEDULE: 'hm-nosched', VACANT: 'hm-vacant', NOT_DUE: 'hm-nosched' };
+  var statusTip = { CLEANED: 'Cleaned', PARTIAL: 'Partial', NOT_CLEANED: 'Not cleaned', UPCOMING: 'Upcoming', NO_SCHEDULE: 'No schedule', VACANT: 'Vacant (no patient)', NOT_DUE: 'Not due (weekly room, cleaned this week)' };
 
   var dates = data.dates;
   var showLabels = dates.length <= 31;

@@ -300,6 +300,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **R4 Rooms set to "Weekly" are expected every day on the overdue list, heatmap, room board, Problem Locations and PDF.**
   - Where: analytics.js:350-358, 745-747, 872-876, 978, 1452-1469, 1550; reports.js:687-691.
   - wrong data · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/weekly-rooms-due-once-a-week).** Rule (the schedule has no weekday): a weekly room is due on a day only when its round was not cleaned in the six days before; cleaned within the week = not due. One shared check (services/weekly-rounds.js) is used by the dashboard, overdue list, problem locations, room board, heatmap, room history, the PDF's round progress and the AI assistant; the room board, heatmap and history show such days as "Not due" (status `NOT_DUE`), not as missed. Period totals (analytics report, NABH) already counted one round per seven days and are unchanged. Proven first by test/integration/weekly-rooms.int.test.js (all five checks failed). Saved answers unchanged (the saved hospital has no weekly room).
 - **R5 Analytics "Completion Rate" is inflated by unscheduled rooms and extra records.** It can go above 100% and disagrees with NABH.
   - Where: analytics.js:1259-1278.
   - wrong data · Confirmed

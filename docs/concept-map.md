@@ -56,6 +56,13 @@ today (IMPROVEMENTS B5); they can disagree.
 - Any change here (including the planned vacant-room status) must reach every place above, ideally
   after B5 puts the calculation in one shared module.
 
+**Weekly rooms on day-by-day screens (bug R4, fixed 2026-12-24):** `weeklyRounds(orgId, from, to)` in
+services/weekly-rounds.js: a WEEKLY room is due on a day only when its round was not cleaned in the six
+days before. Used beside `vacantRounds` at the same places (dashboard, overdue, problem-locations,
+room-status, heatmap, room history, reports.js round progress, ai.js). Status `NOT_DUE` on the room board,
+heatmap and history. Analytics report and NABH count one round per seven days and do not use it.
+Test: test/integration/weekly-rooms.int.test.js.
+
 ## 6. VACANT ROOM (code: `RoomVacancy`; owner rules 2026-12-23; built in steps V1–V4)
 A patient room (type ROOM, ICU or WARD, with a daily schedule; not WEEKLY) with nobody in it.
 - Rules: marked empty by a supervisor with one photo; stays vacant until "Patient is here now"

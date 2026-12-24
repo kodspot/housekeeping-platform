@@ -788,9 +788,9 @@ async function loadRoomStatus() {
     $('statusSummary').innerHTML = '';
     return;
   }
-  var c = {CLEANED:0, PARTIAL:0, NOT_CLEANED:0, UPCOMING:0, NO_SCHEDULE:0, VACANT:0}; // VACANT: no patient, no round required
+  var c = {CLEANED:0, PARTIAL:0, NOT_CLEANED:0, UPCOMING:0, NO_SCHEDULE:0, VACANT:0, NOT_DUE:0}; // VACANT: no patient; NOT_DUE: weekly room cleaned this week
   for (var i = 0; i < data.length; i++) c[data[i].status] = (c[data[i].status] || 0) + 1;
-  var scheduledTotal = data.length - (c.NO_SCHEDULE || 0) - (c.VACANT || 0);
+  var scheduledTotal = data.length - (c.NO_SCHEDULE || 0) - (c.VACANT || 0) - (c.NOT_DUE || 0);
   $('roomBadge').textContent = c.CLEANED + '/' + scheduledTotal + ' cleaned';
   $('statusSummary').innerHTML =
     '<span><b style="color:#16a34a">' + c.CLEANED + '</b> Cleaned</span>' +
@@ -798,8 +798,9 @@ async function loadRoomStatus() {
     '<span><b style="color:#ef4444">' + c.NOT_CLEANED + '</b> Pending</span>' +
     (c.UPCOMING > 0 ? '<span><b style="color:#3b82f6">' + c.UPCOMING + '</b> Upcoming</span>' : '') +
     (c.VACANT > 0 ? '<span><b style="color:#8b5cf6">' + c.VACANT + '</b> Vacant</span>' : '') +
+    (c.NOT_DUE > 0 ? '<span><b style="color:#94a3b8">' + c.NOT_DUE + '</b> Not due (weekly)</span>' : '') +
     '<span><b style="color:#94a3b8">' + c.NO_SCHEDULE + '</b> No schedule</span>';
-  var cls = {CLEANED:'rs-cleaned', PARTIAL:'rs-partial', NOT_CLEANED:'rs-dirty', UPCOMING:'rs-upcoming', NO_SCHEDULE:'rs-nosched', VACANT:'rs-vacant'};
+  var cls = {CLEANED:'rs-cleaned', PARTIAL:'rs-partial', NOT_CLEANED:'rs-dirty', UPCOMING:'rs-upcoming', NO_SCHEDULE:'rs-nosched', VACANT:'rs-vacant', NOT_DUE:'rs-nosched'};
 
   // Group rooms by parent (floor)
   var groups = {};
@@ -844,7 +845,7 @@ async function openRoomDetail(locationId) {
 
   // Stats summary
   var cleanedDays = data.dailyStatus.filter(function(d) { return d.status === 'CLEANED'; }).length;
-  var totalScheduled = data.dailyStatus.filter(function(d) { return d.status !== 'NO_SCHEDULE' && d.status !== 'VACANT'; }).length;
+  var totalScheduled = data.dailyStatus.filter(function(d) { return d.status !== 'NO_SCHEDULE' && d.status !== 'VACANT' && d.status !== 'NOT_DUE'; }).length;
   var rate = totalScheduled > 0 ? Math.round(cleanedDays / totalScheduled * 100) : 0;
   html += '<div class="rd-stats">';
   html += '<span>Type: <b>' + esc(loc.type.replace('_', ' ')) + '</b></span>';

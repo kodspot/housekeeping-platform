@@ -20,6 +20,7 @@ const { normalizeReportSignatories, drawReportSignatories } = require('../lib/re
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
 const { getReportActivity } = require('../services/report-activity');
 const { vacantRounds } = require('../services/room-vacancy');
+const { weeklyRounds } = require('../services/weekly-rounds');
 const sharp = require('sharp');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -689,10 +690,12 @@ async function gatherReportData(orgId, fromDate, toDate) {
     // Vacant rooms: a round is not required when the room was vacant at its start and was
     // not cleaned. No vacancies: { req, done } exactly as before.
     const vac = await vacantRounds(orgId, todayStart, todayEnd);
+    const weekly = await weeklyRounds(orgId, todayStart, todayEnd);
     const vacant = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     for (const s of schedules) {
       for (const sh of s.shifts) {
         const isDone = completed.has(s.locationId + '|' + sh);
+        if (!isDone && weekly.notDue(s.locationId, todayStr, sh)) continue; // weekly room cleaned this week (bug R4)
         if (!isDone && vac.isVacant(s.locationId, todayStr, sh)) { vacant[sh] = (vacant[sh] || 0) + 1; continue; }
         req[sh] = (req[sh] || 0) + 1;
         if (isDone) done[sh] = (done[sh] || 0) + 1;

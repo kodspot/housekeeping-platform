@@ -10,6 +10,7 @@ const { postToSlack } = require('../errors');
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
 const { roundTimes } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
+const { weeklyRounds } = require('../services/weekly-rounds');
 
 // ═══════════════════════════════════════════════════════════════════
 // IST TIMEZONE HELPERS — server may run in UTC (Docker on GCE)
@@ -1241,6 +1242,8 @@ async function sqlRoomStatus(orgId) {
   md += `- 🟡 Partial: **${partial}**\n`;
   md += `- 🔴 Not cleaned: **${notCleaned}**\n`;
   if (vacant > 0) md += `- 🚪 Vacant (no patient, not required): **${vacant}**\n`;
+  const notDue = data.filter(r => r.status === 'NOT_DUE').length;
+  if (notDue > 0) md += `- ⚪ Not due today (weekly rooms cleaned this week): **${notDue}**\n`;
   if (upcoming > 0) md += `- ⏳ Upcoming: **${upcoming}**\n`;
   if (noSchedule > 0) md += `- ⚪ No schedule: **${noSchedule}**\n`;
 
@@ -1316,13 +1319,16 @@ async function fetchDashboardData(orgId) {
   // cleaned (services/room-vacancy.js). Looked up only when the hospital has vacancies.
   const vac = await vacantRounds(orgId, todayStart, todayEnd);
   let vacantCount = 0;
-  if (vac.any) {
+  const weekly = await weeklyRounds(orgId, todayStart, todayEnd); // weekly rooms cleaned this week are not due (bug R4)
+  if (vac.any || weekly.any) {
     const cleaned = new Set((await prisma.cleaningRecord.findMany({
       where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } }, select: { locationId: true, shift: true }
     })).map(r => r.locationId + '|' + r.shift));
     const today = istDateStr();
     schedules.forEach(s => (s.shifts || []).forEach(shift => {
-      if (!cleaned.has(s.locationId + '|' + shift) && vac.isVacant(s.locationId, today, shift)) { shiftRequired[shift]--; vacantCount++; }
+      if (cleaned.has(s.locationId + '|' + shift)) return;
+      if (weekly.notDue(s.locationId, today, shift)) shiftRequired[shift]--;
+      else if (vac.isVacant(s.locationId, today, shift)) { shiftRequired[shift]--; vacantCount++; }
     }));
   }
 
@@ -1396,6 +1402,7 @@ async function fetchOverdueData(orgId) {
   const overdue = [];
   const byShift = {};
   const vac = await vacantRounds(orgId, odStart, odEnd);
+  const weekly = await weeklyRounds(orgId, odStart, odEnd);
   for (const loc of locations) {
     const required = loc.cleaningSchedules[0]?.shifts || [];
     const done = doneMap.get(loc.id) || new Set();
@@ -1404,6 +1411,7 @@ async function fetchOverdueData(orgId) {
         // Only count as overdue if the shift time window has passed
         if (!isShiftOverdue(s)) continue;
         if (vac.isVacant(loc.id, todayStr, s)) continue; // vacant when the round started: not required
+        if (weekly.notDue(loc.id, todayStr, s)) continue; // weekly room cleaned this week (bug R4)
         overdue.push({ locationId: loc.id, location: loc.name, missingShift: s, date: todayStr });
         byShift[s] = (byShift[s] || 0) + 1;
       }
@@ -1547,6 +1555,7 @@ async function fetchRoomStatusData(orgId) {
   });
 
   const vac = await vacantRounds(orgId, dayStart, dayEnd);
+  const weekly = await weeklyRounds(orgId, dayStart, dayEnd);
   const today = istDateStr();
 
   return locations.map(loc => {
@@ -1555,11 +1564,14 @@ async function fetchRoomStatusData(orgId) {
     // Rounds the room was vacant for (and not cleaned) are not required.
     const vacantShifts = vac.shifts(loc.id, today, requiredShifts, s => completedShifts.includes(s));
     if (vacantShifts.length) requiredShifts = requiredShifts.filter(s => !vacantShifts.includes(s));
+    // A weekly room cleaned earlier this week is not due today (bug R4).
+    const notDueShifts = weekly.shifts(loc.id, today, requiredShifts, s => completedShifts.includes(s));
+    if (notDueShifts.length) requiredShifts = requiredShifts.filter(s => !notDueShifts.includes(s));
     const allDone = requiredShifts.length > 0 && requiredShifts.every(s => completedShifts.includes(s));
     const someDone = completedShifts.length > 0;
 
     let status;
-    if (requiredShifts.length === 0) status = vacantShifts.length ? 'VACANT' : 'NO_SCHEDULE';
+    if (requiredShifts.length === 0) status = vacantShifts.length ? 'VACANT' : notDueShifts.length ? 'NOT_DUE' : 'NO_SCHEDULE';
     else if (allDone) status = 'CLEANED';
     else if (someDone) status = 'PARTIAL';
     else status = 'NOT_CLEANED';
@@ -1572,7 +1584,8 @@ async function fetchRoomStatusData(orgId) {
       status,
       requiredShifts,
       completedShifts,
-      ...(vac.any ? { vacantShifts } : {})
+      ...(vac.any ? { vacantShifts } : {}),
+      ...(weekly.any ? { notDueShifts } : {})
     };
   });
 }
@@ -1913,7 +1926,8 @@ async function sqlRoomInfo(orgId, message) {
   const completed = todayRecords.map(r => r.shift);
   // Rounds the room was vacant for (and not cleaned) are not required.
   const vacantShifts = (await vacantRounds(orgId, todayStart, todayEnd)).shifts(room.id, istDateStr(), required, s => completed.includes(s));
-  const pending = required.filter(s => !completed.includes(s) && !vacantShifts.includes(s));
+  const notDueShifts = (await weeklyRounds(orgId, todayStart, todayEnd)).shifts(room.id, istDateStr(), required, s => completed.includes(s));
+  const pending = required.filter(s => !completed.includes(s) && !vacantShifts.includes(s) && !notDueShifts.includes(s));
 
   if (schedule) {
     md += `**Schedule:** ${required.join(', ')} shifts\n\n`;
@@ -1923,6 +1937,7 @@ async function sqlRoomInfo(orgId, message) {
 
   md += `**Today:**\n`;
   if (vacantShifts.length > 0) md += `- \uD83D\uDEAA Vacant (no patient), not required: ${vacantShifts.join(', ')}\n`;
+  if (notDueShifts.length > 0) md += `- Not due today (weekly room, cleaned this week): ${notDueShifts.join(', ')}\n`;
   if (todayRecords.length === 0 && required.length > 0 && pending.length === 0) {
     // every round today is vacant: nothing pending
   } else if (todayRecords.length === 0 && required.length > 0) {
