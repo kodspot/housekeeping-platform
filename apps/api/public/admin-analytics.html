@@ -895,7 +895,7 @@ function renderLocTable(locs) {
 
   if (!filtered.length) { $('locTable').innerHTML = '<div class="an-empty">No matching locations</div>'; return; }
 
-  var html = '<table class="loc-tbl"><thead><tr><th>Location</th><th>Cleaned</th><th>Expected</th><th>Completion</th><th>Tickets</th></tr></thead><tbody>';
+  var html = '<table class="loc-tbl"><thead><tr><th>Location</th><th>Rounds done</th><th>Expected</th><th>Completion</th><th>Tickets</th></tr></thead><tbody>';
   var shown = Math.min(filtered.length, 100);
   for (var i = 0; i < shown; i++) {
     var l = filtered[i];
@@ -904,7 +904,8 @@ function renderLocTable(locs) {
     var rateText = rate !== null ? rate + '%' : (l.vacant ? 'No cleaning required' : '—');
     var parent = l.parentName ? esc(l.parentName) + ' → ' : '';
     html += '<tr><td>' + parent + esc(l.name) + '<br><span style="font-size:.65rem;color:var(--text-light)">' + l.type.replace('_',' ') + '</span></td>' +
-      '<td>' + l.cleaned + '</td><td>' + l.expected + (l.vacant ? ' <span style="font-size:.65rem;color:#8b5cf6">+ ' + l.vacant + ' vacant</span>' : '') + '</td>' +
+      // Rounds done counts required rounds; extra records in the same round are shown beside it.
+      '<td>' + (l.done != null ? l.done : l.cleaned) + (l.done != null && l.cleaned > l.done ? ' <span style="font-size:.65rem;color:var(--text-light)">(' + l.cleaned + ' records)</span>' : '') + '</td><td>' + l.expected + (l.vacant ? ' <span style="font-size:.65rem;color:#8b5cf6">+ ' + l.vacant + ' vacant</span>' : '') + '</td>' +
       '<td><div class="comp-bar"><div class="comp-fill" style="width:' + (rate || 0) + '%;background:' + color + '"></div></div><span style="font-size:.72rem;font-weight:600;color:' + color + '">' + rateText + '</span></td>' +
       '<td>' + (l.tickets > 0 ? '<span style="color:var(--danger);font-weight:600">' + l.tickets + '</span>' : '0') + '</td></tr>';
   }

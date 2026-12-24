@@ -303,6 +303,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **R5 Analytics "Completion Rate" is inflated by unscheduled rooms and extra records.** It can go above 100% and disagrees with NABH.
   - Where: analytics.js:1259-1278.
   - wrong data · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/analytics-completion-counts-rounds).** The report's per-room and overall completion count required rounds that were done (new field `done`), not every record; `cleaned` still gives the number of records. Proven first by test/integration/analytics-completion-rounds.int.test.js (1 of 2 rounds done showed 100% for the room; overall counted 6 records over 2 rounds). It now gives 50%, the same as NABH. The analytics page shows "Rounds done" with the record count beside it when they differ. Saved answer `analytics-report` gains `done`; no rate in it changed.
 - **R6 The Evening round is missing from "Round Completion Rates", and Evening progress bars are invisible.**
   - Where: analytics.js:1368-1373; CSS in admin-dashboard.html and admin-analytics.html.
   - wrong data · Confirmed

@@ -1189,6 +1189,7 @@ async function analyticsRoutes(fastify, opts) {
     // required. Weekly rooms cannot be marked vacant.
     const vac = await vacantRounds(orgId, periodStart, periodEnd);
     const vacantByLoc = new Map(); // locationId → vacant rounds in the period
+    const doneByLoc = new Map(); // locationId → required rounds that were done (bug R5)
 
     // Compute shift completion rates across all locations and days
     for (const loc of locations) {
@@ -1221,14 +1222,20 @@ async function analyticsRoutes(fastify, opts) {
           dayIdx++;
         }
         for (const s of requiredShifts) {
-          if (shiftCompletionData[s] && weekDone[s]) shiftCompletionData[s].done += weekDone[s].size;
+          if (shiftCompletionData[s] && weekDone[s]) {
+            shiftCompletionData[s].done += weekDone[s].size;
+            doneByLoc.set(loc.id, (doneByLoc.get(loc.id) || 0) + weekDone[s].size);
+          }
         }
       } else {
         for (const dateKey of allDates) {
           const completedShifts = locDayShiftMap.get(loc.id + '|' + dateKey);
           if (completedShifts) {
             for (const s of requiredShifts) {
-              if (completedShifts.has(s) && shiftCompletionData[s]) shiftCompletionData[s].done++;
+              if (completedShifts.has(s) && shiftCompletionData[s]) {
+                shiftCompletionData[s].done++;
+                doneByLoc.set(loc.id, (doneByLoc.get(loc.id) || 0) + 1);
+              }
             }
           }
           for (const s of vac.shifts(loc.id, dateKey, requiredShifts, x => !!completedShifts && completedShifts.has(x))) {
@@ -1268,7 +1275,10 @@ async function analyticsRoutes(fastify, opts) {
       expectedTotal = Math.max(0, expectedTotal - vacant);
 
       const actualRecords = locRecordMap.get(loc.id) || [];
-      const completionRate = expectedTotal > 0 ? Math.min(100, Math.round(actualRecords.length / expectedTotal * 100)) : (actualRecords.length > 0 ? 100 : null);
+      // Completion counts required rounds that were done, not every record: a second record in
+      // a round, or one in a round the room is not scheduled for, adds nothing (bug R5).
+      const done = doneByLoc.get(loc.id) || 0;
+      const completionRate = expectedTotal > 0 ? Math.min(100, Math.round(done / expectedTotal * 100)) : (actualRecords.length > 0 ? 100 : null);
 
       return {
         id: loc.id,
@@ -1276,6 +1286,7 @@ async function analyticsRoutes(fastify, opts) {
         type: loc.type,
         parentName: loc.parent?.name || null,
         cleaned: actualRecords.length,
+        done,
         expected: expectedTotal,
         ...(vac.any ? { vacant } : {}),
         completionRate,
@@ -1286,7 +1297,7 @@ async function analyticsRoutes(fastify, opts) {
 
     // Overall completion rate across all scheduled locations
     const totalExpected = locationBreakdown.reduce((s, l) => s + l.expected, 0);
-    const totalCleaned = locationBreakdown.reduce((s, l) => s + l.cleaned, 0);
+    const totalCleaned = locationBreakdown.reduce((s, l) => s + l.done, 0); // required rounds done
     const overallCompletionRate = totalExpected > 0 ? Math.round(totalCleaned / totalExpected * 100) : null;
 
     // ── Ticket stats ──
