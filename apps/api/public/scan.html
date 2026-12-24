@@ -654,7 +654,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     try {
       var queue = JSON.parse(localStorage.getItem('kodspot_nursing_queue') || '[]');
       if (!queue.length) return;
-      var remaining = [];
+      // Taken out while sending (so a second retry cannot send them twice) and put back
+      // one by one if the send fails: a report leaves the phone only when it was sent (bug D4).
+      localStorage.removeItem('kodspot_nursing_queue');
       queue.forEach(function(item) {
         // Skip items older than 24h
         if (Date.now() - item.savedAt > 86400000) return;
@@ -662,10 +664,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(item.data)
-        }).catch(function() { remaining.push(item); });
+        }).then(function(res) {
+          if (res.status >= 500 || res.status === 429) throw new Error('server ' + res.status);
+        }).catch(function(err) {
+          console.error('nursing report: retry failed, kept on the phone', err);
+          try {
+            var back = JSON.parse(localStorage.getItem('kodspot_nursing_queue') || '[]');
+            back.push(item);
+            localStorage.setItem('kodspot_nursing_queue', JSON.stringify(back));
+          } catch(e2) { console.error('nursing report: could not keep it on the phone', e2); }
+        });
       });
-      localStorage.setItem('kodspot_nursing_queue', JSON.stringify(remaining));
-    } catch(e) {}
+    } catch(e) { console.error('nursing report: retry could not start', e); }
   }
 
   // Retry offline queue when back online
