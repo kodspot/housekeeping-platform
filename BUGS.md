@@ -280,6 +280,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **T6 Tickets a patient rejected (open again) still count as resolved in NABH and analytics.**
   - Where: public.js:610-624; nabh.js:171, 177; analytics.js:1299.
   - wrong data · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/rejected-ticket-not-resolved):** NABH and Analytics count a complaint as resolved only while its status is Resolved or Closed. Test: `test/integration/rejected-ticket-not-resolved.int.test.js`. Past NABH periods with rejected complaints will show a lower resolution rate than a PDF printed earlier.
 - **T7 A ticket fixed again after a rejection lists both crews as having resolved it.**
   - Where: tickets.js:509-511.
   - wrong data (low) · Confirmed

@@ -1342,7 +1342,8 @@ async function analyticsRoutes(fastify, opts) {
       }
       ticketsByLocation.get(t.locationId).count++;
 
-      if (t.resolvedAt) {
+      // Resolved now: a complaint the patient rejected is open again and is not counted (bug T6).
+      if (t.resolvedAt && (t.status === 'RESOLVED' || t.status === 'CLOSED')) {
         resolvedCount++;
         resolutionTotal += (new Date(t.resolvedAt) - new Date(t.createdAt));
       }
