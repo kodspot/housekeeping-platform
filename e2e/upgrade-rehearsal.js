@@ -108,7 +108,7 @@ const SCREENS = [
 const timings = {}; // label -> screen -> milliseconds
 async function capture(label) {
   const out = {};
-  for (const [who, email] of [['city', 'admin.city@example.com'], ['care', 'admin.care@example.com']]) {
+  for (const [who, email] of [['city', 'admin.city@example.com'], ['care', 'admin.care@example.com'], ['night', 'admin.night@example.com']]) {
     const login = await api('POST', '/auth/login', null, { email, password: PASSWORD });
     if (login.status !== 200) throw new Error(`${label}: sign-in ${email} -> ${login.status} ${login.text.slice(0, 200)}`);
     const token = login.json().token;

@@ -36,6 +36,7 @@ test('demo hospitals for the dev server', async ({ page, request }) => {
     const out = seed();
     expect(out).toContain('Demo City Hospital: created');
     expect(out).toContain('Demo Care Clinic: created');
+    expect(out).toContain('Demo Night Hospital: created');
 
     admin = (await ok(await adminLogin('admin.city@example.com'))).token;
     cleaned = (await ok(await request.get('/api/cleaning-records', { headers: auth(admin) }))).total;
@@ -68,6 +69,7 @@ test('demo hospitals for the dev server', async ({ page, request }) => {
     const out = seed();
     expect(out).toContain('Demo City Hospital: already there; 0 cleaning records');
     expect(out).toContain('Demo Care Clinic: already there; 0 cleaning records');
+    expect(out).toContain('Demo Night Hospital: already there; 0 cleaning records');
     expect((await ok(await request.get('/api/cleaning-records', { headers: auth(admin) }))).total).toBe(cleaned);
   });
 });
