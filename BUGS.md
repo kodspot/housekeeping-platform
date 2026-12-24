@@ -261,6 +261,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **T1 If an admin reopens a resolved QR complaint, it closes itself within 30 minutes as "Guest Confirmed".** The patient's old link can also still close it.
   - Where: tickets.js:30-44, 297.
   - wrong data · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/reopened-complaint-stays-open):** when the admin sets a resolved complaint back to Open or In Progress, its review window and review link end. Test: `test/integration/reopened-complaint-stays-open.int.test.js`.
 - **T2 Open tickets older than 30 days disappear from the supervisor page, though the Pool count still includes them.** The admin's "All Status" view hides them too.
   - Where: tickets.js:174-182, 217; supervisor-tickets.html:236.
   - blocks work · Confirmed

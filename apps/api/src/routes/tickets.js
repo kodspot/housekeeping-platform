@@ -306,6 +306,11 @@ async function ticketRoutes(fastify, opts) {
     if (data.status === 'CLOSED' && !ticket.resolvedAt) {
       updateData.resolvedAt = new Date();
     }
+    // The admin took the resolution back: its review window ends with it, or the ticket would
+    // close itself as "confirmed by the guest" and the old review link could close it (bug T1).
+    if ((data.status === 'OPEN' || data.status === 'IN_PROGRESS') && ticket.reviewStatus === 'PENDING') {
+      Object.assign(updateData, { reviewStatus: null, reviewToken: null, reviewExpiresAt: null });
+    }
 
     const updated = await prisma.ticket.update({
       where: { id },
