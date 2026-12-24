@@ -395,8 +395,8 @@ function renderNabhPdf(data, reportSignatories) {
     const score = s.complianceRate;
     const scoreText = score == null ? '—' : score + '%';
     const scoreLabel = score == null ? 'No scheduled rounds in period' :
-                       score >= 90 ? 'Excellent — exceeds NABH expectations' :
-                       score >= 75 ? 'Good — within NABH benchmarks' :
+                       score >= 90 ? 'Excellent: 90% or more of scheduled rounds done' :
+                       score >= 75 ? 'Good: 75% or more of scheduled rounds done' :
                        score >= 60 ? 'On track — continuous improvement underway' :
                                      'Continuous improvement initiative in progress';
     // Positive framing: always use teal/green tones — never red/orange on the score itself.
