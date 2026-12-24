@@ -24,6 +24,9 @@ let prisma, A;
 const admin = (method, url, payload) => inject({ method, url, payload, headers: { authorization: `Bearer ${A.tokens.ADMIN}` } });
 const looksEncrypted = (v) => typeof v === 'string' && /^[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$/.test(v);
 const AADHAAR = '4321 8765 2109', NEW_AADHAAR = '9999 0000 1111';
+// The whole number, typed with or without spaces. (Four digits alone also turn up by chance in the
+// rows' random ids and e-mail: about one run in a hundred failed on dev's deploy gate, 25 Dec.)
+const holds = (text, number) => text.includes(number) || text.includes(number.replace(/ /g, ''));
 
 before(async () => {
   if (skip) return;
@@ -41,7 +44,7 @@ test('a new supervisor: stored encrypted in both records, shown as typed', { ski
   const user = await prisma.user.findUnique({ where: { id } });
   const worker = await prisma.worker.findFirst({ where: { linkedUserId: id } });
   for (const row of [user, worker]) {
-    assert.ok(looksEncrypted(row.aadharNo) && !row.aadharNo.includes('4321'), 'Aadhaar number is not stored as typed');
+    assert.ok(looksEncrypted(row.aadharNo) && !holds(row.aadharNo, AADHAAR), 'Aadhaar number is not stored as typed');
     assert.ok(looksEncrypted(row.bloodGroup), 'blood group is not stored as typed');
   }
   const shown = (await admin('GET', `/api/supervisors/${id}`)).json();
@@ -55,7 +58,7 @@ test('a new supervisor: stored encrypted in both records, shown as typed', { ski
   assert.equal((await admin('GET', `/api/supervisors/${id}`)).json().aadharNo, NEW_AADHAAR);
   const audit = JSON.stringify(await prisma.auditLog.findMany({ where: { orgId: A.orgId, entityId: id } }));
   assert.ok(audit.includes('aadharNo'), 'the change itself is recorded');
-  assert.ok(!audit.includes('4321') && !audit.includes('9999'), 'but not the numbers');
+  assert.ok(!holds(audit, AADHAAR) && !holds(audit, NEW_AADHAAR), 'but not the numbers');
 });
 
 test('a supervisor stored before this change keeps working and is encrypted on the next save', { skip }, async () => {
@@ -67,5 +70,5 @@ test('a supervisor stored before this change keeps working and is encrypted on t
   const user = await prisma.user.findUnique({ where: { id: A.ids.supUser } });
   assert.ok(looksEncrypted(user.aadharNo) && looksEncrypted(user.bloodGroup));
   const audit = JSON.stringify(await prisma.auditLog.findMany({ where: { orgId: A.orgId, entityId: A.ids.supUser } }));
-  assert.ok(!audit.includes('4321'), 'an unchanged number is not logged either');
+  assert.ok(!holds(audit, AADHAAR), 'an unchanged number is not logged either');
 });
