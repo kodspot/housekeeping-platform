@@ -1,7 +1,7 @@
 # December 2026 release: review notes for the owner
 
 Production runs the version of 19 October 2026 (commit `9684978`). This release brings
-everything merged to `dev` since then (pull requests #12 to #79). This page says what a
+everything merged to `dev` since then (pull requests #12 to #81). This page says what a
 hospital that is already working will notice, what was checked and how, what only you can
 check, and how the release and a roll-back go.
 
@@ -32,6 +32,8 @@ work are switched off for hospitals that already exist.
   the bars of past days will shift. Totals do not change.
 - Photos older than 30 days can be opened (date pickers no longer stop at 30 days).
 - The audit log shows readable names for more actions.
+- In the analytics report and the NABH table, entries with exactly equal figures keep a fixed
+  order (by name).
 - Photos attached to a visitor's QR complaint are now saved (they were being dropped).
 - A visitor complaint with a photo is limited to the same text length as one without.
 - Floor check-in posters can be printed in every attendance mode except "off".
@@ -57,14 +59,16 @@ Hospitals created after the release start with both on.
 | Check | What it shows | Result |
 |---|---|---|
 | Upgrade rehearsal (`node e2e/upgrade-rehearsal.js`) | Production's own code builds two hospitals with two weeks of history and starts a working day; that database is upgraded to this version; the day carries on with the same logins; a phone still showing the old cleaning page submits to the new server; about 60 screen answers are compared before and after; every screen is opened; the old version is started again on the upgraded database | See 3a |
-| Unit and database tests | Rules, calculations, 21 saved screen answers, every API path that takes an id refuses another hospital | 284 pass |
+| Unit and database tests | Rules, calculations, 21 saved screen answers, every API path that takes an id refuses another hospital | 287 pass |
 | Browser tests | Supervisor phone journeys with real photos, no network, slow 3G; admin screens; every screen opens | 56 pass, 3 skipped (need the Android emulator) |
 | Dev server check after every deploy | Dev runs the deployed commit; every screen opens there | Passing |
 
 ### 3a. Upgrade rehearsal result (24 Dec 2026)
-- Of 60 screen answers for two hospitals, 52 are identical before and after the upgrade.
-- The 8 that differ are intended: the daily trend (right day), one added field on cleaning
-  records (`clientRef`, empty for old records), and the audit log (the comparison's own sign-ins).
+- Of 60 screen answers for two hospitals, 50 are identical before and after the upgrade.
+- The 10 that differ are intended: the daily trend (right day); in the analytics report, rooms
+  with exactly equal figures now come in name order (they used to swap between loads); one
+  added field on cleaning records (`clientRef`, empty for old records); and the audit log (the
+  comparison's own sign-ins).
 - The working day carried over: same login still valid, the morning's photo opens, the room
   cleaned in the morning is refused as a duplicate, the ticket picked up in the morning is
   resolved, the workers punched in are punched out.
