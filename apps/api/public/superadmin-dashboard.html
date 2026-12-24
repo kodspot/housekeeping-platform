@@ -1106,7 +1106,11 @@ async function loadUsers(role) {
 function openEditUser(id, name, email, phone, role, orgId) {
   $('euId').value = id; $('euName').value = name; $('euEmail').value = email; $('euPhone').value = phone; $('euRole').value = role;
   // Populate org select from cached allOrgs
-  var active = allOrgs.filter(function(o) { return o.status === 'ACTIVE'; });
+  // The user's own hospital is always in the list and selected, even when it is not active or
+  // not loaded: otherwise the first hospital would be sent and the user moved there (bug S3).
+  var active = allOrgs.filter(function(o) { return o.status === 'ACTIVE' || o.id === orgId; });
+  if (orgId && !active.some(function(o) { return o.id === orgId; })) active.unshift({ id: orgId, name: 'Current hospital (unchanged)' });
+  $('euOrg').setAttribute('data-own', orgId || '');
   $('euOrg').innerHTML = active.map(function(o) { return '<option value="' + o.id + '"' + (o.id === orgId ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('');
   App.hideError('editUserError');
   App.openModal('editUserModal');
@@ -1117,7 +1121,13 @@ $('editUserForm').addEventListener('submit', async function(e) {
   var id = $('euId').value;
   var body = { name: $('euName').value.trim(), email: $('euEmail').value.trim() };
   var phone = $('euPhone').value.trim(); if (phone) body.phone = phone; else body.phone = '';
-  var orgId = $('euOrg').value; if (orgId) body.orgId = orgId;
+  var orgId = $('euOrg').value; var ownOrg = $('euOrg').getAttribute('data-own');
+  if (orgId && orgId !== ownOrg) {
+    // A move to another hospital is asked for explicitly, never sent by accident.
+    var target = $('euOrg').options[$('euOrg').selectedIndex].text;
+    if (!(await App.confirmDialog('Move this user to another hospital?\n\n' + body.name + ' → ' + target + '\n\nThey will no longer see their current hospital.'))) return;
+    body.orgId = orgId; body.confirmTransfer = true;
+  }
   var btn = $('euSubmitBtn'); btn.disabled = true; btn.textContent = 'Saving…';
   var res = await App.apiFetch('/superadmin/users/' + id, { method: 'PATCH', body: JSON.stringify(body) });
   btn.disabled = false; btn.textContent = 'Save Changes';

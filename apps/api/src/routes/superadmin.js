@@ -274,14 +274,25 @@ async function superadminRoutes(fastify, opts) {
       phone: z.string().max(20).optional(),
       email: z.string().email().max(200).optional(),
       isActive: z.boolean().optional(),
-      orgId: z.string().uuid().optional()
+      orgId: z.string().uuid().optional(),
+      confirmTransfer: z.boolean().optional() // must be true to move the user to another hospital
     });
 
-    const data = schema.parse(request.body);
+    const { confirmTransfer, ...data } = schema.parse(request.body);
     if (data.email) data.email = data.email.toLowerCase().trim();
 
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) return reply.code(404).send({ error: 'User not found' });
+
+    // Moving a user to another hospital is never a side effect of saving the form (bug S3).
+    if (data.orgId && data.orgId !== user.orgId) {
+      if (user.role === 'SUPERVISOR') {
+        return reply.code(400).send({ error: 'A supervisor cannot be moved to another hospital: their staff record and attendance stay with their hospital. Create a new supervisor there instead.', code: 'SUPERVISOR_NOT_MOVED' });
+      }
+      if (confirmTransfer !== true) {
+        return reply.code(400).send({ error: 'This would move the user to another hospital. Confirm the move to continue.', code: 'CONFIRM_TRANSFER' });
+      }
+    }
 
     // If changing org, validate the target org exists and is active
     const targetOrgId = data.orgId || user.orgId;
