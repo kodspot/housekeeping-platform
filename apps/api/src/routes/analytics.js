@@ -5,6 +5,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getWorkerPerformance } = require('../services/worker-performance');
 const { DEFAULT_ROUND_TIMES, roundTimes } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
+const { weeklyRounds } = require('../services/weekly-rounds');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const {
   calculateCalendar,
@@ -352,11 +353,13 @@ async function analyticsRoutes(fastify, opts) {
     // Vacant rooms: a round is not required when the room was vacant at the round's start
     // and was not cleaned (services/room-vacancy.js). No vacancies: nothing changes.
     const vac = await vacantRounds(orgId, todayStart, todayEnd);
+    const weekly = await weeklyRounds(orgId, todayStart, todayEnd);
     const shiftVacant = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     let totalVacant = 0;
     for (const sched of schedules) {
       for (const shift of sched.shifts) {
         const done = completedSet.has(sched.locationId + '|' + shift);
+        if (!done && weekly.notDue(sched.locationId, todayIST, shift)) continue; // weekly room cleaned this week: not due (bug R4)
         if (!done && vac.isVacant(sched.locationId, todayIST, shift)) {
           shiftVacant[shift] = (shiftVacant[shift] || 0) + 1;
           totalVacant++;
@@ -740,6 +743,7 @@ async function analyticsRoutes(fastify, opts) {
     // 4. Compare required vs completed and build overdue list
     const overdue = [];
     const vac = await vacantRounds(orgId, dayStart, dayEnd);
+    const weekly = await weeklyRounds(orgId, dayStart, dayEnd);
     let vacantCount = 0; // ended rounds left out because the room was vacant
 
     for (const schedule of activeSchedules) {
@@ -749,6 +753,7 @@ async function analyticsRoutes(fastify, opts) {
       for (const requiredShift of schedule.shifts) {
         if (completedShifts.has(requiredShift)) continue;
         if (!isShiftOverdue(requiredShift)) continue;
+        if (weekly.notDue(schedule.locationId, targetDateStr, requiredShift)) continue; // weekly room cleaned this week (bug R4)
         if (vac.isVacant(schedule.locationId, targetDateStr, requiredShift)) { vacantCount++; continue; }
 
         overdue.push({
@@ -871,11 +876,12 @@ async function analyticsRoutes(fastify, opts) {
     }
 
     const vac = await vacantRounds(orgId, todayStart, todayEnd);
+    const weekly = await weeklyRounds(orgId, todayStart, todayEnd);
     for (const schedule of schedules) {
       const done = completedToday.get(schedule.locationId) || new Set();
       let missed = 0;
       for (const shift of schedule.shifts) {
-        if (!done.has(shift) && nowMins >= shiftEndMins(shift) && !vac.isVacant(schedule.locationId, todayStr, shift)) missed++;
+        if (!done.has(shift) && nowMins >= shiftEndMins(shift) && !vac.isVacant(schedule.locationId, todayStr, shift) && !weekly.notDue(schedule.locationId, todayStr, shift)) missed++;
       }
       if (missed > 0) getEntry(schedule.locationId).overdueShifts = missed;
     }
@@ -966,6 +972,7 @@ async function analyticsRoutes(fastify, opts) {
     });
 
     const vac = await vacantRounds(orgId, dayStart, dayEnd);
+    const weekly = await weeklyRounds(orgId, dayStart, dayEnd);
 
     return locations.map(loc => {
       let requiredShifts = loc.cleaningSchedules[0]?.shifts || [];
@@ -980,6 +987,9 @@ async function analyticsRoutes(fastify, opts) {
       // Rounds the room was vacant for (and not cleaned) are not required.
       const vacantShifts = vac.shifts(loc.id, targetDateStr, requiredShifts, s => completedShifts.includes(s));
       if (vacantShifts.length) requiredShifts = requiredShifts.filter(s => !vacantShifts.includes(s));
+      // A weekly room cleaned earlier this week is not due on this day (bug R4).
+      const notDueShifts = weekly.shifts(loc.id, targetDateStr, requiredShifts, s => completedShifts.includes(s));
+      if (notDueShifts.length) requiredShifts = requiredShifts.filter(s => !notDueShifts.includes(s));
 
       // Only evaluate shifts that have already started
       const dueShifts = requiredShifts.filter(s => hasShiftStarted(s));
@@ -989,7 +999,7 @@ async function analyticsRoutes(fastify, opts) {
 
       let status;
       if (requiredShifts.length === 0) {
-        status = vacantShifts.length ? 'VACANT' : 'NO_SCHEDULE';
+        status = vacantShifts.length ? 'VACANT' : notDueShifts.length ? 'NOT_DUE' : 'NO_SCHEDULE';
       } else if (allDueDone && dueShifts.length === requiredShifts.length) {
         status = 'CLEANED';
       } else if (allDueDone && dueShifts.length < requiredShifts.length) {
@@ -1017,6 +1027,7 @@ async function analyticsRoutes(fastify, opts) {
         dueShifts,
         completedShifts,
         ...(vac.any ? { vacantShifts } : {}),
+        ...(weekly.any ? { notDueShifts } : {}),
         lastCleanedAt: filteredRecords[0]?.cleanedAt || null,
         lastSupervisor: filteredRecords[0]?.supervisor?.name || null
       };
@@ -1473,6 +1484,7 @@ async function analyticsRoutes(fastify, opts) {
 
     const todayStr = istToday();
     const vac = await vacantRounds(orgId, periodStart, periodEnd);
+    const weekly = await weeklyRounds(orgId, periodStart, periodEnd);
 
     // Compute status per location per day
     const rows = locations.map(loc => {
@@ -1492,11 +1504,13 @@ async function analyticsRoutes(fastify, opts) {
         const done = requiredShifts.filter(s => completedShifts.has(s)).length;
         // Rounds the room was vacant for (and not cleaned) are not required.
         const vacant = vac.shifts(loc.id, date, requiredShifts, s => completedShifts.has(s)).length;
-        const required = requiredShifts.length - vacant;
+        // A weekly room cleaned earlier that week is not due on this day (bug R4).
+        const notDue = weekly.shifts(loc.id, date, requiredShifts, s => completedShifts.has(s)).length;
+        const required = requiredShifts.length - vacant - notDue;
 
         let status;
         if (required === 0) {
-          status = 'VACANT'; // every round that day was vacant
+          status = vacant ? 'VACANT' : 'NOT_DUE'; // nothing was required that day
         } else if (done === required) {
           status = 'CLEANED';
         } else if (done > 0) {
@@ -1526,7 +1540,7 @@ async function analyticsRoutes(fastify, opts) {
 
     // Compute summary score per location (ratio of red days) for sorting
     const scoredRows = rows.map(row => {
-      const scheduled = row.days.filter(d => d.status !== 'NO_SCHEDULE' && d.status !== 'UPCOMING' && d.status !== 'VACANT');
+      const scheduled = row.days.filter(d => d.status !== 'NO_SCHEDULE' && d.status !== 'UPCOMING' && d.status !== 'VACANT' && d.status !== 'NOT_DUE');
       const redDays = scheduled.filter(d => d.status === 'NOT_CLEANED').length;
       const partialDays = scheduled.filter(d => d.status === 'PARTIAL').length;
       const score = scheduled.length > 0 ? Math.round((1 - (redDays + partialDays * 0.5) / scheduled.length) * 100) : 100;
@@ -1590,6 +1604,7 @@ async function analyticsRoutes(fastify, opts) {
 
     const todayStr = istToday();
     const vac = await vacantRounds(orgId, since, new Date());
+    const weekly = await weeklyRounds(orgId, since, new Date());
     // The room's vacant periods in the window ("vacant 10:30 → occupied 15:10"), newest first.
     const vacancies = await prisma.roomVacancy.findMany({
       where: { orgId, locationId: id, OR: [{ occupiedAt: null }, { occupiedAt: { gte: since } }] },
@@ -1604,13 +1619,15 @@ async function analyticsRoutes(fastify, opts) {
       const done = requiredShifts.filter(s => completedShifts.includes(s)).length;
       // Rounds the room was vacant for (and not cleaned) are not required.
       const vacant = vac.shifts(id, dateKey, requiredShifts, s => completedShifts.includes(s)).length;
-      const required = requiredShifts.length - vacant;
+      // A weekly room cleaned earlier that week is not due on this day (bug R4).
+      const notDue = weekly.shifts(id, dateKey, requiredShifts, s => completedShifts.includes(s)).length;
+      const required = requiredShifts.length - vacant - notDue;
 
       let status;
       if (requiredShifts.length === 0) {
         status = 'NO_SCHEDULE';
       } else if (required === 0) {
-        status = 'VACANT'; // every round that day was vacant
+        status = vacant ? 'VACANT' : 'NOT_DUE'; // nothing was required that day
       } else if (done === required) {
         status = 'CLEANED';
       } else if (done > 0) {
