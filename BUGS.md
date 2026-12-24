@@ -294,6 +294,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **R2 Rounds that haven't started yet today count as missed.** This causes the red heatmap cells, a low completion %, a low NABH score on the 1st of the month, and "overdue" afternoon rounds in the PDF.
   - Where: analytics.js:360, 1197, 1256, 1473-1478, 1575; reports.js:700-704, 831; nabh.js:109.
   - wrong data · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/rounds-not-started-not-counted). Owner's rule: today's figures count only rounds that have started; a round is missed only after it has ended; a round still running is not done yet, not missed.** One shared check (`roundState` in services/round-times.js: upcoming / running / ended) is used by the dashboard (new `upcoming` count per round), the analytics report, heatmap and room history (today's cell is red only when a round ended undone, otherwise "Upcoming"), NABH for a period that includes today, the PDF's round progress (its line now reads "Not done yet today") and the AI assistant. Past days are unchanged. Proven first by test/integration/rounds-not-started.int.test.js. Saved answers changed on purpose (clock 12:00, two Evening rounds not started): dashboard 63% → 83%, pdf-report-data, ai-dashboard, ai-room-status.
 - **R3 ✔ On Sundays, clicking "This Week" freezes the Analytics page.**
   - Where: admin-analytics.html:371; analytics.js:1044.
   - blocks work · Confirmed

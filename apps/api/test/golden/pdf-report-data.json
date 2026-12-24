@@ -61,7 +61,7 @@
   "orgName": "Golden Hospital",
   "orgType": null,
   "overdueCount": 2,
-  "overdueToday": 3,
+  "overdueToday": 1,
   "problemLocations": [],
   "shiftProgress": {
     "done": {
@@ -73,7 +73,7 @@
     },
     "req": {
       "AFTERNOON": 0,
-      "EVENING": 2,
+      "EVENING": 0,
       "GENERAL": 0,
       "MORNING": 6,
       "NIGHT": 0

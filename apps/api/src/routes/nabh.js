@@ -7,6 +7,7 @@ const { getOrgReportSignatories, drawReportSignatories } = require('../lib/repor
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
 const { vacantRounds } = require('../services/room-vacancy');
+const { orgRoundTimes, roundState } = require('../services/round-times');
 
 // ── Date / IST helpers (UTC server, India users) ──
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -93,6 +94,10 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   // counted beside it so the report can also show the figure with them left out.
   const vac = await vacantRounds(orgId, fromDate, toDate);
   let totalVacant = 0;
+  // Rounds not started yet (today's later rounds, future days) are not required (bug R2).
+  const nabhTimes = await orgRoundTimes(prisma, orgId);
+  const nabhNow = new Date();
+  const hasStarted = (shift, dateKey) => roundState(nabhTimes, shift, dateKey, nabhNow) !== 'upcoming';
   const recordsByLocDayShift = new Map(); // "locId|YYYY-MM-DD|SHIFT" → 1
   for (const r of cleaningRecords) {
     const dk = isoDateKey(r.cleanedAt);
@@ -124,10 +129,13 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
 
     for (const shift of sch.shifts) {
       if (!shiftStats[shift]) shiftStats[shift] = { required: 0, done: 0 };
-      shiftStats[shift].required += reqPerShift;
-      typeStats[loc.type].required += reqPerShift;
-      floor.required += reqPerShift;
-      totalRequired += reqPerShift;
+      // Daily rooms: one round for each day on which this round has started (or was cleaned).
+      const startedDays = isWeekly ? null : allDates.filter(d => hasStarted(shift, d) || recordsByLocDayShift.has(loc.id + '|' + d + '|' + shift));
+      const reqThisShift = isWeekly ? reqPerShift : startedDays.length;
+      shiftStats[shift].required += reqThisShift;
+      typeStats[loc.type].required += reqThisShift;
+      floor.required += reqThisShift;
+      totalRequired += reqThisShift;
 
       // Count done occurrences
       if (isWeekly) {
@@ -148,7 +156,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
       } else {
         // For DAILY (or any non-WEEKLY): count one done per day with a record for this shift
         let done = 0;
-        for (const dateKey of allDates) {
+        for (const dateKey of startedDays) {
           if (recordsByLocDayShift.has(loc.id + '|' + dateKey + '|' + shift)) done++;
           else if (vac.isVacant(loc.id, dateKey, shift)) totalVacant++;
         }

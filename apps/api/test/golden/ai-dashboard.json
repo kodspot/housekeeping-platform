@@ -1,12 +1,12 @@
 {
   "activeSupervisors": 2,
   "activeWorkers": 7,
-  "completionRate": 63,
+  "completionRate": 83,
   "openTickets": 5,
   "shiftProgress": {
     "EVENING": {
       "done": 0,
-      "required": 2
+      "required": 0
     },
     "MORNING": {
       "done": 5,

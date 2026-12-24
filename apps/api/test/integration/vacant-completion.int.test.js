@@ -99,8 +99,8 @@ test('dashboard: 10 cleaned of 16 required, 4 vacant -> 63%', { skip }, async ()
   assert.equal(d.completionRate, 63);
   assert.deepEqual([d.doneRounds, d.requiredRounds, d.vacantRounds], [10, 16, 4]);
   assert.equal(d.vacantRoomsNow, 2, 'Rooms 05 and 09 are empty now');
-  assert.deepEqual(d.shiftProgress.MORNING, { required: 8, done: 7, vacant: 2 });
-  assert.deepEqual(d.shiftProgress.AFTERNOON, { required: 8, done: 3, vacant: 2 });
+  assert.deepEqual(d.shiftProgress.MORNING, { required: 8, done: 7, upcoming: 0, vacant: 2 });
+  assert.deepEqual(d.shiftProgress.AFTERNOON, { required: 8, done: 3, upcoming: 0, vacant: 2 });
 });
 
 test('overdue list: only the really missed room; a running round is not overdue; vacant rooms are left out', { skip }, async () => {
@@ -145,7 +145,7 @@ test('heatmap and room history: a day with every round vacant is VACANT, not mis
   const h = await get(`/api/analytics/room-heatmap?from=2026-09-16&to=${TODAY}`);
   const day = (n, date) => named(h.locations, n).days.find((d) => d.date === date);
   assert.deepEqual(day(9, TODAY), { date: TODAY, status: 'VACANT', done: 0, required: 0, vacant: 2 });
-  assert.deepEqual(day(10, TODAY), { date: TODAY, status: 'NOT_CLEANED', done: 0, required: 1, vacant: 1 });
+  assert.deepEqual(day(10, TODAY), { date: TODAY, status: 'UPCOMING', done: 0, required: 1, vacant: 1 }); // its Afternoon round is still running: not missed (rule R2)
   assert.deepEqual(day(5, TODAY), { date: TODAY, status: 'CLEANED', done: 1, required: 1, vacant: 1 });
   // Yesterday Room 09 was marked empty at 15:00, after both rounds had started: both were required.
   assert.deepEqual(day(9, '2026-09-16'), { date: '2026-09-16', status: 'NOT_CLEANED', done: 0, required: 2 });
@@ -211,7 +211,7 @@ test('a cleaning in a vacant room counts as cleaned, once, and is no longer dedu
   await clean(5, 'AFTERNOON', ist(17, '13:45'));
   const d = await get('/api/analytics/dashboard');
   assert.deepEqual([d.doneRounds, d.requiredRounds, d.vacantRounds], [11, 19, 1]);
-  assert.deepEqual(d.shiftProgress.AFTERNOON, { required: 10, done: 4, vacant: 0 });
+  assert.deepEqual(d.shiftProgress.AFTERNOON, { required: 10, done: 4, upcoming: 0, vacant: 0 });
   const r5 = named(await get('/api/analytics/room-status'), 5);
   assert.deepEqual([r5.status, r5.requiredShifts, r5.vacantShifts], ['CLEANED', ['MORNING', 'AFTERNOON'], []]);
 });
@@ -222,7 +222,7 @@ test('no vacancies left: the answers carry no vacancy fields and the plain numbe
   const d = await get('/api/analytics/dashboard');
   assert.equal(d.completionRate, 55); // 11 of 20
   assert.ok(!('vacantRounds' in d) && !('doneRounds' in d));
-  assert.deepEqual(d.shiftProgress.MORNING, { required: 10, done: 7 });
+  assert.deepEqual(d.shiftProgress.MORNING, { required: 10, done: 7, upcoming: 0 });
   assert.ok(!('vacant' in (await get('/api/analytics/overdue')).summary));
   assert.ok(!('vacantShifts' in (await get('/api/analytics/room-status'))[0]));
   const r = await get(`/api/analytics/report?from=${TODAY}&to=${TODAY}`);

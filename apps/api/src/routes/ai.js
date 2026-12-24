@@ -8,7 +8,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { postToSlack } = require('../errors');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
-const { roundTimes } = require('../services/round-times');
+const { roundTimes, orgRoundTimes, roundState } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
 
@@ -1320,13 +1320,17 @@ async function fetchDashboardData(orgId) {
   const vac = await vacantRounds(orgId, todayStart, todayEnd);
   let vacantCount = 0;
   const weekly = await weeklyRounds(orgId, todayStart, todayEnd); // weekly rooms cleaned this week are not due (bug R4)
-  if (vac.any || weekly.any) {
+  // Only rounds that have started count today (bug R2).
+  const dashTimes = await orgRoundTimes(prisma, orgId);
+  const dashNow = new Date();
+  {
     const cleaned = new Set((await prisma.cleaningRecord.findMany({
       where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } }, select: { locationId: true, shift: true }
     })).map(r => r.locationId + '|' + r.shift));
     const today = istDateStr();
     schedules.forEach(s => (s.shifts || []).forEach(shift => {
       if (cleaned.has(s.locationId + '|' + shift)) return;
+      if (roundState(dashTimes, shift, today, dashNow) === 'upcoming') { shiftRequired[shift]--; return; }
       if (weekly.notDue(s.locationId, today, shift)) shiftRequired[shift]--;
       else if (vac.isVacant(s.locationId, today, shift)) { shiftRequired[shift]--; vacantCount++; }
     }));
@@ -1558,9 +1562,15 @@ async function fetchRoomStatusData(orgId) {
   const weekly = await weeklyRounds(orgId, dayStart, dayEnd);
   const today = istDateStr();
 
+  const statusTimes = await orgRoundTimes(prisma, orgId);
+  const statusNow = new Date();
+
   return locations.map(loc => {
-    let requiredShifts = loc.cleaningSchedules[0]?.shifts || [];
+    const scheduledShifts = loc.cleaningSchedules[0]?.shifts || [];
     const completedShifts = loc.cleaningRecords.map(r => r.shift);
+    // Only rounds that have started count today (bug R2).
+    let requiredShifts = scheduledShifts.filter(s => completedShifts.includes(s) || roundState(statusTimes, s, today, statusNow) !== 'upcoming');
+    const noneStarted = scheduledShifts.length > 0 && requiredShifts.length === 0;
     // Rounds the room was vacant for (and not cleaned) are not required.
     const vacantShifts = vac.shifts(loc.id, today, requiredShifts, s => completedShifts.includes(s));
     if (vacantShifts.length) requiredShifts = requiredShifts.filter(s => !vacantShifts.includes(s));
@@ -1571,7 +1581,7 @@ async function fetchRoomStatusData(orgId) {
     const someDone = completedShifts.length > 0;
 
     let status;
-    if (requiredShifts.length === 0) status = vacantShifts.length ? 'VACANT' : notDueShifts.length ? 'NOT_DUE' : 'NO_SCHEDULE';
+    if (requiredShifts.length === 0) status = noneStarted ? 'UPCOMING' : vacantShifts.length ? 'VACANT' : notDueShifts.length ? 'NOT_DUE' : 'NO_SCHEDULE';
     else if (allDone) status = 'CLEANED';
     else if (someDone) status = 'PARTIAL';
     else status = 'NOT_CLEANED';

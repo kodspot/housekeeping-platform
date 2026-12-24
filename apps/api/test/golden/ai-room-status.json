@@ -31,8 +31,7 @@
     "name": "Room 103",
     "parentName": "Floor 1",
     "requiredShifts": [
-      "MORNING",
-      "EVENING"
+      "MORNING"
     ],
     "status": "NOT_CLEANED",
     "type": "WASHROOM"
@@ -71,10 +70,9 @@
     "name": "Room 203",
     "parentName": "Floor 2",
     "requiredShifts": [
-      "MORNING",
-      "EVENING"
+      "MORNING"
     ],
-    "status": "PARTIAL",
+    "status": "CLEANED",
     "type": "WASHROOM"
   }
 ]

@@ -56,6 +56,11 @@ today (IMPROVEMENTS B5); they can disagree.
 - Any change here (including the planned vacant-room status) must reach every place above, ideally
   after B5 puts the calculation in one shared module.
 
+**Rounds not started yet (bug R2, owner's rule 2026-12-24):** today's figures count only rounds that
+have started; missed = ended without a cleaning; running = not done yet. `roundState(times, shift, date,
+now)` in services/round-times.js is the one check (dashboard `upcoming`, analytics report, heatmap, room
+history, NABH, reports.js, ai.js). Test: test/integration/rounds-not-started.int.test.js.
+
 **Weekly rooms on day-by-day screens (bug R4, fixed 2026-12-24):** `weeklyRounds(orgId, from, to)` in
 services/weekly-rounds.js: a WEEKLY room is due on a day only when its round was not cleaned in the six
 days before. Used beside `vacantRounds` at the same places (dashboard, overdue, problem-locations,

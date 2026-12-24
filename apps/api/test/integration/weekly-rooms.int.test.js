@@ -78,7 +78,7 @@ test('heatmap and room history: due before the cleaning, cleaned on the day, not
 
 test('dashboard today: only rooms that are due are required', { skip }, async () => {
   const d = await get('/api/analytics/dashboard');
-  assert.deepEqual(d.shiftProgress.GENERAL, { required: 2, done: 0 }, 'Store X and Room D; Store W was cleaned this week');
+  assert.deepEqual(d.shiftProgress.GENERAL, { required: 2, done: 0, upcoming: 0 }, 'Store X and Room D; Store W was cleaned this week');
   const p = await get('/api/analytics/problem-locations?days=7');
   assert.ok(!p.locations.some((l) => l.location.name === 'Store W'));
 });
