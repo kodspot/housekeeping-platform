@@ -7,7 +7,7 @@
     "leave": 0,
     "present": 5
   },
-  "completionRate": 63,
+  "completionRate": 83,
   "configuredShifts": [
     "MORNING",
     "AFTERNOON",
@@ -52,23 +52,28 @@
   "shiftProgress": {
     "AFTERNOON": {
       "done": 0,
-      "required": 0
+      "required": 0,
+      "upcoming": 0
     },
     "EVENING": {
       "done": 0,
-      "required": 2
+      "required": 0,
+      "upcoming": 2
     },
     "GENERAL": {
       "done": 0,
-      "required": 0
+      "required": 0,
+      "upcoming": 0
     },
     "MORNING": {
       "done": 5,
-      "required": 6
+      "required": 6,
+      "upcoming": 0
     },
     "NIGHT": {
       "done": 0,
-      "required": 0
+      "required": 0,
+      "upcoming": 0
     }
   },
   "supervisorCoverage": [],

@@ -21,6 +21,7 @@ const { getEffectiveAttendance } = require('../services/attendance-calendar');
 const { getReportActivity } = require('../services/report-activity');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
+const { orgRoundTimes, roundState } = require('../services/round-times');
 const sharp = require('sharp');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -691,10 +692,14 @@ async function gatherReportData(orgId, fromDate, toDate) {
     // not cleaned. No vacancies: { req, done } exactly as before.
     const vac = await vacantRounds(orgId, todayStart, todayEnd);
     const weekly = await weeklyRounds(orgId, todayStart, todayEnd);
+    // Only rounds that have started count today (bug R2).
+    const times = await orgRoundTimes(prisma, orgId);
+    const now = new Date();
     const vacant = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     for (const s of schedules) {
       for (const sh of s.shifts) {
         const isDone = completed.has(s.locationId + '|' + sh);
+        if (!isDone && roundState(times, sh, todayStr, now) === 'upcoming') continue;
         if (!isDone && weekly.notDue(s.locationId, todayStr, sh)) continue; // weekly room cleaned this week (bug R4)
         if (!isDone && vac.isVacant(s.locationId, todayStr, sh)) { vacant[sh] = (vacant[sh] || 0) + 1; continue; }
         req[sh] = (req[sh] || 0) + 1;
@@ -708,8 +713,7 @@ async function gatherReportData(orgId, fromDate, toDate) {
   let overdueToday = 0;
   try {
     if (shiftProgress) {
-      // Coarse approximation: required − done across all shifts. Accurate enough
-      // for a one-line KPI; the dashboard endpoint does the time-window filtering.
+      // Rounds that have started and are not done yet (required − done).
       const reqTotal = Object.values(shiftProgress.req).reduce((s, n) => s + n, 0);
       const doneTotal = Object.values(shiftProgress.done).reduce((s, n) => s + n, 0);
       overdueToday = Math.max(0, reqTotal - doneTotal);
@@ -840,7 +844,7 @@ function buildReportPDF(data, fromStr, toStr, meta) {
         { key: 'percent', label: 'Done %', width: 1, align: 'right' }
       ], progressRows);
       doc.fontSize(7).font('Helvetica-Oblique').fillColor('#94a3b8')
-        .text('Overdue (required - completed) so far today: ' + fmtInt(data.overdueToday));
+        .text('Not done yet today (rounds that have started): ' + fmtInt(data.overdueToday));
       if (vacantToday > 0) doc.text('Rounds not required today because the room is vacant (no patient): ' + fmtInt(vacantToday));
       doc.fillColor('#0f172a');
     } else {

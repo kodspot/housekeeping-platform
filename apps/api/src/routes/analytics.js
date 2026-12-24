@@ -3,7 +3,7 @@
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getWorkerPerformance } = require('../services/worker-performance');
-const { DEFAULT_ROUND_TIMES, roundTimes } = require('../services/round-times');
+const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
 // Single authority for effective attendance — see services/attendance-calendar.js
@@ -356,9 +356,11 @@ async function analyticsRoutes(fastify, opts) {
     const weekly = await weeklyRounds(orgId, todayStart, todayEnd);
     const shiftVacant = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     let totalVacant = 0;
+    const shiftUpcoming = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 }, roundTimesNow = roundTimes(shiftConfigRows), nowForRounds = new Date(); // not started yet: not counted today (bug R2)
     for (const sched of schedules) {
       for (const shift of sched.shifts) {
         const done = completedSet.has(sched.locationId + '|' + shift);
+        if (!done && roundState(roundTimesNow, shift, todayIST, nowForRounds) === 'upcoming') { shiftUpcoming[shift] = (shiftUpcoming[shift] || 0) + 1; continue; }
         if (!done && weekly.notDue(sched.locationId, todayIST, shift)) continue; // weekly room cleaned this week: not due (bug R4)
         if (!done && vac.isVacant(sched.locationId, todayIST, shift)) {
           shiftVacant[shift] = (shiftVacant[shift] || 0) + 1;
@@ -378,8 +380,8 @@ async function analyticsRoutes(fastify, opts) {
       : 0;
     // Shown only for hospitals with vacancies: { required, done } stays as before for others.
     const progress = (shift) => (vac.any
-      ? { required: shiftRequired[shift], done: shiftDone[shift], vacant: shiftVacant[shift] }
-      : { required: shiftRequired[shift], done: shiftDone[shift] });
+      ? { required: shiftRequired[shift], done: shiftDone[shift], upcoming: shiftUpcoming[shift], vacant: shiftVacant[shift] }
+      : { required: shiftRequired[shift], done: shiftDone[shift], upcoming: shiftUpcoming[shift] });
     const completionRate = totalRequired > 0 ? Math.round(totalDone / totalRequired * 100) : null;
 
     // Build shift config with defaults
@@ -1201,6 +1203,11 @@ async function analyticsRoutes(fastify, opts) {
     const vac = await vacantRounds(orgId, periodStart, periodEnd);
     const vacantByLoc = new Map(); // locationId → vacant rounds in the period
     const doneByLoc = new Map(); // locationId → required rounds that were done (bug R5)
+    // Rounds not started yet (today's later rounds, future days) are not required (bug R2).
+    const upcomingByLoc = new Map();
+    const reportTimes = await orgRoundTimes(prisma, orgId);
+    const reportNow = new Date();
+    const notStarted = (s, dateKey) => roundState(reportTimes, s, dateKey, reportNow) === 'upcoming';
 
     // Compute shift completion rates across all locations and days
     for (const loc of locations) {
@@ -1249,7 +1256,12 @@ async function analyticsRoutes(fastify, opts) {
               }
             }
           }
-          for (const s of vac.shifts(loc.id, dateKey, requiredShifts, x => !!completedShifts && completedShifts.has(x))) {
+          const upcomingShifts = requiredShifts.filter(s => !(completedShifts && completedShifts.has(s)) && notStarted(s, dateKey));
+          for (const s of upcomingShifts) {
+            upcomingByLoc.set(loc.id, (upcomingByLoc.get(loc.id) || 0) + 1);
+            if (shiftCompletionData[s]) shiftCompletionData[s].required--;
+          }
+          for (const s of vac.shifts(loc.id, dateKey, requiredShifts.filter(s => !upcomingShifts.includes(s)), x => !!completedShifts && completedShifts.has(x))) {
             vacantByLoc.set(loc.id, (vacantByLoc.get(loc.id) || 0) + 1);
             if (!shiftCompletionData[s]) continue;
             shiftCompletionData[s].required--;
@@ -1283,7 +1295,7 @@ async function analyticsRoutes(fastify, opts) {
         expectedTotal = expectedPerDay * daysInPeriod;
       }
       const vacant = vacantByLoc.get(loc.id) || 0;
-      expectedTotal = Math.max(0, expectedTotal - vacant);
+      expectedTotal = Math.max(0, expectedTotal - vacant - (upcomingByLoc.get(loc.id) || 0));
 
       const actualRecords = locRecordMap.get(loc.id) || [];
       // Completion counts required rounds that were done, not every record: a second record in
@@ -1482,9 +1494,10 @@ async function analyticsRoutes(fastify, opts) {
       recordMap.get(locKey).add(r.shift);
     }
 
-    const todayStr = istToday();
     const vac = await vacantRounds(orgId, periodStart, periodEnd);
     const weekly = await weeklyRounds(orgId, periodStart, periodEnd);
+    const hmTimes = await orgRoundTimes(prisma, orgId);
+    const hmNow = new Date();
 
     // Compute status per location per day
     const rows = locations.map(loc => {
@@ -1501,29 +1514,27 @@ async function analyticsRoutes(fastify, opts) {
 
       const days = dates.map(date => {
         const completedShifts = recordMap.get(loc.id + '|' + date) || new Set();
-        const done = requiredShifts.filter(s => completedShifts.has(s)).length;
+        // Only rounds that have started count (bug R2): today's later rounds and future days do not.
+        const started = requiredShifts.filter(s => completedShifts.has(s) || roundState(hmTimes, s, date, hmNow) !== 'upcoming');
+        const done = started.filter(s => completedShifts.has(s)).length;
         // Rounds the room was vacant for (and not cleaned) are not required.
-        const vacant = vac.shifts(loc.id, date, requiredShifts, s => completedShifts.has(s)).length;
+        const vacantShifts = vac.shifts(loc.id, date, started, s => completedShifts.has(s));
+        const vacant = vacantShifts.length;
         // A weekly room cleaned earlier that week is not due on this day (bug R4).
-        const notDue = weekly.shifts(loc.id, date, requiredShifts, s => completedShifts.has(s)).length;
-        const required = requiredShifts.length - vacant - notDue;
+        const notDueShifts = weekly.shifts(loc.id, date, started, s => completedShifts.has(s));
+        const required = started.length - vacant - notDueShifts.length;
+        // Missed = a required round that has ended without a cleaning; one still running is not.
+        const missed = started.some(s => !completedShifts.has(s) && !vacantShifts.includes(s) && !notDueShifts.includes(s) && roundState(hmTimes, s, date, hmNow) === 'ended');
 
         let status;
         if (required === 0) {
-          status = vacant ? 'VACANT' : 'NOT_DUE'; // nothing was required that day
+          status = started.length === 0 ? 'UPCOMING' : vacant ? 'VACANT' : 'NOT_DUE'; // nothing was required (yet)
         } else if (done === required) {
           status = 'CLEANED';
         } else if (done > 0) {
           status = 'PARTIAL';
-        } else if (date < todayStr) {
-          // Past day with no cleaning → missed
-          status = 'NOT_CLEANED';
-        } else if (date === todayStr) {
-          // Today — could be upcoming
-          status = 'NOT_CLEANED';
         } else {
-          // Future date
-          status = 'UPCOMING';
+          status = missed ? 'NOT_CLEANED' : 'UPCOMING';
         }
 
         return vacant ? { date, status, done, required, vacant } : { date, status, done, required };
@@ -1602,9 +1613,10 @@ async function analyticsRoutes(fastify, opts) {
       dailyMap.get(dateKey).push(r.shift);
     }
 
-    const todayStr = istToday();
     const vac = await vacantRounds(orgId, since, new Date());
     const weekly = await weeklyRounds(orgId, since, new Date());
+    const histTimes = await orgRoundTimes(prisma, orgId);
+    const histNow = new Date();
     // The room's vacant periods in the window ("vacant 10:30 → occupied 15:10"), newest first.
     const vacancies = await prisma.roomVacancy.findMany({
       where: { orgId, locationId: id, OR: [{ occupiedAt: null }, { occupiedAt: { gte: since } }] },
@@ -1616,28 +1628,29 @@ async function analyticsRoutes(fastify, opts) {
       const d = new Date(istNow().getTime() - i * 86400000);
       const dateKey = d.toISOString().split('T')[0];
       const completedShifts = dailyMap.get(dateKey) || [];
-      const done = requiredShifts.filter(s => completedShifts.includes(s)).length;
+      // Only rounds that have started count (bug R2).
+      const started = requiredShifts.filter(s => completedShifts.includes(s) || roundState(histTimes, s, dateKey, histNow) !== 'upcoming');
+      const done = started.filter(s => completedShifts.includes(s)).length;
       // Rounds the room was vacant for (and not cleaned) are not required.
-      const vacant = vac.shifts(id, dateKey, requiredShifts, s => completedShifts.includes(s)).length;
+      const vacantShifts = vac.shifts(id, dateKey, started, s => completedShifts.includes(s));
+      const vacant = vacantShifts.length;
       // A weekly room cleaned earlier that week is not due on this day (bug R4).
-      const notDue = weekly.shifts(id, dateKey, requiredShifts, s => completedShifts.includes(s)).length;
-      const required = requiredShifts.length - vacant - notDue;
+      const notDueShifts = weekly.shifts(id, dateKey, started, s => completedShifts.includes(s));
+      const required = started.length - vacant - notDueShifts.length;
+      // Missed = a required round that has ended without a cleaning; one still running is not.
+      const missed = started.some(s => !completedShifts.includes(s) && !vacantShifts.includes(s) && !notDueShifts.includes(s) && roundState(histTimes, s, dateKey, histNow) === 'ended');
 
       let status;
       if (requiredShifts.length === 0) {
         status = 'NO_SCHEDULE';
       } else if (required === 0) {
-        status = vacant ? 'VACANT' : 'NOT_DUE'; // nothing was required that day
+        status = started.length === 0 ? 'UPCOMING' : vacant ? 'VACANT' : 'NOT_DUE'; // nothing was required (yet)
       } else if (done === required) {
         status = 'CLEANED';
       } else if (done > 0) {
         status = 'PARTIAL';
-      } else if (dateKey === todayStr) {
-        status = 'NOT_CLEANED'; // today, not yet done
-      } else if (dateKey < todayStr) {
-        status = 'NOT_CLEANED'; // past day, missed
       } else {
-        status = 'UPCOMING'; // future day
+        status = missed ? 'NOT_CLEANED' : 'UPCOMING';
       }
 
       dailyStatus.push({

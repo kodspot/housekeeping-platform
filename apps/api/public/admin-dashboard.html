@@ -648,19 +648,19 @@ function renderShiftProgress(sp, sc, configuredShifts) {
   // assigned) used to surface as a "no rooms scheduled" tile — that produced
   // permanent noise on dashboards for orgs that don't run Evening/Night yet.
   // Once admins schedule rooms into the shift it reappears automatically.
-  var hasAny = shifts.some(function(s) { return sp[s] && (sp[s].required > 0 || sp[s].vacant > 0); });
+  var hasAny = shifts.some(function(s) { return sp[s] && (sp[s].required > 0 || sp[s].vacant > 0 || sp[s].upcoming > 0); });
   if (!hasAny) { $('shiftProgressSection').style.display = 'none'; return; }
   var html = '<div class="sp-grid">';
   for (var i = 0; i < shifts.length; i++) {
     var s = shifts[i];
     var data = sp[s] || { required: 0, done: 0 };
-    if (data.required === 0 && !data.vacant) continue;
+    if (data.required === 0 && !data.vacant && !data.upcoming) continue;
     var pct = data.required > 0 ? Math.round(data.done / data.required * 100) : 0;
     var timeLabel = '';
     if (sc && sc[s] && s !== 'GENERAL') {
       timeLabel = ' <span style="font-size:.62rem;color:var(--text-muted);font-weight:400">' + fmtTime(sc[s].startHour, sc[s].startMin) + '–' + fmtTime(sc[s].endHour, sc[s].endMin) + '</span>';
     }
-    var rightSide = (data.required > 0 ? data.done + ' / ' + data.required + ' rooms' : 'No cleaning required') + (data.vacant ? ' · ' + data.vacant + ' vacant' : '');
+    var rightSide = (data.required > 0 ? data.done + ' / ' + data.required + ' rooms' : data.upcoming ? 'Not started yet · ' + data.upcoming + ' rooms' : 'No cleaning required') + (data.vacant ? ' · ' + data.vacant + ' vacant' : '');
     var barWidth = Math.max(pct, pct > 0 ? 8 : 0);
     html += '<div class="sp-item">' +
       '<div class="sp-label"><b>' + icons[s] + ' ' + s.charAt(0) + s.slice(1).toLowerCase() + timeLabel + '</b><span>' + rightSide + '</span></div>' +

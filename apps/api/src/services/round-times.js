@@ -2,6 +2,8 @@
 
 // Cleaning ROUND times (Shift enum + ShiftConfig), not employee work shifts (WorkShift).
 // Hours are India time. A hospital's saved ShiftConfig rows replace these defaults.
+const { IST_OFFSET_MS, toISTDateKey } = require('./attendance-calendar');
+
 const DEFAULT_ROUND_TIMES = Object.freeze({
   MORNING:   Object.freeze({ startHour: 6, startMin: 0, endHour: 14, endMin: 0 }),
   AFTERNOON: Object.freeze({ startHour: 14, startMin: 0, endHour: 18, endMin: 0 }),
@@ -33,8 +35,29 @@ async function orgRoundTimes(prisma, orgId) {
   return times;
 }
 
+// Where a cleaning round stands on an India date at the moment `now`: 'upcoming' (not started
+// yet), 'running' or 'ended'. Today's figures count only rounds that have started, and a round
+// is missed only once it has ended (owner's rule 2026-12-24, bug R2). Past dates: every round
+// has ended. The whole-day General round ends at 23:00, as the overdue list always had it.
+// shortcut: a round over midnight (22:00-06:00) is 'upcoming' between its two parts; revisit
+// with the night-round bugs (BUGS.md N1-N5).
+function roundState(times, shift, dateStr, now) {
+  const today = toISTDateKey(now);
+  if (dateStr < today) return 'ended';
+  if (dateStr > today) return 'upcoming';
+  const india = new Date(now.getTime() + IST_OFFSET_MS);
+  const mins = india.getUTCHours() * 60 + india.getUTCMinutes();
+  if (shift === 'GENERAL') return mins >= 23 * 60 ? 'ended' : 'running';
+  const c = times[shift];
+  if (!c) return 'running';
+  const start = c.startHour * 60 + (c.startMin || 0);
+  const end = c.endHour * 60 + (c.endMin || 0);
+  if (end > start) return mins < start ? 'upcoming' : mins >= end ? 'ended' : 'running';
+  return mins >= start || mins < end ? 'running' : 'upcoming';
+}
+
 function forgetRoundTimes(orgId) {
   cache.delete(orgId);
 }
 
-module.exports = { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, forgetRoundTimes };
+module.exports = { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, forgetRoundTimes, roundState };
