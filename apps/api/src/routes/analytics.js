@@ -356,8 +356,7 @@ async function analyticsRoutes(fastify, opts) {
     const weekly = await weeklyRounds(orgId, todayStart, todayEnd);
     const shiftVacant = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     let totalVacant = 0;
-    const shiftUpcoming = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 }; // not started yet: not counted today (bug R2)
-    const roundTimesNow = roundTimes(shiftConfigRows), nowForRounds = new Date();
+    const shiftUpcoming = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 }, roundTimesNow = roundTimes(shiftConfigRows), nowForRounds = new Date(); // not started yet: not counted today (bug R2)
     for (const sched of schedules) {
       for (const shift of sched.shifts) {
         const done = completedSet.has(sched.locationId + '|' + shift);
