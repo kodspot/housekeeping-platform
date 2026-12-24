@@ -356,10 +356,8 @@ async function analyticsRoutes(fastify, opts) {
     const weekly = await weeklyRounds(orgId, todayStart, todayEnd);
     const shiftVacant = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     let totalVacant = 0;
-    // Today's figures count only rounds that have started (bug R2); the rest are "upcoming".
-    const shiftUpcoming = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
-    const roundTimesNow = roundTimes(shiftConfigRows);
-    const nowForRounds = new Date();
+    const shiftUpcoming = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 }; // not started yet: not counted today (bug R2)
+    const roundTimesNow = roundTimes(shiftConfigRows), nowForRounds = new Date();
     for (const sched of schedules) {
       for (const shift of sched.shifts) {
         const done = completedSet.has(sched.locationId + '|' + shift);
@@ -1497,7 +1495,6 @@ async function analyticsRoutes(fastify, opts) {
       recordMap.get(locKey).add(r.shift);
     }
 
-    const todayStr = istToday();
     const vac = await vacantRounds(orgId, periodStart, periodEnd);
     const weekly = await weeklyRounds(orgId, periodStart, periodEnd);
     const hmTimes = await orgRoundTimes(prisma, orgId);
@@ -1617,7 +1614,6 @@ async function analyticsRoutes(fastify, opts) {
       dailyMap.get(dateKey).push(r.shift);
     }
 
-    const todayStr = istToday();
     const vac = await vacantRounds(orgId, since, new Date());
     const weekly = await weeklyRounds(orgId, since, new Date());
     const histTimes = await orgRoundTimes(prisma, orgId);
