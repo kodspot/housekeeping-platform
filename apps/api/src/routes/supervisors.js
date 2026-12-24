@@ -5,6 +5,9 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+// A supervisor's Aadhaar number and blood group are stored encrypted, like a worker's (bug S5).
+// Rows stored as typed before this are read as they are and encrypted on their next save.
+const { encryptField, encryptWorkerPII, decryptWorkerPII } = require('../lib/crypto');
 
 // IST timezone helper (server runs in UTC on Docker)
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -82,7 +85,7 @@ async function supervisorRoutes(fastify, opts) {
       }
     });
     if (!user) return reply.code(404).send({ error: 'Supervisor not found' });
-    return user;
+    return decryptWorkerPII(user);
   });
 
   // Create supervisor
@@ -125,11 +128,11 @@ async function supervisorRoutes(fastify, opts) {
         employeeId: data.employeeId || null,
         department: data.department || null,
         gender: data.gender || null,
-        bloodGroup: data.bloodGroup || null,
+        bloodGroup: encryptField(data.bloodGroup) || null,
         dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
         dateOfJoin: data.dateOfJoin ? new Date(data.dateOfJoin) : null,
         address: data.address || null,
-        aadharNo: data.aadharNo || null,
+        aadharNo: encryptField(data.aadharNo) || null,
         notes: data.notes || null,
         passwordHash,
         role: 'SUPERVISOR'
@@ -162,11 +165,11 @@ async function supervisorRoutes(fastify, opts) {
         department: data.department || null,
         designation: data.designation || 'Supervisor',
         gender: data.gender || null,
-        bloodGroup: data.bloodGroup || null,
+        bloodGroup: encryptField(data.bloodGroup) || null,
         dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
         dateOfJoin: data.dateOfJoin ? new Date(data.dateOfJoin) : null,
         address: data.address || null,
-        aadharNo: data.aadharNo || null,
+        aadharNo: encryptField(data.aadharNo) || null,
         notes: data.notes || null
       }
     });
@@ -217,15 +220,19 @@ async function supervisorRoutes(fastify, opts) {
     });
     if (!user) return reply.code(404).send({ error: 'Supervisor not found' });
 
+    const stored = encryptWorkerPII({ ...data }); // what is written: identity fields encrypted
+    const before = decryptWorkerPII({ aadharNo: user.aadharNo, bloodGroup: user.bloodGroup });
     const updated = await prisma.user.update({
       where: { id },
-      data,
+      data: stored,
       select: { id: true, name: true, email: true, phone: true, designation: true, isActive: true }
     });
 
     // Audit log â€” track changes
     const changes = {};
     for (const key of Object.keys(data)) {
+      // Identity fields: the log says that they changed, never the values (bug S5).
+      if (key === 'aadharNo' || key === 'bloodGroup') { if (data[key] !== before[key]) changes[key] = { changed: true }; continue; }
       if (data[key] !== user[key]) changes[key] = { from: user[key], to: data[key] };
     }
     if (Object.keys(changes).length > 0) {
@@ -251,11 +258,11 @@ async function supervisorRoutes(fastify, opts) {
     if (data.department !== undefined) syncFields.department = data.department;
     if (data.designation !== undefined) syncFields.designation = data.designation;
     if (data.gender !== undefined) syncFields.gender = data.gender;
-    if (data.bloodGroup !== undefined) syncFields.bloodGroup = data.bloodGroup;
+    if (data.bloodGroup !== undefined) syncFields.bloodGroup = stored.bloodGroup;
     if (data.dateOfBirth !== undefined) syncFields.dateOfBirth = data.dateOfBirth;
     if (data.dateOfJoin !== undefined) syncFields.dateOfJoin = data.dateOfJoin;
     if (data.address !== undefined) syncFields.address = data.address;
-    if (data.aadharNo !== undefined) syncFields.aadharNo = data.aadharNo;
+    if (data.aadharNo !== undefined) syncFields.aadharNo = stored.aadharNo;
     if (data.notes !== undefined) syncFields.notes = data.notes;
     if (data.isActive !== undefined) syncFields.isActive = data.isActive;
     if (Object.keys(syncFields).length > 0) {
@@ -272,11 +279,11 @@ async function supervisorRoutes(fastify, opts) {
             department: data.department !== undefined ? data.department : user.department,
             designation: data.designation !== undefined ? data.designation : (user.designation || 'Supervisor'),
             gender: data.gender !== undefined ? data.gender : user.gender,
-            bloodGroup: data.bloodGroup !== undefined ? data.bloodGroup : user.bloodGroup,
+            bloodGroup: data.bloodGroup !== undefined ? stored.bloodGroup : user.bloodGroup,
             dateOfBirth: data.dateOfBirth !== undefined ? data.dateOfBirth : user.dateOfBirth,
             dateOfJoin: data.dateOfJoin !== undefined ? data.dateOfJoin : user.dateOfJoin,
             address: data.address !== undefined ? data.address : user.address,
-            aadharNo: data.aadharNo !== undefined ? data.aadharNo : user.aadharNo,
+            aadharNo: data.aadharNo !== undefined ? stored.aadharNo : user.aadharNo,
             notes: data.notes !== undefined ? data.notes : user.notes,
             isActive: data.isActive !== undefined ? data.isActive : user.isActive
           }
