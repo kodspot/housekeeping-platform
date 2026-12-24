@@ -59,3 +59,23 @@ for (const order of [['Room A', 'Room B'], ['Room B', 'Room A']]) {
     assert.deepEqual(r.locationBreakdown.map((l) => l.name), ['Room A', 'Room B'], 'rooms by completion');
   });
 }
+
+// Room history: cleanings (and tickets) with exactly the same time must come in one fixed
+// order. Seen 2026-12-24 as a saved-answer check failing once when all tests ran together.
+test('room history: records with the same time come in the same order every time', { skip }, async () => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const org = await prisma.organization.create({ data: { name: 'History Hospital', slug: `hist-${tag}` } });
+  const admin = await prisma.user.create({ data: { orgId: org.id, name: 'Admin', email: `adm-${tag}@example.invalid`, passwordHash: 'x', role: 'ADMIN' } });
+  const sup = await prisma.user.create({ data: { orgId: org.id, name: 'Ravi', email: `sup-${tag}@example.invalid`, passwordHash: 'x', role: 'SUPERVISOR' } });
+  const room = await prisma.location.create({ data: { orgId: org.id, name: 'Room H', type: 'ROOM', qrCode: `OH${tag.toUpperCase()}` } });
+  const when = new Date(Date.now() - 3600000);
+  // Ids chosen so that id order is the reverse of the order they are stored in.
+  const ids = ['ffffffff', 'cccccccc', 'aaaaaaaa'].map((p) => `${p}-${crypto.randomUUID().slice(9)}`);
+  for (const [i, id] of ids.entries()) {
+    await prisma.cleaningRecord.create({ data: { id, orgId: org.id, locationId: room.id, supervisorId: sup.id, shift: ['MORNING', 'AFTERNOON', 'EVENING'][i], cleanedAt: when } });
+  }
+  const token = require('jsonwebtoken').sign({ userId: admin.id, orgId: org.id, role: 'ADMIN' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  const res = await app.inject({ method: 'GET', url: `/api/analytics/room/${room.id}/history?days=2`, headers: { authorization: `Bearer ${token}` } });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.deepEqual(res.json().recentRecords.map((r) => r.id), [...ids].sort());
+});
