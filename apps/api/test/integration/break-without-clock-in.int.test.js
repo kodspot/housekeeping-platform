@@ -17,7 +17,7 @@ const crypto = require('crypto');
 const DB_URL = process.env.INTEGRATION_DATABASE_URL;
 const skip = !DB_URL && 'INTEGRATION_DATABASE_URL not set';
 
-let prisma, app, token, orgId, asha, ravi, DAY, date;
+let prisma, app, token, orgId, asha, ravi, DAY, date, clockIn;
 
 const brk = (action, breakName, workerIds) => app.inject({
   method: 'POST', url: '/api/time-punch/break', headers: { authorization: `Bearer ${token}` },
@@ -45,8 +45,10 @@ before(async () => {
   for (const w of [asha, ravi]) {
     await prisma.attendance.create({ data: { orgId, workerId: w.id, markedById: sup.id, date, shift: 'GENERAL', status: 'PRESENT', source: 'supervisor' } });
   }
-  // Ravi did clock in, at the start of the day.
-  await prisma.timePunch.create({ data: { orgId, workerId: ravi.id, date, shift: 'GENERAL', punchType: 'IN', punchTime: date, markedById: sup.id, source: 'supervisor' } });
+  // Ravi did clock in, at the start of the India day. (It was put at UTC midnight, 05:30 India
+  // time: run between 00:00 and 05:30 India time, the breaks came before it and the test failed.)
+  clockIn = new Date(DAY + 'T00:00:00+05:30');
+  await prisma.timePunch.create({ data: { orgId, workerId: ravi.id, date, shift: 'GENERAL', punchType: 'IN', punchTime: clockIn, markedById: sup.id, source: 'supervisor' } });
   token = require('jsonwebtoken').sign({ userId: sup.id, orgId, role: 'SUPERVISOR' }, process.env.JWT_SECRET, { expiresIn: '1h' });
   app = require('fastify')({ logger: false });
   await require('../../src/plugins/security').registerSecurityPlugins(app);
@@ -77,6 +79,6 @@ test('a worker who did clock in still gets their hours recalculated when a break
   assert.equal((await brk('start', 'Tea Break', [ravi.id])).statusCode, 200);
   assert.equal((await brk('end', 'Tea Break', [ravi.id])).statusCode, 200);
   const a = await row(ravi);
-  assert.equal(a.firstIn.getTime(), date.getTime(), 'clock-in stays the real one');
+  assert.equal(a.firstIn.getTime(), clockIn.getTime(), 'clock-in stays the real one');
   assert.equal(a.punchCount, 3);
 });
