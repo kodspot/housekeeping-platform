@@ -596,7 +596,7 @@ async function loadKPIs() {
 
   // Completion rate display
   var compVal = d.completionRate != null ? d.completionRate + '%' : '—';
-  var compSub = d.completionRate != null ? (d.completionRate >= 80 ? 'On track ✓' : d.completionRate >= 50 ? 'Needs attention' : 'Behind schedule') : 'No schedules set';
+  var compSub = d.completionRate != null ? (d.completionRate >= 80 ? 'On track ✓' : d.completionRate >= 50 ? 'Needs attention' : 'Behind schedule') : (d.scheduledLocations > 0 ? 'No round has started yet today' : 'No schedules set');
   // Vacant rooms (only sent for hospitals that have one): the counts behind the percentage.
   if (d.vacantRounds != null) {
     compSub = d.completionRate != null

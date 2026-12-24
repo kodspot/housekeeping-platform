@@ -496,7 +496,7 @@ function renderSummary(s) {
   var ticketChange = s.prevTickets > 0 ? Math.round((s.totalTickets - s.prevTickets) / s.prevTickets * 100) : (s.totalTickets > 0 ? 100 : 0);
   var flagSub = s.flaggedRate > 0 ? s.flaggedRate + '% flagged rate' : '';
   var compVal = s.overallCompletionRate != null ? s.overallCompletionRate + '%' : '—';
-  var compSub = s.overallCompletionRate != null ? (s.overallCompletionRate >= 80 ? 'On track ✓' : s.overallCompletionRate >= 50 ? 'Needs attention' : 'Behind schedule') : 'No schedules';
+  var compSub = s.overallCompletionRate != null ? (s.overallCompletionRate >= 80 ? 'On track ✓' : s.overallCompletionRate >= 50 ? 'Needs attention' : 'Behind schedule') : (s.scheduledLocations > 0 ? 'No round has started yet' : 'No schedules');
   // Vacant rooms (only sent for hospitals that have one): the counts behind the percentage.
   if (s.vacantRounds != null) {
     compSub = s.overallCompletionRate != null

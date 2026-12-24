@@ -29,3 +29,10 @@ test('every round has a bar colour on the dashboard and analytics pages', () => 
   }
   assert.deepEqual(missing, []);
 });
+
+// With "only started rounds count" (bug R2) there is nothing to measure before the first
+// round of the day starts. The pages must say that, not "No schedules set".
+test('before the first round starts the pages say so, and do not claim there are no schedules', () => {
+  assert.match(read('public/admin-dashboard.html'), /scheduledLocations > 0 \? 'No round has started yet today' : 'No schedules set'/);
+  assert.match(read('public/admin-analytics.html'), /scheduledLocations > 0 \? 'No round has started yet' : 'No schedules'/);
+});
