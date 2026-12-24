@@ -367,6 +367,11 @@ A6, C3, C4, R8 (very large exports or lists).
   - cosmetic · Confirmed (seen in the PDF)
 
   - **Fixed 2026-12-24 on dev (branch fix/pdf-arrow).** The PDF report writes "Floor 1 > Room 01". `test/pdf-text-characters.test.js` scans all three PDF files for any character the built-in font lacks (it failed first on this arrow). Saved answer `pdf-report-data` changed on purpose (the room names).
+- **R16 One Analytics report request with a very long date range could freeze or crash the app for every hospital.** `GET /analytics/report` checked only that "from" is not after "to", then loaded every cleaning record of the period and looped every room over every day on the one thread all hospitals share (from=0001-01-01: about 740,000 days). The heatmap had a 90-day cap; this route had none. The page's own date picker also allowed any range, and an error answer made the page fail (it read `data.period` without a check). Found 2026-12-24 (master audit).
+  - Where: analytics.js:1055 (range check), 1170 (all dates), 1213 (rooms × days); admin-analytics.html:396-400, 444-446.
+  - **Fixed 2026-12-24 on dev (branch fix/analytics-report-range-cap).** The route refuses a period over 366 days ("Choose a period of up to 366 days."), as the attendance report does; the page says the same before asking, and shows the server's message instead of failing. All presets ("This Year" included) stay inside the cap. Proven first by test/integration/analytics-report.int.test.js (367 days and a 26-year range were answered 200). Saved answers unchanged.
+  - scale / blocks every hospital · Fixed
+
 ## G. Super admin
 
 - **G1 Super admin forms fail or drop settings.**
