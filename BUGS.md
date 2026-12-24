@@ -128,6 +128,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A2 Clock-in hours ignore the hospital's default work shift.** It hits every supervisor's own punches: their linked worker never has a work shift, so the result is wrong late/overtime figures or no hours at all.
   - Where: time-punch.js:195-199, 64-78, 513-515, 691-694, 806.
   - wrong data · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/punch-hours-default-work-shift):** the hours calculation falls back to the hospital's default work shift, as the roster and the attendance QR already did; with no default set nothing changes. Test: `test/integration/punch-default-work-shift.int.test.js`. Stored hours of past days are not recalculated.
 - **A3 ✔ "No fixed weekly off" is treated as "Sunday off".** Each worker gets 4-5 extra payable days a month. You can see it on dev: Demo City Hospital is open every day.
   - Where: services/attendance-calendar.js:112.
   - wrong data · Confirmed
