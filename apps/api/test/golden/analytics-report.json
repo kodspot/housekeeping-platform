@@ -8,6 +8,7 @@
     {
       "cleaned": 12,
       "completionRate": 75,
+      "done": 12,
       "expected": 16,
       "hasSchedule": true,
       "id": "<room11>",
@@ -19,6 +20,7 @@
     {
       "cleaned": 12,
       "completionRate": 75,
+      "done": 12,
       "expected": 16,
       "hasSchedule": true,
       "id": "<room12>",
@@ -30,6 +32,7 @@
     {
       "cleaned": 12,
       "completionRate": 75,
+      "done": 12,
       "expected": 16,
       "hasSchedule": true,
       "id": "<room22>",
@@ -41,6 +44,7 @@
     {
       "cleaned": 26,
       "completionRate": 81,
+      "done": 26,
       "expected": 32,
       "hasSchedule": true,
       "id": "<room13>",
@@ -52,6 +56,7 @@
     {
       "cleaned": 26,
       "completionRate": 81,
+      "done": 26,
       "expected": 32,
       "hasSchedule": true,
       "id": "<room23>",
@@ -63,6 +68,7 @@
     {
       "cleaned": 15,
       "completionRate": 94,
+      "done": 15,
       "expected": 16,
       "hasSchedule": true,
       "id": "<room21>",
