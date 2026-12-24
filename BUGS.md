@@ -69,6 +69,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **S5 Supervisors' Aadhaar and blood group are stored unencrypted.** Workers' are encrypted. Old and new Aadhaar values are also written into the audit log.
   - Where: supervisors.js:131-133, 165-169, 228-229, 255-264; attendance.js:3027.
   - security · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/supervisor-identity-encrypted).** A supervisor's Aadhaar number and blood group are encrypted on save in both their login record and their staff record, shown as typed to the admin, and the audit log records only that they changed, not the values. No data is rewritten at release: rows stored as typed are read as they are and encrypted the next time they are saved. Proven first by test/integration/supervisor-identity-encrypted.int.test.js. Encryption (for workers too) only happens when `DATA_ENCRYPTION_KEY` is set on the server; the owner should confirm it is set on production. Old audit rows that already contain Aadhaar numbers are not changed here (owner's follow-up "audit scrub").
 - **S6 Photo links keep working with an old login after a password reset, a forced logout or a hospital suspension.**
   - Where: images.js:15-22.
   - security (low) · Confirmed
