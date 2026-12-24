@@ -104,7 +104,7 @@ for (const [from, to] of [['2026-09-01', '2026-10-19'], ['2026-09-20', '2026-10-
 }
 
 // The report loops every room over every day of the range on the one thread all hospitals
-// share; a range of centuries froze the app (MASTER_SAAS_PLAN M3). Up to 366 days, as the
+// share; a range of centuries froze the app (bug R16). Up to 366 days, as the
 // attendance report.
 test('report refuses a range over 366 days and still answers 366', { skip }, async () => {
   const get = (from, to) => app.inject({ method: 'GET', url: `/api/analytics/report?from=${from}&to=${to}`, headers: { authorization: `Bearer ${token}` } });
