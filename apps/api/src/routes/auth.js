@@ -170,9 +170,16 @@ async function authRoutes(fastify, opts) {
         if (org) resolvedOrgId = org.id;
       }
       if (!resolvedOrgId) {
+        // Which hospitals an e-mail has accounts in is told only after a correct password (bug S7).
+        const matching = [];
+        for (const u of users) if (await bcrypt.compare(password, u.passwordHash)) matching.push(u);
+        if (!matching.length) {
+          await new Promise(r => setTimeout(r, 500 + Math.random() * 500));
+          return reply.code(401).send({ error: 'Invalid credentials' });
+        }
         return reply.code(400).send({
           error: 'Multiple accounts found. Please specify organization.',
-          organizations: users.map(u => ({ orgId: u.orgId, role: u.role }))
+          organizations: matching.map(u => ({ orgId: u.orgId, role: u.role }))
         });
       }
       user = users.find(u => u.orgId === resolvedOrgId);

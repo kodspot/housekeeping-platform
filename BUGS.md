@@ -75,6 +75,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **S7 Login limits are looser than intended, and login leaks account details.** The adminKey gets 10 tries per 15 min instead of 5, and bootstrap gives 5 more. For an email used in several hospitals, login lists those hospitals before checking the password.
   - Where: auth.js:93-94, 172-176; rateLimits.js:9-13.
   - security (low) · Confirmed
+  - **Part fixed 2026-12-24 on dev (branch fix/login-no-account-list).** The list of hospitals for an e-mail is given only after a correct password; a wrong password gets the same "Invalid credentials" as any other wrong login. Proven first by test/integration/login-no-account-list.int.test.js. **Left as it is on purpose:** the super admin key's 10 tries per 15 minutes on the login path. Halving it protects nothing (a long random key cannot be guessed at either rate) and could lock the owner out of the super admin panel for 15 minutes.
 - **S8 Photo loading shares one rate-limit allowance per hospital network.** The token travels in `?token=`, not in the header.
   - Where: plugins/security.js:50-58.
   - blocks work · Likely
