@@ -147,6 +147,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A8 A break on a worker who never clocked in turns them HALF_DAY, and the break end shows as their clock-in.** This is the root cause of the known "HALF_DAY refused next break".
   - Where: time-punch.js:754-770; attendance-calc.js:207, 217-219.
   - wrong data · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/break-without-clock-in):** a break taken before any clock-in is no longer read as a clock-in; the worker's status and times stay as marked. Test: `test/integration/break-without-clock-in.int.test.js`. Rows already turned HALF_DAY this way are not corrected.
 - **A9 Supervisor "Save" re-saves every worker.** It overwrites QR self-marks and admin marks (source, marked-by, notes), so a supervisor can override an admin this way.
   - Where: supervisor-attendance.html:1374-1391; attendance.js:1075-1082.
   - wrong data · Confirmed

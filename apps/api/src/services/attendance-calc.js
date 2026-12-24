@@ -171,7 +171,14 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
     queries.push(prisma.shiftConfig.findFirst({ where: { orgId, shift, isActive: true } }));
   }
 
-  const [punches, org, shiftOrWorkShift] = await Promise.all(queries);
+  const [allPunches, org, shiftOrWorkShift] = await Promise.all(queries);
+
+  // A break taken before any clock-in (worker marked Present on the roster, never punched in)
+  // is not a clock-in: leave those break pairs out, so its end is not read as "first in" (bug A8).
+  let lead = 0;
+  while (allPunches[lead]?.punchType === 'OUT' && allPunches[lead].note
+    && allPunches[lead + 1]?.punchType === 'IN' && allPunches[lead + 1].note === allPunches[lead].note) lead += 2;
+  const punches = allPunches.slice(lead);
 
   if (!punches.length || !shiftOrWorkShift) {
     return null; // Nothing to calculate
