@@ -106,12 +106,14 @@ A6, C3, C4, R8 (very large exports or lists).
 - **D2 "Queued, will retry" cleaning submissions get lost.** They are kept only in page memory and retried only when the phone fires "back online". If they sync late, the server rejects them.
   - Where: public/js/app.js:971-995; supervisor-clean.html:694-713.
   - data loss · Confirmed
+  - **Re-checked 2026-12-24: covered by the outbox (D6, P2).** Cleaning records are saved on the phone first; this in-memory retry is now only the fallback when the phone cannot store the record.
 - **D3 Offline QR self-attendance ("Saved offline") is usually never sent, and the selfie is never kept.**
   - Where: attendance.html:442-511.
   - data loss · Confirmed
 - **D4 Nursing reports saved offline are lost if the first retry fails.**
   - Where: scan.html:649-664.
   - data loss · Confirmed
+  - **Fixed 2026-12-24 on dev (branch fix/nursing-offline-retry-kept):** a report leaves the phone only when it was sent; a failed retry puts it back. Test: `e2e/tests/nursing-offline-retry.spec.js`. Still true: photos are not kept offline, only the text.
 - **D5 "Reset all data" deletes the hospital's logo file.** Punches, leave and login sessions are left behind.
   - Where: superadmin.js:1250; lib/r2.js:44, 84.
   - wrong data · Confirmed (logo) / Likely (the rest)
