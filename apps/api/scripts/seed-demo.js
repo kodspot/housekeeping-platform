@@ -69,6 +69,21 @@ const HOSPITALS = [
     supervisors: [['Neha Kulkarni', 'Female']],
     workers: [['Kavita Joshi', 'Female'], ['Anil Gaikwad', 'Male'], ['Farah Khan', 'Female'], ['Vijay Salunkhe', 'Male']],
   },
+  {
+    // Four rounds through the day and night, the night one over midnight: the round times the
+    // live hospital uses, so dev shows what a round-the-clock hospital sees.
+    name: 'Demo Night Hospital', slug: 'demo-night-hospital', code: 'night', mode: 'semi', weeklyOffDays: [0],
+    phone: '9000000003', address: 'Made-up address for demos, Belagavi',
+    admin: 'Kiran Rao',
+    workShift: { name: '9 AM to 5 PM', startHour: 9, endHour: 17, breaks: [{ name: 'Lunch', startHour: 13, durationMins: 30 }] },
+    rounds: { MORNING: [8, 11], AFTERNOON: [11, 17], EVENING: [17, 20], NIGHT: [20, 6] },
+    floors: {
+      'Ground Floor': ['Casualty', 'OPD 1', 'Pharmacy'],
+      'First Floor': ['Ward 11', 'Ward 12', 'ICU'],
+    },
+    supervisors: [['Savita Hegde', 'Female'], ['Mahesh Naik', 'Male']],
+    workers: [['Rekha Gowda', 'Female'], ['Sunil Kamble', 'Male'], ['Anita Desai', 'Female'], ['Prakash Hiremath', 'Male'], ['Shobha Patil', 'Female']],
+  },
 ];
 const adminEmail = (h) => `admin.${h.code}@example.com`;
 const supervisorEmail = (h, i) => `supervisor${i + 1}.${h.code}@example.com`;
@@ -132,7 +147,7 @@ async function createHospital(h, owner) {
 
     const building = await api('POST', '/locations', admin, { name: 'Main Building', type: 'BUILDING' });
     // Every room is scheduled for every round, so completion rates have something to measure.
-    const schedule = { frequency: ['ONCE_DAILY', 'TWICE_DAILY', 'THRICE_DAILY'][Object.keys(h.rounds).length - 1], shifts: Object.keys(h.rounds) };
+    const schedule = { frequency: ['ONCE_DAILY', 'TWICE_DAILY', 'THRICE_DAILY'][Object.keys(h.rounds).length - 1] || 'CUSTOM', shifts: Object.keys(h.rounds) };
     let sortOrder = 0;
     for (const [floorName, rooms] of Object.entries(h.floors)) {
       const floor = await api('POST', '/locations', admin, { name: floorName, type: 'FLOOR', parentId: building.id, sortOrder: sortOrder++ });
@@ -148,6 +163,7 @@ async function createHospital(h, owner) {
     for (const [i, [name, gender]] of h.supervisors.entries()) {
       await api('POST', '/supervisors', admin, { name, gender, email: supervisorEmail(h, i), password: PASSWORD, department: 'Housekeeping', designation: 'Floor Supervisor' });
     }
+    return admin; // reused for the history, so each hospital signs in once (sign-ins are limited)
   } catch (err) {
     // Half-made hospital: remove it so the next run builds it again from the start.
     await prisma.organization.delete({ where: { id: org.id } }).catch(() => {});
@@ -225,7 +241,8 @@ async function fillDay(ctx, date, adminToken) {
     }
   }
 
-  const dayRecords = await prisma.cleaningRecord.count({ where: { orgId, cleanedAt: { gte: at(date, 0), lt: at(date, 1440) } } });
+  // Night records are left out: the night before runs past midnight into this day.
+  const dayRecords = await prisma.cleaningRecord.count({ where: { orgId, shift: { not: 'NIGHT' }, cleanedAt: { gte: at(date, 0), lt: at(date, 1440) } } });
   if (dayRecords || !supervisors.length) return 0;
   // Cleaning crews come from the staff present that day (anyone, if attendance is off).
   const present = new Set((await prisma.attendance.findMany({ where: { orgId, date: day, status: 'PRESENT' }, select: { workerId: true } })).map((a) => a.workerId));
@@ -259,14 +276,14 @@ async function seedHospital(h, getOwner) {
   let org = await prisma.organization.findUnique({ where: { slug: h.slug } });
   if (org?.deletedAt) return console.log(`${h.name}: deleted on this server, left alone`);
   const created = !org;
+  let token;
   if (created) {
-    await createHospital(h, await getOwner());
+    token = await createHospital(h, await getOwner());
     org = await prisma.organization.findUnique({ where: { slug: h.slug } });
   }
   const ctx = await loadHospital(org);
   if (created) await addTickets(ctx);
 
-  let token;
   const adminToken = async () => token || (token = await login(adminEmail(h)));
   let days = 0;
   let records = 0;
