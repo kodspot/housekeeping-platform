@@ -22,9 +22,31 @@ const loginRateLimit = {
   keyGenerator: byIpAnd((req) => fieldOf(req.body && req.body.email))
 };
 
+// One allowance per address across a whole group of routes, as an onRequest hook (before any
+// body is read). Per-room / per-code keys give a script a fresh allowance for every made-up
+// code (bug S13). Not @fastify/rate-limit's own handler: once one of its limiters has run on
+// a request it skips the route's own limit, which would switch the per-room limits off.
+// shortcut: one fixed one-minute window in this process's memory; a shared store when the app runs as several copies.
+function perAddressLimit(max, windowMs = 60000) {
+  const hits = new Map();
+  let windowStart = Date.now();
+  return async (req, reply) => {
+    const now = Date.now();
+    if (now - windowStart >= windowMs) { hits.clear(); windowStart = now; }
+    const n = (hits.get(req.ip) || 0) + 1;
+    hits.set(req.ip, n);
+    if (n > max) {
+      const after = Math.max(1, Math.ceil((windowStart + windowMs - now) / 1000));
+      reply.header('Retry-After', String(after));
+      return reply.code(429).send({ statusCode: 429, error: 'Too Many Requests', message: `Rate limit exceeded. Retry in ${after} seconds`, retryAfter: after });
+    }
+  };
+}
+
 module.exports = {
   strictRateLimit,
   loginRateLimit,
   byIpAnd,
-  fieldOf
+  fieldOf,
+  perAddressLimit
 };

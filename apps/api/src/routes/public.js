@@ -3,7 +3,7 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { uploadToR2, getFromR2 } = require('../lib/r2');
-const { byIpAnd, fieldOf } = require('../middleware/rateLimits');
+const { byIpAnd, fieldOf, perAddressLimit } = require('../middleware/rateLimits');
 const { validateImageBuffer } = require('../errors');
 const { audit } = require('../lib/audit');
 const { notifyAdmins, notifySupervisors, createNotification } = require('./notifications');
@@ -27,18 +27,30 @@ const NURSING_PRIORITY_MAP = {
 };
 
 async function publicRoutes(fastify, opts) {
+  // Every route here is open to anyone: one allowance per address on top of each route's own
+  // limit (bug S13). Generous for a hospital Wi-Fi shared by many visitors and workers.
+  fastify.addHook('onRequest', perAddressLimit(300));
 
   function auditPublicAttendance(orgId, action, details, entityType, entityId, request) {
+    // No hospital identified (made-up or malformed code): there is no hospital's audit log to
+    // write to, and anyone can send these, so an info line only (production logs warnings and
+    // up, so a flood cannot push real errors out of the size-capped log either) (bug S13).
+    if (!orgId) {
+      request?.log?.info({ action, reason: details?.reason }, 'public attendance request refused');
+      return;
+    }
+    // Text the caller chose is cut, so one row stays small whatever was sent.
+    const cut = (v, n) => (typeof v === 'string' ? v.slice(0, n) : v);
     audit({
-      orgId: orgId || null,
+      orgId,
       actorType: 'public',
       actorId: null,
       action,
       entityType: entityType || null,
       entityId: entityId || null,
-      newValue: details || null,
+      newValue: details ? Object.fromEntries(Object.entries(details).map(([k, v]) => [k, cut(v, 64)])) : null,
       ipAddress: request?.ip || null,
-      userAgent: request?.headers?.['user-agent'] || null
+      userAgent: cut(request?.headers?.['user-agent'], 200) || null
     });
   }
 
