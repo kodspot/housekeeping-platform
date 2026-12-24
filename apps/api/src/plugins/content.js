@@ -1,9 +1,10 @@
 'use strict';
 
 const path = require('path');
-const { MAX_IMAGE_UPLOAD_BYTES } = require('../lib/upload-limits');
+const { MAX_IMAGE_UPLOAD_BYTES, addUploadBudget } = require('../lib/upload-limits');
 
 async function registerContentPlugins(fastify) {
+  addUploadBudget(fastify); // before any upload body is read (bug S14)
   await fastify.register(require('@fastify/multipart'), {
     attachFieldsToBody: true,
     limits: {
