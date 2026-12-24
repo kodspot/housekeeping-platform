@@ -109,6 +109,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **D3 Offline QR self-attendance ("Saved offline") is usually never sent, and the selfie is never kept.**
   - Where: attendance.html:442-511.
   - data loss · Confirmed
+  - **Part fixed 2026-12-24 on dev (branch fix/qr-attendance-offline-sent-on-open):** what was saved offline is now also sent when the attendance page next opens, not only if the page was still open when the phone came back online. Test: `e2e/tests/qr-attendance-offline.spec.js`. Left for the owner: the selfie is not kept offline (so an offline mark has no photo), and a mark sent after midnight counts for the day it is sent.
 - **D4 Nursing reports saved offline are lost if the first retry fails.**
   - Where: scan.html:649-664.
   - data loss · Confirmed

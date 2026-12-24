@@ -514,8 +514,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     } catch(e) {}
   }
 
-  // Flush offline queue when online
-  window.addEventListener('online', function() {
+  // Send what was saved offline: when the phone comes back online, and when this page opens
+  // (bug D3: a worker who had put the phone away was never marked).
+  function flushAttOffline() {
     try {
       var q = JSON.parse(localStorage.getItem(ATT_OFFLINE_KEY) || '[]');
       if (!q.length) return;
@@ -537,8 +538,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
             } catch(e2) {}
           });
       });
-    } catch(e) {}
-  });
+    } catch(e) { console.error('attendance: could not send what was saved offline', e); }
+  }
+  window.addEventListener('online', flushAttOffline);
+  if (navigator.onLine) flushAttOffline();
 
   // Clean up camera on page unload/navigation
   window.addEventListener('pagehide', function() {
