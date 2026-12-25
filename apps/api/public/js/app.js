@@ -1464,10 +1464,18 @@ window.App = (function () {
     if (_attModeCache) return Promise.resolve(_attModeCache);
     if (_attModePromise) return _attModePromise;
     var fetcher = getSupToken() ? supFetchJson : apiFetchJson;
+    // A failed load (dead spot, a deploy's few seconds) used to give "basic" for the whole page,
+    // dropping an advanced hospital's selfie-or-reason rule: use the last mode this hospital really
+    // had, and ask again next time (master audit M18).
+    var key = 'attMode:' + (getOrgSlug() || '');
+    var notLoaded = function () { _attModePromise = null; return localStorage.getItem(key) || 'basic'; };
     _attModePromise = fetcher('/auth/me').then(function(me) {
-      _attModeCache = (me && me.org && me.org.attendanceMode) || 'basic';
-      return _attModeCache;
-    }).catch(function() { return 'basic'; });
+      var mode = me && me.org && me.org.attendanceMode;
+      if (!mode) return notLoaded();
+      _attModeCache = mode;
+      try { localStorage.setItem(key, mode); } catch (e) { console.warn('attendance mode not remembered', e); }
+      return mode;
+    }).catch(function(e) { console.warn('attendance mode not loaded', e); return notLoaded(); });
     return _attModePromise;
   }
 
