@@ -121,6 +121,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Caddyfile is valid (the same Caddy image the servers run)
+        run: docker run --rm -v "$PWD/infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Deploy script with fake git/docker
         run: if [ -f infrastructure/test-deploy-script.sh ]; then bash infrastructure/test-deploy-script.sh; else echo "not on this branch"; fi
       - name: Dev deploy script with fake git/docker
