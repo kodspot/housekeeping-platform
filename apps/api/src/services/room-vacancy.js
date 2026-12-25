@@ -42,11 +42,16 @@ function openVacancies(orgId, locationId, db = prisma) {
   });
 }
 
-// Ends every running vacancy of a room at `at` (never before it began). Returns the rows.
+const CLOCK_SLACK_MS = 2 * 60 * 1000; // a phone clock a little off (as floor-check-ins.js)
+
+// Ends every running vacancy of a room at `at` (never before it began). One that began more
+// than the slack after `at` is left running: a tap that reached the server late says nothing
+// about a room marked empty after it was pressed (bug V2). Returns the rows ended.
 async function endVacancies(orgId, locationId, at, byUserId, endReason) {
   const open = await openVacancies(orgId, locationId);
   const ended = [];
   for (const v of open) {
+    if (v.vacantAt.getTime() > at.getTime() + CLOCK_SLACK_MS) continue;
     ended.push(await prisma.roomVacancy.update({
       where: { id: v.id },
       data: { occupiedAt: at > v.vacantAt ? at : v.vacantAt, occupiedById: byUserId, endReason: endReason || null }
