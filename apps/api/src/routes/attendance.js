@@ -2996,7 +2996,8 @@ async function attendanceRoutes(fastify, opts) {
       orgId, employeeId, type === 'supervisor' ? 'supervisor' : 'worker', from, to
     );
     if (!report) return reply.code(404).send({ error: 'Employee not found' });
-    audit({ ...auditCtx(request), action: 'attendance_individual_pdf_exported', entityType: type === 'supervisor' ? 'User' : 'Worker', entityId: employeeId, newValue: { from, to } });
+    // Person kept in newValue, not entityId: Employee 360 reads rows by the worker's id as attendance edits.
+    audit({ ...auditCtx(request), action: 'attendance_individual_pdf_exported', newValue: { from, to, employeeId, type: type === 'supervisor' ? 'supervisor' : 'worker' } });
 
     let reportSignatories = [];
     try {

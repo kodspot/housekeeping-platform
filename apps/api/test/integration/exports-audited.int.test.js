@@ -74,11 +74,11 @@ const pick = (r) => ({ orgId: r.orgId, actorType: r.actorType, entityType: r.ent
 const exportsToCheck = [
   { name: 'attendance CSV', url: () => `/attendance/report/csv?from=${FROM}&to=${TO}`, action: 'attendance_report_csv_exported', entity: () => [null, null], value: { from: FROM, to: TO } },
   { name: 'attendance PDF', url: () => `/attendance/report/pdf?from=${FROM}&to=${TO}`, action: 'attendance_report_pdf_exported', entity: () => [null, null], value: { from: FROM, to: TO } },
-  { name: 'one person\'s attendance PDF', url: () => `/attendance/report/individual/pdf?id=${worker.id}&type=worker&from=${FROM}&to=${TO}`, action: 'attendance_individual_pdf_exported', entity: () => ['Worker', worker.id], value: { from: FROM, to: TO } },
+  { name: 'one person\'s attendance PDF', url: () => `/attendance/report/individual/pdf?id=${worker.id}&type=worker&from=${FROM}&to=${TO}`, action: 'attendance_individual_pdf_exported', entity: () => [null, null], value: () => ({ from: FROM, to: TO, employeeId: worker.id, type: 'worker' }) },
   { name: 'cleaning CSV', url: () => `/cleaning-records/export?from=${FROM}&to=${TO}`, action: 'cleaning_records_exported', entity: () => [null, null], value: { from: FROM, to: TO } },
   { name: 'NABH PDF', url: () => `/nabh/report/pdf?from=${FROM}&to=${TO}`, action: 'nabh_report_pdf_exported', entity: () => [null, null], value: { from: FROM, to: TO } },
   { name: 'full hospital report', url: () => `/reports/full?from=${FROM}&to=${TO}`, action: 'full_report_exported', entity: () => [null, null], value: { from: FROM, to: TO } },
-  { name: 'Employee 360 PDF', url: () => `/employee360/${worker.id}/report.pdf?type=worker&from=${FROM}&to=${TO}`, action: 'employee360_pdf_exported', entity: () => ['Worker', worker.id], value: { from: FROM, to: TO } }
+  { name: 'Employee 360 PDF', url: () => `/employee360/${worker.id}/report.pdf?type=worker&from=${FROM}&to=${TO}`, action: 'employee360_pdf_exported', entity: () => [null, null], value: () => ({ from: FROM, to: TO, employeeId: worker.id, type: 'worker' }) }
 ];
 
 for (const e of exportsToCheck) {
@@ -88,9 +88,31 @@ for (const e of exportsToCheck) {
     const rows = await rowsFor(admin.id, e.action);
     assert.equal(rows.length, 1, `no audit row for the ${e.name}`);
     const [entityType, entityId] = e.entity();
-    assert.deepEqual(pick(rows[0]), { orgId: org.id, actorType: 'admin', entityType, entityId, newValue: e.value });
+    const value = typeof e.value === 'function' ? e.value() : e.value;
+    assert.deepEqual(pick(rows[0]), { orgId: org.id, actorType: 'admin', entityType, entityId, newValue: value });
   });
 }
+
+// Review of M12: the person's day list reads audit rows by the worker's id as attendance edits.
+// An admin downloading this month's PDFs must not show up there as an edit ('✎', 'edited x1').
+test('downloading a person\'s PDFs this month adds no edit to their Employee 360 days', { skip }, async () => {
+  const person = await prisma.worker.create({ data: { orgId: org.id, name: 'Ravi', employeeId: `W-${crypto.randomUUID().slice(0, 6)}` } });
+  const exportRows = () => prisma.auditLog.count({ where: { orgId: org.id, actorId: admin.id, action: { in: ['employee360_pdf_exported', 'attendance_individual_pdf_exported'] } } });
+  const before = await exportRows();
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); // India date
+  const period = `from=${today.slice(0, 8)}01&to=${today}`;
+  for (const url of [`/employee360/${person.id}/report.pdf?type=worker&${period}`, `/attendance/report/individual/pdf?id=${person.id}&type=worker&${period}`]) {
+    const res = await get(url, token);
+    assert.equal(res.statusCode, 200, url);
+  }
+  // Wait for both export rows before reading the days.
+  for (let i = 0; i < 40 && await exportRows() < before + 2; i++) await new Promise(r => setTimeout(r, 50));
+  assert.equal(await exportRows(), before + 2);
+  const res = await get(`/employee360/${person.id}/days?type=worker&${period}`, token);
+  assert.equal(res.statusCode, 200);
+  const actions = JSON.parse(res.body).days.flatMap(d => d.audit.map(a => a.action));
+  assert.deepEqual(actions, []);
+});
 
 test('another hospital\'s admin is refused one of our people and leaves nothing here', { skip }, async () => {
   for (const url of [`/employee360/${worker.id}/report.pdf?type=worker&from=${FROM}&to=${TO}`, `/attendance/report/individual/pdf?id=${worker.id}&type=worker&from=${FROM}&to=${TO}`]) {
