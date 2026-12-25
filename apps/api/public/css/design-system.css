@@ -65,6 +65,14 @@
   --radius: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
+  /* Names some pages and components use; they were never defined, so those parts showed white on
+     near-white or no background (bug U1). Each points at an existing token, so dark mode follows. */
+  --accent: var(--primary-dark);
+  --bg-secondary: var(--bg);
+  --surface-2: var(--bg);
+  --radius-md: var(--radius);
+  --text-primary: var(--text);
+  --text-secondary: var(--text-muted);
 
   /* Shadows */
   --shadow-sm: 0 1px 2px rgba(0,0,0,.04);
