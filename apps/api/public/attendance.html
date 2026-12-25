@@ -463,8 +463,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
       try {
         var res = await fetch('/api/public/attendance/mark', { method: 'POST', body: form });
-        var result = await res.json();
-        if (!res.ok) throw new Error(result.error || 'Failed to mark attendance');
+        // Only the app answers in JSON: a proxy's page must not show a raw parser message (M57).
+        var isJson = (res.headers.get('content-type') || '').includes('application/json');
+        var result = isJson ? await res.json() : {};
+        if (!res.ok || !isJson) throw new Error(result.error || 'Failed to mark attendance');
 
         stopCamera();
         showAttSuccess(selectedWorker.name, loc, code);

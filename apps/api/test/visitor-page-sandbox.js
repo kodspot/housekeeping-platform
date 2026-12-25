@@ -1,8 +1,9 @@
 'use strict';
 
-// Runs the inline script of a visitor page (public/attendance.html, public/scan.html: these
-// pages skip app.js to stay light) in a small fake browser, so node tests can drive the page's
-// own code with a fake fetch and localStorage. Elements are plain objects found by id.
+// Runs the inline script of a visitor page (public/attendance.html, public/scan.html,
+// public/review.html: these pages skip app.js to stay light) in a small fake browser, so node
+// tests can drive the page's own code with a fake fetch and localStorage. Elements are plain
+// objects found by id.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,6 +13,9 @@ function fakeEl() {
   const handlers = {};
   return {
     handlers, style: {}, dataset: {}, value: '', checked: false, videoWidth: 640, videoHeight: 480,
+    // As in a browser, text set here reads back escaped from innerHTML (the pages' esc() relies on it).
+    get textContent() { return this._text; },
+    set textContent(v) { this._text = v; this.innerHTML = String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); },
     classList: { add() {}, remove() {}, contains: () => false },
     addEventListener(type, fn) { (handlers[type] = handlers[type] || []).push(fn); },
     removeAttribute() {},
@@ -27,7 +31,9 @@ function openPage(file, { pathname, fetch, store = new Map() }) {
   const els = new Map();
   const el = (id) => { if (!els.has(id)) els.set(id, fakeEl()); return els.get(id); };
   const logged = [];
+  const alerts = [];
   const sandbox = {
+    alert: (m) => alerts.push(m),
     console: { log() {}, info() {}, warn: (...a) => logged.push(a), error: (...a) => logged.push(a) },
     location: { pathname, href: '' },
     navigator: { onLine: true, mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } },
@@ -41,7 +47,7 @@ function openPage(file, { pathname, fetch, store = new Map() }) {
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(script, sandbox, { filename: file });
-  return { el, store, logged };
+  return { el, store, logged, alerts, window: sandbox };
 }
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });

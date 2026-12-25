@@ -413,8 +413,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         }
 
         var res = await fetch('/api/public/complaint', { method: 'POST', body: form });
-        var result = await res.json();
-        if (!res.ok) throw new Error(result.error || 'Failed to submit');
+        // Only the app answers in JSON: a proxy's page must not show a raw parser message (M57).
+        var isJson = (res.headers.get('content-type') || '').includes('application/json');
+        var result = isJson ? await res.json() : {};
+        if (!res.ok || !isJson) throw new Error(result.error || 'Failed to submit');
 
         // Save ticket to localStorage for status tracking
         saveTicket({ id: result.ticket.id, qrCode: code, title: result.ticket.title, location: result.ticket.location, createdAt: result.ticket.createdAt, savedAt: Date.now() });
@@ -612,8 +614,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         }
 
         var res = await fetch('/api/public/nursing-complaint', { method: 'POST', body: form });
-        var result = await res.json();
-        if (!res.ok) throw new Error(result.error || 'Failed to submit');
+        // Only the app answers in JSON: a proxy's page must not show a raw parser message (M57).
+        var isJson = (res.headers.get('content-type') || '').includes('application/json');
+        var result = isJson ? await res.json() : {};
+        if (!res.ok || !isJson) throw new Error(result.error || 'Failed to submit');
 
         saveTicket({ id: result.ticket.id, qrCode: code, title: result.ticket.title, location: result.ticket.location, createdAt: result.ticket.createdAt, savedAt: Date.now() });
         showStatusTracker({ id: result.ticket.id, title: result.ticket.title, location: result.ticket.location, createdAt: result.ticket.createdAt }, loc, true);
