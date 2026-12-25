@@ -949,8 +949,17 @@ function otherDayAsked(message) {
 function classifyQuery(message) {
   const msg = message.toLowerCase().trim();
   const otherDay = otherDayAsked(msg);
+  const named = extractDate(msg);
+  const todayNamed = named && !isNaN(named) && istDateStr(named) === istDateStr();
   for (const pat of SQL_PATTERNS) {
-    if (pat.re.test(msg)) return otherDay && TODAY_ONLY_HANDLERS.has(pat.handler) ? 'date-summary' : pat.handler;
+    if (!pat.re.test(msg)) continue;
+    if (otherDay && TODAY_ONLY_HANDLERS.has(pat.handler)) return 'date-summary';
+    // Bug I9: the day summary covers other days only, so today's own date ("status on Dec 25"
+    // asked on 25 Dec) gets today's summary; the dashboard has no attendance, so an attendance
+    // question naming no day ("Show attendance summary this week") gets the attendance answer.
+    if (pat.handler === 'date-summary' && todayNamed) return 'dashboard';
+    if (pat.handler === 'dashboard' && !otherDay && /\battendance\b/.test(msg) && !/\btoday/.test(msg)) return 'attendance';
+    return pat.handler;
   }
   return null; // Falls through to LLM
 }
@@ -1786,7 +1795,7 @@ async function findRoomByName(orgId, message) {
 
 // Words in a question about a day that are never a person's name: the days extractDate reads,
 // "last/previous", and common question words ("What was the attendance for yesterday?") (bug I4)
-const NOT_A_NAME = /\b(day before|yesterday|last|previous|(sun|mon|tues|wednes|thurs|fri|satur)day|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(tember)?|oct(ober)?|nov(ember)?|dec(ember)?|\d+(st|nd|rd|th)?|was|were|how|please|pls|kindly|can|could|you|we|us|see|check|all|everyone|staff|team)\b/gi;
+const NOT_A_NAME = /\b(day before|yesterday|last|previous|(sun|mon|tues|wednes|thurs|fri|satur)day|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(tember)?|oct(ober)?|nov(ember)?|dec(ember)?|\d+(st|nd|rd|th)?|was|were|how|please|pls|kindly|can|could|you|we|us|see|check|all|everyone|staff|team|workers?|supervisors?|employees?)\b/gi; // "attendance of workers yesterday" (bug I9)
 
 async function sqlPersonInfo(orgId, message) {
   const person = await findPersonByName(orgId, message);
