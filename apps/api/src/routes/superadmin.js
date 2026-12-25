@@ -48,6 +48,9 @@ async function superadminRoutes(fastify, opts) {
     });
   });
 
+  // The stored AI key never goes back to the page (it reads only the id from these answers).
+  const withoutAiKey = (org) => { const answer = { ...org }; delete answer.aiApiKey; return answer; };
+
   fastify.post('/superadmin/organizations', async (request, reply) => {
     const VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints', 'nursing'];
     const schema = z.object({
@@ -94,7 +97,7 @@ async function superadminRoutes(fastify, opts) {
       }
     });
 
-    return org;
+    return withoutAiKey(org);
   });
 
   fastify.patch('/superadmin/organizations/:id', async (request, reply) => {
@@ -148,7 +151,7 @@ async function superadminRoutes(fastify, opts) {
       }
     });
 
-    return updated;
+    return withoutAiKey(updated);
   });
 
   fastify.delete('/superadmin/organizations/:id', async (request, reply) => {
