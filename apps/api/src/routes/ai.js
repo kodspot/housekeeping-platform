@@ -3,6 +3,7 @@
 const { z } = require('zod');
 const crypto = require('crypto');
 const { prisma } = require('../lib/prisma');
+const { safeErrorMessage } = require('../lib/redact');
 const { decryptField } = require('../lib/crypto');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { postToSlack } = require('../errors');
@@ -991,7 +992,7 @@ async function sqlGreeting(orgId, message) {
     if (d.totalLocations > 0) {
       contextLine = `\n\n📊 **Quick peek:** ${d.todayRecords} cleanings done today across ${d.totalLocations} locations${d.completionRate != null ? ` (${d.completionRate}% complete)` : ''}.`;
     }
-  } catch (err) { console.error('[ai] greeting quick peek failed:', err); } // non-critical: the greeting comes without it
+  } catch (err) { console.error('[ai] greeting quick peek failed:', safeErrorMessage(err)); } // non-critical: the greeting comes without it
 
   const { hours: istHour } = istNow();
   const timeGreeting = istHour < 12 ? 'Good morning' : istHour < 17 ? 'Good afternoon' : 'Good evening';
