@@ -105,11 +105,16 @@ function getConfiguredBreaks(shiftConfig) {
  * Converts a break config + reference date into absolute Date objects.
  * e.g. { startHour: 13, startMin: 0, durationMins: 60 } on 2026-04-18
  *   → { start: 2026-04-18T07:30:00Z (IST 13:00), end: 2026-04-18T08:30:00Z (IST 14:00) }
+ * shiftTimes (from shiftToAbsoluteTimes): in an overnight shift, a break after midnight
+ * (02:00 in 22:00-06:00) is on the next day.
  */
-function breakToAbsoluteTimes(brk, dateStr) {
+function breakToAbsoluteTimes(brk, dateStr, shiftTimes) {
   // Create times in IST context: subtract 5:30 to store as UTC
-  const startUtc = new Date(dateStr + 'T00:00:00Z');
+  let startUtc = new Date(dateStr + 'T00:00:00Z');
   startUtc.setUTCHours(brk.startHour - 5, brk.startMin - 30, 0, 0);
+  // Overnight shift: a break whose time tomorrow is still before the shift ends is after midnight (bug N1)
+  const nextDay = new Date(startUtc.getTime() + 24 * 60 * 60000);
+  if (shiftTimes && nextDay < shiftTimes.end) startUtc = nextDay;
   const endUtc = new Date(startUtc.getTime() + brk.durationMins * 60000);
   return { name: brk.name, start: startUtc, end: endUtc, durationMins: brk.durationMins };
 }
@@ -202,7 +207,7 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
   const configuredBreaks = workShiftId
     ? getWorkShiftBreaks(shiftOrWorkShift)
     : getConfiguredBreaks(shiftOrWorkShift);
-  const absoluteBreaks = configuredBreaks.map(b => breakToAbsoluteTimes(b, dateStr));
+  const absoluteBreaks = configuredBreaks.map(b => breakToAbsoluteTimes(b, dateStr, shiftTimes));
   const shouldAutoDeduct = shiftOrWorkShift.autoDeductBreaks !== false;
 
   // Pair punches: [IN, OUT], [IN, OUT], ...
@@ -364,7 +369,7 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
       const configuredBreaks = workShiftId
         ? getWorkShiftBreaks(breakConfig)
         : getConfiguredBreaks(breakConfig);
-      const absoluteBreaks = configuredBreaks.map(b => breakToAbsoluteTimes(b, dateStr));
+      const absoluteBreaks = configuredBreaks.map(b => breakToAbsoluteTimes(b, dateStr, shiftToAbsoluteTimes(breakConfig, dateStr)));
 
       const autoBreakPunches = [];
       for (const brk of absoluteBreaks) {
