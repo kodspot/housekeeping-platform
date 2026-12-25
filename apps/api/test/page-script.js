@@ -50,7 +50,9 @@ function loadPage(file, { respond = () => ({}), pathname = '/' + file } = {}) {
   const apiFetch = async (url) => {
     calls.push(url);
     const body = respond(url);
-    return body === null ? { ok: false, status: 503, json: async () => ({}) } : { ok: true, status: 200, json: async () => body };
+    // Like the app's own answers, these say they are JSON (pages may check before reading, M57).
+    const headers = { get: (name) => (/^content-type$/i.test(name) ? 'application/json; charset=utf-8' : null) };
+    return body === null ? { ok: false, status: 503, headers, json: async () => ({}) } : { ok: true, status: 200, headers, json: async () => body };
   };
   const App = absorbing({
     $: el,
