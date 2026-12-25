@@ -247,6 +247,9 @@ async function cleaningRoutes(fastify, opts) {
         }
       });
       if (existingRecord) {
+        // The same record sent again while its first copy was being saved: answer with that copy.
+        const saved = clientRef && await findByClientRef(orgId, clientRef);
+        if (saved) return saved;
         const time = existingRecord.cleanedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
         return reply.code(409).send({
           error: `This location was already cleaned for ${shift} shift today at ${time} by ${existingRecord.supervisor?.name || 'a supervisor'}.`,
@@ -346,8 +349,9 @@ async function cleaningRoutes(fastify, opts) {
         include: SUBMIT_INCLUDE
       });
     }).catch(async err => {
-      // The same record arrived twice at the same moment: the other copy was saved.
-      if (err.code === 'P2002' && clientRef) {
+      // The same record arrived twice at the same moment: the other copy was saved (the unique
+      // clientRef, or the "already cleaned" re-check that waited for it on the room's lock).
+      if ((err.code === 'P2002' || err.code === 'DUPLICATE_CLEANING') && clientRef) {
         const saved = await findByClientRef(orgId, clientRef);
         if (saved) { reply.send(saved); return null; }
       }
