@@ -65,6 +65,14 @@ async function supervisorFloorCheckInRoutes(fastify) {
       clientRef: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/).optional()
     }).refine((b) => b.locationId || b.qrCode, { message: 'locationId or qrCode is required' }).parse(request.body);
 
+    // The same offline check-in sent again: saved once. Answered before the checks below, as
+    // cleaning records are, so a saved one is never refused later (setting switched off; bug O3).
+    if (body.clientRef) {
+      const prev = await prisma.floorCheckIn.findUnique({ where: { orgId_clientRef: { orgId, clientRef: body.clientRef } } });
+      if (prev && prev.supervisorId === request.user.id) return reply.code(200).send({ checkIn: prev, duplicate: true });
+      if (prev) return reply.code(409).send({ error: 'Duplicate request', code: 'DUPLICATE' });
+    }
+
     const rules = await checkInRules(orgId);
     if (!rules.required) return reply.code(409).send({ error: 'Floor check-in is not used in this hospital', code: 'CHECK_IN_OFF' });
 
@@ -73,12 +81,6 @@ async function supervisorFloorCheckInRoutes(fastify) {
       : body.scannedAt ? new Date(body.scannedAt) : new Date(now);
     if (scannedAt.getTime() > now + CLOCK_SLACK_MS || scannedAt.getTime() < now - MAX_AGE_MS) {
       return reply.code(400).send({ error: 'Scan time is not within the last 24 hours', code: 'BAD_SCAN_TIME' });
-    }
-
-    if (body.clientRef) { // the same offline check-in sent again: saved once
-      const prev = await prisma.floorCheckIn.findUnique({ where: { orgId_clientRef: { orgId, clientRef: body.clientRef } } });
-      if (prev && prev.supervisorId === request.user.id) return reply.code(200).send({ checkIn: prev, duplicate: true });
-      if (prev) return reply.code(409).send({ error: 'Duplicate request', code: 'DUPLICATE' });
     }
 
     let locationId = body.locationId;
