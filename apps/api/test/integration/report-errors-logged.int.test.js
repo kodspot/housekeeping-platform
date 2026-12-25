@@ -95,10 +95,19 @@ for (const [section, model, method, message, emptied] of [
     assert.ok(log.errors.length > 0, 'the failure was logged');
     for (const e of log.errors) {
       assert.match(e.msg, message);
-      assert.equal(e.obj.err, failure, 'the real error object is logged');
+      assert.equal(e.obj.reason, failure.message, 'the reason is logged, in the redacted form the app logs errors in');
     }
   });
 }
+
+test('a logged report failure never carries personal data from the error message', { skip }, async () => {
+  const failure = new Error('forced failure for 9876543210 asha.k@example.com');
+  const log = spyLog();
+  await failing('attendance', 'findMany', failure, () => gatherReportData(orgId, FROM, TO, log));
+  const text = JSON.stringify(log.errors);
+  assert.ok(log.errors.length > 0, 'logged');
+  assert.doesNotMatch(text, /9876543210|asha\.k@example\.com/);
+});
 
 test('employee day-by-day data logs nothing when nothing fails', { skip }, async () => {
   const ctx = await resolveEmployee(orgId, asha.id, 'worker');
@@ -121,7 +130,7 @@ for (const [model, method, check] of [
     assert.ok(check(result), 'section degraded as before');
     assert.equal(calls.length, 1, 'the failure was logged once');
     assert.match(String(calls[0][0]), /^\[employee-days\] /);
-    assert.ok(calls[0].includes(failure), 'the real error object is logged');
+    assert.ok(calls[0].includes(failure.message), 'the reason is logged, redacted');
   });
 }
 
@@ -136,7 +145,7 @@ test('employee day-by-day data logs a failed full cleaning count and keeps the 5
     const { result, calls } = await consoleErrors(() => failing('cleaningRecord', 'count', failure, () => buildEmployeeDays(orgId, ctx, '2026-09-01', '2026-09-30')));
     assert.equal(result.cleaning.total, 500);
     assert.equal(calls.length, 1, 'the failure was logged once');
-    assert.ok(calls[0].includes(failure), 'the real error object is logged');
+    assert.ok(calls[0].includes(failure.message), 'the reason is logged, redacted');
   } finally {
     prisma.cleaningRecord.findMany = realFindMany;
   }

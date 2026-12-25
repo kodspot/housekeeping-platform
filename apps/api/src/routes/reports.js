@@ -15,6 +15,7 @@ const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
 const { heavyGate } = require('../lib/heavy-gate');
 const { getFromR2 } = require('../lib/r2');
+const { safeErrorMessage, safeStackFrames } = require('../lib/redact');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { normalizeReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 // Single authority for effective attendance — see services/attendance-calendar.js
@@ -563,7 +564,7 @@ function renderTitleBlock(doc, data, fromStr, toStr, meta) {
 
 // A failed section stays empty, as before, and the error is logged (bug R17). The route passes
 // request.log; direct callers (tests) get the console.
-async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, msg) => console.error(msg, obj.err) }) {
+async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, msg) => console.error(msg, obj.reason) }) {
   const todayStr = istToday();
   const todayStart = istDayStart(todayStr);
   const todayEnd = istDayEnd(todayStr);
@@ -656,7 +657,7 @@ async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, ms
         _count: true
       })
     ]);
-  } catch (err) { log.error({ err }, 'reports.ticketGroups failed'); }
+  } catch (err) { log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.ticketGroups failed'); }
 
   // Attendance summary in period (gracefully degrade if table absent).
   //
@@ -673,7 +674,7 @@ async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, ms
       { status: 'LEAVE', _count: eff.totals.leave },
       { status: 'HALF_DAY', _count: eff.totals.halfDay }
     ].filter(g => g._count > 0);
-  } catch (err) { log.error({ err }, 'reports.attendance failed'); }
+  } catch (err) { log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.attendance failed'); }
 
   // Shift progress (today): how many scheduled vs completed per shift.
   let shiftProgress = null;
@@ -710,7 +711,7 @@ async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, ms
       }
     }
     shiftProgress = vac.any ? { req, done, vacant } : { req, done };
-  } catch (err) { log.error({ err }, 'reports.shiftProgress failed'); }
+  } catch (err) { log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.shiftProgress failed'); }
 
   // Overdue cleanings today (locations × shifts whose window has passed without a record).
   let overdueToday = 0;
@@ -721,7 +722,7 @@ async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, ms
       const doneTotal = Object.values(shiftProgress.done).reduce((s, n) => s + n, 0);
       overdueToday = Math.max(0, reqTotal - doneTotal);
     }
-  } catch (err) { log.error({ err }, 'reports.overdue failed'); }
+  } catch (err) { log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.overdue failed'); }
 
   // Problem locations: combine ticket count + flagged count per location across the period.
   let problemLocations = [];
@@ -746,7 +747,7 @@ async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, ms
         score
       };
     }).filter(r => r.score > 0).sort((a, b) => b.score - a.score);
-  } catch (err) { log.error({ err }, 'reports.problemLocations failed'); }
+  } catch (err) { log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.problemLocations failed'); }
 
   return {
     orgName: org?.name || 'Organization',
@@ -986,7 +987,7 @@ async function reportsRoutes(fastify, _opts) {
       });
       return { signatories: normalizeReportSignatories(org?.reportSignatories || []) };
     } catch (err) {
-      request.log.error({ err }, 'reports.signatories.get failed');
+      request.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.signatories.get failed');
       return reply.code(500).send({ error: 'SIGNATORIES_FETCH_FAILED', message: 'Failed to load signatories' });
     }
   });
@@ -1006,7 +1007,7 @@ async function reportsRoutes(fastify, _opts) {
       });
       return { ok: true, signatories };
     } catch (err) {
-      request.log.error({ err }, 'reports.signatories.put failed');
+      request.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.signatories.put failed');
       return reply.code(500).send({ error: 'SIGNATORIES_SAVE_FAILED', message: 'Failed to save signatories' });
     }
   });
@@ -1051,7 +1052,7 @@ async function reportsRoutes(fastify, _opts) {
         .header('Cache-Control', 'no-store')
         .send(buffer);
     } catch (err) {
-      request.log.error({ err }, 'reports.full failed');
+      request.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.full failed');
       return reply.code(500).send({ error: 'REPORT_FAILED', message: 'Failed to generate report' });
     }
   });

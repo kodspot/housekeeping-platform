@@ -20,6 +20,7 @@
  */
 
 const { prisma } = require('../lib/prisma');
+const { safeErrorMessage } = require('../lib/redact');
 const { calculateCalendar, toDateKey } = require('./attendance-calendar');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -48,7 +49,7 @@ const CLEANING_RECORD_LIMIT = 500;
 // A failed optional read keeps its fallback, as before, and the error is logged (bug R17).
 // No request logger reaches this service: the console it is.
 function logged(what, fallback) {
-  return (err) => { console.error(`[employee-days] ${what} failed:`, err); return fallback(); };
+  return (err) => { console.error(`[employee-days] ${what} failed:`, safeErrorMessage(err)); return fallback(); }; // the redacted reason: a raw message can echo query values
 }
 
 function istDayKeyFromTs(ts) {
