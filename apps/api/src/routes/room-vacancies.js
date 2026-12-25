@@ -19,10 +19,11 @@ const CLIENT_REF_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const reasonField = z.string().trim().min(5, 'Give a reason (at least 5 letters)').max(300);
 
 // The moment the button was pressed: the phone says how long ago (by its own clock, as
-// cleaning records and floor check-ins do); anything else means "now".
-function pressedAt(agoMs) {
+// cleaning records and floor check-ins do), counted back from when the request came in
+// (receivedAt, not after the photo was read: bug O1); anything else means that moment.
+function pressedAt(agoMs, receivedAt) {
   const n = Number(agoMs);
-  return new Date(Date.now() - (Number.isFinite(n) && n >= 0 && n <= MAX_AGE_MS ? n : 0));
+  return new Date(receivedAt - (Number.isFinite(n) && n >= 0 && n <= MAX_AGE_MS ? n : 0));
 }
 
 const fieldValue = (f) => (f != null && typeof f === 'object' && 'value' in f ? f.value : f);
@@ -55,7 +56,7 @@ async function supervisorRoomVacancyRoutes(fastify) {
       locationId: z.string().uuid(),
       clientRef: z.string().regex(CLIENT_REF_RE).optional()
     }).parse({ locationId: fieldValue(body.locationId), clientRef: fieldValue(body.clientRef) || undefined });
-    const at = pressedAt(fieldValue(body.agoMs));
+    const at = pressedAt(fieldValue(body.agoMs), request.receivedAt);
 
     if (parsed.clientRef) { // the same offline mark sent again: saved once
       const prev = await prisma.roomVacancy.findUnique({ where: { orgId_clientRef: { orgId, clientRef: parsed.clientRef } } });
@@ -117,7 +118,7 @@ async function supervisorRoomVacancyRoutes(fastify) {
     const body = z.object({ locationId: z.string().uuid(), agoMs: z.number().optional() }).parse(request.body);
     const location = await prisma.location.findFirst({ where: { id: body.locationId, orgId }, select: { id: true, name: true } });
     if (!location) return reply.code(404).send({ error: 'Location not found' });
-    const at = pressedAt(body.agoMs);
+    const at = pressedAt(body.agoMs, request.receivedAt);
     const ended = await endVacancies(orgId, location.id, at, request.user.id);
     for (const v of ended) {
       audit({
