@@ -1105,7 +1105,7 @@ async function loadUsers(role) {
       '<td class="name-cell"><b>' + esc(u.name) + '</b></td>' +
       '<td>' + esc(u.email) + '</td>' +
       '<td class="hide-mobile">' + esc(u.phone || '—') + '</td>' +
-      '<td class="hide-mobile">' + esc(u.organization ? u.organization.name : '—') + '</td>' +
+      '<td class="hide-mobile">' + esc(u.org ? u.org.name : '—') + '</td>' +
       '<td><span class="status-badge ' + statusCls + '">' + statusText + '</span></td>' +
       '<td class="actions-cell">' +
         '<button class="btn btn-sm btn-outline" onclick="openEditUser(\'' + u.id + '\',\'' + esc(App.escJs(u.name)) + '\',\'' + esc(App.escJs(u.email)) + '\',\'' + esc(App.escJs(u.phone || '')) + '\',\'' + role + '\',\'' + (u.orgId || '') + '\')">Edit</button>' +
