@@ -2,8 +2,9 @@
 
 // Plan Phase 3 "done when", on the 2 GB Android emulator (this PC only, not in CI): a supervisor
 // records three rooms with the network cut the whole time, and each arrives once, on the right
-// day and round, when the network is back. The cut is real: the phone loses its tunnel to the
-// test app (adb reverse --remove), for the pages and the service worker alike.
+// day and round, when the network is back. The cut is the browser context's offline mode; controls
+// prove it from the page and through the module worker. (Removing the adb tunnel mid-run faulted
+// adb and stopped the emulator, so the tunnel stays.)
 //   emulator -avd oldphone2gb -no-window -no-audio -no-snapshot-save
 //   ANDROID_PHONE=1 npx playwright test tests/android-offline-rooms.spec.js
 const fs = require('node:fs');
@@ -67,7 +68,6 @@ test('2 GB Android phone, network cut the whole time: three rooms recorded, each
     // The network is gone, for the pages and the service worker (Chrome keeps its open connection
     // through the tunnel, so removing the tunnel alone is not enough).
     await context.setOffline(true);
-    adb('reverse', '--remove', `tcp:${port}`);
     expect(await reaches(page), 'control: the page is cut off').toBe('cut');
     const w = await workerReaches(page, s.org.slug);
     console.log('service worker while cut:', w);
@@ -104,7 +104,6 @@ test('2 GB Android phone, network cut the whole time: three rooms recorded, each
     for (const room of rooms) expect(await records(request, s, room), 'nothing reached the server yet').toHaveLength(0);
 
     // The network is back: the three records are sent, each once.
-    adb('reverse', `tcp:${port}`, `tcp:${port}`);
     await context.setOffline(false);
     expect(await reaches(page), 'control: online again').toBe('reached');
     await page.goto(`${base}/${s.org.slug}/hk/supervisor-scan`);
@@ -120,7 +119,6 @@ test('2 GB Android phone, network cut the whole time: three rooms recorded, each
     }
     console.log('Android: three rooms recorded with no network, each sent once on the right day and round');
   } finally {
-    try { adb('reverse', `tcp:${port}`, `tcp:${port}`); } catch (e) { console.error('could not restore the tunnel', e); }
     await context.close();
     await device.close();
   }
