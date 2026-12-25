@@ -188,6 +188,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A15 Worker lists stop at 100 workers.** This affects Assign Workers and the cleaning-screen worker picker.
   - Where: workers.js:49; admin-work-shifts.html:381; supervisor-clean.html:404.
   - blocks work (only for hospitals with more than 100 workers) · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #140).** GET /workers gives up to 1000 per page (the default 25 and paging unchanged). Test: test/integration/worker-list-limit.int.test.js. The ticket-resolve picker still asks for 100 (supervisor-tickets.html): its own follow-up.
 - **A16 A grace time of 0 minutes is saved as 10.**
   - Where: admin-work-shifts.html:310.
   - wrong data · Confirmed
@@ -209,6 +210,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A22 Creating a supervisor whose employee ID a worker already uses shows an error, but the login is still created.** That supervisor's own attendance screen then fails every time.
   - Where: supervisors.js:118-172, 220-264.
   - blocks work · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #142).** Create saves the login and its linked worker in one write (both or neither); edit saves the login, its audit row and the linked worker in one transaction. Test: test/integration/supervisor-create-all-or-nothing.int.test.js.
 - **A23 ✔ A supervisor working two floors in a day: the cleaning screen's "✓ Present" workers were wrong on both floors.** Found 2026-12-07 (owner report), proven by a recorded run.
   - Why: the Attendance screen kept one roster per supervisor per day and moved it to the new floor ("Change floor" or the floor's QR), so floor 1 lost its workers and floor 2 got floor 1's workers too. Also, a worker who marked themself at one floor's QR did not show on another floor where a supervisor added them.
   - Where: supervisor-attendance.html createRoster/resolveQrAndStart (PATCH /duty-roster/:id), attendance.js GET /attendance/present-workers.
@@ -326,6 +328,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **R1 Dashboard "today" numbers include yesterday.** The attendance tiles show yesterday (found earlier). Floor and supervisor coverage add yesterday's rosters, and Analytics floor presence adds the day before the chosen start date.
   - Where: analytics.js:56, 102, 110, 316, 327, 332, 559-560, 1126.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #132).** Attendance, roster and punch dates are @db.Date (UTC midnight of the India date); analytics compared them with India midnight, read as the day before. The dashboard (Attendance Today, Clocked In, floor and supervisor coverage) and Analytics floor presence now use the India date. Saved answers changed on purpose (dashboard tiles). Test: test/integration/dashboard-today.int.test.js.
 - **R2 Rounds that haven't started yet today count as missed.** This causes the red heatmap cells, a low completion %, a low NABH score on the 1st of the month, and "overdue" afternoon rounds in the PDF.
   - Where: analytics.js:360, 1197, 1256, 1473-1478, 1575; reports.js:700-704, 831; nabh.js:109.
   - wrong data · Confirmed
@@ -333,6 +336,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **R3 ✔ On Sundays, clicking "This Week" freezes the Analytics page.**
   - Where: admin-analytics.html:371; analytics.js:1044.
   - blocks work · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #133).** On Sundays the page's getWeekStart() gave the next Monday (getDay() is 0), so "This Week" asked for from > to and the server refused it. It now counts back to Monday. Test: test/analytics-week-on-sunday.test.js (runs the page's helpers in node).
 - **R4 Rooms set to "Weekly" are expected every day on the overdue list, heatmap, room board, Problem Locations and PDF.**
   - Where: analytics.js:350-358, 745-747, 872-876, 978, 1452-1469, 1550; reports.js:687-691.
   - wrong data · Confirmed
@@ -399,6 +403,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Attendance mode, weekly offs and NABH on the create form are dropped, so the hospital starts as "basic".
   - Where: superadmin.js:43-53, 445, 511, 545-547; superadmin-dashboard.html:973-984, 1246-1248.
   - blocks work · Confirmed
+  - **Fixed 2026-12-25 on dev (PRs #135, #136).** The create route takes what the New Organization form sends (an empty e-mail = none; attendance mode, weekly offs, thresholds and NABH stored as chosen). The worker form accepts no e-mail, and an empty employee ID is stored as none, so a second worker without one is no longer "Duplicate". Tests: test/integration/superadmin-create-hospital.int.test.js, superadmin-worker-form.int.test.js.
 - **G2 Admin and super admin logouts are never recorded (400 error).**
   - Where: public/js/app.js:259, 265.
   - wrong data · Confirmed
@@ -471,3 +476,18 @@ A6, C3, C4, R8 (very large exports or lists).
 ## Not reachable today
 
 - **Leave module: no page calls it.** Its code counts Sundays and holidays as leave days, double-deducts overlapping leave, and can accrue twice a month. Fix it before adding a leave page.
+
+## H. Hardening fixes, 25 Dec 2026 (master audit)
+
+Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a test that failed first.
+
+- **H1 Two supervisors marking the same room empty at the same moment were both saved (two open vacancies), and the same offline mark sent twice at once could show as "not saved".** Fixed (PR #127): the mark is saved under a lock on hospital + room with a re-check (as C7); the losing copy of one clientRef gets the saved row. Test: vacancy-same-moment.int.test.js.
+- **H2 A late "Patient is here now" ended a vacancy marked after it was pressed** (that vacancy ended at zero length and its rounds counted as missed). Fixed (PR #128): a vacancy that began more than 2 minutes after the tap is left running. Test: vacancy-late-occupied.int.test.js.
+- **H3 Phone records were judged late by their photo upload time** (the arrival was taken after the whole upload was read). Fixed (PR #129): the arrival is stamped when the request starts, for cleaning records, check-ins and vacancy marks. Test: outbox-arrival-time.int.test.js.
+- **H4 The same cleaning record sent twice at the same moment answered one copy 409 "already cleaned"**, so the phone showed a saved record as not saved. Fixed (PR #130): the clientRef is looked up again before answering 409. Test: cleaning-replay-in-flight.int.test.js.
+- **H5 A saved floor check-in sent again could be refused** (check-in switched off meanwhile, or the scan-time check). Fixed (PR #131): the replay is answered first. Test: checkin-replay-first.int.test.js.
+- **H6 Three analytics routes no page calls loaded every cleaning record only to count it** (/analytics/locations, /supervisors, /worker-performance; the pattern that ran out of memory on 19 Oct). Fixed (PR #134): counted in the database, answers unchanged. Test: analytics-counts-in-db.int.test.js.
+- **H7 The owner's own super admin row could be switched off or tied to a hospital through the user-edit API**, locking the owner out for good. Fixed (PR #137): refused with 400. Test: superadmin-owner-row.int.test.js.
+- **H8 "Delete hospital" asked one question that named no hospital, promised a purge that never happens, and could not be undone.** Fixed (PR #138): the page asks for the hospital's typed slug and says what really happens (switched off and hidden, nothing deleted); a deleted hospital can be restored. Test: superadmin-restore-hospital.int.test.js.
+- **H9 A "Reset all data" run that failed part way left the hospital locked** (its users got 503, a new run was refused for 10 minutes); no test called the route. Fixed (PR #139): a failed run unlocks the hospital; the route's first test. Test: superadmin-reset-data.int.test.js. Waiting for the owner: keeping the audit log on reset (branch fix/reset-keeps-audit-log, no PR).
+- **H10 Permanently deleting an inactive worker erased their attendance, time punches and leave rows** (database cascade). Fixed (PR #141): refused with 409 "stays archived" while such history exists, as for supervisors; cleaning records stay deletable-unlinked as before. Listed for the owner's confirmation. Test: worker-delete-keeps-history.int.test.js.
