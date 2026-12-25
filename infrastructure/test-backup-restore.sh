@@ -50,6 +50,7 @@ check "the live database is untouched" [ "$(docker exec "$DB" psql -U hk -d hk -
 
 echo "3. only the newest dumps are kept"
 for i in 1 2 3 4; do touch -d "$((i + 1)) days ago" "$BACKUP_DIR/db-old$i.dump"; done
+sleep 1  # dump names carry the second: a second backup in the same second replaces the first, so case 1's dump would not be a separate file
 bash "$ROOT/infrastructure/backup-db.sh" > "$WORK/out3" 2>&1
 check "keeps 3" [ "$(ls -1 "$BACKUP_DIR"/db-*.dump | wc -l)" = 3 ]
 check "the newest two real dumps are among them" [ "$(ls -1t "$BACKUP_DIR"/db-*.dump | head -n 2 | grep -c 'db-2')" = 2 ]
