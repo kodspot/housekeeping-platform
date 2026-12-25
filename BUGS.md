@@ -362,6 +362,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **R10 The "Cleaning Activity (7 Days)" chart shows 30 days, and the heatmap's "This Year" fails.**
   - Where: admin-dashboard.html:395, 901; analytics.js:1410.
   - cosmetic · Confirmed
+  - **Fixed 2026-12-25 on dev (branch fix/dashboard-chart-days).** The chart's 30 days are deliberate (e22b5f8, May 2026, "surface full 30-day window"); its title and empty message now say 30 days. The heatmap allows at most 90 days, so a longer period ("This Year") now shows its last 90 days with a note instead of "Could not load heatmap". Test: test/heatmap-period.test.js (runs the page's helper in node).
 - **R11 ✔ Report numbers depend on the database server's time zone.** 6 report tests (report-activity, analytics-report) give different counts when the database runs in India time (for example 30 instead of 31 cleanings in a month). Production's database uses the official postgres image default, UTC, the same as CI, so production is correct today. Found 2026-12-05 while running the tests on a local database that inherited India time from Windows.
   - Where: test/integration/report-activity.int.test.js, analytics-report.int.test.js; the queries in src/services/report-activity.js and the analytics report.
   - Risk: the server move (GCP→AWS) must keep the database in UTC, or reports shift.
