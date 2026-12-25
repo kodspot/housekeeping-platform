@@ -4,7 +4,7 @@ const { prisma } = require('../lib/prisma');
 const { heavyGate } = require('../lib/heavy-gate');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getWorkerPerformance } = require('../services/worker-performance');
-const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState } = require('../services/round-times');
+const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState, todaysRounds } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
 // Single authority for effective attendance — see services/attendance-calendar.js
@@ -709,12 +709,14 @@ async function analyticsRoutes(fastify, opts) {
     // 2. Fetch all cleaning records for these locations on the target date
     //    Single bulk query with orgId + date range index
     const locationIds = activeSchedules.map(s => s.locationId);
+    // Today, a night round is checked against the night that ended this morning (bug N5).
+    const rounds = isToday ? todaysRounds(odConfigs, dayStart, dayStart) : { from: dayStart, counts: () => true };
 
-    const records = await prisma.cleaningRecord.findMany({
+    const records = (await prisma.cleaningRecord.findMany({
       where: {
         orgId,
         locationId: { in: locationIds },
-        cleanedAt: { gte: dayStart, lte: dayEnd }
+        cleanedAt: { gte: rounds.from, lte: dayEnd }
       },
       select: {
         locationId: true,
@@ -723,7 +725,7 @@ async function analyticsRoutes(fastify, opts) {
         supervisorId: true,
         supervisor: { select: { id: true, name: true } }
       }
-    });
+    })).filter(rounds.counts);
 
     // 3. Build a lookup: locationId → Set of completed shifts + last record info
     const completedMap = new Map();
@@ -839,12 +841,14 @@ async function analyticsRoutes(fastify, opts) {
     }
 
     const scheduledLocationIds = schedules.map(s => s.locationId);
+    // A night round is checked against the night that ended this morning (bug N5).
+    const rounds = todaysRounds(shiftCfg, todayStart, todayStart);
     let todayRecords = [];
     if (scheduledLocationIds.length > 0) {
-      todayRecords = await prisma.cleaningRecord.findMany({
-        where: { orgId, locationId: { in: scheduledLocationIds }, cleanedAt: { gte: todayStart, lte: todayEnd } },
-        select: { locationId: true, shift: true }
-      });
+      todayRecords = (await prisma.cleaningRecord.findMany({
+        where: { orgId, locationId: { in: scheduledLocationIds }, cleanedAt: { gte: rounds.from, lte: todayEnd } },
+        select: { locationId: true, shift: true, cleanedAt: true }
+      })).filter(rounds.counts);
     }
 
     const completedToday = new Map();
@@ -954,6 +958,9 @@ async function analyticsRoutes(fastify, opts) {
       }
     }
 
+    // Today, a night round shows the night running now, or the one that ended this morning (bug N5).
+    const rounds = isToday ? todaysRounds(shiftConfigs, new Date(), dayStart) : { from: dayStart, counts: () => true };
+
     const locations = await prisma.location.findMany({
       where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
       select: {
@@ -961,7 +968,7 @@ async function analyticsRoutes(fastify, opts) {
         parent: { select: { name: true, sortOrder: true } },
         cleaningSchedules: { select: { shifts: true }, where: { isActive: true } },
         cleaningRecords: {
-          where: { cleanedAt: { gte: dayStart, lte: dayEnd } },
+          where: { cleanedAt: { gte: rounds.from, lte: dayEnd } },
           select: { shift: true, cleanedAt: true, supervisor: { select: { name: true } } },
           orderBy: { cleanedAt: 'desc' }
         }
@@ -973,6 +980,7 @@ async function analyticsRoutes(fastify, opts) {
     const weekly = await weeklyRounds(orgId, dayStart, dayEnd);
 
     return locations.map(loc => {
+      loc.cleaningRecords = loc.cleaningRecords.filter(rounds.counts);
       let requiredShifts = loc.cleaningSchedules[0]?.shifts || [];
       let completedShifts = loc.cleaningRecords.map(r => r.shift);
 

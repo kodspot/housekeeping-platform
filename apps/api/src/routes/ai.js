@@ -9,7 +9,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { postToSlack } = require('../errors');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
-const { roundTimes, orgRoundTimes, roundState } = require('../services/round-times');
+const { roundTimes, orgRoundTimes, roundState, todaysRounds } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
 
@@ -1414,6 +1414,8 @@ async function fetchOverdueData(orgId) {
     }
   }
 
+  // A night round is checked against the night that ended this morning, as the Overdue page (bug N5).
+  const rounds = todaysRounds(odConfigs, odStart, odStart);
   const [locations, records] = await Promise.all([
     prisma.location.findMany({
       where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
@@ -1423,9 +1425,9 @@ async function fetchOverdueData(orgId) {
       }
     }),
     prisma.cleaningRecord.findMany({
-      where: { orgId, cleanedAt: { gte: odStart, lte: odEnd } },
-      select: { locationId: true, shift: true }
-    })
+      where: { orgId, cleanedAt: { gte: rounds.from, lte: odEnd } },
+      select: { locationId: true, shift: true, cleanedAt: true }
+    }).then(rs => rs.filter(rounds.counts))
   ]);
 
   const doneMap = new Map();
@@ -1566,6 +1568,10 @@ async function fetchProblemLocations(orgId) {
 
 async function fetchRoomStatusData(orgId) {
   const { start: dayStart, end: dayEnd } = istToday();
+  const statusTimes = await orgRoundTimes(prisma, orgId);
+  const statusNow = new Date();
+  // As the room board: a night round counts its whole night, before and after midnight (bug N5).
+  const rounds = todaysRounds(statusTimes, statusNow, dayStart);
 
   const locations = await prisma.location.findMany({
     where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
@@ -1574,8 +1580,8 @@ async function fetchRoomStatusData(orgId) {
       parent: { select: { name: true } },
       cleaningSchedules: { select: { shifts: true }, where: { isActive: true } },
       cleaningRecords: {
-        where: { orgId, cleanedAt: { gte: dayStart, lte: dayEnd } },
-        select: { shift: true }
+        where: { orgId, cleanedAt: { gte: rounds.from, lte: dayEnd } },
+        select: { shift: true, cleanedAt: true }
       }
     }
   });
@@ -1584,12 +1590,9 @@ async function fetchRoomStatusData(orgId) {
   const weekly = await weeklyRounds(orgId, dayStart, dayEnd);
   const today = istDateStr();
 
-  const statusTimes = await orgRoundTimes(prisma, orgId);
-  const statusNow = new Date();
-
   return locations.map(loc => {
     const scheduledShifts = loc.cleaningSchedules[0]?.shifts || [];
-    const completedShifts = loc.cleaningRecords.map(r => r.shift);
+    const completedShifts = loc.cleaningRecords.filter(rounds.counts).map(r => r.shift);
     // Only rounds that have started count today (bug R2).
     let requiredShifts = scheduledShifts.filter(s => completedShifts.includes(s) || roundState(statusTimes, s, today, statusNow) !== 'upcoming');
     const noneStarted = scheduledShifts.length > 0 && requiredShifts.length === 0;
