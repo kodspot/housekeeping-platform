@@ -1204,16 +1204,16 @@ async function superadminRoutes(fastify, opts) {
       data: { dataResetInProgress: true, dataResetStartedAt: new Date() }
     });
 
-    // ── Step 2: Invalidate all tokens (force logout) ──
-    const tokenCutoff = new Date();
-    await prisma.user.updateMany({
-      where: { orgId: id },
-      data: { tokenInvalidBefore: tokenCutoff }
-    });
-
-    // ── Steps 3-10: Delete operational data ──
     const deleted = {};
     try {
+      // ── Step 2: Invalidate all tokens (force logout) ──
+      const tokenCutoff = new Date();
+      await prisma.user.updateMany({
+        where: { orgId: id },
+        data: { tokenInvalidBefore: tokenCutoff }
+      });
+
+      // ── Steps 3-10: Delete operational data ──
       // 3. AI usage logs
       const r3 = await prisma.aiUsageLog.deleteMany({ where: { orgId: id } });
       deleted.aiUsageLogs = r3.count;
@@ -1269,9 +1269,11 @@ async function superadminRoutes(fastify, opts) {
       });
 
     } catch (err) {
-      // If deletion fails mid-way, lock stays true (idempotent re-run is safe)
+      // Unlock: a hospital left locked shuts its users out (503) and refuses a new run for 10 minutes.
+      // Every step is safe to run again; the route's limit allows the next run from this address after 5 minutes.
       fastify.log.error(`[data-reset] Failed for org ${org.slug}: ${err.message}`);
-      return reply.code(500).send({ error: 'Data reset failed. The lock is preserved — you can safely retry.', details: err.message });
+      await prisma.organization.update({ where: { id }, data: { dataResetInProgress: false, dataResetStartedAt: null } });
+      return reply.code(500).send({ error: 'Data reset failed part way. The hospital is unlocked. Wait 5 minutes, then run the reset again to finish it.', details: err.message });
     }
 
     // ── Step 13: Unlock ──
