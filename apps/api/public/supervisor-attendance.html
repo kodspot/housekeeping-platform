@@ -81,8 +81,9 @@
 .att-opt.absent input:checked + label{background:#ef4444;border-color:#ef4444}
 .att-opt.leave input:checked + label{background:#f59e0b;border-color:#f59e0b}
 .att-opt.half input:checked + label{background:#3b82f6;border-color:#3b82f6}
-.att-leave-sub label{flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s}
-.att-leave-sub label.sel{background:#f59e0b;border-color:#f59e0b;color:#fff}
+.att-leave-sub label,.att-half-sub label{flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s}
+.att-leave-sub input:checked + label{background:#f59e0b;border-color:#f59e0b;color:#fff}
+.att-half-sub input:checked + label{background:#3b82f6;border-color:#3b82f6;color:#fff}
 
 /* Submit bar */
 .att-submit-bar{position:sticky;bottom:0;background:var(--bg);padding:.75rem 0 .35rem;z-index:5;display:flex;gap:.5rem;align-items:center}
@@ -1064,15 +1065,16 @@ function renderWorkers() {
     var lvVisible = (curStatus === 'LEAVE') ? 'flex' : 'none';
     var lvNote = getEffectiveLeaveTypeForWorker(w);
     html += '<div class="att-leave-sub" id="leaveSub_' + wId + '" style="display:' + lvVisible + ';gap:.3rem;margin-top:.35rem">';
-    html += '<label class="' + (curStatus === 'LEAVE' && lvNote !== 'PAID_LEAVE' ? 'sel' : '') + '"><input type="radio" name="lv_' + wId + '" value="" style="display:none"' + (lvNote !== 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')">' + 'Regular Leave</label>';
-    html += '<label class="' + (lvNote === 'PAID_LEAVE' ? 'sel' : '') + '"><input type="radio" name="lv_' + wId + '" value="PAID_LEAVE" style="display:none"' + (lvNote === 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')">' + '💰 Paid Leave</label>';
+    // Each radio right before its label: the CSS colours the checked one, so every tap shows (A11).
+    html += '<input type="radio" name="lv_' + wId + '" id="lv_' + wId + '_REGULAR" value="" style="display:none"' + (lvNote !== 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')"><label for="lv_' + wId + '_REGULAR">Regular Leave</label>';
+    html += '<input type="radio" name="lv_' + wId + '" id="lv_' + wId + '_PAID_LEAVE" value="PAID_LEAVE" style="display:none"' + (lvNote === 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')"><label for="lv_' + wId + '_PAID_LEAVE">💰 Paid Leave</label>';
     html += '</div>';
     // Half-day sub-options (first/second half)
     var hdVisible = curStatus === 'HALF_DAY' ? 'flex' : 'none';
     var hdType = getEffectiveHalfDayTypeForWorker(w);
     html += '<div class="att-half-sub" id="halfSub_' + wId + '" style="display:' + hdVisible + ';gap:.3rem;margin-top:.35rem">';
-    html += '<label style="flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s' + (hdType === 'FIRST_HALF' ? ';background:#3b82f6;border-color:#3b82f6;color:#fff' : '') + '"><input type="radio" name="hd_' + wId + '" value="FIRST_HALF" style="display:none"' + (hdType === 'FIRST_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')">1st Half</label>';
-    html += '<label style="flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s' + (hdType === 'SECOND_HALF' ? ';background:#3b82f6;border-color:#3b82f6;color:#fff' : '') + '"><input type="radio" name="hd_' + wId + '" value="SECOND_HALF" style="display:none"' + (hdType === 'SECOND_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')">2nd Half</label>';
+    html += '<input type="radio" name="hd_' + wId + '" id="hd_' + wId + '_FIRST_HALF" value="FIRST_HALF" style="display:none"' + (hdType === 'FIRST_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')"><label for="hd_' + wId + '_FIRST_HALF">1st Half</label>';
+    html += '<input type="radio" name="hd_' + wId + '" id="hd_' + wId + '_SECOND_HALF" value="SECOND_HALF" style="display:none"' + (hdType === 'SECOND_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')"><label for="hd_' + wId + '_SECOND_HALF">2nd Half</label>';
     html += '</div>';
     if (advancedMode) {
       var hasPhoto = workerPhotos[wId] || (w.photoUrl);
