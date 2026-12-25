@@ -936,10 +936,21 @@ const SQL_PATTERNS = [
   { re: /\b(who)\b.*(work|clean|active|present)\b/i, handler: 'date-summary' }
 ];
 
+// These answer for today only, so a question naming another day goes to that day's summary (bug I4).
+const TODAY_ONLY_HANDLERS = new Set(['dashboard', 'overdue', 'late', 'shift', 'room-status']);
+
+/** The day a question names ("yesterday", "Monday", "Dec 20") when it is not today in India, else null.
+ *  A weekday is its most recent past day, as in extractDate: "Monday" asked on a Monday is last Monday. */
+function otherDayAsked(message) {
+  const day = /\btoday\b/i.test(message) ? null : extractDate(message);
+  return day && !isNaN(day) && istDateStr(day) !== istDateStr() ? day : null;
+}
+
 function classifyQuery(message) {
   const msg = message.toLowerCase().trim();
+  const otherDay = otherDayAsked(msg);
   for (const pat of SQL_PATTERNS) {
-    if (pat.re.test(msg)) return pat.handler;
+    if (pat.re.test(msg)) return otherDay && TODAY_ONLY_HANDLERS.has(pat.handler) ? 'date-summary' : pat.handler;
   }
   return null; // Falls through to LLM
 }
@@ -1768,6 +1779,10 @@ async function findRoomByName(orgId, message) {
 
 // ── Person-specific SQL formatter ──
 
+// Words in a question about a day that are never a person's name: the days extractDate reads,
+// "last/previous", and common question words ("What was the attendance for yesterday?") (bug I4)
+const NOT_A_NAME = /\b(day before|yesterday|last|previous|(sun|mon|tues|wednes|thurs|fri|satur)day|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(tember)?|oct(ober)?|nov(ember)?|dec(ember)?|\d+(st|nd|rd|th)?|was|were|how|please|pls|kindly|can|could|you|we|us|see|check|all|everyone|staff|team)\b/gi;
+
 async function sqlPersonInfo(orgId, message) {
   const person = await findPersonByName(orgId, message);
   if (person) {
@@ -1875,7 +1890,13 @@ async function sqlPersonInfo(orgId, message) {
   }
 
   // Extract what might be a name from the query for a helpful message
-  const nameHint = message.replace(/\b(give|me|show|tell|info|information|details|about|of|for|on|what|is|the|status|attendance|record|history|performance|did|has|does|work|clean|attend|submit|know|get|find)\b/gi, '').replace(/[^a-zA-Z\s]/g, '').trim();
+  const hintOf = (text) => text.replace(/\b(give|me|show|tell|info|information|details|about|of|for|on|what|is|the|status|attendance|record|history|performance|did|has|does|work|clean|attend|submit|know|get|find)\b/gi, '').replace(/[^a-zA-Z\s]/g, '').trim();
+  const nameHint = hintOf(message);
+
+  // "Attendance for yesterday" names a day and no one: that day's summary. A name that is not
+  // found ("attendance of Suresh yesterday") still gets the message below (bug I4)
+  if (otherDayAsked(message) && !/[a-z]{2}/i.test(hintOf(message.replace(NOT_A_NAME, '')))) return sqlDateSummary(orgId, message);
+
   if (nameHint.length >= 2) {
     return `I couldn't find a worker or supervisor named **"${nameHint}"** in your organization. Please check the spelling or try searching with their full name.\n\nYou can also ask:\n- "List all workers" to see everyone\n- "List all supervisors" to see supervisor names`;
   }
@@ -2744,4 +2765,4 @@ function handleProviderError(reply, err) {
 
 module.exports = aiRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
-module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, logAiUsage };
+module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, logAiUsage, classifyQuery, sqlPersonInfo };
