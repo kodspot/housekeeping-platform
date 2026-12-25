@@ -16,6 +16,9 @@ const REQUIRED_ENV = [
 ];
 
 for (const key of REQUIRED_ENV) {
+  // The Cloudflare account id only builds the R2 address; photos on another S3 store
+  // (S3_ENDPOINT) do not need it (a cloud move, master audit M41).
+  if (key === 'R2_ACCOUNT_ID' && process.env.S3_ENDPOINT) continue;
   if (!process.env[key]) {
     console.error(`Missing required env variable: ${key}`);
     process.exit(1);
@@ -23,7 +26,11 @@ for (const key of REQUIRED_ENV) {
 }
 
 const isProduction = process.env.NODE_ENV === 'production';
-const APP_URL = process.env.APP_URL ?? `http://localhost:${process.env.PORT || 3000}`;
+const APP_URL = process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`;
+// Printed QR codes and login posters carry this address for good.
+if (isProduction && !process.env.APP_URL) {
+  console.error(`WARNING: APP_URL is not set: QR codes and links will point at ${APP_URL}. Set APP_URL in .env.`);
+}
 
 // In production, enforce DATA_ENCRYPTION_KEY for PII safety (Aadhaar, blood group)
 if (isProduction) {
