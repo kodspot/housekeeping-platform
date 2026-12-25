@@ -529,13 +529,19 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         form.append('status', 'PRESENT');
         if (item.clientRequestId) form.append('clientRequestId', item.clientRequestId);
         fetch('/api/public/attendance/mark', { method: 'POST', body: form })
-          .catch(function() {
-            // Re-queue failed items
+          .then(function(res) {
+            // Server error or rate limit: not taken, try again later (M19, as the nursing queue).
+            if (res.status >= 500 || res.status === 429) throw new Error('server ' + res.status);
+            // A refusal (worker or room switched off…) cannot succeed later.
+            if (!res.ok) console.error('attendance: a mark saved offline was refused, not kept', res.status);
+          })
+          .catch(function(err) {
+            console.error('attendance: a mark saved offline could not be sent, kept on the phone', err);
             try {
               var rq = JSON.parse(localStorage.getItem(ATT_OFFLINE_KEY) || '[]');
               rq.push(item);
               localStorage.setItem(ATT_OFFLINE_KEY, JSON.stringify(rq));
-            } catch(e2) {}
+            } catch(e2) { console.error('attendance: could not keep the mark on the phone', e2); }
           });
       });
     } catch(e) { console.error('attendance: could not send what was saved offline', e); }
