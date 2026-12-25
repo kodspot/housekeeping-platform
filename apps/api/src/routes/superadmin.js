@@ -110,9 +110,11 @@ async function superadminRoutes(fastify, opts) {
     if (data.email === '') data.email = null;
 
     const existing = await prisma.organization.findUnique({ where: { id } });
-    if (!existing || existing.status === 'DELETED') {
+    if (!existing || (existing.status === 'DELETED' && !data.status)) {
       return reply.code(404).send({ error: 'Organization not found' });
     }
+    // A deleted hospital was only switched off and hidden (nothing purges it): naming a status restores it.
+    if (existing.status === 'DELETED') Object.assign(data, { deletedAt: null, purgeAfter: null });
 
     // If slug is being changed, check uniqueness
     if (data.slug && data.slug !== existing.slug) {
