@@ -45,6 +45,12 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // in a document used for NABH review is not acceptable.
 const CLEANING_RECORD_LIMIT = 500;
 
+// A failed optional read keeps its fallback, as before, and the error is logged (bug R17).
+// No request logger reaches this service: the console it is.
+function logged(what, fallback) {
+  return (err) => { console.error(`[employee-days] ${what} failed:`, err); return fallback(); };
+}
+
 function istDayKeyFromTs(ts) {
   return new Date(new Date(ts).getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
 }
@@ -181,8 +187,8 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       ? prisma.ticket.findMany({ where: { orgId, assignedToId: supervisorUserId, updatedAt: { gte: cFrom, lte: cTo } }, orderBy: { updatedAt: 'desc' }, take: 300, select: { id: true, title: true, status: true, priority: true, updatedAt: true, location: { select: { name: true } } } })
       : (workerId ? prisma.ticket.findMany({ where: { orgId, resolvedWorkers: { some: { id: workerId } }, updatedAt: { gte: cFrom, lte: cTo } }, orderBy: { updatedAt: 'desc' }, take: 300, select: { id: true, title: true, status: true, priority: true, updatedAt: true, location: { select: { name: true } } } }) : []),
     (type === 'supervisor' && supervisorUserId) ? prisma.ticket.count({ where: { orgId, assignedToId: supervisorUserId, status: { in: ['OPEN', 'IN_PROGRESS'] } } }) : Promise.resolve(0),
-    workerId ? prisma.leaveTransaction.findMany({ where: { orgId, workerId, createdAt: { gte: cFrom, lte: cTo } }, orderBy: { createdAt: 'desc' }, take: 300, select: { type: true, amount: true, reason: true, date: true, createdAt: true, policy: { select: { code: true } } } }).catch(() => []) : [],
-    workerId ? prisma.leaveBalance.findMany({ where: { orgId, workerId, year: Number(toStr.slice(0, 4)) }, select: { balance: true, totalCredited: true, totalUsed: true, carriedOver: true, policy: { select: { name: true, code: true } } } }).catch(() => []) : []
+    workerId ? prisma.leaveTransaction.findMany({ where: { orgId, workerId, createdAt: { gte: cFrom, lte: cTo } }, orderBy: { createdAt: 'desc' }, take: 300, select: { type: true, amount: true, reason: true, date: true, createdAt: true, policy: { select: { code: true } } } }).catch(logged('leave transactions', () => [])) : [],
+    workerId ? prisma.leaveBalance.findMany({ where: { orgId, workerId, year: Number(toStr.slice(0, 4)) }, select: { balance: true, totalCredited: true, totalUsed: true, carriedOver: true, policy: { select: { name: true, code: true } } } }).catch(logged('leave balances', () => [])) : []
   ]);
 
   // Working calendar — single source of truth, shared with the monthly report.
@@ -191,7 +197,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   // Only count the full set when the cap was actually hit — no cost otherwise.
   const cleaningTruncated = cleaningWhere ? cleaning.length >= CLEANING_RECORD_LIMIT : false;
   const cleaningTotalCount = cleaningTruncated
-    ? await prisma.cleaningRecord.count({ where: cleaningWhere }).catch(() => cleaning.length)
+    ? await prisma.cleaningRecord.count({ where: cleaningWhere }).catch(logged('cleaning count', () => cleaning.length))
     : cleaning.length;
 
   // Resolve the floor/location stored on attendance rows into readable labels.
@@ -201,7 +207,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
     const locs = await prisma.location.findMany({
       where: { id: { in: attLocIds }, orgId },
       select: { id: true, name: true, parent: { select: { name: true } } }
-    }).catch(() => []);
+    }).catch(logged('attendance locations', () => []));
     for (const l of locs) attLocMap.set(l.id, locationLabel(l));
   }
 
@@ -216,7 +222,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       where: { orgId, createdAt: { gte: cFrom, lte: cTo }, OR: orCond },
       select: { actorId: true, actorType: true, action: true, entityType: true, entityId: true, oldValue: true, newValue: true, createdAt: true },
       orderBy: { createdAt: 'desc' }, take: 300
-    }).catch(() => []);
+    }).catch(logged('audit', () => []));
   }
   const actorIds = [...new Set(audit.filter(a => a.actorId).map(a => a.actorId))];
   const actorMap = new Map();

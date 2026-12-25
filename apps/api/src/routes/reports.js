@@ -561,7 +561,9 @@ function renderTitleBlock(doc, data, fromStr, toStr, meta) {
 
 // ── Data gatherers (read-only) ─────────────────────────────────────────────
 
-async function gatherReportData(orgId, fromDate, toDate) {
+// A failed section stays empty, as before, and the error is logged (bug R17). The route passes
+// request.log; direct callers (tests) get the console.
+async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, msg) => console.error(msg, obj.err) }) {
   const todayStr = istToday();
   const todayStart = istDayStart(todayStr);
   const todayEnd = istDayEnd(todayStr);
@@ -654,7 +656,7 @@ async function gatherReportData(orgId, fromDate, toDate) {
         _count: true
       })
     ]);
-  } catch (_) { /* schema variations — gracefully degrade */ }
+  } catch (err) { log.error({ err }, 'reports.ticketGroups failed'); }
 
   // Attendance summary in period (gracefully degrade if table absent).
   //
@@ -671,7 +673,7 @@ async function gatherReportData(orgId, fromDate, toDate) {
       { status: 'LEAVE', _count: eff.totals.leave },
       { status: 'HALF_DAY', _count: eff.totals.halfDay }
     ].filter(g => g._count > 0);
-  } catch (_) { /* attendance optional */ }
+  } catch (err) { log.error({ err }, 'reports.attendance failed'); }
 
   // Shift progress (today): how many scheduled vs completed per shift.
   let shiftProgress = null;
@@ -708,7 +710,7 @@ async function gatherReportData(orgId, fromDate, toDate) {
       }
     }
     shiftProgress = vac.any ? { req, done, vacant } : { req, done };
-  } catch (_) { /* optional */ }
+  } catch (err) { log.error({ err }, 'reports.shiftProgress failed'); }
 
   // Overdue cleanings today (locations × shifts whose window has passed without a record).
   let overdueToday = 0;
@@ -719,7 +721,7 @@ async function gatherReportData(orgId, fromDate, toDate) {
       const doneTotal = Object.values(shiftProgress.done).reduce((s, n) => s + n, 0);
       overdueToday = Math.max(0, reqTotal - doneTotal);
     }
-  } catch (_) { /* optional */ }
+  } catch (err) { log.error({ err }, 'reports.overdue failed'); }
 
   // Problem locations: combine ticket count + flagged count per location across the period.
   let problemLocations = [];
@@ -744,7 +746,7 @@ async function gatherReportData(orgId, fromDate, toDate) {
         score
       };
     }).filter(r => r.score > 0).sort((a, b) => b.score - a.score);
-  } catch (err) { console.error('[reports] problem locations failed:', err); }
+  } catch (err) { log.error({ err }, 'reports.problemLocations failed'); }
 
   return {
     orgName: org?.name || 'Organization',
@@ -1032,7 +1034,7 @@ async function reportsRoutes(fastify, _opts) {
       const fromDate = istDayStart(fromStr);
       const toDate = istDayEnd(toStr);
 
-      const data = await gatherReportData(orgId, fromDate, toDate);
+      const data = await gatherReportData(orgId, fromDate, toDate, request.log);
       const generatedAt = new Date();
       const reportRef = buildReportReference(data.orgName, generatedAt);
       const logoBuffer = await loadOrgLogoBuffer(data.orgLogoUrl);
