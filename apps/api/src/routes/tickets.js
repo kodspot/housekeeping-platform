@@ -183,7 +183,8 @@ async function ticketRoutes(fastify, opts) {
       // of how old the ticket is. Explicit ?from/?to also bypasses this.
       const thirty = new Date();
       thirty.setDate(thirty.getDate() - 30);
-      where.createdAt = { gte: thirty };
+      // The window only trims finished tickets: OPEN/IN_PROGRESS stay listed at any age (bug T2).
+      where.AND = [...(where.AND || []), { OR: [{ createdAt: { gte: thirty } }, { status: { in: ['OPEN', 'IN_PROGRESS'] } }] }];
     }
 
     const take = Math.min(parseInt(limit) || 50, 100);
