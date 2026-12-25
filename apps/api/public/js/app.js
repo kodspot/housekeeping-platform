@@ -1436,7 +1436,7 @@ window.App = (function () {
 
     // Register module-scoped service worker
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register(scope + 'sw.js', { scope: scope }).catch(function() {});
+      navigator.serviceWorker.register(scope + 'sw.js', { scope: scope }).catch(function(e) { console.warn('service worker not registered', e); });
     }
   }
 
@@ -1508,9 +1508,11 @@ window.App = (function () {
 })();
 
 // Register service worker — for module-scoped pages, initModulePWA handles it
-// This fallback is for non-module pages (landing, superadmin, etc.)
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(function() {});
+// This fallback is for non-module pages (landing, superadmin, etc.). A module page
+// (/{org}/{mod}/{page}) registers only its module worker: with both, each deleted the other's
+// cache, so the offline page was never kept (U3).
+if ('serviceWorker' in navigator && location.pathname.split('/').filter(Boolean).length < 3) {
+  navigator.serviceWorker.register('/sw.js').catch(function(e) { console.warn('service worker not registered', e); });
 }
 
 // Global error boundary — prevent white-screen crashes

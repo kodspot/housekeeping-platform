@@ -69,7 +69,7 @@
 
   // Register module SW
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/' + slug + '/' + mod + '/sw.js', { scope: '/' + slug + '/' + mod + '/' }).catch(function(){});
+    navigator.serviceWorker.register('/' + slug + '/' + mod + '/sw.js', { scope: '/' + slug + '/' + mod + '/' }).catch(function(e) { console.warn('service worker not registered', e); });
   }
 
   fetch('/api/org/' + encodeURIComponent(slug)).then(function(r) {
