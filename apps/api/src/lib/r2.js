@@ -5,6 +5,14 @@ const { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, ListO
 const sharp = require('sharp');
 const { safeErrorMessage } = require('./redact');
 
+// Photos are decoded inside the app's 400 MB container, up to four at once. One libvips thread per
+// image roughly halves decode memory (measured: 48 MP PNG 103 -> 46 MB, 256 MP PNG 243 -> 90 MB).
+sharp.concurrency(1);
+// A PNG or WebP costs memory by its pixel count; a JPEG shrinks while it loads (256 MP: 28 MB), so
+// only other formats get a 50 MP limit, above a 48 MP phone photo (bug M2). Beyond it the decode is refused.
+const NON_JPEG_PIXEL_LIMIT = 50 * 1000 * 1000;
+const isJpeg = (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+
 const BUCKET_NAME = process.env.R2_BUCKET_NAME;
 
 // Any S3-compatible bucket. With neither variable set this is Cloudflare R2, as before.
@@ -37,7 +45,7 @@ function setLogger(l) {
 async function uploadToR2(buffer, mimetype, orgId) {
   // Auto-apply EXIF orientation, compress and convert to WebP for optimal delivery
   try {
-    buffer = await sharp(buffer)
+    buffer = await sharp(buffer, isJpeg(buffer) ? {} : { limitInputPixels: NON_JPEG_PIXEL_LIMIT })
       .rotate() // Auto-rotate based on EXIF orientation data (fixes portrait photos)
       .resize(800, 800, { fit: 'inside', withoutEnlargement: true }) // phones send this size (public/js/photo-shrink.js)
       .webp({ quality: 80 })
