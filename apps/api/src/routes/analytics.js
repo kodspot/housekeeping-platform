@@ -7,6 +7,7 @@ const { getWorkerPerformance } = require('../services/worker-performance');
 const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState, todaysRounds } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
+const { checkInRules } = require('../services/floor-check-in');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const {
   calculateCalendar,
@@ -272,6 +273,28 @@ async function buildFloorCoverageSummary(orgId, fromDate, toDate) {
 async function analyticsRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('ADMIN'));
+
+  // Day-1 checklist on the admin home (master plan M45): counts only, no lists.
+  fastify.get('/analytics/onboarding', async (request) => {
+    const orgId = request.user.orgId;
+    const [rooms, floors, scheduledRooms, workers, supervisors, cleaning, checkIn, rules] = await Promise.all([
+      prisma.location.count({ where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } }),
+      prisma.location.count({ where: { orgId, isActive: true, type: 'FLOOR' } }),
+      prisma.cleaningSchedule.count({ where: { orgId, isActive: true, location: { isActive: true } } }),
+      prisma.worker.count({ where: { orgId, isActive: true, type: 'WORKER' } }),
+      prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }),
+      prisma.cleaningRecord.findFirst({ where: { orgId }, select: { id: true } }),
+      prisma.floorCheckIn.findFirst({ where: { orgId }, select: { id: true } }),
+      checkInRules(orgId)
+    ]);
+    return {
+      rooms, scheduledRooms, workers, supervisors,
+      firstCleaning: !!cleaning,
+      // Printing leaves no trace: the first floor check-in shows a poster is up and works.
+      floorPostersNeeded: rules.required && floors > 0,
+      floorCheckedIn: !!checkIn
+    };
+  });
 
   // Dashboard overview
   fastify.get('/analytics/dashboard', async (request) => {

@@ -285,6 +285,12 @@
 @media(max-width:480px){.qr-card{padding:.5rem}.qr-card-title{font-size:.72rem}.qr-card-sub{font-size:.62rem;margin-bottom:.35rem}.qr-card-url{font-size:.66rem;padding:.3rem .45rem}}
 @media(max-width:640px){#adminQrModal{align-items:flex-end;padding:0}#adminQrModal .modal{width:100%;max-width:100%;max-height:88dvh;border-radius:16px 16px 0 0;padding:1rem}} 
 @media print{body>*:not(#adminQrModal){display:none!important}#adminQrModal{position:static;background:#fff}#adminQrModal .modal{max-width:100%;max-height:none;box-shadow:none;border:none;overflow:visible}.qr-print-bar,.modal-actions{display:none!important}.qr-card{break-inside:avoid;border:1px solid #ddd}}
+/* Day-1 checklist */
+.onb-step{display:flex;gap:.5rem;align-items:baseline;padding:.4rem .2rem;border-top:1px solid var(--border-light);color:var(--text-muted);text-decoration:none;font-size:.82rem}
+.onb-step:first-child{border-top:none}
+.onb-step span{margin-left:auto;font-size:.72rem}
+.onb-done b{color:#16a34a}
+.onb-next{color:var(--primary);font-weight:600}
 /* KPI trend arrow */
 .kpi-trend{font-size:.68rem;font-weight:600}
 .kpi-trend-up{color:#16a34a}
@@ -347,6 +353,12 @@
     <button onclick="exportFullReport()" id="exportPdfBtn" title="Download a complete organization PDF report (last 30 days)">📄 Export PDF</button>
     <button onclick="App.reportSignatories && App.reportSignatories.openEditor()" id="signatoriesBtn" title="Manage names/designations/signature labels printed in exported PDFs">🖊 Signatories</button>
     <button onclick="manualRefresh()" id="refreshBtn">↻ Refresh</button>
+  </div>
+
+  <!-- Day-1 checklist (M45): shown until every step is done -->
+  <div class="dash-section" id="onboardingCard" style="display:none;margin-bottom:1rem">
+    <div class="dash-section-title">Getting started</div>
+    <div id="onboardingList"></div>
   </div>
 
   <!-- KPI Cards -->
@@ -1288,6 +1300,28 @@ async function exportFullReport() {
     btn.innerHTML = orig;
   }
 }
+// ── Day-1 checklist (M45): asked once per visit, hidden when every step is done ──
+async function loadOnboarding() {
+  var d = await App.apiFetchJson('/analytics/onboarding');
+  var steps = !d ? [] : [
+    ['Add rooms', d.rooms > 0, d.rooms + ' rooms', 'admin-locations'],
+    ['Set cleaning schedules', d.scheduledRooms > 0, d.scheduledRooms + ' of ' + d.rooms + ' rooms', 'admin-locations']
+  ].concat(d.floorPostersNeeded ? [['Print floor posters', d.floorCheckedIn, d.floorCheckedIn ? 'A supervisor has checked in' : 'Supervisors scan one before cleaning', 'admin-qr-print']] : [], [
+    ['Add workers', d.workers > 0, d.workers + ' workers', 'admin-workers'],
+    ['Add supervisors', d.supervisors > 0, d.supervisors + ' supervisors', 'admin-supervisors'],
+    ['First cleaning recorded', d.firstCleaning, d.firstCleaning ? 'Done' : 'A supervisor scans a room and saves it', 'admin-cleaning']
+  ]);
+  var next = -1, html = '';
+  steps.forEach(function(s, i) {
+    if (!s[1] && next < 0) next = i;
+    html += '<a class="onb-step ' + (s[1] ? 'onb-done' : i === next ? 'onb-next' : '') + '" href="' + esc(App.orgPath(s[3])) + '">' +
+      '<b>' + (s[1] ? '✓' : i === next ? '→' : '○') + '</b>' + s[0] + '<span>' + esc(s[2]) + '</span></a>';
+  });
+  $('onboardingList').innerHTML = html;
+  $('onboardingCard').style.display = next < 0 ? 'none' : '';
+}
+
+loadOnboarding();
 initImageGallery();
 loadAll();
 
