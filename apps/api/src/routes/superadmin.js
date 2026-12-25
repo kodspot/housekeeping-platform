@@ -291,6 +291,12 @@ async function superadminRoutes(fastify, opts) {
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) return reply.code(404).send({ error: 'User not found' });
 
+    // The owner's own row: switched off or tied to a hospital, nobody can sign in as owner again
+    // (key sign-in needs an active super admin; bootstrap refuses once one exists).
+    if (user.role === 'SUPER_ADMIN' && (data.isActive === false || data.orgId)) {
+      return reply.code(400).send({ error: 'The super admin account cannot be switched off or moved to a hospital.', code: 'SUPER_ADMIN_PROTECTED' });
+    }
+
     // Moving a user to another hospital is never a side effect of saving the form (bug S3).
     if (data.orgId && data.orgId !== user.orgId) {
       if (user.role === 'SUPERVISOR') {
