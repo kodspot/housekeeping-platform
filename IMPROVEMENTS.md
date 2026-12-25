@@ -309,7 +309,7 @@ Proof (✔ measured):
 - **O6 Each deploy gives users about 10–20 seconds of errors.**
   - Caddy can hold requests until the new app is ready (`lb_try_duration 30s`).
   - Effort S.
-- **O7 A stuck app is never restarted, and shutdown may not be graceful.**
+- **O7 A stuck app is never restarted, and shutdown may not be graceful.** — *Shutdown part done 2026-12-25: `exec node index.js` in the Dockerfile, so the stop signal reaches the app's graceful shutdown (test/container-start.test.js). The watchdog for a stuck app is still open.*
   - Fixes: `exec node index.js` in the start command, plus a small watchdog that restarts after 3 failed `/live` checks.
   - Effort S.
 - **O8 Memory limits are tight** (app 400 MB, killed twice on 19 Oct) while about 2.9 GB of RAM sits unused.

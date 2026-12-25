@@ -47,5 +47,6 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD wget --quiet --tries=1 --spider http://localhost:3000/health || exit 1
 
-# Start with migration deploy (SAFE for production)
-CMD ["sh", "-c", "npx prisma migrate deploy && node index.js"]
+# Start with migration deploy (SAFE for production). `exec` makes node the main process, so Docker's
+# stop signal reaches the app and it shuts down gracefully (IMPROVEMENTS O7).
+CMD ["sh", "-c", "npx prisma migrate deploy && exec node index.js"]
