@@ -720,7 +720,7 @@
 <div class="modal-overlay" id="resetDataModal">
   <div class="modal" style="max-width:520px">
     <h2 class="modal-title" style="color:#c62828">⚠️ Reset Organization Data</h2>
-    <p style="margin:.5rem 0;font-size:.85rem;color:var(--text-muted)">This will <b>permanently delete</b> all operational data (cleaning records, tickets, attendance, duty rosters, notifications, audit logs) for <b id="resetOrgName"></b>. Configuration (workers, rooms, users, schedules) will be preserved.</p>
+    <p style="margin:.5rem 0;font-size:.85rem;color:var(--text-muted)">This will <b>permanently delete</b> all operational data (cleaning records, tickets, attendance, duty rosters, notifications) for <b id="resetOrgName"></b>. Configuration (workers, rooms, users, schedules) and the audit log will be preserved.</p>
     <div id="resetPreviewArea" style="margin:.75rem 0"><div class="empty-state" style="padding:1rem">Loading preview…</div></div>
     <div id="resetError" class="error-msg"></div>
     <input type="hidden" id="resetOrgId">
@@ -1045,7 +1045,7 @@ async function openResetDataModal(orgId, orgName, orgSlug) {
     ['Cleaning Records', c.cleaningRecords], ['Cleaning Images', c.cleaningImages],
     ['Tickets', c.tickets], ['Attendance', c.attendance],
     ['Duty Rosters', c.dutyRosters], ['Notifications', c.notifications],
-    ['Audit Logs', c.auditLogs], ['AI Usage Logs', c.aiUsageLogs]
+    ['AI Usage Logs', c.aiUsageLogs]
   ];
   var total = rows.reduce(function(s, r) { return s + r[1]; }, 0);
   var html = '<table style="width:100%;font-size:.8rem;border-collapse:collapse">';

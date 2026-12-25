@@ -1242,9 +1242,8 @@ async function superadminRoutes(fastify, opts) {
       const r9 = await prisma.ticket.deleteMany({ where: { orgId: id } });
       deleted.tickets = r9.count;
 
-      // 10. Audit logs (delete existing, we'll create the reset entry after)
-      const r10 = await prisma.auditLog.deleteMany({ where: { orgId: id } });
-      deleted.auditLogs = r10.count;
+      // 10. Audit logs are kept: they are the hospital's record of who did what (0 keeps the answer's shape).
+      deleted.auditLogs = 0;
 
       // ── Step 11: Reset counters ──
       await prisma.organization.update({

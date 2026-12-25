@@ -2,8 +2,9 @@
 
 // "Reset all data" (POST /api/superadmin/organizations/:id/reset-data) had no test. When one of
 // its steps failed, it left the hospital locked: its users got 503 and a new run was refused for
-// 10 minutes. Now a failed run unlocks the hospital, and a later run finishes the reset. What the
-// reset deletes is unchanged.
+// 10 minutes. Now a failed run unlocks the hospital, and a later run finishes the reset.
+// It also deleted the hospital's whole audit log, the settings history included. Those rows now
+// stay (the reset still writes its own row); what else it deletes is unchanged.
 //
 // Needs a disposable, migrated PostgreSQL database:
 //   INTEGRATION_DATABASE_URL=postgresql://... npm test
@@ -99,4 +100,20 @@ test('a run that fails part way unlocks the hospital, and running it again finis
   assert.equal(again.statusCode, 200, again.body);
   assert.deepEqual(await operational(B.orgId), [0, 0, 0, 0, 0, 0, 0]);
   assert.equal(await lockOf(B), false);
+});
+
+test('a reset keeps the hospital\'s audit history, its settings history included', { skip }, async () => {
+  const { changeSetting, getSettings, settingHistory } = require('../../src/services/settings');
+  const C = await seedHospital('C');
+  const admin = await prisma.user.findFirst({ where: { orgId: C.orgId, role: 'ADMIN' } });
+  const key = 'cleaning.vacantRooms';
+  await changeSetting({ orgId: C.orgId, key, value: true, actor: admin, ctx: {} });
+  const earlier = await prisma.auditLog.create({ data: { orgId: C.orgId, actorType: 'admin', action: 'worker_created', entityType: 'Test', entityId: C.marker } });
+
+  const res = await reset(C);
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal((await getSettings(C.orgId))[key], true, 'the setting stays, as it always did');
+  assert.equal((await settingHistory(C.orgId, key)).length, 1, 'and so does its history on the Settings page');
+  assert.ok(await prisma.auditLog.findUnique({ where: { id: earlier.id } }), 'the earlier audit rows are still there');
+  assert.equal(res.json().deleted.auditLogs, 0, 'the answer keeps its shape: no audit rows deleted');
 });
