@@ -710,7 +710,7 @@ if (_urlTicketId) {
 }
 
 // ── Adaptive Polling & Alert Chime ──
-var _lastKnownId = null;
+var _lastKnownId; // unknown until a check answers; null = no open ticket then, so the first one pops up (bug T10)
 var _lastKnownAt = null;
 var _alertQueue = [];
 var _alertVisible = false;
@@ -732,7 +732,7 @@ async function pollCheck() {
     var res = await App.apiFetch('/tickets/poll-check');
     if (!res || !res.ok) return;
     var data = await res.json();
-    if (_lastKnownId && data.latestId && data.latestId !== _lastKnownId) {
+    if (_lastKnownId !== undefined && data.latestId && data.latestId !== _lastKnownId) {
       // New ticket — fetch recent ones for alert details
       var fullRes = await App.apiFetch('/tickets?page=1&limit=10&status=OPEN,IN_PROGRESS');
       if (fullRes && fullRes.ok) {
