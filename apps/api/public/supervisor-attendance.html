@@ -534,8 +534,8 @@ var _actionLock = {}; // prevents concurrent actions on same target
 })();
 
 function setDefaultDate() {
-  var d = new Date();
-  $('dateSelect').value = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  // Today's India date, whatever time zone the phone is set to (A12).
+  $('dateSelect').value = getISTNow().toISOString().slice(0, 10);
 }
 
 function onDateShiftChange() {
