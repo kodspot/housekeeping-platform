@@ -253,7 +253,7 @@ Proof (✔ measured):
   - Effort S.
 - **U4 A hidden style-guide page, `/design.html`.** It shows every colour and component with its class name, and the colour list is read live from the CSS so it never goes stale. One screenshot test then covers the whole design system.
   - Effort S–M.
-- **U5 An automatic check in the existing `npm test`.** It fails when:
+- **U5 An automatic check in the existing `npm test`.** — *First part done 2026-12-25: test/css-variables-defined.test.js fails when a CSS variable is used (without a fallback) and never defined; test/shared-file-versions.test.js already keeps `?v=` in step.* It fails when:
   - a variable is used but never defined (this would have caught bug U1);
   - pages use different `?v=` versions;
   - a file gains more hand-typed colours than its saved count. That count can only go down, so the migration can never slide back.

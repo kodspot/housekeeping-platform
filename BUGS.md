@@ -415,6 +415,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **U1 ✔ The profile picture circle and role badge are invisible.** The colour `--accent` is used but never defined, which leaves white text on a near-white background.
   - Where: css/design-system.css:210, 230, 245, 247.
   - cosmetic · Confirmed
+  - **Fixed 2026-12-25 on dev (branch fix/accent-colour-defined).** A new check (test/css-variables-defined.test.js) found five more names used but never defined: `--bg-secondary` (AI answers' code blocks), `--surface-2` (report signatories box), `--radius-md`, `--text-primary` (home page), `--text-secondary` (privacy and terms pages). All six now point at existing tokens (`--accent` = the dark teal), so dark mode follows. design-system.css v18 on every page.
 - **U2 ✔ The supervisor attendance page loads older copies of the shared app.js and CSS.** It uses `?v=19` and `?v=16`, while the other pages use v23 and v17. After a deploy it can run day-old shared code against new page code, and phones download the same files twice. admin-employee.html also uses app.js v19.
   - Where: supervisor-attendance.html:13, 368; admin-employee.html:167.
   - wrong data risk · Confirmed
