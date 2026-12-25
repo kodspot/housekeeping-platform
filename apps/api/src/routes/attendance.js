@@ -3119,9 +3119,11 @@ async function attendanceRoutes(fastify, opts) {
     const { date, shift } = request.query;
     const isAdmin = request.user.role !== 'SUPERVISOR';
 
-    // Get roster data for the date/shift
+    // Get roster data for the date/shift. An admin always gets one day (today in India when no
+    // date is given), never every roster in history (bug A18).
     const rosterWhere = { orgId };
     if (date && isValidDateStr(date)) rosterWhere.date = new Date(date + 'T00:00:00Z');
+    else if (isAdmin) rosterWhere.date = new Date(getISTDateStr() + 'T00:00:00Z');
     if (shift && VALID_SHIFTS.includes(shift)) rosterWhere.shift = shift;
     if (!isAdmin) rosterWhere.supervisorId = request.user.id;
 
@@ -3130,23 +3132,26 @@ async function attendanceRoutes(fastify, opts) {
       select: {
         id: true,
         locationId: true,
+        supervisorId: true,
         location: {
           select: { id: true, name: true, type: true, parent: { select: { name: true } } }
         },
         supervisor: { select: { name: true } },
-        _count: { select: { workers: true } }
+        _count: { select: { workers: true } },
+        workers: isAdmin && { select: { workerId: true } } // admin list: each worker once per floor
       },
       orderBy: [{ location: { parent: { name: 'asc' } } }, { location: { name: 'asc' } }]
     });
 
-    // Build roster map keyed by locationId (aggregate across multiple supervisors)
+    // Build roster map keyed by locationId (aggregate across supervisors and rounds): each
+    // supervisor and each worker counted once per floor (bug A18)
     const rosterByLoc = {};
     for (const r of rosters) {
       if (!rosterByLoc[r.locationId]) {
-        rosterByLoc[r.locationId] = { supervisors: [], totalWorkers: 0 };
+        rosterByLoc[r.locationId] = { supervisors: new Map(), workerIds: new Set() };
       }
-      rosterByLoc[r.locationId].supervisors.push(r.supervisor.name);
-      rosterByLoc[r.locationId].totalWorkers += r._count.workers;
+      rosterByLoc[r.locationId].supervisors.set(r.supervisorId, r.supervisor.name);
+      for (const w of r.workers || []) rosterByLoc[r.locationId].workerIds.add(w.workerId);
     }
 
     // For admin: get floor-level locations (direct children of buildings) grouped by building
@@ -3183,8 +3188,8 @@ async function attendanceRoutes(fastify, opts) {
               id: f.id,
               name: f.name,
               type: f.type,
-              supervisorName: info ? info.supervisors.join(', ') : null,
-              workerCount: info ? info.totalWorkers : 0
+              supervisorName: info ? [...info.supervisors.values()].join(', ') : null,
+              workerCount: info ? info.workerIds.size : 0
             };
           })
         });

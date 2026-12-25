@@ -602,7 +602,8 @@ async function loadFloors() {
   try {
   var date = $('dailyDate').value, shift = $('dailyShift').value;
   var url = '/attendance/floors';
-  if (date && shift) url += '?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift);
+  // The chosen day, also with "All Day Rounds" (bug A18: the list added up every day).
+  if (date) url += '?date=' + encodeURIComponent(date) + (shift ? '&shift=' + encodeURIComponent(shift) : '');
 
   var res = await App.apiFetch(url);
   if (!res || !res.ok) return;
