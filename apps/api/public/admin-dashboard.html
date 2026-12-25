@@ -1306,7 +1306,8 @@ async function loadOnboarding() {
   var steps = !d ? [] : [
     ['Add rooms', d.rooms > 0, d.rooms + ' rooms', 'admin-locations'],
     ['Set cleaning schedules', d.scheduledRooms > 0, d.scheduledRooms + ' of ' + d.rooms + ' rooms', 'admin-locations']
-  ].concat(d.floorPostersNeeded ? [['Print floor posters', d.floorCheckedIn, d.floorCheckedIn ? 'A supervisor has checked in' : 'Supervisors scan one before cleaning', 'admin-qr-print']] : [], [
+  ].concat(d.floorPostersNeeded ? [['Print floor posters', d.floorCheckedIn, d.floorCheckedIn ? 'A supervisor has checked in' : 'Supervisors scan one before cleaning', 'admin-qr-print']] : [],
+    d.workShiftNeeded ? [['Add a work shift', d.workShifts > 0, d.workShifts > 0 ? d.workShifts + ' work shifts' : 'Supervisors need one to mark attendance', 'admin-work-shifts']] : [], [
     ['Add workers', d.workers > 0, d.workers + ' workers', 'admin-workers'],
     ['Add supervisors', d.supervisors > 0, d.supervisors + ' supervisors', 'admin-supervisors'],
     ['First cleaning recorded', d.firstCleaning, d.firstCleaning ? 'Done' : 'A supervisor scans a room and saves it', 'admin-cleaning']

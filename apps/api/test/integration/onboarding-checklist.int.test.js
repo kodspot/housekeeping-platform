@@ -57,7 +57,7 @@ test('a new hospital\'s checklist counts its own setup only; another hospital se
   // Empty hospital: nothing done yet.
   let res = await get(a.admin);
   assert.equal(res.statusCode, 200, res.body.slice(0, 300));
-  assert.deepEqual(res.json(), { rooms: 0, scheduledRooms: 0, workers: 0, supervisors: 0, firstCleaning: false, floorPostersNeeded: false, floorCheckedIn: false });
+  assert.deepEqual(res.json(), { rooms: 0, scheduledRooms: 0, workers: 0, supervisors: 0, firstCleaning: false, floorPostersNeeded: false, floorCheckedIn: false, workShiftNeeded: false, workShifts: 0 });
 
   // Hospital A sets itself up: a floor with three rooms, two of them on a schedule, a worker,
   // a supervisor (with the linked attendance worker, which is not a "worker") and a cleaning.
@@ -73,12 +73,12 @@ test('a new hospital\'s checklist counts its own setup only; another hospital se
   await prisma.cleaningRecord.create({ data: { orgId: a.orgId, locationId: rooms[0].id, supervisorId: sup.id, workers: { connect: [{ id: worker.id }] } } });
 
   res = await get(a.admin);
-  assert.deepEqual(res.json(), { rooms: 3, scheduledRooms: 2, workers: 1, supervisors: 1, firstCleaning: true, floorPostersNeeded: false, floorCheckedIn: false });
+  assert.deepEqual(res.json(), { rooms: 3, scheduledRooms: 2, workers: 1, supervisors: 1, firstCleaning: true, floorPostersNeeded: false, floorCheckedIn: false, workShiftNeeded: false, workShifts: 0 });
 
   // Hospital B: none of A's setup shows; floor posters are asked for once it has a floor.
   res = await get(b.admin);
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.json(), { rooms: 0, scheduledRooms: 0, workers: 0, supervisors: 0, firstCleaning: false, floorPostersNeeded: false, floorCheckedIn: false });
+  assert.deepEqual(res.json(), { rooms: 0, scheduledRooms: 0, workers: 0, supervisors: 0, firstCleaning: false, floorPostersNeeded: false, floorCheckedIn: false, workShiftNeeded: true, workShifts: 0 });
   const bFloor = await prisma.location.create({ data: { orgId: b.orgId, name: 'Floor 1', type: 'FLOOR', qrCode: `${q}BF` } });
   assert.equal((await get(b.admin)).json().floorPostersNeeded, true);
   // A floor check-in in hospital A does not tick B's poster step.
