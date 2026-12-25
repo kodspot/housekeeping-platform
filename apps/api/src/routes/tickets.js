@@ -290,7 +290,9 @@ async function ticketRoutes(fastify, opts) {
     if (!ticket) return reply.code(404).send({ error: 'Ticket not found' });
 
     let assigneeEmail = null;
-    if (data.assignedToId) {
+    // Only a new assignee is checked: the Edit form sends the current one back with every
+    // save, and a deactivated supervisor's tickets could not be edited at all (bug T4).
+    if (data.assignedToId && data.assignedToId !== ticket.assignedToId) {
       const assignee = await prisma.user.findFirst({
         where: { id: data.assignedToId, orgId: request.user.orgId, role: 'SUPERVISOR', isActive: true },
         select: { id: true, email: true }
