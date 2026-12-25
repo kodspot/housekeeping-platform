@@ -253,18 +253,20 @@ function formatAction(a) {
 }
 
 // ── Quick date range buttons ──
+// India dates (the server reads from/to as India days, M55).
+function istDay(offsetDays) {
+  return new Date(Date.now() + 330 * 60000 + (offsetDays || 0) * 86400000).toISOString().slice(0, 10);
+}
 function setDateRange(range) {
   var from = $('filterFrom'), to = $('filterTo');
-  var today = new Date().toISOString().slice(0, 10);
+  var today = istDay(0);
   activeQuickDate = range;
   if (range === 'today') {
     from.value = today; to.value = today;
   } else if (range === '7d') {
-    var d = new Date(); d.setDate(d.getDate() - 7);
-    from.value = d.toISOString().slice(0, 10); to.value = today;
+    from.value = istDay(-7); to.value = today;
   } else if (range === '30d') {
-    var d = new Date(); d.setDate(d.getDate() - 30);
-    from.value = d.toISOString().slice(0, 10); to.value = today;
+    from.value = istDay(-30); to.value = today;
   } else {
     from.value = ''; to.value = '';
   }
