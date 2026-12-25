@@ -2509,7 +2509,7 @@ async function aiRoutes(fastify, opts) {
       return { response: result.text, provider: org.aiProvider, source: 'ai' };
     } catch (err) {
       fastify.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err), orgId, provider: org.aiProvider }, 'AI chat error');
-      sendAiAlert(`🚨 *AI Chat Error*\nOrg: \`${orgId}\`\nProvider: \`${org.aiProvider}\`\nModel: \`${org.aiModel || 'default'}\`\nError: ${(err.message || 'unknown').slice(0, 300)}`);
+      sendAiAlert(`🚨 *AI Chat Error*\nOrg: \`${orgId}\`\nProvider: \`${org.aiProvider}\`\nModel: \`${org.aiModel || 'default'}\`\nError: ${safeErrorMessage(err).slice(0, 300)}`);
       return handleProviderError(reply, err);
     }
   });
@@ -2661,7 +2661,7 @@ RULES:
       return { response: result.text, type, provider: org.aiProvider, source: 'ai' };
     } catch (err) {
       fastify.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err), orgId, provider: org.aiProvider }, 'AI analyze error');
-      sendAiAlert(`🚨 *AI Analyze Error*\nOrg: \`${orgId}\`\nProvider: \`${org.aiProvider}\`\nModel: \`${org.aiModel || 'default'}\`\nType: \`${type}\`\nError: ${(err.message || 'unknown').slice(0, 300)}`);
+      sendAiAlert(`🚨 *AI Analyze Error*\nOrg: \`${orgId}\`\nProvider: \`${org.aiProvider}\`\nModel: \`${org.aiModel || 'default'}\`\nType: \`${type}\`\nError: ${safeErrorMessage(err).slice(0, 300)}`);
       return handleProviderError(reply, err);
     }
   });
