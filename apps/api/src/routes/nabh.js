@@ -62,11 +62,12 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
         cleaningSchedules: { where: { isActive: true }, select: { shifts: true, frequency: true } }
       }
     }),
+    // Up to 400 days of records: only the columns read below. A record's room (type, floor)
+    // comes from `locations` above, by locationId (M25).
     prisma.cleaningRecord.findMany({
       where: { orgId, cleanedAt: { gte: fromDate, lte: toDate } },
       select: {
-        id: true, locationId: true, shift: true, cleanedAt: true, status: true, isLate: true,
-        location: { select: { type: true, parent: { select: { name: true } } } },
+        locationId: true, shift: true, cleanedAt: true, status: true, isLate: true,
         _count: { select: { images: true } }
       }
     }),
