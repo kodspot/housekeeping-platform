@@ -19,6 +19,16 @@ function getISTDateStr() {
   return ist.toISOString().split('T')[0];
 }
 
+// Break names a hospital may use: those in its work shifts, plus the two the page offers when none are set up.
+async function orgBreakNames(orgId) {
+  const names = new Set(['Tea Break', 'Lunch Break']);
+  const shifts = await prisma.workShift.findMany({ where: { orgId }, select: { breaks: true } });
+  for (const s of shifts) {
+    if (Array.isArray(s.breaks)) for (const b of s.breaks) if (b && typeof b.name === 'string') names.add(b.name);
+  }
+  return names;
+}
+
 async function timePunchRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('ADMIN', 'SUPERVISOR'));
@@ -603,8 +613,9 @@ async function timePunchRoutes(fastify, opts) {
       }
     });
 
-    // Filter to only break-related punches (note starts with "Tea Break" or "Lunch Break")
-    const breakPunches = punches.filter(p => p.note && (p.note.startsWith('Tea Break') || p.note.startsWith('Lunch Break')) && (!rosterWorkerSet || rosterWorkerSet.has(p.workerId)));
+    // Filter to only break-related punches (note starts with "Tea Break" or "Lunch Break", or is one of the hospital's break names)
+    const breakNames = await orgBreakNames(orgId);
+    const breakPunches = punches.filter(p => p.note && (p.note.startsWith('Tea Break') || p.note.startsWith('Lunch Break') || breakNames.has(p.note)) && (!rosterWorkerSet || rosterWorkerSet.has(p.workerId)));
 
     // Group by worker
     const workerMap = {};
@@ -666,12 +677,16 @@ async function timePunchRoutes(fastify, opts) {
     const schema = z.object({
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       shift: z.enum(VALID_SHIFTS),
-      breakName: z.enum(['Tea Break', 'Lunch Break']),
+      breakName: z.string().min(1).max(50),
       action: z.enum(['start', 'end']),
       workerIds: z.array(z.string().uuid()).min(1).max(200).transform(ids => [...new Set(ids)])
     });
 
     const data = schema.parse(request.body);
+
+    if (!(await orgBreakNames(orgId)).has(data.breakName)) {
+      return reply.code(400).send({ error: 'Validation failed', details: ['breakName: not a break set up for this hospital'] });
+    }
 
     if (!isValidDateStr(data.date)) {
       return reply.code(400).send({ error: 'Invalid date' });
