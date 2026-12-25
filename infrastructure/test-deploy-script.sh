@@ -30,6 +30,12 @@ cat > "$WORK/shims/sleep" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
+cat > "$WORK/shims/crontab" <<'EOF'
+#!/usr/bin/env bash
+# Records what would be installed; never touches this machine's real schedule.
+if [ "${1:-}" = "-" ]; then { echo "crontab install:"; cat; } >> "$CALLS"; else echo "crontab $*" >> "$CALLS"; fi
+exit 0
+EOF
 cat > "$WORK/shims/docker" <<'EOF'
 #!/usr/bin/env bash
 echo "docker $*" >> "$CALLS"
@@ -177,6 +183,14 @@ run_case own "$NEW"
 check "fetches the run's commit" bash -c "grep -q '^git fetch .* abc1234567' '$WORK/own/calls'"
 check "checks out the run's commit" bash -c "grep -q -E '^git (reset --hard|checkout -f -B dev) abc1234567' '$WORK/own/calls'"
 check "exit 0" [ "$(rc own)" = 0 ]
+
+if [ "$(basename "$WORKFLOW")" = deploy-dev.yml ]; then
+  echo "9. the dev deploy installs the nightly backup and the weekly restore check (master audit M1)"
+  run_case cron "$NEW"
+  check "nightly backup line" bash -c "grep -q 'bash infrastructure/backup-db.sh' '$WORK/cron/calls'"
+  check "weekly restore check line" bash -c "grep -q 'bash infrastructure/restore-db.sh check' '$WORK/cron/calls'"
+  check "exit 0" [ "$(rc cron)" = 0 ]
+fi
 
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; exit 1; fi
 echo "all deploy-script checks passed"

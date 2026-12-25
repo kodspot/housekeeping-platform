@@ -326,6 +326,16 @@ jobs:
           echo "Cleaning up unused Docker images (${API_IMAGE}:previous is kept for rollback)..."
           docker image prune -f
 
+          # Nightly database dump (02:45 India time) and a weekly restore check (Sunday 03:15);
+          # master audit M1, docs/backup-and-restore.md. Re-written on every deploy; other
+          # schedule lines on the server are kept. A failure here never fails the deploy.
+          mkdir -p ~/backups && chmod 700 ~/backups
+          { crontab -l 2>/dev/null | grep -v 'infrastructure/backup-db.sh' | grep -v 'infrastructure/restore-db.sh' || true
+            echo "15 21 * * * cd \$HOME/housekeeping-platform && bash infrastructure/backup-db.sh >> \$HOME/backups/backup.log 2>&1"
+            echo "45 21 * * 6 cd \$HOME/housekeeping-platform && bash infrastructure/restore-db.sh check >> \$HOME/backups/restore-check.log 2>&1"
+          } | crontab - && echo "backup schedule installed" || echo "[WARN] could not install the backup schedule"
+          echo "newest backup: $(ls -1t ~/backups/db-*.dump 2>/dev/null | head -n 1 | xargs -r basename 2>/dev/null || true)"
+
           # Caddy is no longer restarted on every deploy: it manages TLS itself,
           # a restart drops all traffic, and in practice it had not run since
           # at least August because of the stdin problem above.
