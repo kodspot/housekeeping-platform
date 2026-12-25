@@ -1368,8 +1368,8 @@ async function analyticsRoutes(fastify, opts) {
       FROM "CleaningRecord" cr
       JOIN "_CleaningRecordToWorker" l ON l."A" = cr.id
       JOIN "Worker" w ON w.id = l."B"
-      LEFT JOIN (SELECT "cleaningRecordId", COUNT(*) AS n FROM "CleaningImage" GROUP BY "cleaningRecordId") ic
-        ON ic."cleaningRecordId" = cr.id
+      -- Photos of this hospital's records in the period only, not of every hospital (R20).
+      LEFT JOIN LATERAL (SELECT COUNT(*) AS n FROM "CleaningImage" ci WHERE ci."cleaningRecordId" = cr.id) ic ON true
       WHERE cr."orgId" = ${orgId} AND cr."cleanedAt" >= ${periodStart} AND cr."cleanedAt" <= ${periodEnd}
       GROUP BY w.id, w.name
       ORDER BY records DESC, w.name ASC, w.id ASC
