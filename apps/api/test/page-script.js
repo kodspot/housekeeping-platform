@@ -32,7 +32,8 @@ const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 
 /**
  * loadPage('supervisor-tickets.html', { respond: (url) => body }) runs the page's inline
- * script. Every API call (App.supFetch / App.apiFetch / fetch) gets 200 with respond(url).
+ * script. Every API call (App.supFetch / App.apiFetch / fetch) gets 200 with respond(url),
+ * or a failed answer (503) when respond(url) returns null.
  * Returns { page, el, calls, chimes }: page holds the page's globals (functions and vars).
  */
 function loadPage(file, { respond = () => ({}), pathname = '/' + file } = {}) {
@@ -46,7 +47,11 @@ function loadPage(file, { respond = () => ({}), pathname = '/' + file } = {}) {
   });
   const calls = [];
   const chimes = [];
-  const apiFetch = async (url) => { calls.push(url); const body = respond(url); return { ok: true, status: 200, json: async () => body }; };
+  const apiFetch = async (url) => {
+    calls.push(url);
+    const body = respond(url);
+    return body === null ? { ok: false, status: 503, json: async () => ({}) } : { ok: true, status: 200, json: async () => body };
+  };
   const App = absorbing({
     $: el,
     esc: (s) => (s ? escHtml(s) : ''),
