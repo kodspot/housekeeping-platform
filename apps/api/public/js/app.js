@@ -277,10 +277,23 @@ window.App = (function () {
     location.href = '/superadmin-login';
   }
 
-  function logoutSup() {
+  async function logoutSup() {
+    // Records waiting on this phone are sent only while the supervisor who made them is signed in
+    // (outbox.js): try to send them, and ask before signing out (master audit M16).
+    if (window.Outbox) {
+      try {
+        var me = (getSupUser() || {}).id;
+        var mine = (await Outbox.all()).filter(function (i) { return i.supervisorId === me; }).length;
+        if (mine) {
+          Outbox.sendNow();
+          var leave = await confirmDialog(mine + (mine === 1 ? ' record is' : ' records are') + ' not sent yet. They stay on this phone and are sent when you sign in again on this phone. Log out anyway?');
+          if (!leave) return;
+        }
+      } catch (e) { console.warn('could not check records waiting on this phone', e); }
+    }
     var slug = getOrgSlug();
     var mod = getModule();
-    fetch(API + '/auth/logout', { method: 'POST', headers: supHeaders() }).catch(function(){});
+    fetch(API + '/auth/logout', { method: 'POST', headers: supHeaders() }).catch(function(e){ console.warn('logout not recorded', e); });
     localStorage.removeItem('sup_token');
     localStorage.removeItem('sup_user');
     location.href = slug ? '/' + slug + '/' + mod + '/supervisor-login' : '/supervisor-login';
