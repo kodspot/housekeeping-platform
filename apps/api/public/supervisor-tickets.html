@@ -553,7 +553,7 @@ async function loadResolveWorkers() {
   var el = $('resolveWorkerList');
   if (!el) return;
   try {
-    var res = await App.supFetch('/workers?limit=100&active=true');
+    var res = await App.supFetch('/workers?limit=500&active=true');
     if (!res) { el.innerHTML = '<span style="font-size:.78rem;color:var(--text-muted)">Failed to load</span>'; return; }
     var data = await res.json();
   var workers = (data.workers || []).filter(function(w) { return w.isActive !== false; });
