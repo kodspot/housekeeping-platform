@@ -294,6 +294,8 @@ function _loadChatHistory() {
     } else {
       addChatMessage('bot', "Hey there! 👋 I'm your Kodspot AI Assistant. Try the insight cards above for quick reports, or ask me anything — like \"How's today's progress?\" or a worker's name for their details.\n\nI'm here to help! 😊");
     }
+    // Shows clear button if there's history (more than the welcome), once it is restored (bug I8)
+    if (_chatHistory.length > 1) $('clearChatBtn').style.display = 'block';
     loadChatSuggestions();
   } catch(e) {
     container.style.opacity = '1';
@@ -544,8 +546,6 @@ $('clearChatBtn').addEventListener('click', function() {
   addChatMessage('bot', "Hey there! 👋 I'm your Kodspot AI Assistant. Try the insight cards above for quick reports, or ask me anything — like \"How's today's progress?\" or a worker's name for their details.\n\nI'm here to help! 😊");
   this.style.display = 'none';
 });
-// Shows clear button if there's history
-if (_chatHistory.length > 1) $('clearChatBtn').style.display = 'block';
 </script>
 </body>
 </html>
