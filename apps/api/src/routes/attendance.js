@@ -1855,6 +1855,23 @@ async function attendanceRoutes(fastify, opts) {
     return { workers };
   });
 
+  // Report rows carry only workerId, date and status (M25): a year of a 300-person hospital
+  // is ~110,000 rows, ~345 MB with every column and the worker on each row, ~37 MB like this.
+  // People with rows who are not in the report's worker list (deactivated since) are
+  // loaded here, once.
+  const REPORT_ROW_SELECT = { workerId: true, date: true, status: true };
+  async function workersOnlyInRows(orgId, records, listedWorkers) {
+    const listed = new Set(listedWorkers.map(w => w.id));
+    const ids = new Set();
+    for (const r of records) if (!listed.has(r.workerId)) ids.add(r.workerId);
+    if (!ids.size) return new Map();
+    const workers = await prisma.worker.findMany({
+      where: { orgId, id: { in: [...ids] } },
+      select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true }
+    });
+    return new Map(workers.map(w => [w.id, w]));
+  }
+
   // ── Attendance report (aggregated stats) ──
   fastify.get('/attendance/report', {
     preHandler: [requireRole('ADMIN'), heavyGate.enter], onResponse: heavyGate.leave, onRequestAbort: heavyGate.leave
@@ -1943,7 +1960,7 @@ async function attendanceRoutes(fastify, opts) {
 
     const records = await prisma.attendance.findMany({
       where,
-      include: { worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true } } },
+      select: REPORT_ROW_SELECT,
       orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }]
     });
 
@@ -1957,6 +1974,7 @@ async function attendanceRoutes(fastify, opts) {
       where: workerWhere,
       select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true }
     });
+    const rowWorkers = await workersOnlyInRows(orgId, records, allWorkers);
 
     // ── Initialize stats for all workers ──
     const workerStats = {};
@@ -1977,7 +1995,7 @@ async function attendanceRoutes(fastify, opts) {
     for (const r of records) {
       if (!workerStats[r.workerId]) {
         workerStats[r.workerId] = {
-          worker: r.worker, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
+          worker: rowWorkers.get(r.workerId), present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
           calendarDays: totalCalendarDays,
           workingDays: totalBusinessDays,
           sundays,
