@@ -724,9 +724,11 @@ async function gatherReportData(orgId, fromDate, toDate) {
   // Problem locations: combine ticket count + flagged count per location across the period.
   let problemLocations = [];
   try {
+    // Every ticket has a room (locationId is required): a "not null" filter here was
+    // refused by Prisma, the error was swallowed and this section was always empty (bug R9).
     const ticketGroups = await prisma.ticket.groupBy({
       by: ['locationId'],
-      where: { orgId, createdAt: { gte: fromDate, lte: toDate }, locationId: { not: null } },
+      where: { orgId, createdAt: { gte: fromDate, lte: toDate } },
       _count: true
     });
     const ticketByLoc = new Map(ticketGroups.map(g => [g.locationId, g._count]));
@@ -742,7 +744,7 @@ async function gatherReportData(orgId, fromDate, toDate) {
         score
       };
     }).filter(r => r.score > 0).sort((a, b) => b.score - a.score);
-  } catch (_) { /* optional */ }
+  } catch (err) { console.error('[reports] problem locations failed:', err); }
 
   return {
     orgName: org?.name || 'Organization',
