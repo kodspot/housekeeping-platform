@@ -462,7 +462,7 @@ async function superadminRoutes(fastify, opts) {
       employeeId: z.string().max(50).optional(),
       name: z.string().min(1).max(100).trim(),
       phone: z.string().max(20).optional(),
-      email: z.string().email().max(200).optional(),
+      email: z.string().email().max(200).optional().or(z.literal('')), // the form sends '' for none
       address: z.string().max(500).optional(),
       department: z.string().max(100).optional(),
       designation: z.string().max(100).optional(),
@@ -559,6 +559,8 @@ async function superadminRoutes(fastify, opts) {
     }
 
     if (data.email === '') data.email = null;
+    // No employee ID is null, not '': a hospital allows each ID once, so a second '' was a "Duplicate entry".
+    if (data.employeeId === '') data.employeeId = null;
     if (data.dateOfBirth) data.dateOfBirth = new Date(data.dateOfBirth);
     if (data.dateOfJoin) data.dateOfJoin = new Date(data.dateOfJoin);
 
