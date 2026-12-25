@@ -1391,17 +1391,46 @@ async function loadEditTimingFields() {
     var lunchOut = null;
     var lunchIn = null;
 
+    // Break punches: the two old names, or any break set up in the hospital's work shifts (A7, bug A28).
+    var breakNames = ['Tea Break', 'Lunch Break'];
+    for (var wi = 0; wi < _workShiftCache.length; wi++) {
+      var wBreaks = Array.isArray(_workShiftCache[wi].breaks) ? _workShiftCache[wi].breaks : [];
+      for (var wb = 0; wb < wBreaks.length; wb++) {
+        if (wBreaks[wb] && typeof wBreaks[wb].name === 'string') breakNames.push(wBreaks[wb].name);
+      }
+    }
+    // The break name each box shows. The server files the Tea box before the Lunch box, so two breaks
+    // go in time order (punches are sorted); "Tea Break" + "Lunch Break" keep their own boxes as before.
+    // A lone break takes the box its name suggests. A third break name has no box.
+    var dayBreaks = [];
+    for (var bn = 0; bn < punches.length; bn++) {
+      var bNote = (punches[bn].note || '').trim();
+      if (bNote && breakNames.indexOf(bNote) !== -1 && dayBreaks.indexOf(bNote) === -1) dayBreaks.push(bNote);
+    }
+    var boxName = { tea: dayBreaks[0] || null, lunch: dayBreaks[1] || null };
+    if (dayBreaks.indexOf('Tea Break') !== -1 && dayBreaks.indexOf('Lunch Break') !== -1) {
+      boxName = { tea: 'Tea Break', lunch: 'Lunch Break' };
+    } else if (dayBreaks.length === 1 && /lunch/i.test(dayBreaks[0])) {
+      boxName = { tea: null, lunch: dayBreaks[0] };
+    }
+    var breakBox = function(name) {
+      if (boxName.tea === name) return 'tea';
+      if (boxName.lunch === name) return 'lunch';
+      return null;
+    };
+
     for (var i = 0; i < punches.length; i++) {
       var p = punches[i];
       var note = (p.note || '').trim();
-      if (note === 'Tea Break') {
-        if (p.punchType === 'OUT' && !teaOut) teaOut = p;
-        if (p.punchType === 'IN') teaIn = p;
-        continue;
-      }
-      if (note === 'Lunch Break') {
-        if (p.punchType === 'OUT' && !lunchOut) lunchOut = p;
-        if (p.punchType === 'IN') lunchIn = p;
+      if (note && breakNames.indexOf(note) !== -1) {
+        var box = breakBox(note);
+        if (box === 'tea') {
+          if (p.punchType === 'OUT' && !teaOut) teaOut = p;
+          if (p.punchType === 'IN') teaIn = p;
+        } else if (box === 'lunch') {
+          if (p.punchType === 'OUT' && !lunchOut) lunchOut = p;
+          if (p.punchType === 'IN') lunchIn = p;
+        }
         continue;
       }
       if (p.punchType === 'IN' && !mainIn) mainIn = p;
