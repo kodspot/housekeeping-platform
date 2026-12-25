@@ -74,6 +74,7 @@ GET /api/analytics/cleaning-images
 GET /api/analytics/cleaning-trend
 GET /api/analytics/dashboard
 GET /api/analytics/locations
+GET /api/analytics/onboarding
 GET /api/analytics/overdue
 GET /api/analytics/problem-locations
 GET /api/analytics/report
