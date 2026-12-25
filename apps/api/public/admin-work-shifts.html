@@ -307,7 +307,7 @@ $('shiftForm').addEventListener('submit', async function(e) {
     startMin: parseInt(startParts[1] || 0),
     endHour: parseInt(endParts[0]),
     endMin: parseInt(endParts[1] || 0),
-    graceMinutes: parseInt($('sGrace').value) || 10,
+    graceMinutes: $('sGrace').value === '' ? 10 : parseInt($('sGrace').value), // 0 = no grace (A16); empty keeps 10
     autoDeductBreaks: $('sAutoDeduct').checked,
     isActive: $('sActive').checked,
     isDefault: $('sDefault').checked,
