@@ -12,7 +12,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { audit, auditCtx } = require('../lib/audit');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
-const { recalculateAndPersist } = require('../services/attendance-calc');
+const { recalculateAndPersist, shiftToAbsoluteTimes } = require('../services/attendance-calc');
 // Calendar + effective-status business rules live in one place so the monthly
 // report, the individual report, the daily grid and Employee 360 can never drift.
 const {
@@ -1395,9 +1395,22 @@ async function attendanceRoutes(fastify, opts) {
 
     let synthesizedPunches = [];
     if (hasTimingEdit) {
-      const checkInAt = parseISTTimeToUtc(data.date, normalizedTimes.checkInTime, null);
+      let checkInAt = parseISTTimeToUtc(data.date, normalizedTimes.checkInTime, null);
       if (!checkInAt) {
         return reply.code(400).send({ error: 'Invalid check-in time' });
+      }
+      // Overnight shift (22:00-06:00): a check-in whose time tomorrow is still before the shift ends goes on the
+      // next day when that is nearer this row's earliest stored punch (the worker QR files a 00:30 mark under that
+      // morning's date), or with none, nearer the shift start (bug N2). The shift is the one the recalculation reads.
+      const calcWorkShiftId = effectiveWorkShiftId || orgDefaultWorkShiftId;
+      const dayShift = calcWorkShiftId
+        ? await prisma.workShift.findFirst({ where: { id: calcWorkShiftId, orgId } })
+        : await prisma.shiftConfig.findFirst({ where: { orgId, shift: data.targetShift, isActive: true } });
+      if (dayShift) {
+        const { start, end } = shiftToAbsoluteTimes(dayShift, data.date);
+        const near = oldPunches.length ? oldPunches[0].punchTime : start;
+        const nextDayIn = new Date(checkInAt.getTime() + 24 * 60 * 60000);
+        if (nextDayIn < end && Math.abs(nextDayIn - near) < Math.abs(checkInAt - near)) checkInAt = nextDayIn;
       }
 
       const events = [{ punchType: 'IN', punchTime: checkInAt, note: null }];
