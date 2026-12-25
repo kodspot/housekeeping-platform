@@ -456,28 +456,21 @@ async function analyticsRoutes(fastify, opts) {
     const sinceStr = sinceIST.toISOString().split('T')[0];
     const since = istDayStart(sinceStr);
 
-    const workers = await prisma.worker.findMany({
-      where: { orgId },
-      select: {
-        id: true, employeeId: true, name: true, isActive: true,
-        cleaningRecords: {
-          where: { cleanedAt: { gte: since } },
-          select: { cleanedAt: true, _count: { select: { images: true } } },
-          orderBy: { cleanedAt: 'desc' }
-        }
-      },
-      orderBy: { name: 'asc' }
-    });
+    // Counted in the database, not by loading every record of up to a year (as /analytics/workers).
+    const workers = await prisma.$queryRaw`
+      SELECT w.id, w."employeeId", w.name, w."isActive",
+             COUNT(DISTINCT cr.id)::int AS "totalRecords",
+             COUNT(ci.id)::int AS "totalImages",
+             MAX(cr."cleanedAt") AS "lastCleaningAt"
+      FROM "Worker" w
+      LEFT JOIN "_CleaningRecordToWorker" l ON l."B" = w.id
+      LEFT JOIN "CleaningRecord" cr ON cr.id = l."A" AND cr."orgId" = ${orgId} AND cr."cleanedAt" >= ${since}
+      LEFT JOIN "CleaningImage" ci ON ci."cleaningRecordId" = cr.id
+      WHERE w."orgId" = ${orgId}
+      GROUP BY w.id
+      ORDER BY w.name ASC, w.id ASC`;
 
-    return { days, workers: workers.map(w => ({
-      id: w.id,
-      employeeId: w.employeeId,
-      name: w.name,
-      isActive: w.isActive,
-      totalRecords: w.cleaningRecords.length,
-      totalImages: w.cleaningRecords.reduce((s, r) => s + r._count.images, 0),
-      lastCleaningAt: w.cleaningRecords[0]?.cleanedAt || null
-    })) };
+    return { days, workers };
   });
 
   // Cleaning activity trend (daily counts for last N days)
@@ -536,10 +529,8 @@ async function analyticsRoutes(fastify, opts) {
       where: { orgId, isActive: true },
       select: {
         id: true, name: true, type: true,
-        cleaningRecords: {
-          where: Object.keys(dateFilter).length ? { cleanedAt: dateFilter } : undefined,
-          select: { id: true }
-        },
+        // Counted in the database (no dates = all history), and only this hospital's records.
+        _count: { select: { cleaningRecords: { where: { orgId, cleanedAt: dateFilter } } } },
         cleaningSchedules: {
           select: { frequency: true, shifts: true }
         }
@@ -551,7 +542,7 @@ async function analyticsRoutes(fastify, opts) {
       id: l.id,
       name: l.name,
       type: l.type,
-      cleaningCount: l.cleaningRecords.length,
+      cleaningCount: l._count.cleaningRecords,
       schedule: l.cleaningSchedules[0] || null
     }));
   });
@@ -570,10 +561,9 @@ async function analyticsRoutes(fastify, opts) {
       select: {
         id: true, name: true, email: true,
         linkedWorkerProfile: { select: { id: true } },
-        cleaningRecords: {
-          where: Object.keys(dateFilter).length ? { cleanedAt: dateFilter } : undefined,
-          select: { id: true }
-        }
+        // Counted in the database, and only this hospital's records (a moved supervisor's
+        // records stay with the hospital that holds them).
+        _count: { select: { cleaningRecords: { where: { orgId, cleanedAt: dateFilter } } } }
       },
       orderBy: { name: 'asc' }
     });
@@ -653,7 +643,7 @@ async function analyticsRoutes(fastify, opts) {
         id: s.id,
         name: s.name,
         email: s.email,
-        recordCount: s.cleaningRecords.length,
+        recordCount: s._count.cleaningRecords,
         attendance: att
       };
     }).sort((a, b) => b.recordCount - a.recordCount);
