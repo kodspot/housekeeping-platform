@@ -724,57 +724,59 @@ async function buildOrgDataContext(orgId) {
 
   const safe = (promise, fallback) => promise.catch(() => fallback);
 
-  const [org, locationCount, workerCount, supervisorCount, todayRecords, weekRecords, openTickets, recentAttendance] = await Promise.all([
+  // Today and the open tickets are counted in the database: lists capped at 200 records
+  // and 15 tickets were given to the AI writer as the totals (bug I2).
+  const today = { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } };
+  const openWhere = { orgId, status: { in: ['OPEN', 'IN_PROGRESS'] } };
+  const [org, locationCount, workerCount, supervisorCount, todayGroups, todayRooms, todaySups, weekRecords, openTickets, ticketGroups, recentAttendance] = await Promise.all([
     safe(prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, type: true } }), null),
     safe(prisma.location.count({ where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } }), 0),
     safe(prisma.worker.count({ where: { orgId, isActive: true } }), 0),
     safe(prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }), 0),
-    safe(prisma.cleaningRecord.findMany({
-      where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } },
-      select: {
-        shift: true, isLate: true, status: true,
-        location: { select: { name: true } },
-        supervisor: { select: { name: true } },
-        workers: { select: { name: true } }
-      },
-      take: 200
-    }), []),
+    safe(prisma.cleaningRecord.groupBy({ by: ['shift', 'isLate', 'status'], where: today, _count: true }), []),
+    safe(prisma.cleaningRecord.findMany({ where: today, distinct: ['locationId'], select: { location: { select: { name: true } } } }), []),
+    safe(prisma.cleaningRecord.groupBy({ by: ['supervisorId'], where: today, _count: true }), []),
     safe(prisma.cleaningRecord.groupBy({
       by: ['shift'],
       where: { orgId, cleanedAt: { gte: weekAgo } },
       _count: true
     }), []),
     safe(prisma.ticket.findMany({
-      where: { orgId, status: { in: ['OPEN', 'IN_PROGRESS'] } },
+      where: openWhere,
       select: { title: true, priority: true, status: true, issueType: true, location: { select: { name: true } } },
       take: 15,
       orderBy: { createdAt: 'desc' }
     }), []),
+    safe(prisma.ticket.groupBy({ by: ['priority', 'issueType'], where: openWhere, _count: true }), []),
     // Shared effective-attendance interpretation: ended business days with no
     // record count as ABSENT. Same [{ status, _count }] shape as before.
     safe(effectiveStatusGroups(orgId, weekAgo, now), [])
   ]);
 
   // Compute aggregated stats (compressed — no per-room listings)
-  const cleanedToday = todayRecords.length;
-  const lateToday = todayRecords.filter(r => r.isLate).length;
-  const flaggedToday = todayRecords.filter(r => r.status === 'FLAGGED').length;
-  // Unique locations cleaned (one room may have multiple shift records)
-  const uniqueLocationsCleaned = new Set(todayRecords.map(r => r.location?.name).filter(Boolean)).size;
-  const pendingToday = Math.max(0, locationCount - uniqueLocationsCleaned);
-
+  const countOf = g => typeof g._count === 'number' ? g._count : g._count?._all || 0;
+  let cleanedToday = 0, lateToday = 0, flaggedToday = 0;
   const shiftBreakdown = {};
   const lateByShift = {};
-  todayRecords.forEach(r => {
-    shiftBreakdown[r.shift] = (shiftBreakdown[r.shift] || 0) + 1;
-    if (r.isLate) lateByShift[r.shift] = (lateByShift[r.shift] || 0) + 1;
+  todayGroups.forEach(g => {
+    const n = countOf(g);
+    cleanedToday += n;
+    shiftBreakdown[g.shift] = (shiftBreakdown[g.shift] || 0) + n;
+    if (g.isLate) { lateToday += n; lateByShift[g.shift] = (lateByShift[g.shift] || 0) + n; }
+    if (g.status === 'FLAGGED') flaggedToday += n;
   });
+  // Unique locations cleaned (one room may have multiple shift records)
+  const uniqueLocationsCleaned = new Set(todayRooms.map(r => r.location?.name).filter(Boolean)).size;
+  const pendingToday = Math.max(0, locationCount - uniqueLocationsCleaned);
 
   // Top 5 supervisors by today's records
+  const supNames = new Map((await safe(prisma.user.findMany({
+    where: { orgId, id: { in: todaySups.map(g => g.supervisorId) } }, select: { id: true, name: true }
+  }), [])).map(u => [u.id, u.name]));
   const supCount = {};
-  todayRecords.forEach(r => {
-    const name = r.supervisor?.name;
-    if (name) supCount[name] = (supCount[name] || 0) + 1;
+  todaySups.forEach(g => {
+    const name = supNames.get(g.supervisorId);
+    if (name) supCount[name] = (supCount[name] || 0) + countOf(g);
   });
   const topSupervisorsToday = Object.entries(supCount).sort((a, b) => b[1] - a[1]).slice(0, 5);
 
@@ -789,11 +791,19 @@ async function buildOrgDataContext(orgId) {
   const attendanceRate = totalAttEntries > 0 ? Math.round(presentDays / totalAttEntries * 100) : 0;
 
   // Ticket summary by priority (compressed)
+  // (in the order the newest tickets show them, as before)
   const ticketByPriority = {};
   const ticketByIssue = {};
   openTickets.forEach(t => {
-    ticketByPriority[t.priority || 'NORMAL'] = (ticketByPriority[t.priority || 'NORMAL'] || 0) + 1;
-    if (t.issueType) ticketByIssue[t.issueType] = (ticketByIssue[t.issueType] || 0) + 1;
+    ticketByPriority[t.priority || 'NORMAL'] = 0;
+    if (t.issueType) ticketByIssue[t.issueType] = 0;
+  });
+  let openTicketCount = 0;
+  ticketGroups.forEach(g => {
+    const n = countOf(g);
+    openTicketCount += n;
+    ticketByPriority[g.priority || 'NORMAL'] = (ticketByPriority[g.priority || 'NORMAL'] || 0) + n;
+    if (g.issueType) ticketByIssue[g.issueType] = (ticketByIssue[g.issueType] || 0) + n;
   });
 
   return `ORGANIZATION: ${org?.name || 'Unknown'} (${org?.type || 'General'})
@@ -810,7 +820,7 @@ TEAM: ${workerCount} workers, ${supervisorCount} supervisors
 
 LAST 7 DAYS BY SHIFT: ${Object.entries(weeklyByShift).map(([s, c]) => s + ': ' + c).join(', ') || 'No data'}
 
-OPEN TICKETS (${openTickets.length}):${openTickets.length > 0 ? '\n- By priority: ' + Object.entries(ticketByPriority).map(([p, c]) => p + ': ' + c).join(', ') + (Object.keys(ticketByIssue).length > 0 ? '\n- By type: ' + Object.entries(ticketByIssue).map(([t, c]) => t + ': ' + c).join(', ') : '') + '\n- Recent: ' + openTickets.slice(0, 5).map(t => t.title + ' at ' + (t.location?.name || '?') + ' (' + t.priority + ')').join('; ') : ' None'}
+OPEN TICKETS (${openTicketCount}):${openTicketCount > 0 ? '\n- By priority: ' + Object.entries(ticketByPriority).map(([p, c]) => p + ': ' + c).join(', ') + (Object.keys(ticketByIssue).length > 0 ? '\n- By type: ' + Object.entries(ticketByIssue).map(([t, c]) => t + ': ' + c).join(', ') : '') + '\n- Recent: ' + openTickets.slice(0, 5).map(t => t.title + ' at ' + (t.location?.name || '?') + ' (' + t.priority + ')').join('; ') : ' None'}
 
 ATTENDANCE (7 days): ${totalAttEntries} entries, ${attendanceRate}% present rate (${presentDays} present, ${absentDays} absent)`.trim();
 }
@@ -1133,27 +1143,32 @@ async function sqlSupervisorsSummary(orgId) {
 
 async function sqlTicketsSummary(orgId) {
   const safe = (p, fb) => p.catch(() => fb);
-  const [tickets, problemLocs] = await Promise.all([
+  const [tickets, problemLocs, groups] = await Promise.all([
     safe(fetchTicketsData(orgId), null),
-    safe(fetchProblemLocations(orgId), null)
+    safe(fetchProblemLocations(orgId), null),
+    // The list loads the newest 20; the totals are counted in the database (bug I2)
+    prisma.ticket.groupBy({ by: ['priority', 'status'], where: { orgId, status: { in: ['OPEN', 'IN_PROGRESS'] } }, _count: true })
   ]);
 
   if (!tickets) return null;
+  const countOf = g => typeof g._count === 'number' ? g._count : g._count?._all || 0;
+  const total = groups.reduce((s, g) => s + countOf(g), 0);
 
   let md = `**🎫 Ticket Analysis**\n\n`;
-  md += `**Open Tickets:** ${tickets.length}\n\n`;
+  md += `**Open Tickets:** ${total}\n\n`;
 
-  if (tickets.length === 0) {
+  if (total === 0) {
     md += `No open tickets. All issues have been resolved! ✅`;
     return md;
   }
 
-  // Group by priority
+  // Group by priority; statuses in the order the newest tickets show them, as before
   const byPriority = {};
   const byStatus = {};
-  tickets.forEach(t => {
-    byPriority[t.priority || 'NORMAL'] = (byPriority[t.priority || 'NORMAL'] || 0) + 1;
-    byStatus[t.status] = (byStatus[t.status] || 0) + 1;
+  tickets.forEach(t => { byStatus[t.status] = 0; });
+  groups.forEach(g => {
+    byPriority[g.priority || 'NORMAL'] = (byPriority[g.priority || 'NORMAL'] || 0) + countOf(g);
+    byStatus[g.status] = (byStatus[g.status] || 0) + countOf(g);
   });
 
   md += `**By Priority:**\n`;
@@ -1658,25 +1673,29 @@ async function fetchLateSubmissions(orgId) {
 }
 
 async function sqlLateSubmissions(orgId) {
-  const lateRecords = await fetchLateSubmissions(orgId);
+  const { start: todayStart, end: todayEnd } = istToday();
+  const [lateRecords, shiftGroups] = await Promise.all([
+    fetchLateSubmissions(orgId),
+    // The list loads the newest 30; the totals are counted in the database (bug I2)
+    prisma.cleaningRecord.groupBy({ by: ['shift'], where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd }, isLate: true }, _count: true })
+  ]);
 
   if (!lateRecords || lateRecords.length === 0) {
     return `**✅ No Late Submissions Today**\n\nAll cleaning records submitted within their scheduled shift windows. Great job!`;
   }
 
-  let md = `**⏰ Late Submissions Today (${lateRecords.length})**\n\n`;
+  const countOf = g => typeof g._count === 'number' ? g._count : g._count?._all || 0;
+  const total = shiftGroups.reduce((s, g) => s + countOf(g), 0);
+  let md = `**⏰ Late Submissions Today (${total})**\n\n`;
 
-  // Group by shift
+  // Group by shift, in the order the newest records show them, as before
   const byShift = {};
-  lateRecords.forEach(r => {
-    const shift = r.shift || 'UNKNOWN';
-    if (!byShift[shift]) byShift[shift] = [];
-    byShift[shift].push(r);
-  });
+  lateRecords.forEach(r => { byShift[r.shift || 'UNKNOWN'] = 0; });
+  shiftGroups.forEach(g => { byShift[g.shift || 'UNKNOWN'] = (byShift[g.shift || 'UNKNOWN'] || 0) + countOf(g); });
 
   md += `**By Shift:**\n`;
-  for (const [shift, records] of Object.entries(byShift)) {
-    md += `- ${shift}: **${records.length}** late\n`;
+  for (const [shift, count] of Object.entries(byShift)) {
+    md += `- ${shift}: **${count}** late\n`;
   }
   md += `\n`;
 
@@ -1689,7 +1708,7 @@ async function sqlLateSubmissions(orgId) {
     const workers = r.workers?.length ? ` | Workers: ${r.workers.map(w => w.name).join(', ')}` : '';
     md += `- **${r.location?.name || 'Unknown'}** at ${time} — ${r.shift} shift${expected}${reason}${supervisor}${workers}\n`;
   });
-  if (lateRecords.length > 15) md += `- _...and ${lateRecords.length - 15} more_\n`;
+  if (total > 15) md += `- _...and ${total - 15} more_\n`;
 
   return md;
 }
@@ -1807,18 +1826,18 @@ async function sqlPersonInfo(orgId, message) {
     const { start: todayStart, end: todayEnd } = istToday();
 
     if (person.type === 'worker') {
-      const [allTimeCount, todayRecords, weekRecords, attendance] = await Promise.all([
+      const week = { orgId, workers: { some: { id: person.id } }, cleanedAt: { gte: weekAgo } };
+      const [allTimeCount, todayRecords, weekCount, flagged7d, late7d, attendance] = await Promise.all([
         prisma.cleaningRecord.count({ where: { orgId, workers: { some: { id: person.id } } } }),
         prisma.cleaningRecord.findMany({
           where: { orgId, workers: { some: { id: person.id } }, cleanedAt: { gte: todayStart, lte: todayEnd } },
           select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } }, supervisor: { select: { name: true } } },
           orderBy: { cleanedAt: 'desc' }
         }),
-        prisma.cleaningRecord.findMany({
-          where: { orgId, workers: { some: { id: person.id } }, cleanedAt: { gte: weekAgo } },
-          select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } } },
-          orderBy: { cleanedAt: 'desc' }, take: 20
-        }),
+        // The week is counted in the database: a list capped at 20 was shown as the total (bug I2)
+        prisma.cleaningRecord.count({ where: week }),
+        prisma.cleaningRecord.count({ where: { ...week, status: 'FLAGGED' } }),
+        prisma.cleaningRecord.count({ where: { ...week, isLate: true } }),
         // Shared effective-attendance interpretation for this one worker:
         // ended business days with no record are reported as ABSENT (R1-R4),
         // so per-person history has no silent gaps. Same [{ date, status }]
@@ -1826,11 +1845,8 @@ async function sqlPersonInfo(orgId, message) {
         effectiveDayRows(orgId, weekAgo, new Date(), person.id).catch(() => [])
       ]);
 
-      const flagged7d = weekRecords.filter(r => r.status === 'FLAGGED').length;
-      const late7d = weekRecords.filter(r => r.isLate).length;
-
       let md = `**\uD83D\uDC64 Worker: ${person.name}**\n\n---\n\n`;
-      md += `**Overall:** ${allTimeCount} cleanings (all-time), ${weekRecords.length} this week\n`;
+      md += `**Overall:** ${allTimeCount} cleanings (all-time), ${weekCount} this week\n`;
       if (flagged7d > 0) md += `- Flagged (7d): **${flagged7d}**\n`;
       if (late7d > 0) md += `- Late (7d): **${late7d}**\n`;
       md += `\n`;
@@ -1864,24 +1880,21 @@ async function sqlPersonInfo(orgId, message) {
     }
 
     if (person.type === 'supervisor') {
-      const [allTimeCount, todayRecords, weekRecords] = await Promise.all([
+      const week = { orgId, supervisorId: person.id, cleanedAt: { gte: weekAgo } };
+      const [allTimeCount, todayRecords, weekCount, late7d] = await Promise.all([
         prisma.cleaningRecord.count({ where: { orgId, supervisorId: person.id } }),
         prisma.cleaningRecord.findMany({
           where: { orgId, supervisorId: person.id, cleanedAt: { gte: todayStart, lte: todayEnd } },
           select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } }, workers: { select: { name: true } } },
           orderBy: { cleanedAt: 'desc' }
         }),
-        prisma.cleaningRecord.findMany({
-          where: { orgId, supervisorId: person.id, cleanedAt: { gte: weekAgo } },
-          select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } } },
-          orderBy: { cleanedAt: 'desc' }, take: 20
-        })
+        // Counted in the database: a list capped at 20 was shown as the total (bug I2)
+        prisma.cleaningRecord.count({ where: week }),
+        prisma.cleaningRecord.count({ where: { ...week, isLate: true } })
       ]);
 
-      const late7d = weekRecords.filter(r => r.isLate).length;
-
       let md = `**\uD83E\uDDD1\u200D\uD83D\uDCBC Supervisor: ${person.name}**\n\n---\n\n`;
-      md += `**Overall:** ${allTimeCount} records supervised (all-time), ${weekRecords.length} this week\n`;
+      md += `**Overall:** ${allTimeCount} records supervised (all-time), ${weekCount} this week\n`;
       if (late7d > 0) md += `- Late submissions (7d): **${late7d}**\n`;
       md += `\n`;
 
@@ -1933,7 +1946,7 @@ async function sqlRoomInfo(orgId, message) {
   const { start: todayStart, end: todayEnd } = istToday();
   const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 7);
 
-  const [schedule, todayRecords, weekRecords, tickets] = await Promise.all([
+  const [schedule, todayRecords, weekRecords, tickets, ticketCount] = await Promise.all([
     prisma.cleaningSchedule.findFirst({
       where: { orgId, locationId: room.id, isActive: true },
       select: { shifts: true, frequency: true }
@@ -1952,7 +1965,9 @@ async function sqlRoomInfo(orgId, message) {
       where: { orgId, locationId: room.id, status: { in: ['OPEN', 'IN_PROGRESS'] } },
       select: { title: true, priority: true, status: true, issueType: true },
       orderBy: { createdAt: 'desc' }, take: 5
-    })
+    }),
+    // 5 are listed; the total is counted (bug I2)
+    prisma.ticket.count({ where: { orgId, locationId: room.id, status: { in: ['OPEN', 'IN_PROGRESS'] } } })
   ]);
 
   const parent = room.parent?.name ? room.parent.name + ' \u2192 ' : '';
@@ -1993,7 +2008,7 @@ async function sqlRoomInfo(orgId, message) {
   md += `\n**Last 7 Days:** ${weekRecords.length} cleaning records\n`;
 
   if (tickets.length > 0) {
-    md += `\n**Open Tickets (${tickets.length}):**\n`;
+    md += `\n**Open Tickets (${ticketCount}):**\n`;
     tickets.forEach(t => {
       md += `- **${t.title}** (${t.priority} / ${t.status})\n`;
     });
@@ -2781,4 +2796,4 @@ function handleProviderError(reply, err) {
 
 module.exports = aiRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
-module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, fetchSupervisorsData, logAiUsage, classifyQuery, sqlPersonInfo, sqlRoomInfo, findPersonByName, extractDate };
+module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, fetchSupervisorsData, logAiUsage, classifyQuery, sqlPersonInfo, sqlRoomInfo, sqlTicketsSummary, sqlLateSubmissions, buildOrgDataContext, findPersonByName, extractDate };
