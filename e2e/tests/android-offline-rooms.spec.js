@@ -65,8 +65,7 @@ test('2 GB Android phone, network cut the whole time: three rooms recorded, each
     expect(await reaches(page), 'control: online').toBe('reached');
     expect(await workerReaches(page, s.org.slug), 'control: the worker reaches the server online').toBe('reached');
 
-    // The network is gone, for the pages and the service worker (Chrome keeps its open connection
-    // through the tunnel, so removing the tunnel alone is not enough).
+    // The network is gone, for the pages and the service worker (both controls below must say so).
     await context.setOffline(true);
     expect(await reaches(page), 'control: the page is cut off').toBe('cut');
     const w = await workerReaches(page, s.org.slug);
