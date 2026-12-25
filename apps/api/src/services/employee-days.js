@@ -124,6 +124,28 @@ async function resolveEmployee(orgId, id, type) {
   return { employee, worker, user, workerId, supervisorUserId, type };
 }
 
+// Cleaning summary of the whole period, counted in the database. Used when the per-day
+// detail stopped at CLEANING_RECORD_LIMIT, so the numbers never stop there (bug R8).
+async function cleaningSummaryInDb(orgId, where) {
+  const groups = await prisma.cleaningRecord.groupBy({ by: ['shift', 'status', 'isLate'], where, _count: { _all: true } });
+  let flagged = 0, late = 0; const byShift = {};
+  for (const g of groups) {
+    byShift[g.shift] = (byShift[g.shift] || 0) + g._count._all;
+    if (g.status === 'FLAGGED') flagged += g._count._all;
+    if (g.isLate) late += g._count._all;
+  }
+  const rooms = await prisma.cleaningRecord.groupBy({ by: ['locationId'], where, _count: { _all: true } });
+  const locs = await prisma.location.findMany({
+    where: { orgId, id: { in: rooms.map(g => g.locationId) } },
+    select: { id: true, name: true, parent: { select: { name: true } } }
+  });
+  const labels = new Map(locs.map(l => [l.id, locationLabel(l)]));
+  const locCount = {};
+  for (const g of rooms) { const ln = labels.get(g.locationId) || 'Unknown'; locCount[ln] = (locCount[ln] || 0) + g._count._all; }
+  const topLocations = Object.entries(locCount).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([name, count]) => ({ name, count }));
+  return { flagged, late, byShift, topLocations };
+}
+
 // Bulk-read persisted data for the period and bucket it per calendar day.
 // No N+1 (fixed parallel query set), no recompute (reads persisted fields).
 async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
@@ -321,7 +343,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   const attendancePercent = markedDays > 0 ? Math.round(((present + 0.5 * halfDay) / markedDays) * 100) : 0;
   const avgWorkMins = daysWithHours > 0 ? Math.round(totalWorkMins / daysWithHours) : 0;
 
-  let cFlagged = 0, cLate = 0; const byShift = {}; const locCount = {};
+  let cFlagged = 0, cLate = 0; let byShift = {}; const locCount = {};
   for (const c of cleaning) {
     if (c.status === 'FLAGGED') cFlagged++;
     if (c.isLate) cLate++;
@@ -329,7 +351,8 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
     const ln = c.location ? ((c.location.parent ? c.location.parent.name + ' › ' : '') + c.location.name) : 'Unknown';
     locCount[ln] = (locCount[ln] || 0) + 1;
   }
-  const topLocations = Object.entries(locCount).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, count]) => ({ name, count }));
+  let topLocations = Object.entries(locCount).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, count]) => ({ name, count }));
+  if (cleaningTruncated) ({ flagged: cFlagged, late: cLate, byShift, topLocations } = await cleaningSummaryInDb(orgId, cleaningWhere));
 
   let tResolved = 0; for (const t of tickets) { if (t.status === 'RESOLVED' || t.status === 'CLOSED') tResolved++; }
   const ticketsSummary = { assigned: (type === 'supervisor' ? tickets.length : 0), resolved: tResolved, open: ticketsOpen };
@@ -339,7 +362,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   return {
     kpis: { present, absent, leave: leaveC, halfDay, markedDays, attendancePercent, totalWorkMins, overtimeMins, shortfallMins, avgWorkMins, lateDays, earlyOutDays, daysWithHours, autoAbsentDays },
     cleaning: {
-      total: cleaning.length, flagged: cFlagged, late: cLate, byShift, topLocations,
+      total: cleaningTotalCount, flagged: cFlagged, late: cLate, byShift, topLocations,
       totalCount: cleaningTotalCount, truncated: cleaningTruncated, limit: CLEANING_RECORD_LIMIT
     },
     tickets: ticketsSummary,
