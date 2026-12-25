@@ -134,6 +134,7 @@ async function cleaningRoutes(fastify, opts) {
   };
   const CLIENT_REF_RE = /^[A-Za-z0-9-]{10,64}$/;
   const MAX_SEND_DELAY_MS = 24 * 60 * 60 * 1000; // owner decision 2026-12-07
+  const TEXT_MAX = 500; // note and late reason (supervisor-clean.html maxlength)
   const findByClientRef = (orgId, clientRef) =>
     prisma.cleaningRecord.findFirst({ where: { orgId, clientRef }, include: SUBMIT_INCLUDE });
 
@@ -165,6 +166,17 @@ async function cleaningRoutes(fastify, opts) {
     if (clientRef) {
       const saved = await findByClientRef(orgId, clientRef);
       if (saved) return saved;
+    }
+
+    // The page's own limit on both boxes (maxlength 500), after the resend check so a record
+    // saved before this limit is still answered (M53). Browsers send each line break of a
+    // multipart field as CRLF but maxlength counts it once, so count it once here too.
+    const pageLength = (s) => s.replace(/\r\n/g, '\n').length;
+    if (typeof notes === 'string' && pageLength(notes) > TEXT_MAX) {
+      return reply.code(400).send({ error: 'Notes must be at most ' + TEXT_MAX + ' characters' });
+    }
+    if (typeof lateReason === 'string' && pageLength(lateReason) > TEXT_MAX) {
+      return reply.code(400).send({ error: 'Late reason must be at most ' + TEXT_MAX + ' characters' });
     }
 
     // Every check below is made at the moment Submit was pressed on the phone (outbox sends
