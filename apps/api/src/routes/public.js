@@ -526,6 +526,10 @@ async function publicRoutes(fastify, opts) {
       };
       action = fieldValue(request.body.action);
       note = fieldValue(request.body.note)?.trim() || null;
+      // Same limit as without a photo and the page's maxlength (S12 family, M53).
+      if (note && note.length > 500) {
+        return reply.code(400).send({ error: 'Note must be 500 characters or fewer.' });
+      }
 
       // Handle optional rejection image
       const imageFile = request.body.reviewImage;
