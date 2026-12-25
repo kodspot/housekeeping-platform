@@ -355,6 +355,21 @@ async function workerRoutes(fastify, opts) {
       return reply.code(400).send({ error: 'Worker must be deactivated before permanent deletion' });
     }
 
+    // History stays: the database would delete the worker's attendance, punches and leave with
+    // them (onDelete: Cascade). Cleaning records are kept either way, only unlinked below.
+    const [attendance, timePunches, leaveRequests, leaveTransactions] = await Promise.all([
+      prisma.attendance.count({ where: { workerId: id } }),
+      prisma.timePunch.count({ where: { workerId: id } }),
+      prisma.leaveRequest.count({ where: { workerId: id } }),
+      prisma.leaveTransaction.count({ where: { workerId: id } })
+    ]);
+    if (attendance || timePunches || leaveRequests || leaveTransactions) {
+      return reply.code(409).send({
+        error: 'Cannot permanently delete worker with operational history. They will remain archived.',
+        attendance, timePunches, leaveRequests, leaveTransactions
+      });
+    }
+
     // Disconnect many-to-many relations and delete dependent records, then delete worker — all in one transaction
     await prisma.$transaction([
       prisma.dutyRosterWorker.deleteMany({ where: { workerId: id } }),
