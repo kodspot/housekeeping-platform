@@ -942,7 +942,7 @@ const TODAY_ONLY_HANDLERS = new Set(['dashboard', 'overdue', 'late', 'shift', 'r
 /** The day a question names ("yesterday", "Monday", "Dec 20") when it is not today in India, else null.
  *  A weekday is its most recent past day, as in extractDate: "Monday" asked on a Monday is last Monday. */
 function otherDayAsked(message) {
-  const day = /\btoday\b/i.test(message) ? null : extractDate(message);
+  const day = /\btoday'?s?\b/i.test(message) ? null : extractDate(message); // "todays" typed without the apostrophe is today too
   return day && !isNaN(day) && istDateStr(day) !== istDateStr() ? day : null;
 }
 

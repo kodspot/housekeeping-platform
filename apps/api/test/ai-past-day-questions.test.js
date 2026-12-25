@@ -63,6 +63,7 @@ test('questions about today and the other questions are routed as before', () =>
     ["How's today's cleaning progress?", 'dashboard'],
     ['Give me a daily summary', 'dashboard'],
     ['Compare today and yesterday progress', 'dashboard'],
+    ['Compare todays and yesterday progress', 'dashboard'], // "todays" without the apostrophe, as typed on phones
     ['Give me the status for Dec 17', 'dashboard'], // today's date
     ['Which rooms are still pending?', 'overdue'],
     ['Show me late submissions today', 'late'],
