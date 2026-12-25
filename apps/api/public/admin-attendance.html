@@ -721,6 +721,16 @@ function switchTab(tab) {
 }
 var _settingsLoaded = false;
 
+// Readable label for an attendance warning code "CODE:detail:detail" (bug A21: the worker QR's
+// code was shown raw). Plain text: the caller escapes it (it carries a work shift's name).
+function fraudFlagLabel(flag) {
+  var p = String(flag).split(':');
+  if (p[0].startsWith('DUPLICATE_PHOTO')) return '⚠ Duplicate Photo';
+  if (p[0] === 'OUT_OF_WORK_SHIFT_WINDOW') return '⚠ Marked outside work-shift hours' + (p.length > 2 ? ' (' + p.slice(1, -1).join(':') + ', ' + p[p.length - 1] + ')' : '');
+  if (p[0].startsWith('OUT_OF_SHIFT')) return '⚠ Off-hours';
+  return '⚠ ' + p[0].charAt(0) + p[0].slice(1).toLowerCase().replace(/_/g, ' ');
+}
+
 // ── Daily View ──
 async function loadDaily() {
   var date = $('dailyDate').value;
@@ -827,8 +837,7 @@ async function loadDaily() {
     if (r.fraudFlags && r.fraudFlags.length) {
       for (var f = 0; f < r.fraudFlags.length; f++) {
         var flag = r.fraudFlags[f];
-        var flagLabel = flag.startsWith('DUPLICATE_PHOTO') ? '⚠ Duplicate Photo' : flag.startsWith('OUT_OF_SHIFT') ? '⚠ Off-hours' : '⚠ ' + flag.split(':')[0];
-        html += ' <span class="att-fraud" title="' + esc(flag) + '">' + flagLabel + '</span>';
+        html += ' <span class="att-fraud" title="' + esc(flag) + '">' + esc(fraudFlagLabel(flag)) + '</span>';
       }
     }
     html += '</td>';
