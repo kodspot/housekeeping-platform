@@ -9,7 +9,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { postToSlack } = require('../errors');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
-const { roundTimes, orgRoundTimes, roundState } = require('../services/round-times');
+const { roundTimes, orgRoundTimes, roundState, todaysRounds } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
 
@@ -1414,6 +1414,8 @@ async function fetchOverdueData(orgId) {
     }
   }
 
+  // A night round is checked against the night that ended this morning, as the Overdue page (bug N5).
+  const rounds = todaysRounds(odConfigs, odStart, odStart);
   const [locations, records] = await Promise.all([
     prisma.location.findMany({
       where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
@@ -1423,9 +1425,9 @@ async function fetchOverdueData(orgId) {
       }
     }),
     prisma.cleaningRecord.findMany({
-      where: { orgId, cleanedAt: { gte: odStart, lte: odEnd } },
-      select: { locationId: true, shift: true }
-    })
+      where: { orgId, cleanedAt: { gte: rounds.from, lte: odEnd } },
+      select: { locationId: true, shift: true, cleanedAt: true }
+    }).then(rs => rs.filter(rounds.counts))
   ]);
 
   const doneMap = new Map();

@@ -4,7 +4,7 @@ const { prisma } = require('../lib/prisma');
 const { heavyGate } = require('../lib/heavy-gate');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getWorkerPerformance } = require('../services/worker-performance');
-const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState, roundOccurrence } = require('../services/round-times');
+const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState, todaysRounds } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
 // Single authority for effective attendance — see services/attendance-calendar.js
@@ -25,19 +25,6 @@ function istToday() { return istNow().toISOString().split('T')[0]; }
 function istDayStart(dateStr) { return new Date(dateStr + 'T00:00:00+05:30'); }
 function istDayEnd(dateStr) { return new Date(dateStr + 'T23:59:59.999+05:30'); }
 function istHourMin() { const n = istNow(); return n.getUTCHours() * 60 + n.getUTCMinutes(); }
-
-// Which records count on today's screens. A round over midnight is one night (roundOccurrence,
-// bug N3): `at` picks the night, and 23:00 and 01:00 count for the same night (bug N5).
-// Other rounds: the India day from dayStart. `from` is the earliest moment to read.
-function todaysRounds(times, at, dayStart) {
-  const nights = {};
-  for (const [s, c] of Object.entries(times)) {
-    if (s !== 'GENERAL' && c.endHour * 60 + (c.endMin || 0) < c.startHour * 60 + (c.startMin || 0)) nights[s] = roundOccurrence(times, s, at);
-  }
-  const from = new Date(Math.min(dayStart.getTime(), ...Object.values(nights).map(w => w.from.getTime())));
-  const counts = (r) => nights[r.shift] ? r.cleanedAt >= nights[r.shift].from && r.cleanedAt < nights[r.shift].to : r.cleanedAt >= dayStart;
-  return { from, counts };
-}
 
 function isoDateKey(date) {
   return date.toISOString().split('T')[0];

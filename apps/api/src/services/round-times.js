@@ -72,8 +72,21 @@ function roundOccurrence(times, shift, at) {
   return { from, to: new Date(from.getTime() + DAY) };
 }
 
+// Which records count on today's screens. A round over midnight is one night (roundOccurrence,
+// bug N3): `at` picks the night, and 23:00 and 01:00 count for the same night (bug N5).
+// Other rounds: the India day from dayStart. `from` is the earliest moment to read.
+function todaysRounds(times, at, dayStart) {
+  const nights = {};
+  for (const [s, c] of Object.entries(times)) {
+    if (s !== 'GENERAL' && c.endHour * 60 + (c.endMin || 0) < c.startHour * 60 + (c.startMin || 0)) nights[s] = roundOccurrence(times, s, at);
+  }
+  const from = new Date(Math.min(dayStart.getTime(), ...Object.values(nights).map(w => w.from.getTime())));
+  const counts = (r) => nights[r.shift] ? r.cleanedAt >= nights[r.shift].from && r.cleanedAt < nights[r.shift].to : r.cleanedAt >= dayStart;
+  return { from, counts };
+}
+
 function forgetRoundTimes(orgId) {
   cache.delete(orgId);
 }
 
-module.exports = { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, forgetRoundTimes, roundState, roundOccurrence };
+module.exports = { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, forgetRoundTimes, roundState, roundOccurrence, todaysRounds };

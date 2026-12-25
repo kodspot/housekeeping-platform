@@ -28,7 +28,7 @@ class FixedDate extends RealDate {
   static now() { return now.getTime(); }
 }
 
-let prisma, app, token;
+let prisma, app, token, orgId;
 const room = {};
 const get = async (url) => {
   const res = await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${token}` } });
@@ -52,7 +52,7 @@ before(async () => {
   ({ prisma } = require('../../src/lib/prisma'));
   const tag = crypto.randomUUID().slice(0, 8);
   const org = await prisma.organization.create({ data: { name: 'Night Overdue Hospital', slug: `night-od-${tag}` } });
-  const orgId = org.id;
+  orgId = org.id;
   const admin = await prisma.user.create({ data: { orgId, name: 'Admin', email: `adm-${tag}@example.invalid`, passwordHash: 'x', role: 'ADMIN' } });
   const sup = await prisma.user.create({ data: { orgId, name: 'Ravi', email: `sup-${tag}@example.invalid`, passwordHash: 'x', role: 'SUPERVISOR' } });
   await prisma.shiftConfig.createMany({ data: [
@@ -100,6 +100,15 @@ test('17 Sep 07:00, the night has ended: only Room C is overdue', { skip }, asyn
   now = at('2026-09-17 07:00');
   assert.deepEqual(await overdueRooms(), ['Room C NIGHT']);
   assert.deepEqual(await problemRooms(), ['Room C']);
+});
+
+// The AI assistant's overdue answer (also its problem-locations score and daily summary) reads
+// the same rule and must agree with the Overdue page.
+test('17 Sep 07:00, AI assistant: only Room C is overdue', { skip }, async () => {
+  now = at('2026-09-17 07:00');
+  const ai = require('../../src/routes/ai').dataForTests;
+  const o = await ai.fetchOverdueData(orgId);
+  assert.deepEqual(o.overdue.map((x) => `${x.location} ${x.missingShift}`), ['Room C NIGHT']);
 });
 
 test('17 Sep 21:00, the next night has begun: last night\'s 01:00 cleaning is not tonight\'s', { skip }, async () => {
