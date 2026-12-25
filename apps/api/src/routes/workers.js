@@ -4,7 +4,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII } = require('../lib/crypto');
-const { audit, auditCtx } = require('../lib/audit');
+const { audit, auditCtx, auditInTransaction } = require('../lib/audit');
 
 // IST timezone helpers (server runs in UTC on Docker)
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -175,6 +175,62 @@ async function workerRoutes(fastify, opts) {
     });
 
     return decryptWorkerPII(worker);
+  });
+
+  // Add a list of workers in one go (master audit M44: day-1 onboarding of a hospital's staff).
+  // The same checks as a single add, all or nothing; personal details are added later per worker.
+  fastify.post('/workers/bulk', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const schema = z.object({
+      workShiftId: z.string().uuid().optional().nullable(),
+      workers: z.array(z.object({
+        name: z.string().trim().min(1).max(100),
+        employeeId: z.string().trim().max(50).optional(),
+        phone: z.string().trim().max(20).optional()
+      })).min(1).max(500)
+    });
+    const data = schema.parse(request.body);
+    const orgId = request.user.orgId;
+
+    // The work shift must be this hospital's own (bug S4).
+    if (data.workShiftId && !(await prisma.workShift.findFirst({ where: { id: data.workShiftId, orgId }, select: { id: true } }))) {
+      return reply.code(400).send({ error: 'Work shift not found' });
+    }
+    const repeated = (values) => { const seen = new Set(); return [...new Set(values.filter((v) => { const k = v.toLowerCase(); if (seen.has(k)) return true; seen.add(k); return false; }))]; };
+    const names = data.workers.map((w) => w.name);
+    const ids = data.workers.map((w) => w.employeeId).filter(Boolean);
+    const twiceNames = repeated(names);
+    if (twiceNames.length) return reply.code(400).send({ error: 'The same name is in the list more than once: ' + twiceNames.slice(0, 10).join(', ') });
+    const twiceIds = repeated(ids);
+    if (twiceIds.length) return reply.code(400).send({ error: 'The same employee ID is in the list more than once: ' + twiceIds.slice(0, 10).join(', ') });
+
+    const [nameClash, idClash] = await Promise.all([
+      prisma.worker.findMany({ where: { orgId, type: 'WORKER', name: { in: names } }, select: { name: true } }),
+      ids.length ? prisma.worker.findMany({ where: { orgId, employeeId: { in: ids } }, select: { employeeId: true } }) : []
+    ]);
+    if (nameClash.length) return reply.code(409).send({ error: 'A worker with this name already exists: ' + nameClash.map((w) => w.name).slice(0, 10).join(', ') });
+    if (idClash.length) return reply.code(409).send({ error: 'This employee ID is already used: ' + idClash.map((w) => w.employeeId).slice(0, 10).join(', ') });
+
+    // The workers and their audit row are saved together, or nothing is.
+    const created = await prisma.$transaction(async (tx) => {
+      const rows = [];
+      for (const w of data.workers) {
+        rows.push(await tx.worker.create({
+          data: { orgId, name: w.name, employeeId: w.employeeId || null, phone: w.phone || null, workShiftId: data.workShiftId || null },
+          select: { id: true, name: true, employeeId: true }
+        }));
+      }
+      await auditInTransaction(tx, {
+        ...auditCtx(request),
+        action: 'worker_bulk_created',
+        entityType: 'Worker',
+        newValue: { count: rows.length, workShiftId: data.workShiftId || null, names: rows.slice(0, 50).map((w) => w.name) }
+      });
+      return rows;
+    }, { timeout: 30000 });
+
+    return { count: created.length, created };
   });
 
   // Update worker

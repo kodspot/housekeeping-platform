@@ -269,6 +269,7 @@ POST /api/work-shifts
 POST /api/work-shifts/:id/assign
 POST /api/work-shifts/unassign
 POST /api/workers
+POST /api/workers/bulk
 PUT /api/duty-roster/:id/workers
 PUT /api/locations/:id/schedule
 PUT /api/reports/signatories
