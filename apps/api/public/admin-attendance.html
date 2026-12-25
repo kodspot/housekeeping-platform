@@ -1493,6 +1493,8 @@ async function saveAttendanceEdit() {
   var teaBreakEnd = timingChanged ? (timingInputs.teaBreakEnd || null) : null;
   var lunchBreakStart = timingChanged ? (timingInputs.lunchBreakStart || null) : null;
   var lunchBreakEnd = timingChanged ? (timingInputs.lunchBreakEnd || null) : null;
+  // Every time box emptied: the server only replaces times, it never removes them (bug A20).
+  var timesKept = timingChanged && !(checkInTime || checkOutTime || teaBreakStart || teaBreakEnd || lunchBreakStart || lunchBreakEnd);
   var reason = $('editAttReason').value.trim();
 
   if (!targetShift) {
@@ -1562,7 +1564,9 @@ async function saveAttendanceEdit() {
 
     closeAttendanceEditModal();
     await Promise.all([loadDaily(), loadTodayStats()]);
-    App.toast(out && out.created ? 'Attendance created and updated' : 'Attendance updated');
+    var savedMsg = out && out.created ? 'Attendance created and updated' : 'Attendance updated';
+    if (timesKept) App.toast(savedMsg + '. The times were NOT removed: this box can change times but cannot clear them.', 'warning', 8000);
+    else App.toast(savedMsg);
   } catch (e) {
     App.toast('Failed to update attendance', 'error');
   }
