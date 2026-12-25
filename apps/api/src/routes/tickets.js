@@ -524,9 +524,9 @@ async function ticketRoutes(fastify, opts) {
       resolvedImageUrl,
       resolvedNote
     };
-    if (workerIdList.length > 0) {
-      updateData.resolvedWorkers = { connect: workerIdList.map(id => ({ id })) };
-    }
+    // This resolution's crew replaces the old one, like its photo and note: the crew of a
+    // fix the guest rejected did not resolve the ticket (bug T7).
+    updateData.resolvedWorkers = { set: workerIdList.map(id => ({ id })) };
 
     // Generate review token for PUBLIC tickets (including re-resolves after rejection)
     // Nursing tickets skip review — resolve directly to CLOSED
