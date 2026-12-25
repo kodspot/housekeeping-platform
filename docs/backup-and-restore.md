@@ -37,7 +37,13 @@ Every hospital loses the work done after the dump. Tell the hospitals first.
 
 1. Make a dump of the current state anyway: `bash infrastructure/backup-db.sh`.
 2. Choose the dump: `ls -lt ~/backups/ ~/backups/pre-deploy/` (nightly dumps, and the ones each dev deploy takes before its migrations).
-3. Prove that dump restores before the live database is touched: `bash infrastructure/restore-db.sh check ~/backups/<file>.dump` must end with `restore check ok`.
+3. Prove that dump restores before the live database is touched: `bash infrastructure/restore-db.sh check ~/backups/<file>.dump` should end with `restore check ok`.
+   - `MISSING <table>` lines for tables that a migration added after the dump (for example the dump is from just before a bad
+     deploy) are expected: step 6 lets the app add them again. So is `EMPTY` for a table that was still empty when the dump
+     was taken. Any other `MISSING` or `EMPTY` line means the dump is incomplete: choose an older one.
+   - If the check says `cannot list the live tables` (the live database cannot be read), prove the dump instead by restoring
+     it into a scratch database, exactly as in step 2 of "Restore one hospital" below (`restore_one`): `pg_restore` must
+     finish with no error. Then remove it: `docker exec housekeeping-db dropdb -U <DB_USER> restore_one`.
 4. Stop the app, keep the database running: `docker compose stop api`.
 5. Replace the database (`DB_USER` and `DB_NAME` are in `.env`):
 
