@@ -757,6 +757,8 @@ async function showSetup() {
 
 function renderLocationTree(tree) {
   var el = $('locationList');
+  // The list has deactivated places too; a roster cannot start there ("Location not found", A19).
+  if (Array.isArray(tree)) tree = tree.filter(function(l) { return l.isActive !== false; });
   if (!tree || !tree.length) {
     el.innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">No locations found. Ask admin to add locations.</div>';
     return;
@@ -769,6 +771,7 @@ function renderLocationTree(tree) {
     if (bldg.children && bldg.children.length) {
       for (var j = 0; j < bldg.children.length; j++) {
         var floor = bldg.children[j];
+        if (floor.isActive === false) continue;
         html += '<div class="setup-loc-item" onclick="selectLocation(this,\'' + esc(floor.id) + '\')">'
           + '<span>' + esc(floor.name) + '</span>'
           + (floor.children && floor.children.length ? '<span style="font-size:.7rem;color:var(--text-muted)">' + floor.children.length + ' rooms</span>' : '')

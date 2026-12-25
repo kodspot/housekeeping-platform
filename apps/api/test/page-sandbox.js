@@ -75,7 +75,7 @@ function openPage(page, { answer = () => null } = {}) {
   };
   const sandbox = {
     App: new Proxy(helpers, { get: (t, k) => (k in t ? t[k] : () => undefined) }),
-    console, Date: globalThis.Date, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {},
+    console, Date: globalThis.Date, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, URL, URLSearchParams,
     location: { search: '', pathname: '/', href: '' },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     navigator: { onLine: true, userAgent: 'node-test' },
