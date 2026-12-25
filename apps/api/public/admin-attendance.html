@@ -451,15 +451,17 @@ var _editShiftOptions = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
   await loadDaily();
 })();
 
+// India's date (YYYY-MM-DD), offsetDays from today, whatever the computer's time zone (bug A12).
+function istDay(offsetDays) {
+  return new Date(Date.now() + 330 * 60000 + (offsetDays || 0) * 86400000).toISOString().slice(0, 10);
+}
+
 function setDefaults() {
-  var d = new Date();
-  var iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  var iso = istDay(0);
   $('dailyDate').value = iso;
 
   // Report defaults: last 7 days
-  var from = new Date(d);
-  from.setDate(from.getDate() - 6);
-  $('reportFrom').value = from.getFullYear() + '-' + String(from.getMonth() + 1).padStart(2, '0') + '-' + String(from.getDate()).padStart(2, '0');
+  $('reportFrom').value = istDay(-6);
   $('reportTo').value = iso;
 }
 
@@ -1313,11 +1315,12 @@ async function downloadCSV() {
 }
 
 // ── Admin attendance edit modal ──
+// India time: the server reads these boxes as India time, whatever the computer's zone (bug A13).
 function toTimeInputValue(ts) {
   if (!ts) return '';
-  var d = new Date(ts);
+  var d = new Date(new Date(ts).getTime() + 330 * 60000);
   if (isNaN(d.getTime())) return '';
-  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
 }
 
 function setEditShiftOptions(selectedShift) {
