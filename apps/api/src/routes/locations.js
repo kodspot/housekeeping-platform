@@ -77,15 +77,19 @@ async function locationRoutes(fastify, opts) {
     if (parentId !== undefined) where.parentId = parentId || null;
     if (type) where.type = type;
     if (active !== undefined) where.isActive = active === 'true';
+    // active=true also drops switched-off floors and rooms; otherwise children stay as they are
+    const childWhere = active === 'true' ? { isActive: true } : undefined;
 
     const locations = await prisma.location.findMany({
       where,
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       include: {
         children: tree === 'true' ? {
+          where: childWhere,
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
           include: {
             children: {
+              where: childWhere,
               orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
             }
           }
