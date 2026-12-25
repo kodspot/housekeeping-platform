@@ -839,7 +839,7 @@ async function loadOrgs() {
         '<button class="btn btn-sm btn-outline" onclick="openAiConfig(\'' + o.id + '\',\'' + esc(App.escJs(o.name)) + '\')" title="AI Assistant Config">🤖</button>' +
         '<button class="btn btn-sm btn-outline" onclick="showLoginQR(\'' + o.id + '\')" title="Login QR Codes">QR</button>' +
         (o.status === 'ACTIVE' ? '<button class="btn btn-sm btn-outline" style="color:#c62828;border-color:#c62828" onclick="openResetDataModal(\'' + o.id + '\',\'' + esc(App.escJs(o.name)) + '\',\'' + esc(App.escJs(o.slug || '')) + '\')" title="Reset all operational data">Reset</button>' : '') +
-        (o.status !== 'DELETED' ? '<button class="btn btn-sm btn-danger" onclick="deleteOrg(\'' + o.id + '\')">Delete</button>' : '') +
+        (o.status !== 'DELETED' ? '<button class="btn btn-sm btn-danger" onclick="deleteOrg(\'' + o.id + '\')">Delete</button>' : '<button class="btn btn-sm btn-outline" onclick="restoreOrg(\'' + o.id + '\')">Restore</button>') +
       '</td></tr>';
   }).join('');
 }
@@ -1004,12 +1004,26 @@ $('orgForm').addEventListener('submit', async function(e) {
   loadOrgs(); loadStats();
 });
 
+// Delete only switches the hospital off and hides it; nothing is purged. The typed slug, as for Reset, stops a wrong row.
 async function deleteOrg(id) {
-  if (!await App.confirmDialog('Delete this organization? It will be purged after 30 days.')) return;
+  var org = allOrgs.find(function(o) { return o.id === id; });
+  if (!org) return;
+  var typed = await App.promptDialog('Delete ' + org.name + '?\n\nThe hospital is switched off and hidden: its staff cannot sign in, and its pages and QR codes stop working. Nothing is deleted; you can restore it from this list.\n\nType its slug "' + org.slug + '" to confirm:', 'Type slug here');
+  if (typed === null) return;
+  if (typed.trim().toLowerCase() !== String(org.slug).toLowerCase()) { App.toast('The slug does not match. Nothing was changed.', 'error'); return; }
   var res = await App.apiFetch('/superadmin/organizations/' + id, { method: 'DELETE' });
   if (!res) return;
   if (!res.ok) { App.toast('Failed to delete', 'error'); return; }
   App.toast('Organization deleted', 'success'); loadOrgs(); loadStats();
+}
+
+async function restoreOrg(id) {
+  var org = allOrgs.find(function(o) { return o.id === id; });
+  if (!org || !await App.confirmDialog('Restore ' + org.name + '?\n\nIt comes back with all its data, still switched off (Suspended). To let its staff sign in again, open Edit and set it to Active.')) return;
+  var res = await App.apiFetch('/superadmin/organizations/' + id, { method: 'PATCH', body: JSON.stringify({ status: 'SUSPENDED' }) });
+  if (!res) return;
+  if (!res.ok) { App.toast('Failed to restore', 'error'); return; }
+  App.toast('Organization restored (Suspended)', 'success'); loadOrgs(); loadStats();
 }
 
 // ─── Data Reset ───
