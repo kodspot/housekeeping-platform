@@ -93,7 +93,7 @@ async function streamBodyToBuffer(body) {
   return null;
 }
 
-async function loadOrgLogoBuffer(logoPath) {
+async function loadOrgLogoBuffer(logoPath, log) {
   const key = extractR2KeyFromImagePath(logoPath);
   if (!key) return null;
   try {
@@ -101,12 +101,14 @@ async function loadOrgLogoBuffer(logoPath) {
     const rawBuffer = await streamBodyToBuffer(response && response.Body);
     if (!rawBuffer || !rawBuffer.length) return null;
     // Convert to PNG so PDFKit can reliably embed uploaded logos (uploads are often WebP).
-    return sharp(rawBuffer)
+    return await sharp(rawBuffer)
       .rotate()
       .resize(320, 320, { fit: 'inside', withoutEnlargement: true })
       .png({ quality: 92 })
       .toBuffer();
-  } catch (_) {
+  } catch (err) {
+    // The report is still made, without the logo.
+    log.warn({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'report logo could not be loaded');
     return null;
   }
 }
@@ -1038,7 +1040,7 @@ async function reportsRoutes(fastify, _opts) {
       const data = await gatherReportData(orgId, fromDate, toDate, request.log);
       const generatedAt = new Date();
       const reportRef = buildReportReference(data.orgName, generatedAt);
-      const logoBuffer = await loadOrgLogoBuffer(data.orgLogoUrl);
+      const logoBuffer = await loadOrgLogoBuffer(data.orgLogoUrl, request.log);
       const buffer = await buildReportPDF(data, fromStr, toStr, {
         generatedAt,
         reportRef,
@@ -1061,3 +1063,5 @@ async function reportsRoutes(fastify, _opts) {
 module.exports = reportsRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
 module.exports.gatherReportData = gatherReportData;
+// For test/report-logo-failure-logged.test.js.
+module.exports.loadOrgLogoBuffer = loadOrgLogoBuffer;
