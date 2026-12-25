@@ -107,6 +107,8 @@ test('every question that worked keeps its route', () => {
     ['How many workers are absent today?', 'attendance'],
     ['on 2026-12-24', 'date-summary'],
     ['Give me the status for Dec 25', 'dashboard'],
+    ["Meena's work on Dec 25", 'date-summary'], // a person on today's date: the dashboard has no names
+    ['Was Meena on duty on 25 December', 'date-summary'],
     ['Who cleaned on Dec 24', 'date-summary'],
     // Asked on 25 Dec: names and attendance are not in today's summary, so these keep their route
     ['Who cleaned on Dec 25', 'date-summary'],

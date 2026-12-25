@@ -957,8 +957,9 @@ function classifyQuery(message) {
     // Bug I9: the day summary covers other days only, so today's own date ("status on Dec 25"
     // asked on 25 Dec) gets today's summary; the dashboard has no attendance, so an attendance
     // question naming no day ("Show attendance summary this week") gets the attendance answer.
-    // Only status questions: today's summary has no names or attendance ("Who cleaned on Dec 25").
-    if (pat.handler === 'date-summary' && todayNamed && !/\b(who|did|has|does|attendance|present|absent)\b/.test(msg)) return 'dashboard';
+    // Only status questions: today's summary has no names or attendance ("Who cleaned on Dec 25",
+    // "Meena's work on Dec 25" keep their route).
+    if (pat.handler === 'date-summary' && todayNamed && /\b(status|summary|overview|progress|update|happened)\b/.test(msg)) return 'dashboard';
     if (pat.handler === 'dashboard' && !otherDay && /\battendance\b/.test(msg) && !/\btoday/.test(msg)) return 'attendance';
     return pat.handler;
   }
