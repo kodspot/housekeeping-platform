@@ -13,7 +13,9 @@ const {
   resolveExpectedPopulation,
   buildEffectiveStatusResolver,
   pickBestStatus,
-  getISTDateStr
+  getISTDateStr,
+  toISTDateKey,
+  dateKeyToUtcMidnight
 } = require('../services/attendance-calendar');
 
 // IST helpers — server runs in UTC, users are in India (UTC+05:30)
@@ -56,8 +58,11 @@ function applyStatusCount(target, status) {
 }
 
 async function buildFloorCoverageSummary(orgId, fromDate, toDate) {
+  // Roster and attendance dates are @db.Date (UTC midnight of the India date). India midnight
+  // is the day before in UTC, so compare India dates (bug R1).
+  const days = { gte: dateKeyToUtcMidnight(toISTDateKey(fromDate)), lte: dateKeyToUtcMidnight(toISTDateKey(toDate)) };
   const rosters = await prisma.dutyRoster.findMany({
-    where: { orgId, date: { gte: fromDate, lte: toDate } },
+    where: { orgId, date: days },
     select: {
       id: true,
       date: true,
@@ -103,7 +108,7 @@ async function buildFloorCoverageSummary(orgId, fromDate, toDate) {
       where: {
         orgId,
         workerId: { in: workerIds },
-        date: { gte: fromDate, lte: toDate }
+        date: days
       },
       select: { workerId: true, date: true, shift: true, status: true }
     }) : [],
@@ -111,7 +116,7 @@ async function buildFloorCoverageSummary(orgId, fromDate, toDate) {
       where: {
         orgId,
         workerId: { in: supervisorWorkerIds },
-        date: { gte: fromDate, lte: toDate }
+        date: days
       },
       select: { workerId: true, date: true, shift: true, status: true }
     }) : [],
@@ -328,12 +333,12 @@ async function analyticsRoutes(fastify, opts) {
       [todayAttendanceCounts, pendingLeaveRequests, todayTimePunchSummary] = await Promise.all([
         prisma.attendance.groupBy({
           by: ['status'],
-          where: { orgId, date: todayStart },
+          where: { orgId, date: dateKeyToUtcMidnight(todayIST) }, // @db.Date: todayStart would be yesterday (bug R1)
           _count: true
         }),
         prisma.leaveRequest.count({ where: { orgId, status: 'PENDING' } }),
         prisma.timePunch.findMany({
-          where: { orgId, date: todayStart, isAutoBreak: false },
+          where: { orgId, date: dateKeyToUtcMidnight(todayIST), isAutoBreak: false },
           select: { workerId: true, punchType: true },
           distinct: ['workerId', 'punchType']
         })
@@ -573,10 +578,10 @@ async function analyticsRoutes(fastify, opts) {
       orderBy: { name: 'asc' }
     });
 
-    // Gather attendance for linked workers
+    // Gather attendance for linked workers (Attendance.date is @db.Date: UTC midnight of the India date, bug R1)
     const attDateFilter = {};
-    if (from) attDateFilter.gte = new Date(from + 'T00:00:00+05:30');
-    if (to) attDateFilter.lte = new Date(to + 'T00:00:00+05:30');
+    if (from) attDateFilter.gte = dateKeyToUtcMidnight(from);
+    if (to) attDateFilter.lte = dateKeyToUtcMidnight(to);
 
     const linkedWorkerIds = supervisors
       .filter(s => s.linkedWorkerProfile)
