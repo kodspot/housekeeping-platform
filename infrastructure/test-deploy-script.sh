@@ -172,5 +172,11 @@ check "recreates Caddy" called caddy-changed 'docker compose up -d --force-recre
 check "only once" [ "$(grep -c 'force-recreate --no-deps caddy' "$WORK/caddy-changed/calls")" = 1 ]
 check "still reports success" out_has caddy-changed '^DEPLOY_RESULT=success sha=abc1234567$'
 
+echo "8. the run deploys its own commit, not whatever the branch points at now (IMPROVEMENTS O14)"
+run_case own "$NEW"
+check "fetches the run's commit" bash -c "grep -q '^git fetch .* abc1234567' '$WORK/own/calls'"
+check "checks out the run's commit" bash -c "grep -q -E '^git (reset --hard|checkout -f -B dev) abc1234567' '$WORK/own/calls'"
+check "exit 0" [ "$(rc own)" = 0 ]
+
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; exit 1; fi
 echo "all deploy-script checks passed"

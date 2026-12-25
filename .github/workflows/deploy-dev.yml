@@ -111,8 +111,10 @@ jobs:
           git init -q
 
           AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
-          git fetch --prune "$AUTH_REPO_URL" dev
-          git checkout -f -B dev FETCH_HEAD
+          # This run's own commit, not whatever the branch points at now: when two merges come close
+          # together, the first run would otherwise find the second commit and stop (IMPROVEMENTS O14).
+          git fetch --prune "$AUTH_REPO_URL" dev "$DEPLOY_SHA"
+          git checkout -f -B dev "$DEPLOY_SHA"
 
           # Dev-only settings (domain, AI off) are layered on the production compose file.
           export COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml
