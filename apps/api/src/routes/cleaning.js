@@ -169,11 +169,13 @@ async function cleaningRoutes(fastify, opts) {
     }
 
     // The page's own limit on both boxes (maxlength 500), after the resend check so a record
-    // saved before this limit is still answered (M53).
-    if (typeof notes === 'string' && notes.length > TEXT_MAX) {
+    // saved before this limit is still answered (M53). Browsers send each line break of a
+    // multipart field as CRLF but maxlength counts it once, so count it once here too.
+    const pageLength = (s) => s.replace(/\r\n/g, '\n').length;
+    if (typeof notes === 'string' && pageLength(notes) > TEXT_MAX) {
       return reply.code(400).send({ error: 'Notes must be at most ' + TEXT_MAX + ' characters' });
     }
-    if (typeof lateReason === 'string' && lateReason.length > TEXT_MAX) {
+    if (typeof lateReason === 'string' && pageLength(lateReason) > TEXT_MAX) {
       return reply.code(400).send({ error: 'Late reason must be at most ' + TEXT_MAX + ' characters' });
     }
 

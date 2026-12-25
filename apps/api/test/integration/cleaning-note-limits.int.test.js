@@ -113,6 +113,18 @@ test('500 characters in each (the page\'s limit) are saved as before', { skip },
   assert.equal(rec.isLate, true);
 });
 
+// The browser sends every line break of a multipart text field as CRLF; the page's maxlength
+// counts it as one character. 500 on the page must not be refused as 510.
+test('500 characters with line breaks (sent as CRLF) are saved; 501 are refused', { skip }, async () => {
+  const text = (n) => 'x'.repeat(n - 10) + '\r\n'.repeat(10);
+  const ok = await submit({ shift: 'AFTERNOON', notes: text(500), lateReason: text(500) });
+  assert.ok(ok.statusCode < 300, ok.body);
+  const tooLong = await submit({ shift: 'AFTERNOON', notes: text(501), lateReason: text(500) });
+  assert.equal(tooLong.statusCode, 400, tooLong.body);
+  const lateTooLong = await submit({ shift: 'AFTERNOON', notes: text(500), lateReason: text(501) });
+  assert.equal(lateTooLong.statusCode, 400, lateTooLong.body);
+});
+
 test('an old record with a longer note, sent again from the outbox, is answered with the saved copy', { skip }, async () => {
   const clientRef = `m53-old-${crypto.randomUUID()}`;
   const old = await prisma.cleaningRecord.create({ data: {
