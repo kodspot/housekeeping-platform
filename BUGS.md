@@ -127,6 +127,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: attendance.html:442-511.
   - data loss · Confirmed
   - **Part fixed 2026-12-24 on dev (branch fix/qr-attendance-offline-sent-on-open):** what was saved offline is now also sent when the attendance page next opens, not only if the page was still open when the phone came back online. Test: `e2e/tests/qr-attendance-offline.spec.js`. Left for the owner: the selfie is not kept offline (so an offline mark has no photo), and a mark sent after midnight counts for the day it is sent.
+  - **Partly fixed 2026-12-25 on dev (PR #179).** A mark saved on the phone is now put back when the resend gets a 5xx, a 429 or no answer (as the nursing queue does); a 4xx is dropped and logged. Test: test/qr-attendance-offline-queue.test.js. Still the owner's: saving a no-answer press offline (no selfie), an age limit, and the date of a mark sent after midnight.
 - **D4 Nursing reports saved offline are lost if the first retry fails.**
   - Where: scan.html:649-664.
   - data loss · Confirmed
@@ -138,6 +139,10 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: js/app.js:982-998 (retryQueue in memory); supervisor-clean.html:718-736.
   - data loss · Proven by a test
   - **Fixed 2026-12-07 on dev (plan P2, outbox).** Submit now saves the record and photos on the phone (IndexedDB, js/outbox.js) and sends them in the background from any supervisor page; the server saves each record once (clientRef) and judges it at press time. Proven by e2e/tests/phone-outbox.spec.js (next room, reload, weak signal, lost answer, shared phone) and on the 2 GB Android emulator (Chrome force-stopped with a record waiting: sent once after reopening).
+- **D7 The QR attendance page removes its whole offline list before sending it.** If Chrome is closed while a resend waits for its answer (common on 2 GB phones), those marks are lost. The server ignores a repeated clientRequestId, so removing each mark only after a 2xx answer is safe. The nursing queue has the same design (D4).
+  - data loss · Confirmed in the code (found while reviewing M19, 25 Dec)
+- **D8 Offline lists treat any 2xx answer as delivered and some saves swallow errors.** A Wi-Fi sign-in page answering 200 would drop a waiting attendance mark or nursing report; attendance.html saveAttOffline and scan.html (fetchTicketStatus, saveOfflineNursingReport, saveTicket) have empty catches, so a full phone store still shows "Saved offline" (rule 9).
+  - data loss in rare cases · Confirmed in the code (found while fixing M19/M57, 25 Dec)
 
 ## A. Attendance and payroll
 
@@ -160,6 +165,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A6 The attendance CSV stops at 10,000 rows, so later days show everyone Absent.** The screen and PDF have no cap and disagree with it.
   - Where: attendance.js:2138-2143.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #166).** No cap: the CSV reads every row of the period with only workerId, date and status (300 workers x 366 days: about 1.4 s, 75 MB). Test: test/integration/attendance-csv-complete.int.test.js.
 - **A7 ✔ Break buttons fail with "Validation failed" unless breaks are named exactly "Tea Break" or "Lunch Break".** You can see it on dev: Demo City's breaks are "Tea break" and "Lunch".
   - Where: time-punch.js:669; supervisor-attendance.html:2331-2348.
   - blocks work · Confirmed
@@ -176,37 +182,47 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A11 Half-day (1st/2nd) and leave-type buttons show no selection when tapped.**
   - Where: supervisor-attendance.html:1061-1069, 1162-1196.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #175).** The half-day and leave-type buttons are built like the status buttons, so a tap and Clear show the choice. Test: test/supervisor-attendance-page.test.js.
 - **A12 A phone set to the wrong timezone defaults attendance to yesterday's date.**
   - Where: supervisor-attendance.html:534-537; admin-attendance.html:454-457.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev: supervisor page (PR #176) and admin page (PR #171).** Both start on today's India date whatever the device's time zone. Tests: test/supervisor-attendance-page.test.js, e2e/tests/admin-attendance-india-time.spec.js.
 - **A13 The admin attendance edit box shifts punch times on a device not set to India time.**
   - Where: admin-attendance.html:1306-1311.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #171).** The edit box shows and saves India times on a computer set to another time zone. Test: e2e/tests/admin-attendance-india-time.spec.js. The daily table's First In / Last Out columns still use the computer's time zone (A26).
 - **A14 Work Shifts → Assign Workers: unticking a worker does nothing, and unticking everyone gives an error.**
   - Where: admin-work-shifts.html:433-459.
   - blocks work · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #173).** The dialog keeps the ticked set while open, and Save sends only the difference (assign the newly ticked, unassign the unticked). Tests: test/admin-work-shifts-page.test.js, test/integration/work-shifts-page.int.test.js. Follow-ups in A27.
 - **A15 Worker lists stop at 100 workers.** This affects Assign Workers and the cleaning-screen worker picker.
   - Where: workers.js:49; admin-work-shifts.html:381; supervisor-clean.html:404.
   - blocks work (only for hospitals with more than 100 workers) · Confirmed
   - **Fixed 2026-12-25 on dev (PR #140).** GET /workers gives up to 1000 per page (the default 25 and paging unchanged). Test: test/integration/worker-list-limit.int.test.js. The ticket-resolve picker still asks for 100 (supervisor-tickets.html): its own follow-up.
+  - **Ticket resolve picker fixed 2026-12-25 on dev (PR #162):** it asks for 500 workers like the other pickers. Test: test/ticket-worker-picker.test.js.
 - **A16 A grace time of 0 minutes is saved as 10.**
   - Where: admin-work-shifts.html:310.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #172).** A typed 0 is saved as 0; only an empty box keeps the default 10. Tests: test/admin-work-shifts-page.test.js, test/integration/work-shifts-page.int.test.js. Follow-ups in A27.
 - **A17 The "India Preset" puts Holi, Dussehra and Diwali on the same dates every year.** The success message also says "undefined holidays added".
   - Where: admin-attendance.html:1744-1759.
   - wrong data · Confirmed
 - **A18 The admin floor dropdown repeats supervisor names and adds up workers from all of history.**
   - Where: admin-attendance.html:603-605; attendance.js:3121-3148.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #168).** The floor list counts the chosen day only, each supervisor and each worker once. Tests: test/integration/admin-floor-list.int.test.js, e2e/tests/admin-floor-list.spec.js.
 - **A19 The supervisor floor picker lists deactivated floors, and picking one gives "Location not found".**
   - Where: supervisor-attendance.html:734.
   - blocks work · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #174).** The supervisor floor picker skips deactivated buildings and floors. Test: test/supervisor-attendance-page.test.js. The list it reads (GET /locations?tree=true) still carries deactivated children (C12).
 - **A20 In admin edit, clearing both times says "updated", but the punches stay.**
   - Where: admin-attendance.html:1489-1494.
   - wrong data · Confirmed
+  - **Fixed (honest message) 2026-12-25 on dev (PR #169).** Emptying both times now says plainly that the times were not removed; whether that should remove the day's punches is an owner question. Test: e2e/tests/admin-edit-clear-times.spec.js.
 - **A21 The QR off-hours warning shows the raw code "OUT_OF_WORK_SHIFT_WINDOW".**
   - Where: admin-attendance.html:829.
   - cosmetic · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #170).** The warning shows words, not the raw code. Tests: e2e/tests/qr-flag-readable.spec.js, test/attendance-flag-labels.test.js.
 - **A22 Creating a supervisor whose employee ID a worker already uses shows an error, but the login is still created.** That supervisor's own attendance screen then fails every time.
   - Where: supervisors.js:118-172, 220-264.
   - blocks work · Confirmed
@@ -222,15 +238,21 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A25 ✔ Floor roster actions (`duty_roster_*`) have no readable label in the audit log.** Found 2026-12-07.
   - Where: admin-audit-logs.html label list; duty-roster routes.
   - cosmetic · Fixed on dev (PR #65; test/audit-labels.test.js failed before)
+- **A26 The admin attendance daily table shows First In, Last Out and Time in the computer's time zone** (toLocaleTimeString). On a computer not set to India time they disagree with the edit box (A13 family).
+  - display only · Confirmed (found while fixing A12/A13, 25 Dec)
+- **A27 Work shift follow-ups.** "Workers assigned!" also shows when workers were only removed or nothing changed; the shift card shows no "Grace" label when grace is 0; the supervisor early-punch prompt reads a 0 grace as 10 (supervisor-attendance.html) and 15 (shift config), so no reason is asked within 10 minutes of the start or end (owner question: should 0 grace mean more prompts?); POST /work-shifts/unassign takes no shift id, so a stale Assign dialog can undo another admin's move (rare).
+  - cosmetic, one owner question · Confirmed (found while fixing A14/A16, 25 Dec)
 
 ## N. Night work (your current hospital works days only; matters for hospitals with night rounds or shifts)
 
 - **N1 Night-shift breaks after midnight are never deducted, so night workers get 30 minutes of false overtime every night.**
   - Where: attendance-calc.js:109-115.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #177).** Breaks after midnight are deducted for night shifts. Test: test/attendance-calc-night-breaks.test.js. Rows filed under the calendar date after midnight follow a different date model (N6).
 - **N2 Admin edit puts an after-midnight check-in on the wrong day.**
   - Where: attendance.js:1396.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #178).** An after-midnight check-in typed by the admin goes on the morning after; times already stored keep their day. Test: test/integration/admin-edit-night-check-in.int.test.js. Which date a night belongs to is still the owner's decision (N6).
 - **N3 A room cleaned after midnight is blocked from the next night's round ("already cleaned today").** Two cleanings in the same night are both saved.
   - Where: cleaning.js:219-228, 299-304.
   - blocks work · Confirmed
@@ -242,6 +264,8 @@ A6, C3, C4, R8 (very large exports or lists).
 - **N5 A night round done before midnight shows as overdue for most of the next day.** It also pushes the room up "Problem Locations".
   - Where: analytics.js:681, 876, 958.
   - wrong data · Confirmed
+- **N6 After-midnight attendance marks are filed under the calendar date, while the calculation reads a row as the night that starts on its date.** The worker QR and the supervisor page (opened after midnight) file a night worker's mark under the new date; time punches let a supervisor pick yesterday; the calculation, the admin edit and the night breaks treat a row as the night starting on its date. A calendar-filed night row shows "early 1440 min".
+  - wrong data, pay · Confirmed · **Owner decision first:** which date a night shift belongs to.
 
 ## C. Cleaning, rooms, QR
 
@@ -286,6 +310,8 @@ A6, C3, C4, R8 (very large exports or lists).
   - blocks work · Confirmed (CI's UTC pass: the night-round test got 400 "not started yet" at 9 PM India time)
   - **Fixed for cleaning 2026-12-24 on dev (branch fix/round-checks-india-time-c11):** the three round checks use India time whatever the server clock; the night-round test now runs in CI's UTC pass too. Two tests that read the server's hour now read the India hour (owner left the approach to engineering, 2026-12-24). Still open, same cause: the attendance QR's work-shift window in `public.js:972, 1333` (no test yet).
   - **Attendance QR part fixed 2026-12-25 on dev (branch fix/qr-attendance-india-time-c11).** The worker's own QR mark and the QR worker list took their day (`getFullYear/getMonth/getDate`) and the "outside the work shift" check (`getHours`) from the server clock's zone: a 01:30 India-time mark on a server without TZ was filed under the day before and flagged as outside a 00:00-06:00 shift. They now use the shared India date (`getISTDateStr`) and India minutes. Proven first by test/integration/qr-attendance-india-time.int.test.js, which forces a UTC server clock (failed: filed under 16 Sep; the list missed the 17 Sep mark). With this, no server-clock day or hour is left in the cleaning and attendance-QR paths (the container's TZ setting stays as a second guard).
+- **C12 GET /locations?tree=true returns deactivated floors and rooms as children; `active=true` filters only buildings.** Used by the supervisor floor picker (filtered in the page since A19) and admin-workers.html. The picker's "N rooms" count includes deactivated rooms. /locations/tree?active=true already filters correctly.
+  - wrong data (lists) · Confirmed on the test database (found while fixing A19, 25 Dec)
 
 ## T. Tickets and notifications
 
@@ -299,12 +325,15 @@ A6, C3, C4, R8 (very large exports or lists).
 - **T3 When an admin un-assigns an In Progress ticket, no supervisor can see it any more.**
   - Where: tickets.js:297, 144-147.
   - blocks work · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #156).** When the admin un-assigns an In Progress ticket, it goes back to Open in the pool, where any supervisor sees it and can pick it up. Test: test/integration/unassigned-ticket-back-to-pool.int.test.js. Tickets already stuck (In Progress, nobody assigned) stay so until the admin sets them to Open once (owner question).
 - **T4 Tickets of a deactivated supervisor get stuck, and admin edits fail with "Assignee not found".**
   - Where: tickets.js:288-293.
   - blocks work · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #157).** The admin can edit a deactivated supervisor's ticket and hand it to another supervisor; only a new assignee is checked. Test: test/integration/inactive-assignee-ticket-edit.int.test.js. Whether deactivating a supervisor should send their open tickets back to the pool is an owner question.
 - **T5 Urgent tickets sort like Normal, below High, on the supervisor page.**
   - Where: supervisor-tickets.html:305-306.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #159).** Urgent tickets come first on the supervisor's list. Test: test/supervisor-tickets-urgent-first.test.js.
 - **T6 Tickets a patient rejected (open again) still count as resolved in NABH and analytics.**
   - Where: public.js:610-624; nabh.js:171, 177; analytics.js:1299.
   - wrong data · Confirmed
@@ -312,6 +341,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **T7 A ticket fixed again after a rejection lists both crews as having resolved it.**
   - Where: tickets.js:509-511.
   - wrong data (low) · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #158).** A ticket fixed again lists only the crew of the new fix; a second fix with no workers ticked lists none; a hand-made workerIds that is not a list is ignored. Test: test/integration/ticket-resolved-by-crew.int.test.js. Tickets already stored with two crews stay as they are.
 - **T8 Bell notifications for nursing reports and rejections don't open the ticket, and nursing alerts stay unread.** A rejection also notifies the assigned supervisor twice.
   - Where: app.js:1324; tickets.js:555-564; public.js:656-673.
   - cosmetic · Confirmed
@@ -321,9 +351,11 @@ A6, C3, C4, R8 (very large exports or lists).
 - **T10 The "New Ticket" pop-up doesn't fire for the first ticket when the list was empty.**
   - Where: admin-tickets.html:735; supervisor-tickets.html:661.
   - cosmetic · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #160).** On the admin and supervisor ticket pages the first new ticket after an empty list pops up with its chime. Test: test/first-ticket-popup.test.js. Still open (cosmetic): after an empty list, an old ticket that becomes visible again (guest rejection, reopen, back to the pool) also pops up as new.
 - **T11 The review page says "You've already submitted ✅" when the system auto-accepted the fix.**
   - Where: review.html:129-131.
   - cosmetic · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #161).** The review page no longer says "You've already submitted" for an accepted fix; it says the resolution has been accepted and how to raise the issue again. Test: test/review-auto-accepted-message.test.js. Saying "accepted automatically" needs one added field in the public review answer (owner question).
 
 ## R. Dashboard, analytics, reports, NABH
 
@@ -357,9 +389,11 @@ A6, C3, C4, R8 (very large exports or lists).
 - **R8 Employee 360 "Cleanings" stops at 500, in the page and the PDF.**
   - Where: employee-days.js:155, 342; employee360.js:88, 211.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #167).** Cleanings and its summary count the whole period; the day-by-day detail still shows the most recent 500, as decided in 102510a. Test: test/integration/employee360-cleanings-complete.int.test.js. The Employee 360 page does not say the detail stops at 500 (R19).
 - **R9 The org PDF's "Problem Locations" section is probably always empty.**
   - Where: reports.js:713.
   - wrong data · Likely
+  - **Fixed 2026-12-25 on dev (PR #163).** The ticket count asked Prisma for locationId "not null" on a required field; Prisma refused it and the error was swallowed. The filter is removed and the error is logged. Test: test/integration/pdf-problem-locations.int.test.js; golden pdf-report-data.json changed on purpose. The same filter is still in the AI supervisor summary (I10).
 - **R10 The "Cleaning Activity (7 Days)" chart shows 30 days, and the heatmap's "This Year" fails.**
   - Where: admin-dashboard.html:395, 901; analytics.js:1410.
   - cosmetic · Confirmed
@@ -396,6 +430,12 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: analytics.js:1055 (range check), 1170 (all dates), 1213 (rooms × days); admin-analytics.html:396-400, 444-446.
   - **Fixed 2026-12-24 on dev (branch fix/analytics-report-range-cap).** The route refuses a period over 366 days ("Choose a period of up to 366 days."), as the attendance report does; the page says the same before asking, and shows the server's message instead of failing. All presets ("This Year" included) stay inside the cap. Proven first by test/integration/analytics-report.int.test.js (367 days and a 26-year range were answered 200). Saved answers unchanged.
   - scale / blocks every hospital · Fixed
+- **R17 Report data swallows errors.** gatherReportData (ticket groups, attendance, shift progress, overdue) and employee-days.js (`.catch(() => cleaning.length)`, `.catch(() => [])`) turn a failed query into an empty or partial section with nothing logged (rule 9).
+  - wrong data, silent · Confirmed (found while fixing R9, 25 Dec)
+- **R18 The attendance PDF still loads every row of the period with all columns** (GET /attendance/report/pdf), the heavy shape M25 removed from the screen and the CSV.
+  - memory on long periods · Confirmed (found while fixing A6, 25 Dec)
+- **R19 The Employee 360 page does not say that its day-by-day cleaning list stops at the most recent 500.** The PDF and the API say it; the page shows "Total records 520" next to a list of 500.
+  - display · Confirmed (found while fixing R8, 25 Dec) · Owner question: a one-line note, or remove the 500 limit?
 
 ## G. Super admin
 
@@ -417,6 +457,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **G4 ✔ The AI cost on the super admin dashboard is 1000× too high.**
   - Where: ai.js:585-586.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #184).** The cost is saved per million tokens. Test: test/ai-cost.test.js. Rows saved before keep their 1000x cost, so this month's figure stays too high until January (owner: leave or correct later).
 
 ## U. Screens (UI)
 
@@ -454,6 +495,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **I1 "Best Performers" and worker ranking load every cleaning record the hospital has ever had, which can run the server out of memory.**
   - Where: ai.js:1411-1414.
   - crash · Likely
+  - **Fixed 2026-12-25 on dev (PR #183).** The ranking is counted in the database in one grouped query, as /analytics/workers does. Test: test/integration/ai-worker-ranking.int.test.js.
 - **I2 Capped numbers are shown as totals.** For example "20 this week", 20 open tickets, 200 cleanings, 30 late.
   - Where: ai.js:744-756, 1118, 1458-1464, 1586-1612, 1755-1822.
   - wrong data · Confirmed
@@ -463,18 +505,26 @@ A6, C3, C4, R8 (very large exports or lists).
 - **I4 Questions about "yesterday" or "Monday" get today's data, and "attendance for yesterday" answers "worker not found".**
   - Where: ai.js:864-926, 1847-1849.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #185).** A question naming another day (yesterday, a weekday, a date) gets that day's summary; unknown names still get "couldn't find". Test: test/ai-past-day-questions.test.js. A weekday asked on that weekday means last week's (extractDate's rule since 47dddb7); a range ("since Monday") gets that one day (I9).
 - **I5 Asking about "Ramesh Kumar" can show "Ram".**
   - Where: ai.js:1652-1657.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #186).** A full name counts only as whole words, and the longest matching name wins. Test: test/ai-name-match.test.js.
 - **I6 "Dec 28" asked in January looks at next December.**
   - Where: ai.js:1688-1692.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #188).** A date without a year means the most recent such India day, never one ahead. Test: test/ai-date-year.test.js.
 - **I7 If a Gemini "Pro" model is set, every AI-written answer fails.**
   - Where: ai.js:227-234, 344-351.
   - blocks work · Likely
 - **I8 The Clear chat button is hidden after a page reload.**
   - Where: admin-ai.html:548.
   - cosmetic · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #187).** The Clear check runs after the saved chat is put back. Test: test/ai-clear-button.test.js.
+- **I9 AI questions still routed wrongly.** Naming today's own date ("status on Dec 25" asked on 25 Dec) gives no summary; the suggestion chip "Show attendance summary this week" goes to today's operations summary; a question asking for a range ("since Monday") gets that one day; "attendance of workers yesterday" still says "couldn't find".
+  - wrong answer · Confirmed (found while fixing I4, 25 Dec)
+- **I10 The AI supervisor-activity data asks Prisma for supervisorId "not null" on a required field**, the same refused query as R9 (ai.js fetchSupervisorsData).
+  - wrong answer · Confirmed in the code (schema: CleaningRecord.supervisorId is required)
 
 ## Not reachable today
 
@@ -494,3 +544,9 @@ Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a te
 - **H8 "Delete hospital" asked one question that named no hospital, promised a purge that never happens, and could not be undone.** Fixed (PR #138): the page asks for the hospital's typed slug and says what really happens (switched off and hidden, nothing deleted); a deleted hospital can be restored. Test: superadmin-restore-hospital.int.test.js.
 - **H9 A "Reset all data" run that failed part way left the hospital locked** (its users got 503, a new run was refused for 10 minutes); no test called the route. Fixed (PR #139): a failed run unlocks the hospital; the route's first test. Test: superadmin-reset-data.int.test.js. Waiting for the owner: keeping the audit log on reset (branch fix/reset-keeps-audit-log, no PR).
 - **H10 Permanently deleting an inactive worker erased their attendance, time punches and leave rows** (database cascade). Fixed (PR #141): refused with 409 "stays archived" while such history exists, as for supervisors; cleaning records stay deletable-unlinked as before. Listed for the owner's confirmation. Test: worker-delete-keeps-history.int.test.js.
+
+- **H11 The NABH report loaded a nested room and floor for every record it never read.** Fixed (PR #164): only the columns it reads; the answer is byte-identical (golden). Test: nabh-report-lighter.int.test.js.
+- **H12 The attendance report screen loaded every attendance row with all columns.** Fixed (PR #165): rows carry only workerId, date and status; 300 workers x 366 days went from 13.3 s / ~430 MB to 1.4 s / ~71 MB with the same answer bytes. Test: attendance-report-lighter.int.test.js.
+- **H13 Visitor pages showed a raw "Unexpected token" parser message when a proxy answered** (deploy gap, empty 502, Wi-Fi sign-in page). Fixed (PR #180): the complaint and nursing forms, the QR attendance mark and the review link read the answer only when it is JSON, otherwise the page's own plain message. Test: visitor-pages-plain-errors.test.js.
+- **H14 Visitor complaints were recorded without the sender's address**, so spam could not be traced. Fixed (PR #181): the audit rows keep the address and browser text, as public attendance rows do. Test: complaint-audit-address.int.test.js.
+- **H15 Five visitor pages kept their own esc() without the S1 quote fix.** A worker called Ravi "Raju" came back as "Ravi " on the QR attendance page. Fixed (PR #182): each copy escapes " like App.esc. Test: visitor-pages-escape-quotes.test.js.
