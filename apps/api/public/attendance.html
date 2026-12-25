@@ -518,12 +518,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
   // Send what was saved offline: when the phone comes back online, and when this page opens
   // (bug D3: a worker who had put the phone away was never marked).
+  // Marks whose resend is still waiting for its answer: an 'online' event in the meantime must not
+  // send them again (two copies at the same moment can both pass the server's repeat check).
+  var _attSending = {};
   function flushAttOffline() {
     try {
       var q = JSON.parse(localStorage.getItem(ATT_OFFLINE_KEY) || '[]');
       // Each mark stays on the phone until its own answer comes (bug D7: Chrome closed mid-send lost
-      // the list). Sending one twice is safe: the server ignores a repeated clientRequestId.
+      // the list). A later page open may send it again; the server ignores a repeated clientRequestId.
       q.forEach(function(item) {
+        var sendKey = item.clientRequestId || JSON.stringify(item);
+        if (_attSending[sendKey]) return;
+        _attSending[sendKey] = true;
         var form = new FormData();
         form.append('locationCode', item.locationCode);
         form.append('workerId', item.workerId);
@@ -540,7 +546,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
           })
           .catch(function(err) {
             console.error('attendance: a mark saved offline could not be sent, kept on the phone', err);
-          });
+          })
+          .then(function() { delete _attSending[sendKey]; }); // answered (or failed): may be sent again
       });
     } catch(e) { console.error('attendance: could not send what was saved offline', e); }
   }
