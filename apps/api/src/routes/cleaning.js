@@ -115,10 +115,12 @@ async function cleaningRoutes(fastify, opts) {
     const endMins = timeInMinutes(c.endHour, c.endMin);
     if (endMins > startMins) {
       return nowMins >= startMins;
-    } else {
-      // Overnight shift (e.g. 22:00-6:00)
-      return nowMins >= startMins || nowMins < endMins;
     }
+    // A round over midnight (20:00-06:00) has always started: after it ends, the moment belongs
+    // to the night that began the evening before (roundOccurrence, bug N3), so a record pressed
+    // at 07:00 is a late one for last night, with a reason, like a day round after it ended.
+    // It used to be refused as "not started yet" (bug N4).
+    return true;
   }
 
   // What a submit answers with (also when a record is sent again).
