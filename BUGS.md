@@ -246,6 +246,15 @@ A6, C3, C4, R8 (very large exports or lists).
   - cosmetic, one owner question · Confirmed (found while fixing A14/A16, 25 Dec)
 - **A28 The admin attendance edit box knows only the break names "Tea Break" and "Lunch Break".** A custom-named break (e.g. "Lunch", which works on the supervisor page since A7) is read there as a clock-in or clock-out, so its time can land in the check-out box.
   - wrong data in admin edits · Confirmed by the A7 review (admin-attendance.html around 1397-1406)
+  - **Fixed 2026-12-25 on dev (PR #229).** The edit box treats every break the hospital set up (plus the two old names) as a break; two breaks fill the Tea and Lunch boxes in time order, so a save keeps the day in order. Test: test/admin-edit-break-names.test.js.
+- **A28a A "Tea Break" later in the day than a "Lunch Break" is saved with lunch and check-out on the next day** by the admin edit box (the server files tea before lunch and moves a time that is not after the previous punch to the next day).
+  - wrong data in admin edits · Confirmed by the A28 review (attendance.js admin-edit-full)
+- **A28b Saving changed times in the admin edit box deletes any punch the box cannot show** (a third break, a second clock-in pair): the day's punches are replaced by what the box shows, with no warning. The audit row keeps the old punches (oldValue), so they can be restored by hand.
+  - data loss in rare cases · Confirmed in the code (attendance.js admin-edit-full: deleteMany, then createMany) · Owner question: refuse such a save, ask for confirmation, or keep the extra punches?
+- **A28c A save in the admin edit box renames break notes to "Tea Break" / "Lunch Break"**, so the supervisor page no longer matches a custom break such as "Lunch".
+  - wrong labels · Confirmed by the A28 review · Owner question: keep the hospital's own break names on save?
+- **A28d The edit box reads break names only from active work shifts**, so a break named only in a shift switched off later is still read as a clock-in or clock-out.
+  - rare · Confirmed by the A28 review (GET /attendance/work-shifts returns active shifts only)
 
 ## N. Night work (your current hospital works days only; matters for hospitals with night rounds or shifts)
 
@@ -482,6 +491,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - **Fixed 2026-12-25 on dev (PR #184).** The cost is saved per million tokens. Test: test/ai-cost.test.js. Rows saved before keep their 1000x cost, so this month's figure stays too high until January (owner: leave or correct later).
 - **G5 Day-1 gap: with floor check-in on (the new-hospital default), a supervisor cannot do the first floor check-in until a work shift exists.** The check-in waits for the supervisor's own attendance, which needs an active work shift; a new hospital has none and nothing asks for one.
   - blocks day 1 · Found by the onboarding journey test (PR #227) · Owner question: add an "Add a work shift" step to the checklist?
+  - **Fixed 2026-12-25 on dev (PR #230):** the checklist shows "Add a work shift" when floor check-in is on, done once the hospital has an active work shift. Owner question: show it in "advanced" attendance mode too (worker QR self-attendance also needs a work shift)?
 - **G6 The owner's actions inside a hospital are written to its audit log as "admin", and entering a hospital leaves no record (master audit M34).**
   - audit readiness · Owner question: record the entry once per sign-in, or once every N hours (it touches the sign-in check)?
 
@@ -604,3 +614,4 @@ Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a te
 - **K2 chainsFor is copied in room-vacancies.js and floor-check-ins.js** (its home would be services/floor-check-in.js).
 - **K3 Test hygiene: every app start rewrites QR codes containing - or _ across the whole database** (locations.js migrateSpecialCharQrCodes). On a shared test database this changes other tests' codes; tests should use A-Z and 0-9 codes. Production codes are generated in that form, so nothing changes there.
 - **K4 An audit write that fails logs the raw error message** (lib/audit.js), not the redacted reason.
+  - **Fixed 2026-12-25 on dev (PR #231):** the redacted reason is logged.
