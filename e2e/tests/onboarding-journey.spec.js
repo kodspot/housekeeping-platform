@@ -72,7 +72,7 @@ test('a new hospital from "New Organization" to its first cleaning, on the real 
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(page).toHaveURL(/admin-dashboard/);
     await expect(page.locator('#onboardingCard')).toBeVisible();
-    await expect(steps()).toHaveCount(5); // floor posters join once the hospital has floors
+    await expect(steps()).toHaveCount(6); // work shift asked (floor check-in on); floor posters join once the hospital has floors
     await expect(page.locator('.onb-next')).toContainText('Add rooms');
   });
   const admin = await page.evaluate(() => localStorage.getItem('token'));
@@ -137,8 +137,8 @@ test('a new hospital from "New Organization" to its first cleaning, on the real 
 
   await test.step('admin: the checklist shows what is done; floor posters are next', async () => {
     await page.goto(`/${slug}/hk/admin-dashboard`);
-    await expect(steps()).toHaveCount(6); // floor check-in is on for a new hospital
-    await expect(page.locator('.onb-done')).toHaveCount(4);
+    await expect(steps()).toHaveCount(7); // floor check-in is on for a new hospital
+    await expect(page.locator('.onb-done')).toHaveCount(5);
     await expect(page.locator('#onboardingList')).toContainText('1 of 150 rooms');
     await expect(page.locator('.onb-next')).toContainText('Print floor posters');
     await page.locator('.onb-next').click();

@@ -277,7 +277,7 @@ async function analyticsRoutes(fastify, opts) {
   // Day-1 checklist on the admin home (master plan M45): counts only, no lists.
   fastify.get('/analytics/onboarding', async (request) => {
     const orgId = request.user.orgId;
-    const [rooms, floors, scheduledRooms, workers, supervisors, cleaning, checkIn, rules] = await Promise.all([
+    const [rooms, floors, scheduledRooms, workers, supervisors, cleaning, checkIn, rules, workShifts] = await Promise.all([
       prisma.location.count({ where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } }),
       prisma.location.count({ where: { orgId, isActive: true, type: 'FLOOR' } }),
       prisma.cleaningSchedule.count({ where: { orgId, isActive: true, location: { isActive: true } } }),
@@ -285,14 +285,19 @@ async function analyticsRoutes(fastify, opts) {
       prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }),
       prisma.cleaningRecord.findFirst({ where: { orgId }, select: { id: true } }),
       prisma.floorCheckIn.findFirst({ where: { orgId }, select: { id: true } }),
-      checkInRules(orgId)
+      checkInRules(orgId),
+      prisma.workShift.count({ where: { orgId, isActive: true } })
     ]);
     return {
       rooms, scheduledRooms, workers, supervisors,
       firstCleaning: !!cleaning,
       // Printing leaves no trace: the first floor check-in shows a poster is up and works.
       floorPostersNeeded: rules.required && floors > 0,
-      floorCheckedIn: !!checkIn
+      floorCheckedIn: !!checkIn,
+      // G5: the first check-in waits for the supervisor's own attendance, which the phone
+      // offers only from an active work shift (supervisor-scan.html).
+      workShiftNeeded: rules.required,
+      workShifts
     };
   });
 
