@@ -734,11 +734,22 @@ var _hmSearch = '';
 var _hmData = null;
 var _hmGen = 0;
 
+// The room heatmap allows at most 90 days (analytics.js): for a longer period ("This Year") it shows
+// the period's last 90 days instead of failing (bug R10).
+function heatmapRange(from, to) {
+  var DAY = 86400000;
+  var end = Date.parse(to + 'T00:00:00Z');
+  var days = Math.round((end - Date.parse(from + 'T00:00:00Z')) / DAY) + 1;
+  if (days <= 90) return { from: from, to: to, clipped: false };
+  return { from: new Date(end - 89 * DAY).toISOString().slice(0, 10), to: to, clipped: true };
+}
+
 async function loadHeatmap(from, to) {
   var gen = ++_hmGen;
   $('hmToolbar').innerHTML = ''; $('hmLegend').innerHTML = '';
   App.showSkeleton('hmBody');
-  var data = await App.apiFetchJson('/analytics/room-heatmap?from=' + from + '&to=' + to);
+  var hmRange = heatmapRange(from, to);
+  var data = await App.apiFetchJson('/analytics/room-heatmap?from=' + hmRange.from + '&to=' + hmRange.to);
   if (gen !== _hmGen) return; // stale response
   if (!data || !data.locations || !data.dates) {
     $('hmBody').innerHTML = '<div class="an-empty">Could not load heatmap</div>';
@@ -755,7 +766,8 @@ async function loadHeatmap(from, to) {
       '<option value="score-asc">Worst score first</option>' +
       '<option value="score-desc">Best score first</option>' +
       '<option value="name-asc">Name A→Z</option>' +
-    '</select></div>';
+    '</select></div>' +
+    (hmRange.clipped ? '<div style="font-size:.72rem;color:var(--text-muted);margin-top:.3rem">Showing the last 90 days of this period (from ' + App.esc(hmRange.from) + ').</div>' : '');
   $('hmSearchInput').addEventListener('input', function() { _hmSearch = this.value; renderHeatmap(); });
   $('hmSortSelect').addEventListener('change', function() { _hmSort = this.value; renderHeatmap(); });
   if (window._initCustomSelects) _initCustomSelects();

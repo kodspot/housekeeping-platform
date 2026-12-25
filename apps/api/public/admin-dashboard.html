@@ -395,7 +395,7 @@
 
   <!-- Cleaning Activity Trend -->
   <div class="dash-section" style="margin-bottom:1rem">
-    <div class="dash-section-title">Cleaning Activity (7 Days)</div>
+    <div class="dash-section-title">Cleaning Activity (30 Days)</div>
     <div id="trendChart"></div>
   </div>
 
@@ -922,14 +922,14 @@ async function openRoomDetail(locationId) {
   $('rdBody').innerHTML = html;
 }
 
-// ── Cleaning Trend (7 days) ──
+// ── Cleaning Trend (30 days since e22b5f8; the labels said 7, bug R10) ──
 async function loadTrend() {
   var data = await App.apiFetchJson('/analytics/cleaning-trend?days=30');
   if (!data || !data.trend) { sectionError('trendChart', 'Failed to load trend data'); return; }
   var trend = data.trend;
   var hasData = trend.some(function(d) { return d.count > 0; });
   if (!hasData) {
-    $('trendChart').innerHTML = '<div class="trend-empty"><span class="dash-empty-icon">📊</span><div>No cleaning records in the last 7 days</div><div style="font-size:.72rem;margin-top:.3rem;color:var(--text-light)">Records will appear here once supervisors submit cleaning reports</div></div>';
+    $('trendChart').innerHTML = '<div class="trend-empty"><span class="dash-empty-icon">📊</span><div>No cleaning records in the last 30 days</div><div style="font-size:.72rem;margin-top:.3rem;color:var(--text-light)">Records will appear here once supervisors submit cleaning reports</div></div>';
     return;
   }
   var max = Math.max.apply(null, trend.map(function(d) { return d.count; }).concat([1]));
