@@ -152,6 +152,26 @@ async function checkInPhotoRoute(fastify) {
 }
 
 // ── Admin: the day's check-ins, and checking in for a supervisor (decision 8) ──
+const LIST_MAX = 500; // rows in the admin list
+
+// Like withAncestors (services/floor-check-in.js) for a whole list: the locations and their
+// parents loaded one tree level per query (M60), then each chain read from memory.
+// The same helper is in routes/room-vacancies.js.
+async function chainsFor(orgId, locationIds) {
+  const byId = new Map();
+  let next = [...new Set(locationIds)];
+  for (let depth = 0; next.length && depth < 12; depth++) {
+    const locs = await prisma.location.findMany({ where: { orgId, id: { in: next } }, select: { id: true, name: true, type: true, parentId: true, isActive: true } });
+    for (const l of locs) byId.set(l.id, l);
+    next = [...new Set(locs.map((l) => l.parentId).filter((p) => p && !byId.has(p)))];
+  }
+  return (id) => {
+    const chain = [];
+    for (let l = byId.get(id); l && chain.length < 12; l = byId.get(l.parentId)) chain.push(l);
+    return chain;
+  };
+}
+
 async function adminFloorCheckInRoutes(fastify) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('ADMIN'));
@@ -161,18 +181,22 @@ async function adminFloorCheckInRoutes(fastify) {
     const orgId = request.user.orgId;
     if (!orgId) return reply.code(400).send({ error: 'Choose a hospital first' });
     const { date } = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(request.query);
+    // One row more than shown, to tell the page the list was cut (M60).
     const rows = await prisma.floorCheckIn.findMany({
       where: { orgId, date: new Date(date + 'T00:00:00Z') },
       orderBy: { scannedAt: 'desc' },
-      take: 500
+      take: LIST_MAX + 1
     });
+    const truncated = rows.length > LIST_MAX;
+    if (truncated) rows.length = LIST_MAX;
     const userIds = [...new Set(rows.flatMap((r) => [r.supervisorId, r.byUserId]))];
     const users = userIds.length ? await prisma.user.findMany({ where: { orgId, id: { in: userIds } }, select: { id: true, name: true } }) : [];
     const names = new Map(users.map((u) => [u.id, u.name]));
+    const chainOf = await chainsFor(orgId, rows.map((r) => r.locationId));
     const now = new Date();
     const checkIns = [];
     for (const r of rows) {
-      const chain = await withAncestors(orgId, r.locationId);
+      const chain = chainOf(r.locationId);
       checkIns.push({
         id: r.id, supervisorId: r.supervisorId, supervisorName: names.get(r.supervisorId) || null,
         locationId: r.locationId, floorName: pathName(chain, r.locationId),
@@ -180,7 +204,7 @@ async function adminFloorCheckInRoutes(fastify) {
         byName: names.get(r.byUserId) || null, reason: r.reason, photoUrl: r.photoUrl, active: r.scannedAt <= now && r.endsAt > now
       });
     }
-    return { checkIns };
+    return { checkIns, truncated };
   });
 
   fastify.post('/floor-check-ins/on-behalf', async (request, reply) => {
