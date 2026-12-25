@@ -169,6 +169,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A7 ✔ Break buttons fail with "Validation failed" unless breaks are named exactly "Tea Break" or "Lunch Break".** You can see it on dev: Demo City's breaks are "Tea break" and "Lunch".
   - Where: time-punch.js:669; supervisor-attendance.html:2331-2348.
   - blocks work · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #223).** Any break the hospital set up works; names of another hospital are still refused. Test: test/integration/break-names-any.int.test.js. The admin edit box still knows only the two old names (A28).
 - **A8 A break on a worker who never clocked in turns them HALF_DAY, and the break end shows as their clock-in.** This is the root cause of the known "HALF_DAY refused next break".
   - Where: time-punch.js:754-770; attendance-calc.js:207, 217-219.
   - wrong data · Confirmed
@@ -179,6 +180,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A10 In semi and advanced modes, every save asks again for a "no selfie" reason for each worker already saved.**
   - Where: supervisor-attendance.html:1408-1431, 1807.
   - blocks work · Confirmed
+  - **Built, held for the owner (branch fix/no-selfie-reason-once, 25 Dec).** An unchanged saved Present row with a no-selfie reason on file would not be asked again. Merge or drop on your answer (compliance vs effort).
 - **A11 Half-day (1st/2nd) and leave-type buttons show no selection when tapped.**
   - Where: supervisor-attendance.html:1061-1069, 1162-1196.
   - wrong data · Confirmed
@@ -242,6 +244,8 @@ A6, C3, C4, R8 (very large exports or lists).
   - display only · Confirmed (found while fixing A12/A13, 25 Dec)
 - **A27 Work shift follow-ups.** "Workers assigned!" also shows when workers were only removed or nothing changed; the shift card shows no "Grace" label when grace is 0; the supervisor early-punch prompt reads a 0 grace as 10 (supervisor-attendance.html) and 15 (shift config), so no reason is asked within 10 minutes of the start or end (owner question: should 0 grace mean more prompts?); POST /work-shifts/unassign takes no shift id, so a stale Assign dialog can undo another admin's move (rare).
   - cosmetic, one owner question · Confirmed (found while fixing A14/A16, 25 Dec)
+- **A28 The admin attendance edit box knows only the break names "Tea Break" and "Lunch Break".** A custom-named break (e.g. "Lunch", which works on the supervisor page since A7) is read there as a clock-in or clock-out, so its time can land in the check-out box.
+  - wrong data in admin edits · Confirmed by the A7 review (admin-attendance.html around 1397-1406)
 
 ## N. Night work (your current hospital works days only; matters for hospitals with night rounds or shifts)
 
@@ -264,6 +268,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **N5 A night round done before midnight shows as overdue for most of the next day.** It also pushes the room up "Problem Locations".
   - Where: analytics.js:681, 876, 958.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #212).** Today's overdue list, Problem Locations, room board and the AI assistant (overdue, problem score, daily summary, room status) count a night round across midnight as one night (shared todaysRounds). Test: test/integration/night-round-not-overdue-next-day.int.test.js. Still by calendar day: past-date views and the PDF overdueToday.
 - **N6 After-midnight attendance marks are filed under the calendar date, while the calculation reads a row as the night that starts on its date.** The worker QR and the supervisor page (opened after midnight) file a night worker's mark under the new date; time punches let a supervisor pick yesterday; the calculation, the admin edit and the night breaks treat a row as the night starting on its date. A calendar-filed night row shows "early 1440 min".
   - wrong data, pay · Confirmed · **Owner decision first:** which date a night shift belongs to.
 
@@ -272,6 +277,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **C1 If the page stays open across a round change, submit asks for a reason but the reason box stays hidden.** Photos are uploaded first and wasted, and the cleanup job never deletes them.
   - Where: cleaning.js:254-294; supervisor-clean.html:283-285, 379.
   - blocks work · Confirmed
+  - **Fixed on branch, PR #224 held for the 2 GB Android check (25 Dec).** Submit checks the round again and the server checks the reason before storing photos. Tests: test/clean-page-round-change.test.js, test/integration/late-reason-before-photos.int.test.js.
 - **C2 ✔ New round timings take up to 5 minutes to apply to cleaning submissions.** The cache-clear never runs.
   - Where: cleaning.js:79; attendance.js:3290.
   - blocks work · Confirmed
@@ -283,9 +289,11 @@ A6, C3, C4, R8 (very large exports or lists).
 - **C4 QR card printing fails for more than 500 rooms.**
   - Where: locations.js:203; admin-qr-print.html:498-504.
   - blocks work · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #216).** QR cards print for hospitals with more than 500 rooms, in batches. Tests: test/integration/qr-svgs-chunk.int.test.js, test/qr-print-large-hospital.test.js.
 - **C5 Printed QR cards show a web address that goes nowhere (`https://<slug>.kodspot.com/<code>`).**
   - Where: public/js/qr-card.js:516-520.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #217).** Printed cards show the address the QR encodes (bulk print page and Locations page). Test: test/locations-qr-card-address.test.js. Owner check: the card wording.
 - **C6 ✔ The supervisor's in-app scanner rejects attendance QR posters (`/a/` links).**
   - Where: supervisor-scan.html:250.
   - Fixed on dev (branch feat/floor-posters, floor check-in step 1): the Scan screen reads `/a/` links; floor posters print in every attendance mode except off ("Supervisor floor check-in" outside advanced); the poster opened by the phone camera in basic/semi leads the supervisor on instead of "Attendance Not Available". Test: e2e floor-posters.spec.js.
@@ -312,6 +320,9 @@ A6, C3, C4, R8 (very large exports or lists).
   - **Attendance QR part fixed 2026-12-25 on dev (branch fix/qr-attendance-india-time-c11).** The worker's own QR mark and the QR worker list took their day (`getFullYear/getMonth/getDate`) and the "outside the work shift" check (`getHours`) from the server clock's zone: a 01:30 India-time mark on a server without TZ was filed under the day before and flagged as outside a 00:00-06:00 shift. They now use the shared India date (`getISTDateStr`) and India minutes. Proven first by test/integration/qr-attendance-india-time.int.test.js, which forces a UTC server clock (failed: filed under 16 Sep; the list missed the 17 Sep mark). With this, no server-clock day or hour is left in the cleaning and attendance-QR paths (the container's TZ setting stays as a second guard).
 - **C12 GET /locations?tree=true returns deactivated floors and rooms as children; `active=true` filters only buildings.** Used by the supervisor floor picker (filtered in the page since A19) and admin-workers.html. The picker's "N rooms" count includes deactivated rooms. /locations/tree?active=true already filters correctly.
   - wrong data (lists) · Confirmed on the test database (found while fixing A19, 25 Dec)
+  - **Fixed 2026-12-25 on dev (PR #193).** With active=true the tree also leaves out switched-off floors and rooms; without it the answer is unchanged. Test: test/integration/locations-tree-active.int.test.js.
+- **C13 The admin's flag reason on a cleaning record has no length limit on the server** (PATCH /cleaning-records/:id/flag), unlike notes and late reasons since PR #197.
+  - **Fixed 2026-12-25 on dev (PR #220).** 500 characters, as the page allows. Test: test/integration/flag-reason-limit.int.test.js.
 
 ## T. Tickets and notifications
 
@@ -322,6 +333,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **T2 Open tickets older than 30 days disappear from the supervisor page, though the Pool count still includes them.** The admin's "All Status" view hides them too.
   - Where: tickets.js:174-182, 217; supervisor-tickets.html:236.
   - blocks work · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #214).** Open and in-progress tickets stay on the supervisor and admin lists at any age; the 30-day window applies to closed ones as before. Test: test/integration/old-open-tickets-visible.int.test.js.
 - **T3 When an admin un-assigns an In Progress ticket, no supervisor can see it any more.**
   - Where: tickets.js:297, 144-147.
   - blocks work · Confirmed
@@ -386,6 +398,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **R7 Supervisors are counted as workers in NABH "Active Workers", Analytics and dashboard performance.**
   - Where: nabh.js:74; analytics.js:1115-1118; worker-performance.js:37.
   - wrong data · Confirmed
+  - **Left for the owner (25 Dec).** Commit 82de8a7 kept supervisors in reports on purpose. Question: count cleaning staff only (type WORKER) in NABH Active Workers, the report total and the ranking? NABH also shows supervisors separately, so today each is counted twice.
 - **R8 Employee 360 "Cleanings" stops at 500, in the page and the PDF.**
   - Where: employee-days.js:155, 342; employee360.js:88, 211.
   - wrong data · Confirmed
@@ -432,10 +445,18 @@ A6, C3, C4, R8 (very large exports or lists).
   - scale / blocks every hospital · Fixed
 - **R17 Report data swallows errors.** gatherReportData (ticket groups, attendance, shift progress, overdue) and employee-days.js (`.catch(() => cleaning.length)`, `.catch(() => [])`) turn a failed query into an empty or partial section with nothing logged (rule 9).
   - wrong data, silent · Confirmed (found while fixing R9, 25 Dec)
+  - **Fixed 2026-12-25 on dev (PR #199).** A failed report section is logged with the redacted reason (lib/redact.js) and stays empty as before; the three older report routes in the same file log the same way. Test: test/integration/report-errors-logged.int.test.js.
 - **R18 The attendance PDF still loads every row of the period with all columns** (GET /attendance/report/pdf), the heavy shape M25 removed from the screen and the CSV.
   - memory on long periods · Confirmed (found while fixing A6, 25 Dec)
+  - **Fixed 2026-12-25 on dev (PR #198).** The attendance PDF reads only workerId, date and status per row, like the screen and the CSV. Test: test/integration/attendance-pdf-lighter.int.test.js.
 - **R19 The Employee 360 page does not say that its day-by-day cleaning list stops at the most recent 500.** The PDF and the API say it; the page shows "Total records 520" next to a list of 500.
   - display · Confirmed (found while fixing R8, 25 Dec) · Owner question: a one-line note, or remove the 500 limit?
+- **R20 Photo counts scan every hospital's photos.** The image counts on reports (analytics.js top workers, the Prisma _count on records in analytics, cleaning, NABH and super admin lists) group the whole CleaningImage table before joining this hospital's records. The numbers are right; the cost grows with all hospitals together.
+  - **Fixed for the top-worker counts on dev (PR #213):** counted for this hospital's records only, numbers unchanged (golden). Prisma's own _count elsewhere is generated by Prisma and left as is.
+- **R21 One heavy report slows other hospitals' requests.** The heavy-report gate (PR #114) limits how many run, but the one running is computed on the same Node thread: another hospital's dashboard took about 1.4-2.1 s instead of 114 ms while it ran (dev PC). Moving heavy reports out of the web process is a design step for the scale move.
+  - performance under load · Measured (test/integration/noisy-neighbour.int.test.js, 25 Dec)
+- **R22 A failed logo fetch for the PDF report is silent** (reports.js loadOrgLogoBuffer, catch returns null): the PDF has no logo and nothing is logged (rule 9).
+  - **Fixed 2026-12-25 on dev (PR #221).** Logged; the PDF comes out without the logo (a logo sharp cannot convert used to fail the whole report). Test: test/report-logo-failure-logged.test.js.
 
 ## G. Super admin
 
@@ -454,10 +475,15 @@ A6, C3, C4, R8 (very large exports or lists).
 - **G3 The Admins/Supervisors table always shows "—" for Organization.**
   - Where: superadmin-dashboard.html:1095.
   - cosmetic · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #215).** The table shows each user's hospital. Test: test/superadmin-user-org-column.test.js.
 - **G4 ✔ The AI cost on the super admin dashboard is 1000× too high.**
   - Where: ai.js:585-586.
   - wrong data · Confirmed
   - **Fixed 2026-12-25 on dev (PR #184).** The cost is saved per million tokens. Test: test/ai-cost.test.js. Rows saved before keep their 1000x cost, so this month's figure stays too high until January (owner: leave or correct later).
+- **G5 Day-1 gap: with floor check-in on (the new-hospital default), a supervisor cannot do the first floor check-in until a work shift exists.** The check-in waits for the supervisor's own attendance, which needs an active work shift; a new hospital has none and nothing asks for one.
+  - blocks day 1 · Found by the onboarding journey test (PR #227) · Owner question: add an "Add a work shift" step to the checklist?
+- **G6 The owner's actions inside a hospital are written to its audit log as "admin", and entering a hospital leaves no record (master audit M34).**
+  - audit readiness · Owner question: record the entry once per sign-in, or once every N hours (it touches the sign-in check)?
 
 ## U. Screens (UI)
 
@@ -499,9 +525,11 @@ A6, C3, C4, R8 (very large exports or lists).
 - **I2 Capped numbers are shown as totals.** For example "20 this week", 20 open tickets, 200 cleanings, 30 late.
   - Where: ai.js:744-756, 1118, 1458-1464, 1586-1612, 1755-1822.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #203).** Totals are counted in the database, not taken from capped lists. Test: test/integration/ai-capped-totals.int.test.js.
 - **I3 The AI's completion % counts raw records, can go above 100%, and disagrees with the dashboard.**
   - Where: ai.js:956-961, 1289-1326.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (PR #204).** The completion % uses the dashboard's rule (each scheduled round done counts once). Test: test/integration/ai-completion-rate.int.test.js.
 - **I4 Questions about "yesterday" or "Monday" get today's data, and "attendance for yesterday" answers "worker not found".**
   - Where: ai.js:864-926, 1847-1849.
   - wrong data · Confirmed
@@ -517,14 +545,19 @@ A6, C3, C4, R8 (very large exports or lists).
 - **I7 If a Gemini "Pro" model is set, every AI-written answer fails.**
   - Where: ai.js:227-234, 344-351.
   - blocks work · Likely
+  - **Fixed 2026-12-25 on dev (PR #205).** Pro models refuse a thinking budget of 0, which every request sent; Pro models no longer get it. Test: test/ai-gemini-pro.test.js.
 - **I8 The Clear chat button is hidden after a page reload.**
   - Where: admin-ai.html:548.
   - cosmetic · Confirmed
   - **Fixed 2026-12-25 on dev (PR #187).** The Clear check runs after the saved chat is put back. Test: test/ai-clear-button.test.js.
 - **I9 AI questions still routed wrongly.** Naming today's own date ("status on Dec 25" asked on 25 Dec) gives no summary; the suggestion chip "Show attendance summary this week" goes to today's operations summary; a question asking for a range ("since Monday") gets that one day; "attendance of workers yesterday" still says "couldn't find".
   - wrong answer · Confirmed (found while fixing I4, 25 Dec)
+  - **Three of four parts fixed 2026-12-25 on dev (PR #202).** Status questions naming today's date get today's summary, the attendance chip gets the attendance answer, and "attendance of workers <day>" gets that day. Still open: a range ("since Monday") gets one day (owner question). Test: test/ai-routing-followups.test.js.
 - **I10 The AI supervisor-activity data asks Prisma for supervisorId "not null" on a required field**, the same refused query as R9 (ai.js fetchSupervisorsData).
   - wrong answer · Confirmed in the code (schema: CleaningRecord.supervisorId is required)
+  - **Fixed 2026-12-25 on dev (PR #200).** The refused filter is removed. Test: test/integration/ai-supervisor-activity.int.test.js.
+- **I11 The AI routes log raw error messages** (ai.js: SQL handler, context build and chat errors log err.message or the error object). A raw message can echo query values; the rest of the app logs the redacted reason (lib/redact.js).
+  - **Fixed 2026-12-25 on dev (PR #218).** Logs and the two error alerts use the redacted reason. Test: test/ai-logs-redacted.test.js. Still open: the prompt-injection and high-token alerts include the first 100 characters of the question (owner question).
 
 ## Not reachable today
 
@@ -550,3 +583,24 @@ Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a te
 - **H13 Visitor pages showed a raw "Unexpected token" parser message when a proxy answered** (deploy gap, empty 502, Wi-Fi sign-in page). Fixed (PR #180): the complaint and nursing forms, the QR attendance mark and the review link read the answer only when it is JSON, otherwise the page's own plain message. Test: visitor-pages-plain-errors.test.js.
 - **H14 Visitor complaints were recorded without the sender's address**, so spam could not be traced. Fixed (PR #181): the audit rows keep the address and browser text, as public attendance rows do. Test: complaint-audit-address.int.test.js.
 - **H15 Five visitor pages kept their own esc() without the S1 quote fix.** A worker called Ravi "Raju" came back as "Ravi " on the QR attendance page. Fixed (PR #182): each copy escapes " like App.esc. Test: visitor-pages-escape-quotes.test.js.
+
+- **H16 Photo decoding could use most of the app's 400 MB container.** Fixed (PR #189): one decode thread per image and a 50 MP limit for formats other than JPEG (measured: 48 MP PNG 103 -> 46 MB, 256 MP PNG 243 -> 90 MB). Test: image-decode-memory.test.js.
+- **H17 The audit log's date filter cut days at UTC** (entries from midnight to 05:30 India time showed under the previous day). Fixed (PR #194): India days on the server and on the page's quick buttons. Tests: audit-log-india-days.int.test.js, audit-log-quick-dates.test.js.
+- **H18 The admin vacancy and floor check-in lists ran several queries per row and stopped at 500 rows without saying so.** Fixed (PR #195): a fixed number of queries, and truncated: true when the 500 limit cut the list (pages do not show it yet). Test: admin-lists-batched.int.test.js.
+- **H19 A hospital address could take a word the app uses itself** (api, s, a, review, health, ...). Fixed (PR #196): refused on create and on slug change; existing hospitals untouched. Tests: reserved-slugs.test.js, reserved-hospital-slugs.int.test.js.
+- **H20 Cleaning notes, late reasons and a guest's rejection note had no length limit on the server.** Cleaning notes and late reasons fixed (PR #197): the same 500 characters the page allows (a line break counts once). Test: cleaning-note-limits.int.test.js. The guest's rejection note is in PR #208, held with the visitor offline fixes for the Android check.
+- **H21 A few AI queries filtered by a person's or room's id only.** Fixed (PR #201): every AI query also filters by the hospital (rule 4; the ids came from the hospital's own look-ups, so nothing leaked). Test: ai-hospital-wall.int.test.js.
+- **H22 The dev deploy migrated the database without a fresh dump.** Fixed (PR #209): it dumps first and stops if the dump fails. Production needs the same lines at the release (owner OK). Test: infrastructure/test-deploy-script.sh case 10.
+- **H23 Only one restore procedure was written.** Done (PR #210): docs/backup-and-restore.md has "restore everything" and "restore one hospital" (SQL checked against the schema in a rolled-back transaction).
+- **H24 Nothing tested that one hospital's report burst leaves another hospital working.** Done (PR #211): test/integration/noisy-neighbour.int.test.js (see R21 for the remaining delay).
+- **H25 The super admin's organization create and edit answers included the stored (encrypted) AI key.** Fixed (PR #222): left out; nothing read it. Test: superadmin-org-answer-no-key.int.test.js.
+- **H26 Exporting personal data left no record.** Fixed (PR #225): attendance CSV/PDF, cleaning CSV, NABH PDF, full report and Employee 360 PDF each write one audit row (who, which export, which period or person); export bytes unchanged.
+- **H27 A new hospital's admin had no list of what to set up.** Done (PR #226): a checklist on the admin home (rooms, schedules, posters when floor check-in is on, workers, supervisors, first cleaning), counts only, gone once all are done.
+- **H28 Nothing tested setting up a hospital the way the owner does.** Done (PR #227): a browser journey from New Organization through 150 pasted rooms and 40 pasted workers to the first cleaning.
+
+## K. Code hygiene (nothing visible to users today)
+
+- **K1 The sign-in check swallowed a failed "last seen" update.** Fixed (PR #219): logged, redacted. Test: test/last-seen-failure-logged.test.js.
+- **K2 chainsFor is copied in room-vacancies.js and floor-check-ins.js** (its home would be services/floor-check-in.js).
+- **K3 Test hygiene: every app start rewrites QR codes containing - or _ across the whole database** (locations.js migrateSpecialCharQrCodes). On a shared test database this changes other tests' codes; tests should use A-Z and 0-9 codes. Production codes are generated in that form, so nothing changes there.
+- **K4 An audit write that fails logs the raw error message** (lib/audit.js), not the redacted reason.
