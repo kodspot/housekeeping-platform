@@ -13,6 +13,15 @@ const { APP_URL } = require('../config/env');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { redactAuditValue, safeErrorMessage } = require('../lib/redact');
 
+// A hospital's address is /<slug>: never one of the app's own top-level paths (M62). The app's
+// routes and public/ folders, plus "images" (stored photo paths start /images/). Kept complete
+// by test/reserved-slugs.test.js. Hospitals that already have one are left as they are.
+const RESERVED_SLUGS = new Set([
+  'api', 'health', 's', 'scan', 'a', 'review', 'privacy', 'terms', 'superadmin-login', 'superadmin-dashboard',
+  'css', 'js', 'images'
+]);
+const reservedSlugError = (slug) => ({ error: 'The address "' + slug + '" is used by the app itself. Choose a different one.', code: 'SLUG_RESERVED' });
+
 async function superadminRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
   fastify.addHook('preHandler', requireRole('SUPER_ADMIN'));
@@ -64,6 +73,7 @@ async function superadminRoutes(fastify, opts) {
     // Use provided slug or auto-generate from name
     let slug = data.slug || data.name.toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').substring(0, 50);
     if (!slug) slug = 'org-' + Date.now().toString(36).slice(-6);
+    if (RESERVED_SLUGS.has(slug)) return reply.code(400).send(reservedSlugError(slug));
     // Ensure uniqueness
     const existing = await prisma.organization.findUnique({ where: { slug } });
     if (existing) return reply.code(409).send({ error: 'Slug "' + slug + '" is already taken. Choose a different one.' });
@@ -118,6 +128,7 @@ async function superadminRoutes(fastify, opts) {
 
     // If slug is being changed, check uniqueness
     if (data.slug && data.slug !== existing.slug) {
+      if (RESERVED_SLUGS.has(data.slug)) return reply.code(400).send(reservedSlugError(data.slug));
       const slugTaken = await prisma.organization.findUnique({ where: { slug: data.slug } });
       if (slugTaken) return reply.code(409).send({ error: 'Slug "' + data.slug + '" is already taken.' });
     }
@@ -1294,3 +1305,4 @@ async function superadminRoutes(fastify, opts) {
 }
 
 module.exports = superadminRoutes;
+module.exports.RESERVED_SLUGS = RESERVED_SLUGS;
