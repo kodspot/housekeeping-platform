@@ -237,6 +237,7 @@ POST /api/leave/adjust
 POST /api/leave/apply
 POST /api/leave/policies
 POST /api/locations
+POST /api/locations/bulk
 POST /api/locations/org-logo
 POST /api/locations/qr-svgs
 POST /api/public/attendance/mark

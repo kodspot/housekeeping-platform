@@ -204,7 +204,7 @@
     <form id="locForm">
       <input type="hidden" id="locId">
       <div class="form-row">
-        <div class="form-group"><label class="form-label">Name</label><input class="form-input" type="text" id="locName" required maxlength="200"></div>
+        <div class="form-group" id="nameGroup"><label class="form-label">Name</label><input class="form-input" type="text" id="locName" required maxlength="200"></div>
         <div class="form-group"><label class="form-label">Type</label>
           <select class="form-select" id="locType" required>
             <option value="BUILDING">Building</option><option value="FLOOR">Floor</option><option value="ROOM">Room</option>
@@ -215,6 +215,8 @@
           </select>
         </div>
       </div>
+      <div class="form-group" id="bulkGroup" style="display:none"><label class="form-label">Names, one per line (up to 300)</label><textarea class="form-textarea" id="locNames" rows="8" placeholder="Room 101&#10;Room 102&#10;Room 103"></textarea></div>
+      <a href="#" id="bulkToggle" style="display:none;font-size:.8rem;margin:-.4rem 0 .6rem">Add several at once</a>
       <div class="form-group"><label class="form-label">Parent Location</label><select class="form-select" id="locParent"><option value="">— None (Top Level) —</option></select></div>
       <div class="form-row">
         <div class="form-group"><label class="form-label">Sort Order</label><input class="form-input" type="number" id="locSort" value="0"></div>
@@ -610,9 +612,21 @@ function populateParentSelect() {
   sel.innerHTML = '<option value="">— None (Top Level) —</option>' + allLocations.filter(function(l) { return l.type === 'BUILDING' || l.type === 'FLOOR'; }).map(function(l) { return '<option value="' + l.id + '">' + esc(l.name) + ' (' + l.type + ')</option>'; }).join('');
 }
 
+// "Add several at once": a list of names, one per line, saved together (POST /locations/bulk).
+var bulkMode = false;
+function setBulkMode(on) {
+  bulkMode = on;
+  $('nameGroup').style.display = on ? 'none' : '';
+  $('locName').required = !on;
+  $('bulkGroup').style.display = on ? '' : 'none';
+  $('bulkToggle').textContent = on ? 'Add one at a time' : 'Add several at once';
+}
+$('bulkToggle').addEventListener('click', function(e) { e.preventDefault(); setBulkMode(!bulkMode); });
+
 function openAdd() {
   $('modalTitle').textContent = 'Add Location';
   $('locForm').reset(); $('locId').value = '';
+  $('bulkToggle').style.display = 'inline-block'; setBulkMode(false);
   $('statusGroup').style.display = 'none';
   App.hideError('modalError');
   App.openModal('modal');
@@ -620,6 +634,7 @@ function openAdd() {
 
 function openEdit(id, name, type, sort, notes, parentId, isActive) {
   $('modalTitle').textContent = 'Edit Location';
+  $('bulkToggle').style.display = 'none'; setBulkMode(false);
   $('locId').value = id; $('locName').value = name; $('locType').value = type;
   $('locSort').value = sort; $('locNotes').value = notes;
   $('locParent').value = parentId || '';
@@ -632,6 +647,20 @@ function openEdit(id, name, type, sort, notes, parentId, isActive) {
 $('locForm').addEventListener('submit', async function(e) {
   e.preventDefault();
   var id = $('locId').value;
+  if (!id && bulkMode) {
+    var names = $('locNames').value.split('\n').map(function(n) { return n.trim(); }).filter(Boolean);
+    if (!names.length) { App.showError('modalError', 'Type at least one name'); return; }
+    if (names.length > 300) { App.showError('modalError', 'Up to 300 names at once'); return; }
+    var bulkBody = { type: $('locType').value, names: names };
+    if ($('locParent').value) bulkBody.parentId = $('locParent').value;
+    var bres = await App.apiFetch('/locations/bulk', { method: 'POST', body: JSON.stringify(bulkBody) });
+    if (!bres) return;
+    var bdata = await bres.json().catch(function(){ return {}; });
+    if (!bres.ok) { App.showError('modalError', bdata.error || 'Failed'); return; }
+    App.closeModal('modal');
+    App.toast(bdata.count + ' locations added', 'success'); loadTree();
+    return;
+  }
   var body = { name: $('locName').value.trim(), type: $('locType').value, sortOrder: parseInt($('locSort').value) || 0, notes: $('locNotes').value.trim() || undefined };
   var parentId = $('locParent').value;
   if (id) {

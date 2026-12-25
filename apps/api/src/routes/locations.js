@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const QRCode = require('qrcode');
 const { z } = require('zod');
+const { auditInTransaction, auditCtx } = require('../lib/audit');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { uploadToR2, deleteFromR2 } = require('../lib/r2');
@@ -23,6 +24,23 @@ async function generateUniqueQrCode(maxAttempts = 10) {
     if (!existing) return code;
   }
   throw new Error('Failed to generate unique QR code');
+}
+
+// n codes at once for a bulk add: random codes, those already in use dropped, until n are found.
+async function generateUniqueQrCodes(n) {
+  const codes = new Set();
+  for (let round = 0; round < 10 && codes.size < n; round++) {
+    const batch = new Set();
+    while (batch.size < n - codes.size) {
+      let code = '';
+      for (let j = 0; j < 8; j++) code += QR_CHARS[crypto.randomInt(36)];
+      if (!codes.has(code)) batch.add(code);
+    }
+    const taken = new Set((await prisma.location.findMany({ where: { qrCode: { in: [...batch] } }, select: { qrCode: true } })).map((l) => l.qrCode));
+    for (const code of batch) if (!taken.has(code)) codes.add(code);
+  }
+  if (codes.size < n) throw new Error('Failed to generate unique QR codes');
+  return [...codes];
 }
 
 // One-time startup: fix any existing QR codes that contain _ or - (from old base64url generation)
@@ -279,6 +297,70 @@ async function locationRoutes(fastify, opts) {
     });
 
     return location;
+  });
+
+  // Add a list of locations under one parent in one go (master audit M44: a new hospital's rooms
+  // were added one by one, hundreds of saves before day 1). The same checks as a single add, all or
+  // nothing.
+  fastify.post('/locations/bulk', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const schema = z.object({
+      type: z.enum(LOCATION_TYPES),
+      parentId: z.string().uuid().optional().nullable(),
+      names: z.array(z.string().trim().min(1).max(200)).min(1).max(300)
+    });
+    const data = schema.parse(request.body);
+    const orgId = request.user.orgId;
+    const parentId = data.parentId || null;
+
+    if (parentId) {
+      const parent = await prisma.location.findFirst({ where: { id: parentId, orgId } });
+      if (!parent) return reply.code(400).send({ error: 'Parent location not found' });
+      if (!CONTAINER_TYPES.includes(parent.type)) {
+        return reply.code(400).send({ error: 'Locations can only be placed inside a Building or Floor' });
+      }
+    }
+    const seen = new Set();
+    const repeated = data.names.filter((n) => { const k = n.toLowerCase(); if (seen.has(k)) return true; seen.add(k); return false; });
+    if (repeated.length) return reply.code(400).send({ error: 'The same name is in the list more than once: ' + [...new Set(repeated)].slice(0, 10).join(', ') });
+    const existing = await prisma.location.findMany({
+      where: { orgId, parentId, isActive: true, name: { in: data.names } }, select: { name: true }
+    });
+    if (existing.length) {
+      return reply.code(409).send({ error: 'Already in this parent: ' + existing.map((l) => l.name).slice(0, 10).join(', '), existing: existing.map((l) => l.name) });
+    }
+
+    let created;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const codes = await generateUniqueQrCodes(data.names.length);
+      try {
+        // The rooms and their audit row are saved together, or nothing is.
+        created = await prisma.$transaction(async (tx) => {
+          const rows = [];
+          for (let i = 0; i < data.names.length; i++) {
+            rows.push(await tx.location.create({
+              data: { orgId, name: data.names[i], type: data.type, parentId, qrCode: codes[i] },
+              select: { id: true, name: true, qrCode: true }
+            }));
+          }
+          await auditInTransaction(tx, {
+            ...auditCtx(request),
+            action: 'location_bulk_created',
+            entityType: 'Location',
+            entityId: parentId,
+            newValue: { count: rows.length, type: data.type, parentId, names: rows.slice(0, 50).map((l) => l.name) }
+          });
+          return rows;
+        }, { timeout: 30000 });
+        break;
+      } catch (err) {
+        if (err.code === 'P2002' && attempt === 0) continue; // a code taken at the same moment: new codes
+        throw err;
+      }
+    }
+
+    return { count: created.length, created };
   });
 
   // Update location (Admin only)
