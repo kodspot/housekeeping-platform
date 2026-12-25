@@ -5,13 +5,14 @@
 // hospital (orgId).
 
 const { z } = require('zod');
+const { Prisma } = require('@prisma/client');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { audit, auditCtx } = require('../lib/audit');
 const { uploadToR2 } = require('../lib/r2');
 const { validateImageBuffer } = require('../errors');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
-const { istAt, withAncestors, pathName, checkInNeeded, roomQrCheckIn } = require('../services/floor-check-in');
+const { istAt, pathName, checkInNeeded, roomQrCheckIn } = require('../services/floor-check-in');
 const { MARK_ERRORS, vacancyEnabled, notMarkable, openVacancies, endVacancies } = require('../services/room-vacancy');
 
 const MAX_AGE_MS = 24 * 60 * 60 * 1000; // an offline mark may arrive up to 24 h after it was pressed
@@ -27,6 +28,26 @@ function pressedAt(agoMs, receivedAt) {
 }
 
 const fieldValue = (f) => (f != null && typeof f === 'object' && 'value' in f ? f.value : f);
+
+const LIST_MAX = 500; // rows in the admin list
+
+// Like withAncestors (services/floor-check-in.js) for a whole list: the locations and their
+// parents loaded one tree level per query (M60), then each chain read from memory.
+// The same helper is in routes/floor-check-ins.js.
+async function chainsFor(orgId, locationIds) {
+  const byId = new Map();
+  let next = [...new Set(locationIds)];
+  for (let depth = 0; next.length && depth < 12; depth++) {
+    const locs = await prisma.location.findMany({ where: { orgId, id: { in: next } }, select: { id: true, name: true, type: true, parentId: true, isActive: true } });
+    for (const l of locs) byId.set(l.id, l);
+    next = [...new Set(locs.map((l) => l.parentId).filter((p) => p && !byId.has(p)))];
+  }
+  return (id) => {
+    const chain = [];
+    for (let l = byId.get(id); l && chain.length < 12; l = byId.get(l.parentId)) chain.push(l);
+    return chain;
+  };
+}
 
 async function supervisorRoomVacancyRoutes(fastify) {
   fastify.addHook('preHandler', authenticateJWT);
@@ -177,29 +198,37 @@ async function adminRoomVacancyRoutes(fastify) {
       if (q.from) where.vacantAt.gte = new Date(istAt(q.from, 0, 0));
       if (q.to) where.vacantAt.lt = new Date(istAt(q.to, 24, 0));
     }
-    const rows = await prisma.roomVacancy.findMany({ where, orderBy: { vacantAt: q.state === 'open' ? 'asc' : 'desc' }, take: 500 });
+    // One row more than shown, to tell the page the list was cut (M60).
+    const rows = await prisma.roomVacancy.findMany({ where, orderBy: { vacantAt: q.state === 'open' ? 'asc' : 'desc' }, take: LIST_MAX + 1 });
+    const truncated = rows.length > LIST_MAX;
+    if (truncated) rows.length = LIST_MAX;
     const userIds = [...new Set(rows.flatMap((r) => [r.vacantById, r.occupiedById, r.rejectedById]).filter(Boolean))];
     const users = userIds.length ? await prisma.user.findMany({ where: { orgId, id: { in: userIds } }, select: { id: true, name: true } }) : [];
     const names = new Map(users.map((u) => [u.id, u.name]));
-    // shortcut: a few queries per row (room path, first cleaning); fine for one hospital's
-    // list (at most 500 rows); batch them if lists grow.
+    const chainOf = await chainsFor(orgId, rows.map((r) => r.locationId));
+    // The first cleaning in each vacancy's own time window, for the whole list in one query.
+    const firstCleaned = new Map();
+    if (rows.length) {
+      const found = await prisma.$queryRaw`
+        SELECT v.id, (SELECT MIN(c."cleanedAt") FROM "CleaningRecord" c
+                      WHERE c."orgId" = v."orgId" AND c."locationId" = v."locationId" AND c."cleanedAt" >= v."vacantAt"
+                        AND (v."occupiedAt" IS NULL OR c."cleanedAt" <= v."occupiedAt")) AS "cleanedSince"
+        FROM "RoomVacancy" v WHERE v."orgId" = ${orgId} AND v.id IN (${Prisma.join(rows.map((r) => r.id))})`;
+      for (const f of found) firstCleaned.set(f.id, f.cleanedSince);
+    }
     const vacancies = [];
     for (const r of rows) {
-      const chain = await withAncestors(orgId, r.locationId);
-      const cleaned = await prisma.cleaningRecord.findFirst({
-        where: { orgId, locationId: r.locationId, cleanedAt: { gte: r.vacantAt, ...(r.occupiedAt ? { lte: r.occupiedAt } : {}) } },
-        orderBy: { cleanedAt: 'asc' }, select: { cleanedAt: true }
-      });
+      const chain = chainOf(r.locationId);
       vacancies.push({
         id: r.id, locationId: r.locationId, roomName: chain.length ? pathName(chain, chain[0].id) : null,
         vacantAt: r.vacantAt, createdAt: r.createdAt, vacantByName: names.get(r.vacantById) || null, photoUrl: r.photoUrl,
         occupiedAt: r.occupiedAt, occupiedByName: names.get(r.occupiedById) || null, endReason: r.endReason,
         rejectedAt: r.rejectedAt, rejectedByName: names.get(r.rejectedById) || null, rejectReason: r.rejectReason,
-        cleanedSince: cleaned ? cleaned.cleanedAt : null,
+        cleanedSince: firstCleaned.get(r.id) || null,
         status: r.rejectedAt ? 'REJECTED' : r.occupiedAt ? 'ENDED' : 'VACANT'
       });
     }
-    return { vacancies };
+    return { vacancies, truncated };
   });
 
   // The room is in use again (the admin knows before a supervisor scans it).
