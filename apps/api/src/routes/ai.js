@@ -1426,32 +1426,21 @@ async function fetchOverdueData(orgId) {
 }
 
 async function fetchWorkersRanked(orgId) {
-  // Fetch ALL active workers first (so workers with 0 records still appear)
-  const allWorkers = await prisma.worker.findMany({
-    where: { orgId, isActive: true },
-    select: { id: true, name: true }
-  });
+  // ALL active workers (0 records still appear), all history, counted in the database:
+  // loading every cleaning record could run the app out of memory (bug I1, as /analytics/workers).
+  const workers = await prisma.$queryRaw`
+    SELECT w.name,
+           COUNT(cr.id)::int AS "cleaningCount",
+           (COUNT(cr.id) FILTER (WHERE cr.status = 'FLAGGED'))::int AS "flaggedCount"
+    FROM "Worker" w
+    LEFT JOIN "_CleaningRecordToWorker" l ON l."B" = w.id
+    LEFT JOIN "CleaningRecord" cr ON cr.id = l."A" AND cr."orgId" = ${orgId}
+    WHERE w."orgId" = ${orgId} AND w."isActive" = true
+    GROUP BY w.id, w.name
+    ORDER BY w.name ASC`;
 
-  const records = await prisma.cleaningRecord.findMany({
-    where: { orgId },
-    select: { status: true, workers: { select: { id: true } } }
-  });
-
-  const workerStats = new Map();
-  for (const r of records) {
-    for (const w of r.workers) {
-      if (!workerStats.has(w.id)) workerStats.set(w.id, { cleaningCount: 0, flaggedCount: 0 });
-      const entry = workerStats.get(w.id);
-      entry.cleaningCount++;
-      if (r.status === 'FLAGGED') entry.flaggedCount++;
-    }
-  }
-
-  return allWorkers
-    .map(w => {
-      const stats = workerStats.get(w.id) || { cleaningCount: 0, flaggedCount: 0 };
-      return { name: w.name, cleaningCount: stats.cleaningCount, flaggedCount: stats.flaggedCount, score: stats.cleaningCount - stats.flaggedCount * 3 };
-    })
+  return workers
+    .map(w => ({ name: w.name, cleaningCount: w.cleaningCount, flaggedCount: w.flaggedCount, score: w.cleaningCount - w.flaggedCount * 3 }))
     .sort((a, b) => b.score - a.score);
 }
 
@@ -2755,4 +2744,4 @@ function handleProviderError(reply, err) {
 
 module.exports = aiRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
-module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData };
+module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked };
