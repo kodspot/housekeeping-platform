@@ -265,7 +265,7 @@ async function publicRoutes(fastify, opts) {
       }
     });
 
-    // Audit log
+    // Audit log: the address and browser are the only trace of an anonymous sender (M56)
     await prisma.auditLog.create({
       data: {
         orgId: location.orgId,
@@ -274,6 +274,7 @@ async function publicRoutes(fastify, opts) {
         action: 'ticket_public_create',
         entityType: 'Ticket',
         entityId: ticket.id,
+        ipAddress: request.ip, userAgent: (request.headers['user-agent'] || '').slice(0, 200) || null,
         newValue: { issueType: data.issueType, locationName: location.name, guestName: data.guestName }
       }
     });
@@ -917,7 +918,7 @@ async function publicRoutes(fastify, opts) {
         action: 'ticket_nursing_create',
         entityType: 'Ticket',
         entityId: ticket.id,
-        ipAddress: request.ip,
+        ipAddress: request.ip, userAgent: (request.headers['user-agent'] || '').slice(0, 200) || null,
         newValue: {
           issueType: data.issueType,
           locationName: location.name,
