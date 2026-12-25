@@ -35,9 +35,9 @@ const MARK_ERRORS = {
   NO_DAILY_SCHEDULE: 'This room has no daily cleaning schedule, so it cannot be marked empty'
 };
 
-// The room's vacancies that are still running (normally none or one).
-function openVacancies(orgId, locationId) {
-  return prisma.roomVacancy.findMany({
+// The room's vacancies that are still running (normally none or one). `db`: a transaction.
+function openVacancies(orgId, locationId, db = prisma) {
+  return db.roomVacancy.findMany({
     where: { orgId, locationId, occupiedAt: null, rejectedAt: null }, orderBy: { vacantAt: 'desc' }
   });
 }

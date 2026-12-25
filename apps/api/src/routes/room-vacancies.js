@@ -79,9 +79,14 @@ async function supervisorRoomVacancyRoutes(fastify) {
         code: 'CHECK_IN_REQUIRED', floorId: needs.floorId, floorName: needs.floorName
       });
     }
-    if ((await openVacancies(orgId, location.id)).length) {
+    // Marked empty already: by the other copy of this same mark (sent twice at once, answered
+    // as a mark sent again), or by someone else.
+    const alreadyVacant = async () => {
+      const prev = parsed.clientRef && await prisma.roomVacancy.findUnique({ where: { orgId_clientRef: { orgId, clientRef: parsed.clientRef } } });
+      if (prev) return reply.code(200).send({ vacancy: prev, duplicate: true });
       return reply.code(409).send({ error: 'This room is already marked empty', code: 'ALREADY_VACANT' });
-    }
+    };
+    if ((await openVacancies(orgId, location.id)).length) return alreadyVacant();
 
     const file = Array.isArray(body.image) ? body.image[0] : body.image;
     if (!file || !file.mimetype) return reply.code(400).send({ error: 'A photo of the empty room is required', code: 'PHOTO_REQUIRED' });
@@ -91,10 +96,16 @@ async function supervisorRoomVacancyRoutes(fastify) {
     if (!validateImageBuffer(buffer, file.mimetype)) return reply.code(400).send({ error: 'Invalid image file' });
     const photoUrl = await uploadToR2(buffer, file.mimetype, orgId);
 
+    // Check again and save with the room locked (bug V1: two marks at the same moment both
+    // passed the check above and both saved). The second waits, then finds the first.
     let vacancy;
     try {
-      vacancy = await prisma.roomVacancy.create({
-        data: { orgId, locationId: location.id, vacantAt: at, vacantById: request.user.id, photoUrl, clientRef: parsed.clientRef || null }
+      vacancy = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orgId + '|' + location.id + '|vacant'}))`;
+        if ((await openVacancies(orgId, location.id, tx)).length) return null;
+        return tx.roomVacancy.create({
+          data: { orgId, locationId: location.id, vacantAt: at, vacantById: request.user.id, photoUrl, clientRef: parsed.clientRef || null }
+        });
       });
     } catch (err) {
       if (err && err.code === 'P2002' && parsed.clientRef) { // two copies of one offline mark raced
@@ -103,6 +114,7 @@ async function supervisorRoomVacancyRoutes(fastify) {
       }
       throw err;
     }
+    if (!vacancy) return alreadyVacant();
     audit({
       ...auditCtx(request), action: 'room_marked_vacant', entityType: 'RoomVacancy', entityId: vacancy.id,
       newValue: { locationId: location.id, locationName: location.name, vacantAt: at, photoUrl }
