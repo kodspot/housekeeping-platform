@@ -18,6 +18,7 @@ const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
 const { heavyGate } = require('../lib/heavy-gate');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { audit, auditCtx } = require('../lib/audit');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 // Shared with routes/attendance.js — see services/employee-days.js
 const {
@@ -513,6 +514,8 @@ async function employee360Routes(fastify) {
     if (range.err) return reply.code(400).send({ error: range.err });
     const ctx = await resolveEmployee(orgId, request.params.id, type);
     if (!ctx) return reply.code(404).send({ error: 'Employee not found' });
+    // Person kept in newValue, not entityId: the days list reads rows by the worker's id as attendance edits.
+    audit({ ...auditCtx(request), action: 'employee360_pdf_exported', newValue: { from: range.fromStr, to: range.toStr, employeeId: request.params.id, type } });
     const data = await buildEmployeeDays(orgId, ctx, range.fromStr, range.toStr);
     const [org, signatories] = await Promise.all([
       prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }),

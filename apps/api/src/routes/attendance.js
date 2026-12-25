@@ -2138,6 +2138,7 @@ async function attendanceRoutes(fastify, opts) {
     const ws = await resolveReportWorkShift(orgId, workShiftId, reply);
     if (!ws.ok) return;
     const selectedWorkShiftId = ws.id;
+    audit({ ...auditCtx(request), action: 'attendance_report_csv_exported', newValue: { from, to, workerId, workerIds } });
 
     const { workerIdFilter, normalizedType } = await resolveReportWorkerIds(orgId, fromDate, toDate, {
       workerId,
@@ -2308,6 +2309,7 @@ async function attendanceRoutes(fastify, opts) {
     const ws = await resolveReportWorkShift(orgId, workShiftId, reply);
     if (!ws.ok) return;
     const selectedWorkShiftId = ws.id;
+    audit({ ...auditCtx(request), action: 'attendance_report_pdf_exported', newValue: { from, to, workerId, workerIds } });
     let reportSignatories = [];
     try {
       reportSignatories = await getOrgReportSignatories(prisma, orgId);
@@ -2994,6 +2996,8 @@ async function attendanceRoutes(fastify, opts) {
       orgId, employeeId, type === 'supervisor' ? 'supervisor' : 'worker', from, to
     );
     if (!report) return reply.code(404).send({ error: 'Employee not found' });
+    // Person kept in newValue, not entityId: Employee 360 reads rows by the worker's id as attendance edits.
+    audit({ ...auditCtx(request), action: 'attendance_individual_pdf_exported', newValue: { from, to, employeeId, type: type === 'supervisor' ? 'supervisor' : 'worker' } });
 
     let reportSignatories = [];
     try {

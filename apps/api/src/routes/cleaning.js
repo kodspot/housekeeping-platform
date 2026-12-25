@@ -551,6 +551,7 @@ async function cleaningRoutes(fastify, opts) {
         cursor = batch[batch.length - 1].id;
       }
     }
+    audit({ ...auditCtx(request), action: 'cleaning_records_exported', newValue: { from, to } });
     const filename = `cleaning-records-${new Date().toISOString().split('T')[0]}.csv`;
 
     reply

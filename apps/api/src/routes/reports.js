@@ -17,6 +17,7 @@ const { heavyGate } = require('../lib/heavy-gate');
 const { getFromR2 } = require('../lib/r2');
 const { safeErrorMessage, safeStackFrames } = require('../lib/redact');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { audit, auditCtx } = require('../lib/audit');
 const { normalizeReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
@@ -1033,6 +1034,7 @@ async function reportsRoutes(fastify, _opts) {
       if (fromStr > toStr) {
         return reply.code(400).send({ error: 'INVALID_RANGE', message: 'from must be on or before to' });
       }
+      audit({ ...auditCtx(request), action: 'full_report_exported', newValue: { from: fromStr, to: toStr } });
 
       const fromDate = istDayStart(fromStr);
       const toDate = istDayEnd(toStr);
