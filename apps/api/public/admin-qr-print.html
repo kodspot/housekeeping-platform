@@ -497,7 +497,8 @@ async function generateAllSections() {
   _generating = false;
 }
 
-/* ── QR SVGs for some locations in one API call: { id: svg }, {} when the call fails ── */
+/* ── QR SVGs for some locations in one API call: { svgs: { id: svg }, urls: { id: address the QR encodes } },
+      both empty when the call fails ── */
 async function fetchQrSvgs(locs, type) {
   try {
     var res = await App.apiFetch('/locations/qr-svgs', {
@@ -506,12 +507,12 @@ async function fetchQrSvgs(locs, type) {
     });
     if (res && res.ok) {
       var data = await res.json();
-      return data.svgs || {};
+      return { svgs: data.svgs || {}, urls: data.urls || {} };
     }
   } catch(e) {
     console.error('Bulk QR fetch failed:', e);
   }
-  return {};
+  return { svgs: {}, urls: {} };
 }
 
 /* ── Generate location-based cards for a section ── */
@@ -522,12 +523,12 @@ async function genLocationCards(prefix, locs, cfg, done, total) {
   //    and a smaller answer keeps the browser's memory low on big hospitals.
   // 2. Card images are made from them 10 at a time (client-side, no API calls).
   var CHUNK = 100, BATCH = 10; // CHUNK must be a multiple of BATCH
-  var svgMap = {};
+  var qr = { svgs: {}, urls: {} };
   for (var b = 0; b < locs.length; b += BATCH) {
-    if (b % CHUNK === 0) svgMap = await fetchQrSvgs(locs.slice(b, b + CHUNK), cfg.qrType || 'scan');
+    if (b % CHUNK === 0) qr = await fetchQrSvgs(locs.slice(b, b + CHUNK), cfg.qrType || 'scan');
     var batch = locs.slice(b, b + BATCH);
     var promises = batch.map(function(loc) {
-      var svg = svgMap[loc.id];
+      var svg = qr.svgs[loc.id];
       if (!svg) return Promise.resolve({ loc: loc, blob: null });
       return HospitalQR.generateCard({
         theme: cfg.theme, orgName: cfg.orgName,
@@ -535,7 +536,8 @@ async function genLocationCards(prefix, locs, cfg, done, total) {
         logoUrl: _logoUrl || '', serviceTitle: cfg.serviceTitle,
         locationName: loc.name, qrCode: loc.qrCode, qrSvg: svg,
         features: cfg.features, orgSlug: App.getOrgSlug(),
-        qrLabel: cfg.qrLabel, qrSublabel: cfg.qrSublabel
+        qrLabel: cfg.qrLabel, qrSublabel: cfg.qrSublabel,
+        ctaUrl: qr.urls[loc.id] // printed under the QR; older servers send none and the card keeps its own text
       }).then(function(blob) { return { loc: loc, blob: blob }; })
         .catch(function() { return { loc: loc, blob: null }; });
     });

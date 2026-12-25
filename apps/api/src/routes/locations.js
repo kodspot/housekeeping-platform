@@ -235,10 +235,12 @@ async function locationRoutes(fastify, opts) {
 
     const prefix = type === 'attendance' ? '/a/' : '/s/';
     const svgs = {};
+    const urls = {}; // the address each QR encodes, printed on the card (bug C5)
     for (const loc of locations) {
-      svgs[loc.id] = await QRCode.toString(`${APP_URL}${prefix}${loc.qrCode}`, qrSvgOpts);
+      urls[loc.id] = `${APP_URL}${prefix}${loc.qrCode}`;
+      svgs[loc.id] = await QRCode.toString(urls[loc.id], qrSvgOpts);
     }
-    return { svgs };
+    return { svgs, urls };
   });
 
   // Create location (Admin only)
