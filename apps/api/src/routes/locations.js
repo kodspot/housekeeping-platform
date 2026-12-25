@@ -189,6 +189,7 @@ async function locationRoutes(fastify, opts) {
 
     reply.header('Content-Type', 'image/svg+xml');
     reply.header('Cache-Control', 'public, max-age=86400');
+    reply.header('X-QR-Url', qrData); // printed on the Locations page card (bug C5)
     return svg;
   });
 

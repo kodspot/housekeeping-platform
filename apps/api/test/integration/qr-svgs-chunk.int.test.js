@@ -74,6 +74,20 @@ test('the answer also gives the address each QR encodes (room /s/, attendance /a
   assert.deepEqual(other.json().urls, {}, 'no address for another hospital\'s rooms');
 });
 
+// Bug C5, Locations page: the single QR image also reports its address, in a header.
+test('GET /locations/:id/qr-image reports the address its QR encodes; not for another hospital', { skip }, async () => {
+  const { APP_URL } = require('../../src/config/env');
+  const room = await prisma.location.findUnique({ where: { id: roomIds[0] }, select: { qrCode: true } });
+  const get = (token) => app.inject({ method: 'GET', url: `/api/locations/${roomIds[0]}/qr-image`, headers: { authorization: `Bearer ${token}` } });
+  const res = await get(adminToken);
+  assert.equal(res.statusCode, 200);
+  assert.ok(res.body.startsWith('<svg'), 'body is still the SVG');
+  assert.equal(res.headers['x-qr-url'], `${APP_URL}/s/${room.qrCode}`);
+  const other = await get(otherAdminToken);
+  assert.equal(other.statusCode, 404);
+  assert.equal(other.headers['x-qr-url'], undefined);
+});
+
 test('more than 500 rooms in one call is still refused', { skip }, async () => {
   const ids = Array.from({ length: 501 }, () => crypto.randomUUID());
   const res = await post(adminToken, { ids, type: 'scan' });
