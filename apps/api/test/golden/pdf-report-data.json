@@ -62,7 +62,50 @@
   "orgType": null,
   "overdueCount": 2,
   "overdueToday": 1,
-  "problemLocations": [],
+  "problemLocations": [
+    {
+      "flagged": 1,
+      "name": "Floor 1 > Room 103",
+      "score": 4,
+      "tickets": 2,
+      "type": "WASHROOM"
+    },
+    {
+      "flagged": 1,
+      "name": "Floor 2 > Room 202",
+      "score": 4,
+      "tickets": 2,
+      "type": "ROOM"
+    },
+    {
+      "flagged": 0,
+      "name": "Floor 1 > Room 102",
+      "score": 2,
+      "tickets": 2,
+      "type": "ROOM"
+    },
+    {
+      "flagged": 0,
+      "name": "Floor 2 > Room 201",
+      "score": 2,
+      "tickets": 2,
+      "type": "ROOM"
+    },
+    {
+      "flagged": 0,
+      "name": "Floor 1 > Room 101",
+      "score": 1,
+      "tickets": 1,
+      "type": "ROOM"
+    },
+    {
+      "flagged": 0,
+      "name": "Floor 2 > Room 203",
+      "score": 1,
+      "tickets": 1,
+      "type": "WASHROOM"
+    }
+  ],
   "shiftProgress": {
     "done": {
       "AFTERNOON": 0,
