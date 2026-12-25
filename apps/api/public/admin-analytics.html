@@ -370,7 +370,7 @@ var esc = App.esc, $ = App.$;
 function localDateStr(d) { return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
 function getToday() { return localDateStr(new Date()); }
 function getYesterday() { var d = new Date(); d.setDate(d.getDate()-1); return localDateStr(d); }
-function getWeekStart() { var d = new Date(); d.setDate(d.getDate()-d.getDay()+1); return localDateStr(d); }
+function getWeekStart() { var d = new Date(); d.setDate(d.getDate()-(d.getDay()+6)%7); return localDateStr(d); } // days since Monday (bug R3)
 function getDaysAgo(n) { var d = new Date(); d.setDate(d.getDate()-(n-1)); return localDateStr(d); }
 function getMonthStart() { var d = new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-01'; }
 function getYearStart() { return new Date().getFullYear()+'-01-01'; }
