@@ -78,8 +78,9 @@ test('each worker deletes only its own old caches, never the other worker\'s', a
 });
 
 // app.js in a minimal fake browser (as frontend-logout.test.js), recording worker registrations.
-function loadApp(pathname) {
+function loadApp(pathname, { failRegister = false } = {}) {
   const registered = [];
+  const warned = [];
   const fakeNode = () => new Proxy(function () {}, {
     get: (_t, prop) => (prop === Symbol.toPrimitive ? () => '' : prop === 'then' ? undefined : prop === 'length' ? 0 : fakeNode()),
     set: () => true,
@@ -87,12 +88,12 @@ function loadApp(pathname) {
   });
   const store = new Map([['sup_token', 't'], ['sup_user', JSON.stringify({ id: 'sup-1' })]]);
   const sandbox = {
-    console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {},
+    console: { ...console, warn: (...a) => warned.push(a) }, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {},
     Date, Math, JSON, Promise, Number, String, Array, Object, Error, RegExp, Map, Set, URL, URLSearchParams, FormData, Blob, Headers,
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     location: { pathname, href: '', origin: 'http://localhost', search: '', hash: '' },
-    navigator: { userAgent: 'node-test', onLine: true, serviceWorker: { register: (url, opts) => { registered.push(url + (opts ? ' scope ' + opts.scope : '')); return Promise.resolve(); } } },
+    navigator: { userAgent: 'node-test', onLine: true, serviceWorker: { register: (url, opts) => { registered.push(url + (opts ? ' scope ' + opts.scope : '')); return failRegister ? Promise.reject(new Error('blocked')) : Promise.resolve(); } } },
     document: fakeNode(),
     matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
     addEventListener() {},
@@ -102,8 +103,15 @@ function loadApp(pathname) {
   sandbox.self = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(PUBLIC, 'js', 'app.js'), 'utf8'), sandbox, { filename: 'app.js' });
-  return { App: sandbox.App, registered };
+  return { App: sandbox.App, registered, warned };
 }
+
+test('a module worker that fails to register is logged with its error (rule 9)', async () => {
+  const sup = loadApp('/city/hk/supervisor-scan', { failRegister: true });
+  sup.App.initModulePWA();
+  await new Promise((r) => setImmediate(r));
+  assert.ok(sup.warned.some((a) => a.some((x) => x instanceof Error && x.message === 'blocked')), 'the error object is logged');
+});
 
 test('a module page registers only its module worker; super admin pages keep /sw.js', () => {
   const sup = loadApp('/city/hk/supervisor-scan');
