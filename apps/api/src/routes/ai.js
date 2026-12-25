@@ -986,16 +986,12 @@ async function sqlGreeting(orgId, message) {
   // Quick dashboard peek for contextual greeting
   let contextLine = '';
   try {
-    const { start: todayStart, end: todayEnd } = istToday();
-    const [cleaned, totalLocations] = await Promise.all([
-      prisma.cleaningRecord.count({ where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } } }),
-      prisma.location.count({ where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } })
-    ]);
-    if (totalLocations > 0) {
-      const pct = Math.round(cleaned / totalLocations * 100);
-      contextLine = `\n\n📊 **Quick peek:** ${cleaned} cleanings done today across ${totalLocations} locations (${pct}% coverage).`;
+    // The dashboard's completion (scheduled rounds done), not cleanings per room, which passed 100% (bug I3)
+    const d = await fetchDashboardData(orgId);
+    if (d.totalLocations > 0) {
+      contextLine = `\n\n📊 **Quick peek:** ${d.todayRecords} cleanings done today across ${d.totalLocations} locations${d.completionRate != null ? ` (${d.completionRate}% complete)` : ''}.`;
     }
-  } catch (_) { /* non-critical */ }
+  } catch (err) { console.error('[ai] greeting quick peek failed:', err); } // non-critical: the greeting comes without it
 
   const { hours: istHour } = istNow();
   const timeGreeting = istHour < 12 ? 'Good morning' : istHour < 17 ? 'Good afternoon' : 'Good evening';
@@ -1360,29 +1356,21 @@ async function fetchDashboardData(orgId) {
   // Only rounds that have started count today (bug R2).
   const dashTimes = await orgRoundTimes(prisma, orgId);
   const dashNow = new Date();
+  // Done = scheduled rounds with a record, each once, as GET /analytics/dashboard counts them:
+  // counting every record let re-cleans and unscheduled rooms push it past 100% (bug I3).
+  const shiftDone = {};
   {
     const cleaned = new Set((await prisma.cleaningRecord.findMany({
       where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } }, select: { locationId: true, shift: true }
     })).map(r => r.locationId + '|' + r.shift));
     const today = istDateStr();
     schedules.forEach(s => (s.shifts || []).forEach(shift => {
-      if (cleaned.has(s.locationId + '|' + shift)) return;
+      if (cleaned.has(s.locationId + '|' + shift)) { shiftDone[shift] = (shiftDone[shift] || 0) + 1; return; }
       if (roundState(dashTimes, shift, today, dashNow) === 'upcoming') { shiftRequired[shift]--; return; }
       if (weekly.notDue(s.locationId, today, shift)) shiftRequired[shift]--;
       else if (vac.isVacant(s.locationId, today, shift)) { shiftRequired[shift]--; vacantCount++; }
     }));
   }
-
-  const todayByShift = await prisma.cleaningRecord.groupBy({
-    by: ['shift'],
-    where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } },
-    _count: true
-  }).catch(() => []);
-
-  const shiftDone = {};
-  todayByShift.forEach(r => {
-    shiftDone[r.shift] = typeof r._count === 'number' ? r._count : r._count?._all || 0;
-  });
 
   const shiftProgress = {};
   for (const shift of Object.keys(shiftRequired)) {
@@ -1390,7 +1378,8 @@ async function fetchDashboardData(orgId) {
   }
 
   const totalRequired = Object.values(shiftRequired).reduce((s, v) => s + v, 0);
-  const completionRate = totalRequired > 0 ? Math.round(todayRecords / totalRequired * 100) : null;
+  const totalDone = Object.values(shiftDone).reduce((s, v) => s + v, 0);
+  const completionRate = totalRequired > 0 ? Math.round(totalDone / totalRequired * 100) : null;
 
   return { totalLocations, activeWorkers, activeSupervisors, todayRecords, yesterdayRecords, weeklyAvg, openTickets, completionRate, shiftProgress, ...(vac.any ? { vacantRounds: vacantCount } : {}) };
 }
@@ -2796,4 +2785,4 @@ function handleProviderError(reply, err) {
 
 module.exports = aiRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
-module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, fetchSupervisorsData, logAiUsage, classifyQuery, sqlPersonInfo, sqlRoomInfo, sqlTicketsSummary, sqlLateSubmissions, buildOrgDataContext, findPersonByName, extractDate };
+module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, fetchSupervisorsData, logAiUsage, classifyQuery, sqlGreeting, sqlPersonInfo, sqlRoomInfo, sqlTicketsSummary, sqlLateSubmissions, buildOrgDataContext, findPersonByName, extractDate };
