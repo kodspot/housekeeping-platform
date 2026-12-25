@@ -51,3 +51,23 @@ test('half-day and leave-type buttons show the tapped choice (A11)', async () =>
     assert.match(css, new RegExp(`\\.${cls} input:checked \\+ label\\{[^}]*background:${colour}`), `${cls}: the tapped one is coloured`);
   }
 });
+
+// A12 (supervisor part): the date box started on the phone's own calendar date, so a phone set
+// to another time zone opened attendance on the wrong day: yesterday just after midnight on a
+// phone set to UTC, tomorrow late in the evening east of India (the server refuses future
+// dates). Attendance days are India dates. Clock pinned; the phone's zone set through TZ.
+for (const [zone, utcNow, indiaDay] of [
+  ['UTC', '2026-09-16T18:40:00Z', '2026-09-17'], // 00:10 in India; the phone still says 16 Sep
+  ['Asia/Tokyo', '2026-09-17T18:20:00Z', '2026-09-17'], // 23:50 in India; the phone says 18 Sep
+  ['Asia/Kolkata', '2026-09-16T18:40:00Z', '2026-09-17'] // a phone set to India, as before
+]) {
+  test(`attendance opens on the India date on a phone set to ${zone} (A12)`, async (t) => {
+    const realTZ = process.env.TZ;
+    process.env.TZ = zone;
+    t.after(() => { if (realTZ === undefined) delete process.env.TZ; else process.env.TZ = realTZ; });
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(utcNow) });
+    const p = supervisorPage();
+    await p.settle();
+    assert.equal(p.$('dateSelect').value, indiaDay);
+  });
+}
