@@ -305,7 +305,7 @@ function renderList() {
     var sa = st[a.status] != null ? st[a.status] : 9, sb = st[b.status] != null ? st[b.status] : 9;
     if (sa !== sb) return sa - sb;
     var pr = { URGENT: 0, HIGH: 1, NORMAL: 2, LOW: 3 };
-    var pa = pr[a.priority] || 2, pb = pr[b.priority] || 2;
+    var pa = pr[a.priority] != null ? pr[a.priority] : 2, pb = pr[b.priority] != null ? pr[b.priority] : 2;
     if (pa !== pb) return pa - pb;
     return new Date(b.createdAt) - new Date(a.createdAt);
   });
