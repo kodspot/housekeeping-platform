@@ -18,6 +18,14 @@ const r2Client = new S3Client({
     secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
   },
   maxAttempts: 3,
+  // Without time-outs, a bucket that accepts the connection but never answers held each request
+  // (and its photo in memory) open for ever. The request time-out ends when the bucket's answer
+  // starts, so a photo streaming slowly to a phone is never cut off. S3_REQUEST_TIMEOUT_MS: tests only.
+  requestHandler: {
+    connectionTimeout: 5000,
+    requestTimeout: parseInt(process.env.S3_REQUEST_TIMEOUT_MS, 10) || 30000,
+    throwOnRequestTimeout: true,
+  },
 });
 
 let logger = { warn: console.warn, error: console.error, info: console.log };
