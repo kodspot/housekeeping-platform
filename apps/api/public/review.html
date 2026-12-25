@@ -101,7 +101,7 @@ body{background:var(--bg);min-height:100dvh}
   function esc(s) {
     var d = document.createElement('div');
     d.textContent = s;
-    return d.innerHTML;
+    return d.innerHTML.replace(/"/g, '&quot;'); // " too: names go inside attributes (S1)
   }
 
   function timeAgo(date) {

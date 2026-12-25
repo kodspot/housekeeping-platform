@@ -92,7 +92,7 @@
     document.getElementById('root').innerHTML = '<div class="org-loading"><p style="color:var(--danger)">Network error</p></div>';
   });
 
-  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML.replace(/"/g, '&quot;'); } // " too: names go inside attributes (S1)
 })();
 </script>
 </body>
