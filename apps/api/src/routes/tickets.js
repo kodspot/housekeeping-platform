@@ -299,6 +299,12 @@ async function ticketRoutes(fastify, opts) {
       assigneeEmail = assignee.email;
     }
 
+    // Supervisors see and pick up only Open tickets nobody holds: an In Progress ticket
+    // the admin un-assigns goes back to that pool, or no supervisor could find it (bug T3).
+    if (ticket.assignedToId && data.assignedToId === null && (data.status || ticket.status) === 'IN_PROGRESS') {
+      data.status = 'OPEN';
+    }
+
     const updateData = { ...data };
     if (data.status === 'RESOLVED' && !ticket.resolvedAt) {
       updateData.resolvedAt = new Date();
