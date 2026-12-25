@@ -80,6 +80,8 @@ body{background:var(--bg);min-height:100dvh}
   // Fetch review data
   fetch('/api/public/review/' + encodeURIComponent(token))
     .then(function(r) {
+      // Only the app answers in JSON: a proxy's page gets the plain message below, not a parser message (M57).
+      if (!(r.headers.get('content-type') || '').includes('application/json')) throw new Error('');
       if (!r.ok) return r.json().then(function(d) { throw new Error(d.error || 'Not found'); });
       return r.json();
     })
@@ -278,6 +280,8 @@ body{background:var(--bg);min-height:100dvh}
 
     fetch('/api/public/review/' + encodeURIComponent(token), fetchOpts)
     .then(function(r) {
+      // Only the app answers in JSON: a proxy's page gets the plain message below, not a parser message (M57).
+      if (!(r.headers.get('content-type') || '').includes('application/json')) throw new Error('');
       if (!r.ok) return r.json().then(function(d) { throw new Error(d.error || 'Failed'); });
       return r.json();
     })
