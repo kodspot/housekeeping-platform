@@ -401,6 +401,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **G2 Admin and super admin logouts are never recorded (400 error).**
   - Where: public/js/app.js:259, 265.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (branch fix/admin-logout-recorded).** logout() and logoutSA() sent "Content-Type: application/json" with no body, which the server refuses; they now send no content type (as the supervisor logout always did), so the logout is recorded and the sign-in session closed. app.js v26 on every page. Proven first by test/frontend-logout.test.js (runs app.js in a fake browser).
 - **G3 The Admins/Supervisors table always shows "—" for Organization.**
   - Where: superadmin-dashboard.html:1095.
   - cosmetic · Confirmed
