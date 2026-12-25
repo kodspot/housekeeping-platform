@@ -47,11 +47,18 @@ async function superadminRoutes(fastify, opts) {
       type: z.string().max(50).optional(),
       address: z.string().max(500).optional(),
       phone: z.string().max(20).optional(),
-      email: z.string().email().max(200).optional(),
-      enabledModules: z.array(z.enum(VALID_MODULES)).min(1).optional()
+      // The rest is checked as the edit route below checks it: one form sends both (BUGS.md G1).
+      email: z.string().email().max(200).optional().or(z.literal('')),
+      enabledModules: z.array(z.enum(VALID_MODULES)).min(1).optional(),
+      attendanceMode: z.enum(['off', 'basic', 'semi', 'advanced']).optional(),
+      weeklyOffDays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+      presentThreshold: z.number().min(0).max(1).optional(),
+      halfDayThreshold: z.number().min(0).max(1).optional(),
+      nabhEnabled: z.boolean().optional()
     });
 
     const data = schema.parse(request.body);
+    if (data.email === '') data.email = null;
     if (!data.enabledModules) data.enabledModules = ['hk'];
 
     // Use provided slug or auto-generate from name
