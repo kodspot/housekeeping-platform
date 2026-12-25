@@ -571,6 +571,10 @@ async function cleaningRoutes(fastify, opts) {
 
     const newStatus = record.status === 'FLAGGED' ? 'SUBMITTED' : 'FLAGGED';
     const reason = request.body && typeof request.body.reason === 'string' ? request.body.reason.trim() : null;
+    // The page's limit (admin-cleaning.html #flagReason maxlength); unflagging stores no reason.
+    if (newStatus === 'FLAGGED' && reason && reason.length > TEXT_MAX) {
+      return reply.code(400).send({ error: 'Flag reason must be at most ' + TEXT_MAX + ' characters' });
+    }
 
     const updated = await prisma.cleaningRecord.update({
       where: { id },
