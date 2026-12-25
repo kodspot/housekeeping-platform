@@ -1399,21 +1399,23 @@ async function loadEditTimingFields() {
         if (wBreaks[wb] && typeof wBreaks[wb].name === 'string') breakNames.push(wBreaks[wb].name);
       }
     }
-    // The break name each box shows: the old names keep their box; another name takes the box its
-    // name suggests, else the other free one. A third break name has no box.
-    var boxName = { tea: null, lunch: null };
+    // The break name each box shows. The server files the Tea box before the Lunch box, so two breaks
+    // go in time order (punches are sorted); "Tea Break" + "Lunch Break" keep their own boxes as before.
+    // A lone break takes the box its name suggests. A third break name has no box.
+    var dayBreaks = [];
     for (var bn = 0; bn < punches.length; bn++) {
       var bNote = (punches[bn].note || '').trim();
-      if (bNote === 'Tea Break') boxName.tea = bNote;
-      if (bNote === 'Lunch Break') boxName.lunch = bNote;
+      if (bNote && breakNames.indexOf(bNote) !== -1 && dayBreaks.indexOf(bNote) === -1) dayBreaks.push(bNote);
+    }
+    var boxName = { tea: dayBreaks[0] || null, lunch: dayBreaks[1] || null };
+    if (dayBreaks.indexOf('Tea Break') !== -1 && dayBreaks.indexOf('Lunch Break') !== -1) {
+      boxName = { tea: 'Tea Break', lunch: 'Lunch Break' };
+    } else if (dayBreaks.length === 1 && /lunch/i.test(dayBreaks[0])) {
+      boxName = { tea: null, lunch: dayBreaks[0] };
     }
     var breakBox = function(name) {
       if (boxName.tea === name) return 'tea';
       if (boxName.lunch === name) return 'lunch';
-      var want = /lunch/i.test(name) ? 'lunch' : 'tea';
-      var other = want === 'tea' ? 'lunch' : 'tea';
-      if (!boxName[want]) { boxName[want] = name; return want; }
-      if (!boxName[other]) { boxName[other] = name; return other; }
       return null;
     };
 

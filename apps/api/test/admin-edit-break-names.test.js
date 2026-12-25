@@ -81,6 +81,37 @@ test('two custom-named breaks each get a box; a third is still not a clock-in or
   assert.deepEqual(boxes(p), { checkIn: '09:00', checkOut: '', teaStart: '10:30', teaEnd: '11:00', lunchStart: '15:00', lunchEnd: '15:10' });
 });
 
+// The server files the Tea box before the Lunch box, and a time not after the one before it moves
+// to the next day. So the Tea box must hold the earlier break, whatever the break is called.
+async function saveWithLaterCheckIn(p) {
+  p.$('editAttCheckIn').value = '09:15';
+  p.$('editAttReason').value = 'came late';
+  await p.page.saveAttendanceEdit();
+  return p.requests.find((r) => r.method === 'POST' && r.url === '/attendance/admin-edit-full').body;
+}
+
+test('"Lunch" before "Tea": the earlier break takes the Tea box, so the save keeps the day in order (A28)', async () => {
+  const shifts = { shifts: [{ ...WORK_SHIFTS.shifts[0], breaks: [{ name: 'Lunch' }, { name: 'Tea' }] }], defaultWorkShiftId: null };
+  const p = await editBox([
+    punch('IN', '09:00'), punch('OUT', '13:00', 'Lunch'), punch('IN', '13:30', 'Lunch'),
+    punch('OUT', '16:00', 'Tea'), punch('IN', '16:10', 'Tea'), punch('OUT', '18:00')
+  ], shifts);
+  assert.deepEqual(boxes(p), { checkIn: '09:00', checkOut: '18:00', teaStart: '13:00', teaEnd: '13:30', lunchStart: '16:00', lunchEnd: '16:10' });
+  const sent = await saveWithLaterCheckIn(p);
+  assert.ok(sent.teaBreakStart < sent.lunchBreakStart, `tea ${sent.teaBreakStart} before lunch ${sent.lunchBreakStart}`);
+});
+
+test('an old name with a later custom break: still in time order (A28)', async () => {
+  const shifts = { shifts: [{ ...WORK_SHIFTS.shifts[0], breaks: [{ name: 'Lunch Break' }, { name: 'Evening Tea' }] }], defaultWorkShiftId: null };
+  const p = await editBox([
+    punch('IN', '09:00'), punch('OUT', '13:00', 'Lunch Break'), punch('IN', '13:30', 'Lunch Break'),
+    punch('OUT', '16:00', 'Evening Tea'), punch('IN', '16:10', 'Evening Tea'), punch('OUT', '18:00')
+  ], shifts);
+  assert.deepEqual(boxes(p), { checkIn: '09:00', checkOut: '18:00', teaStart: '13:00', teaEnd: '13:30', lunchStart: '16:00', lunchEnd: '16:10' });
+  const sent = await saveWithLaterCheckIn(p);
+  assert.ok(sent.teaBreakStart < sent.lunchBreakStart, `tea ${sent.teaBreakStart} before lunch ${sent.lunchBreakStart}`);
+});
+
 test('the old names and other notes read as before', async () => {
   // "Lunch Break" (no work shift) keeps its box; a clock-in with an ordinary note stays a clock-in.
   const p = await editBox([punch('IN', '09:00', 'bus late'), punch('OUT', '13:00', 'Lunch Break'), punch('IN', '13:30', 'Lunch Break'), punch('OUT', '18:00')]);
