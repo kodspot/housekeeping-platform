@@ -3,6 +3,7 @@
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { redactAuditValue } = require('../lib/redact');
+const { istAt } = require('../services/floor-check-in');
 
 async function auditLogRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
@@ -19,8 +20,9 @@ async function auditLogRoutes(fastify, opts) {
     if (entityType) where.entityType = { equals: entityType, mode: 'insensitive' };
     if (from || to) {
       where.createdAt = {};
-      if (from) where.createdAt.gte = new Date(from + 'T00:00:00Z');
-      if (to) where.createdAt.lte = new Date(to + 'T23:59:59Z');
+      // India days (M55): an entry at 00:10 India time belongs to that India date
+      if (from) where.createdAt.gte = new Date(istAt(from, 0, 0));
+      if (to) where.createdAt.lt = new Date(istAt(to, 24, 0));
     }
     if (search) {
       where.OR = [
