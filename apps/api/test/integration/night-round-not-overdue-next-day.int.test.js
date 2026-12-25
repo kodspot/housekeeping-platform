@@ -111,6 +111,16 @@ test('17 Sep 07:00, AI assistant: only Room C is overdue', { skip }, async () =>
   assert.deepEqual(o.overdue.map((x) => `${x.location} ${x.missingShift}`), ['Room C NIGHT']);
 });
 
+// The AI assistant's room status reads the same rule and must agree with the room board.
+test('AI assistant room status agrees with the room board, after midnight and when the next night begins', { skip }, async () => {
+  const ai = require('../../src/routes/ai').dataForTests;
+  for (const t of ['2026-09-17 05:30', '2026-09-17 21:00']) {
+    now = at(t);
+    const rooms = Object.fromEntries((await ai.fetchRoomStatusData(orgId)).filter((r) => r.name.startsWith('Room')).map((r) => [r.name, r.status]));
+    assert.deepEqual(rooms, await board(), t);
+  }
+});
+
 test('17 Sep 21:00, the next night has begun: last night\'s 01:00 cleaning is not tonight\'s', { skip }, async () => {
   now = at('2026-09-17 21:00');
   assert.deepEqual(await board(), { 'Room A': 'NOT_CLEANED', 'Room B': 'NOT_CLEANED', 'Room C': 'NOT_CLEANED', 'Room D': 'NOT_CLEANED' });

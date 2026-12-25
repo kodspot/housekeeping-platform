@@ -1568,6 +1568,10 @@ async function fetchProblemLocations(orgId) {
 
 async function fetchRoomStatusData(orgId) {
   const { start: dayStart, end: dayEnd } = istToday();
+  const statusTimes = await orgRoundTimes(prisma, orgId);
+  const statusNow = new Date();
+  // As the room board: a night round counts its whole night, before and after midnight (bug N5).
+  const rounds = todaysRounds(statusTimes, statusNow, dayStart);
 
   const locations = await prisma.location.findMany({
     where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
@@ -1576,8 +1580,8 @@ async function fetchRoomStatusData(orgId) {
       parent: { select: { name: true } },
       cleaningSchedules: { select: { shifts: true }, where: { isActive: true } },
       cleaningRecords: {
-        where: { orgId, cleanedAt: { gte: dayStart, lte: dayEnd } },
-        select: { shift: true }
+        where: { orgId, cleanedAt: { gte: rounds.from, lte: dayEnd } },
+        select: { shift: true, cleanedAt: true }
       }
     }
   });
@@ -1586,12 +1590,9 @@ async function fetchRoomStatusData(orgId) {
   const weekly = await weeklyRounds(orgId, dayStart, dayEnd);
   const today = istDateStr();
 
-  const statusTimes = await orgRoundTimes(prisma, orgId);
-  const statusNow = new Date();
-
   return locations.map(loc => {
     const scheduledShifts = loc.cleaningSchedules[0]?.shifts || [];
-    const completedShifts = loc.cleaningRecords.map(r => r.shift);
+    const completedShifts = loc.cleaningRecords.filter(rounds.counts).map(r => r.shift);
     // Only rounds that have started count today (bug R2).
     let requiredShifts = scheduledShifts.filter(s => completedShifts.includes(s) || roundState(statusTimes, s, today, statusNow) !== 'upcoming');
     const noneStarted = scheduledShifts.length > 0 && requiredShifts.length === 0;
