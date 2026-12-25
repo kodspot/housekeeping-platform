@@ -12,7 +12,7 @@
 // Real phone memory is measured on the Android emulator (scripts/android-phone-run.js).
 const fs = require('node:fs');
 const { test, expect, devices } = require('@playwright/test');
-const { setupHospital, trackUploads, cameraPhoto } = require('./helpers');
+const { setupHospital, trackUploads, cameraPhoto, pickRound } = require('./helpers');
 
 test.use({ ...devices['Pixel 7'], extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.7' } });
 
@@ -60,8 +60,7 @@ test('old phone on 3G: one room with 5 camera photos', async ({ page, request },
   await page.goto(`/s/${room.qrCode}`);
   await expect(page.locator('#locName')).toHaveText(room.name, { timeout: 60_000 });
   t.roomScreenMs = Date.now() - t0;
-  await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
-  await page.locator('.cs-option', { hasText: 'General' }).click();
+  await pickRound(page, 'General');
   const heapBefore = await heapMb();
 
   // Peak page memory while the photos are prepared, sampled every 250 ms.

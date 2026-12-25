@@ -8,7 +8,7 @@
 // memory limits: old-phone.spec.js. Real Android memory: android-phone.spec.js.
 const fs = require('node:fs');
 const { test, expect, devices } = require('@playwright/test');
-const { setupHospital, cameraPhoto, auth, ok, PASSWORD } = require('./helpers');
+const { setupHospital, cameraPhoto, auth, ok, PASSWORD, pickRound } = require('./helpers');
 
 test.use({ ...devices['Pixel 7'], extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.16' } });
 
@@ -51,8 +51,7 @@ for (const [phone, cpu, network, n, savedLimit, sentLimit] of SITUATIONS) {
     const room = s.rooms[0];
     await page.goto(`/s/${room.qrCode}`);
     await expect(page.locator('#locName')).toHaveText(room.name, { timeout: 90_000 });
-    await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
-    await page.locator('.cs-option', { hasText: 'General' }).click();
+    await pickRound(page, 'General');
     await page.locator('#photoInput').setInputFiles(files);
     await expect(page.locator('#photoCount')).toHaveText(String(n), { timeout: 90_000 });
     const w = page.locator('#workerList label', { hasText: s.workers[0].name }).locator('input');

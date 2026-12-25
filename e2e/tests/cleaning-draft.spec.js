@@ -6,7 +6,7 @@
 // back. After the record is saved, the room starts empty again.
 const fs = require('node:fs');
 const { test, expect, devices } = require('@playwright/test');
-const { setupHospital, cameraPhoto, PASSWORD } = require('./helpers');
+const { setupHospital, cameraPhoto, PASSWORD, pickRound } = require('./helpers');
 
 test.use({ ...devices['Pixel 7'], extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.14' } });
 
@@ -25,8 +25,7 @@ test('the cleaning form comes back after Chrome reloads the page', async ({ page
   const room = s.rooms[0];
   await page.goto(`/s/${room.qrCode}`);
   await expect(page.locator('#locName')).toHaveText(room.name);
-  await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
-  await page.locator('.cs-option', { hasText: 'General' }).click();
+  await pickRound(page, 'General');
   await page.locator('#photoInput').setInputFiles(files);
   await expect(page.locator('#photoCount')).toHaveText('2', { timeout: 30_000 });
   await page.locator('#workerList label', { hasText: s.workers[1].name }).locator('input').check();
