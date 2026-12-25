@@ -6,6 +6,10 @@ const { isProduction, APP_URL } = require('../config/env');
 const { COOKIE_CONFIG } = require('../lib/security');
 
 async function registerSecurityPlugins(fastify) {
+  // When the request came in, before its body (photos) is read: phone outbox records are
+  // judged from this moment, as the phone measured its wait before sending (bug O1).
+  fastify.addHook('onRequest', async (request) => { request.receivedAt = Date.now(); });
+
   const allowedOrigins = process.env.CORS_ORIGINS
     ? process.env.CORS_ORIGINS.split(',').map(url => url.trim())
     : [APP_URL];

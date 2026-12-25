@@ -167,7 +167,8 @@ async function cleaningRoutes(fastify, opts) {
     // may arrive later). Only the phone's "how long ago" is used (sentAt - submittedAt, both
     // from the phone's clock), so a wrong or changed phone clock cannot move the time; the
     // same correction analytics SDKs use. Up to 24 hours back; otherwise the arrival time.
-    const receivedMs = Date.now();
+    // Arrival = when the request came in, not after its photos were read (bug O1).
+    const receivedMs = request.receivedAt;
     const waitedMs = sentAt - submittedAt;
     const at = Number.isFinite(waitedMs) && waitedMs >= 0 && waitedMs <= MAX_SEND_DELAY_MS
       ? new Date(receivedMs - waitedMs)

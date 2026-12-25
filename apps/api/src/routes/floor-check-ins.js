@@ -68,7 +68,7 @@ async function supervisorFloorCheckInRoutes(fastify) {
     const rules = await checkInRules(orgId);
     if (!rules.required) return reply.code(409).send({ error: 'Floor check-in is not used in this hospital', code: 'CHECK_IN_OFF' });
 
-    const now = Date.now();
+    const now = request.receivedAt; // when the request came in, as for cleaning records (bug O1)
     const scannedAt = body.scannedAgoMs != null ? new Date(now - body.scannedAgoMs)
       : body.scannedAt ? new Date(body.scannedAt) : new Date(now);
     if (scannedAt.getTime() > now + CLOCK_SLACK_MS || scannedAt.getTime() < now - MAX_AGE_MS) {
