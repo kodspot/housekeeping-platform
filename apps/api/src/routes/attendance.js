@@ -2369,7 +2369,7 @@ async function attendanceRoutes(fastify, opts) {
 
     const records = await prisma.attendance.findMany({
       where,
-      include: { worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true } } },
+      select: REPORT_ROW_SELECT,
       orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }]
     });
 
@@ -2394,6 +2394,7 @@ async function attendanceRoutes(fastify, opts) {
       where: pdfWorkerWhere,
       select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true }
     });
+    const pdfRowWorkers = await workersOnlyInRows(orgId, records, allPdfWorkers);
 
     // Aggregate per worker from deduplicated day-level statuses
     const pdfCalendarDays = pdfBusinessDates.length + pdfSundays + pdfFullHolidays;
@@ -2412,7 +2413,7 @@ async function attendanceRoutes(fastify, opts) {
     for (const r of records) {
       if (!workerStats[r.workerId]) {
         workerStats[r.workerId] = {
-          worker: r.worker, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
+          worker: pdfRowWorkers.get(r.workerId), present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
           calendarDays: pdfCalendarDays,
           workingDays: pdfTotalBusinessDays,
           sundays: pdfSundays,
