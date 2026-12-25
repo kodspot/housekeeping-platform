@@ -1690,13 +1690,13 @@ async function findPersonByName(orgId, message) {
   ]);
   const msgLower = message.toLowerCase();
 
-  // Full name match (most specific)
-  for (const w of workers) {
-    if (msgLower.includes(w.name.toLowerCase())) return { type: 'worker', id: w.id, name: w.name };
-  }
-  for (const s of supervisors) {
-    if (msgLower.includes(s.name.toLowerCase())) return { type: 'supervisor', id: s.id, name: s.name };
-  }
+  // Full name match (most specific): whole names only, the longest wins, so "Ramesh Kumar"
+  // or "Ramesh" never finds "Ram" (bug I5). Equal names keep the worker first, as before.
+  const named = (p) => p.name && new RegExp('(?<!\\w)' + p.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!\\w)').test(msgLower);
+  const full = [...workers.map(w => ({ type: 'worker', ...w })), ...supervisors.map(s => ({ type: 'supervisor', ...s }))]
+    .filter(named)
+    .sort((a, b) => b.name.length - a.name.length)[0];
+  if (full) return { type: full.type, id: full.id, name: full.name };
 
   // Partial name (first/last name, min 3 chars, word-boundary to avoid substring matches)
   for (const w of workers) {
@@ -2765,4 +2765,4 @@ function handleProviderError(reply, err) {
 
 module.exports = aiRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
-module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, logAiUsage, classifyQuery, sqlPersonInfo };
+module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, logAiUsage, classifyQuery, sqlPersonInfo, findPersonByName };
