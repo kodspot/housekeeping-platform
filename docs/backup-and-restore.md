@@ -8,6 +8,7 @@ Written 2026-12-25. Plain steps for the owner. Commands run on the server, in `~
 |---|---|---|---|
 | Disk snapshots | Whole server disk (GCP, production) | Google Cloud console | 2 to 3 days (owner's setting) |
 | Database dumps | `pg_dump` of the whole database, every night at 02:45 India time | `~/backups/db-<UTC time>.dump` on the server | newest 14 |
+| Pre-deploy dumps | The same dump, taken by every dev deploy just before its migrations; if it fails, the deploy stops and nothing is migrated | `~/backups/pre-deploy/db-<UTC time>.dump` | newest 5 (separate from the nightly 14) |
 | Restore check | Every Sunday 03:15 India time the newest dump is restored into a scratch database and every table is compared with the live one | `~/backups/restore-check.log` | |
 | Photos | Private bucket (Cloudflare R2 today) | the bucket | no second copy yet |
 
