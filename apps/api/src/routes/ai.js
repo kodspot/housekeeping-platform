@@ -585,12 +585,12 @@ function setLLMDedup(orgId, message, response, usage) {
 // AI USAGE LOGGER — writes to AiUsageLog table (fire-and-forget)
 // ═══════════════════════════════════════════════════════════════════
 
-const VERTEX_INPUT_COST_PER_M = 0.00015;  // $0.15 / 1M tokens
-const VERTEX_OUTPUT_COST_PER_M = 0.0006;   // $0.60 / 1M tokens
+const VERTEX_INPUT_COST_PER_M = 0.15;  // $0.15 / 1M tokens
+const VERTEX_OUTPUT_COST_PER_M = 0.60; // $0.60 / 1M tokens
 
 function logAiUsage(orgId, userId, data) {
   const costUsd = data.source === 'llm'
-    ? (data.promptTokens || 0) * VERTEX_INPUT_COST_PER_M + (data.completionTokens || 0) * VERTEX_OUTPUT_COST_PER_M
+    ? ((data.promptTokens || 0) * VERTEX_INPUT_COST_PER_M + (data.completionTokens || 0) * VERTEX_OUTPUT_COST_PER_M) / 1e6
     : 0;
 
   prisma.aiUsageLog.create({
@@ -2744,4 +2744,4 @@ function handleProviderError(reply, err) {
 
 module.exports = aiRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
-module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked };
+module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, logAiUsage };
