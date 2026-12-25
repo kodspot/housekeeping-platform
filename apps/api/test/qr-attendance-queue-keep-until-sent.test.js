@@ -51,3 +51,21 @@ test('each mark leaves the phone on its own answer; the order of the rest is kep
   await tick();
   assert.deepEqual(page.waiting(), [saved('w3')], 'a mark the server could not take stays, once');
 });
+
+test('signal back while a resend still waits: the same mark is not sent a second time', async () => {
+  const answers = [];
+  const page = open({ queue: [saved('w1')], mark: () => new Promise((r) => { answers.push(r); }) });
+  await tick();
+  assert.equal(page.sent.length, 1);
+  page.fire('online'); // signal dropped and came back while the first send waits on slow 3G
+  await tick();
+  assert.equal(page.sent.length, 1, 'two copies at the same moment could both pass the server repeat check');
+  answers[0](json(503, { error: 'busy' }));
+  await tick();
+  page.fire('online'); // answered and kept: the next 'online' sends it again
+  await tick();
+  assert.equal(page.sent.length, 2);
+  answers[1](json(200, { success: true }));
+  await tick();
+  assert.deepEqual(page.waiting(), []);
+});
