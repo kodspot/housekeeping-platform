@@ -1469,7 +1469,7 @@ async function fetchSupervisorsData(orgId) {
   if (supIds.length === 0) return [];
 
   const users = await prisma.user.findMany({
-    where: { id: { in: supIds } },
+    where: { orgId, id: { in: supIds } },
     select: { id: true, name: true, email: true }
   });
   const userMap = new Map(users.map(u => [u.id, u]));
@@ -1554,7 +1554,7 @@ async function fetchRoomStatusData(orgId) {
       parent: { select: { name: true } },
       cleaningSchedules: { select: { shifts: true }, where: { isActive: true } },
       cleaningRecords: {
-        where: { cleanedAt: { gte: dayStart, lte: dayEnd } },
+        where: { orgId, cleanedAt: { gte: dayStart, lte: dayEnd } },
         select: { shift: true }
       }
     }
@@ -1797,14 +1797,14 @@ async function sqlPersonInfo(orgId, message) {
 
     if (person.type === 'worker') {
       const [allTimeCount, todayRecords, weekRecords, attendance] = await Promise.all([
-        prisma.cleaningRecord.count({ where: { workers: { some: { id: person.id } } } }),
+        prisma.cleaningRecord.count({ where: { orgId, workers: { some: { id: person.id } } } }),
         prisma.cleaningRecord.findMany({
-          where: { workers: { some: { id: person.id } }, cleanedAt: { gte: todayStart, lte: todayEnd } },
+          where: { orgId, workers: { some: { id: person.id } }, cleanedAt: { gte: todayStart, lte: todayEnd } },
           select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } }, supervisor: { select: { name: true } } },
           orderBy: { cleanedAt: 'desc' }
         }),
         prisma.cleaningRecord.findMany({
-          where: { workers: { some: { id: person.id } }, cleanedAt: { gte: weekAgo } },
+          where: { orgId, workers: { some: { id: person.id } }, cleanedAt: { gte: weekAgo } },
           select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } } },
           orderBy: { cleanedAt: 'desc' }, take: 20
         }),
@@ -1854,14 +1854,14 @@ async function sqlPersonInfo(orgId, message) {
 
     if (person.type === 'supervisor') {
       const [allTimeCount, todayRecords, weekRecords] = await Promise.all([
-        prisma.cleaningRecord.count({ where: { supervisorId: person.id } }),
+        prisma.cleaningRecord.count({ where: { orgId, supervisorId: person.id } }),
         prisma.cleaningRecord.findMany({
-          where: { supervisorId: person.id, cleanedAt: { gte: todayStart, lte: todayEnd } },
+          where: { orgId, supervisorId: person.id, cleanedAt: { gte: todayStart, lte: todayEnd } },
           select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } }, workers: { select: { name: true } } },
           orderBy: { cleanedAt: 'desc' }
         }),
         prisma.cleaningRecord.findMany({
-          where: { supervisorId: person.id, cleanedAt: { gte: weekAgo } },
+          where: { orgId, supervisorId: person.id, cleanedAt: { gte: weekAgo } },
           select: { shift: true, isLate: true, status: true, cleanedAt: true, location: { select: { name: true } } },
           orderBy: { cleanedAt: 'desc' }, take: 20
         })
@@ -1924,21 +1924,21 @@ async function sqlRoomInfo(orgId, message) {
 
   const [schedule, todayRecords, weekRecords, tickets] = await Promise.all([
     prisma.cleaningSchedule.findFirst({
-      where: { locationId: room.id, isActive: true },
+      where: { orgId, locationId: room.id, isActive: true },
       select: { shifts: true, frequency: true }
     }),
     prisma.cleaningRecord.findMany({
-      where: { locationId: room.id, cleanedAt: { gte: todayStart, lte: todayEnd } },
+      where: { orgId, locationId: room.id, cleanedAt: { gte: todayStart, lte: todayEnd } },
       select: { shift: true, isLate: true, status: true, cleanedAt: true, supervisor: { select: { name: true } }, workers: { select: { name: true } } },
       orderBy: { cleanedAt: 'desc' }
     }),
     prisma.cleaningRecord.findMany({
-      where: { locationId: room.id, cleanedAt: { gte: weekAgo } },
+      where: { orgId, locationId: room.id, cleanedAt: { gte: weekAgo } },
       select: { shift: true, cleanedAt: true },
       orderBy: { cleanedAt: 'desc' }
     }),
     prisma.ticket.findMany({
-      where: { locationId: room.id, status: { in: ['OPEN', 'IN_PROGRESS'] } },
+      where: { orgId, locationId: room.id, status: { in: ['OPEN', 'IN_PROGRESS'] } },
       select: { title: true, priority: true, status: true, issueType: true },
       orderBy: { createdAt: 'desc' }, take: 5
     })
@@ -2770,4 +2770,4 @@ function handleProviderError(reply, err) {
 
 module.exports = aiRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
-module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, fetchSupervisorsData, logAiUsage, classifyQuery, sqlPersonInfo, findPersonByName, extractDate };
+module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, fetchSupervisorsData, logAiUsage, classifyQuery, sqlPersonInfo, sqlRoomInfo, findPersonByName, extractDate };
