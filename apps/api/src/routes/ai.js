@@ -1726,12 +1726,15 @@ function extractDate(message) {
 
   const monthMap = { jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11 };
 
-  // "April 5" / "5th April" — construct as IST midnight
+  // "April 5" / "5th April" — IST midnight of the most recent such day, never one still ahead:
+  // "Dec 28" asked in January is last December (bug I6)
   const istYear = new Date(now.getTime() + IST_OFFSET_MS).getUTCFullYear();
+  const todayMonthDay = istDateStr(now).slice(5); // "MM-DD" in India
+  const mostRecent = (mo, dy) => new Date(`${mo + '-' + dy <= todayMonthDay ? istYear : istYear - 1}-${mo}-${dy}T00:00:00+05:30`);
   let m = msgLower.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\b/);
-  if (m && monthMap[m[1]] !== undefined) { const mo = String(monthMap[m[1]] + 1).padStart(2, '0'); const dy = String(parseInt(m[2])).padStart(2, '0'); return new Date(`${istYear}-${mo}-${dy}T00:00:00+05:30`); }
+  if (m && monthMap[m[1]] !== undefined) { const mo = String(monthMap[m[1]] + 1).padStart(2, '0'); const dy = String(parseInt(m[2])).padStart(2, '0'); return mostRecent(mo, dy); }
   m = msgLower.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/);
-  if (m && monthMap[m[2]] !== undefined) { const mo = String(monthMap[m[2]] + 1).padStart(2, '0'); const dy = String(parseInt(m[1])).padStart(2, '0'); return new Date(`${istYear}-${mo}-${dy}T00:00:00+05:30`); }
+  if (m && monthMap[m[2]] !== undefined) { const mo = String(monthMap[m[2]] + 1).padStart(2, '0'); const dy = String(parseInt(m[1])).padStart(2, '0'); return mostRecent(mo, dy); }
 
   // Day names (returns most recent past occurrence)
   const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -2765,4 +2768,4 @@ function handleProviderError(reply, err) {
 
 module.exports = aiRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
-module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, logAiUsage, classifyQuery, sqlPersonInfo, findPersonByName };
+module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, logAiUsage, classifyQuery, sqlPersonInfo, findPersonByName, extractDate };
