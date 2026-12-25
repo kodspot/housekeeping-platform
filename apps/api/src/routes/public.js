@@ -10,6 +10,10 @@ const { notifyAdmins, notifySupervisors, createNotification } = require('./notif
 const { emailAdmins, escHtml } = require('../lib/email');
 const crypto = require('crypto');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
+const { getISTDateStr, IST_OFFSET_MS } = require('../services/attendance-calendar');
+
+// Minutes since midnight in India, whatever zone the server's own clock is set to (bug C11).
+const indiaMinutes = (now) => Math.floor(((now.getTime() + IST_OFFSET_MS) % 86400000) / 60000);
 
 const ISSUE_TYPES = ['NOT_CLEAN', 'BAD_SMELL', 'BROKEN_EQUIPMENT', 'WATER_ISSUE', 'PEST', 'LINEN', 'WASTE', 'OTHER'];
 const NURSING_ISSUE_TYPES = ['DIRTY_ROOM', 'BIOHAZARD', 'LINEN_SOILED', 'SPILL', 'BATHROOM_DIRTY', 'EQUIPMENT_DIRTY', 'WASTE_OVERFLOW', 'OTHER'];
@@ -980,8 +984,7 @@ async function publicRoutes(fastify, opts) {
 
   function detectCurrentWorkShift(workShifts) {
     if (!Array.isArray(workShifts) || workShifts.length === 0) return null;
-    const now = new Date();
-    const nowMins = now.getHours() * 60 + now.getMinutes();
+    const nowMins = indiaMinutes(new Date());
     let active = null;
     let activeStart = -1;
     for (const ws of workShifts) {
@@ -1074,8 +1077,7 @@ async function publicRoutes(fastify, opts) {
     if (!selectedWorkShift) selectedWorkShift = detectCurrentWorkShift(workShifts);
 
     // Get today's date
-    const today = new Date();
-    const dateStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+    const dateStr = getISTDateStr(); // the India date, whatever the server clock's zone (bug C11)
     const dateObj = new Date(dateStr + 'T00:00:00Z');
 
     // Roster lookup is by location/date only. Cleaning shift buckets in rosters
@@ -1283,8 +1285,7 @@ async function publicRoutes(fastify, opts) {
     }
     const shift = 'GENERAL';
 
-    const today = new Date();
-    const dateStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+    const dateStr = getISTDateStr(); // the India date, whatever the server clock's zone (bug C11)
     const dateObj = new Date(dateStr + 'T00:00:00Z');
 
     // Handle photo
@@ -1341,10 +1342,9 @@ async function publicRoutes(fastify, opts) {
 
     // Check if marking is outside selected WorkShift window.
     if (effectiveWorkShift) {
-      const now = new Date();
-      const nowMins = now.getHours() * 60 + now.getMinutes();
+      const nowMins = indiaMinutes(new Date());
       if (!isInWorkShiftWindow(effectiveWorkShift, nowMins)) {
-        fraudFlags.push('OUT_OF_WORK_SHIFT_WINDOW:' + effectiveWorkShift.name + ':' + now.getHours() + 'h');
+        fraudFlags.push('OUT_OF_WORK_SHIFT_WINDOW:' + effectiveWorkShift.name + ':' + Math.floor(nowMins / 60) + 'h');
       }
     }
 

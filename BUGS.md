@@ -281,6 +281,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: cleaning.js:78, 102, 111.
   - blocks work · Confirmed (CI's UTC pass: the night-round test got 400 "not started yet" at 9 PM India time)
   - **Fixed for cleaning 2026-12-24 on dev (branch fix/round-checks-india-time-c11):** the three round checks use India time whatever the server clock; the night-round test now runs in CI's UTC pass too. Two tests that read the server's hour now read the India hour (owner left the approach to engineering, 2026-12-24). Still open, same cause: the attendance QR's work-shift window in `public.js:972, 1333` (no test yet).
+  - **Attendance QR part fixed 2026-12-25 on dev (branch fix/qr-attendance-india-time-c11).** The worker's own QR mark and the QR worker list took their day (`getFullYear/getMonth/getDate`) and the "outside the work shift" check (`getHours`) from the server clock's zone: a 01:30 India-time mark on a server without TZ was filed under the day before and flagged as outside a 00:00-06:00 shift. They now use the shared India date (`getISTDateStr`) and India minutes. Proven first by test/integration/qr-attendance-india-time.int.test.js, which forces a UTC server clock (failed: filed under 16 Sep; the list missed the 17 Sep mark). With this, no server-clock day or hour is left in the cleaning and attendance-QR paths (the container's TZ setting stays as a second guard).
 
 ## T. Tickets and notifications
 
