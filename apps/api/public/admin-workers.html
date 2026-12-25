@@ -231,13 +231,15 @@
     <div id="modalError" class="error-msg"></div>
     <form id="workerForm" autocomplete="off">
       <input type="hidden" id="wId">
-      <div class="wk-form-tabs">
+      <div class="wk-form-tabs" id="wkTabs">
         <button type="button" class="wk-form-tab active" onclick="switchTab('basic',this)">Basic Info</button>
         <button type="button" class="wk-form-tab" onclick="switchTab('personal',this)">Personal</button>
         <button type="button" class="wk-form-tab" onclick="switchTab('notes',this)">Notes</button>
       </div>
       <!-- Tab: Basic Info -->
       <div class="wk-form-section active" id="tab-basic">
+        <a href="#" id="bulkToggle" style="display:none;font-size:.8rem;margin-bottom:.6rem">Add several at once</a>
+        <div class="form-group" id="bulkGroup" style="display:none"><label class="form-label">One worker per line: Name, Employee ID, Phone (ID and phone may be left out; up to 500)</label><textarea class="form-textarea" id="wList" rows="9" placeholder="Asha Patil, EMP-101, 9876543210&#10;Ravi Kumar, EMP-102&#10;Meena"></textarea></div>
         <div class="form-row">
           <div class="form-group"><label class="form-label">Name *</label><input class="form-input" type="text" id="wName" required maxlength="100"></div>
           <div class="form-group"><label class="form-label">Employee ID</label><input class="form-input" type="text" id="wEmpId" maxlength="50" placeholder="e.g. EMP-001"></div>
@@ -483,9 +485,24 @@ function switchTab(tabId, btn) {
 }
 
 /* ── Add / Edit ── */
+// "Add several at once": one worker per line, saved together (POST /workers/bulk). Personal
+// details are added later on each worker; the work shift chosen applies to all.
+var bulkMode = false;
+function setBulkMode(on) {
+  bulkMode = on;
+  var rows = document.querySelectorAll('#tab-basic > .form-row');
+  for (var i = 0; i < rows.length - 1; i++) rows[i].style.display = on ? 'none' : ''; // the last row holds the work shift
+  $('wkTabs').style.display = on ? 'none' : '';
+  $('wName').required = !on;
+  $('bulkGroup').style.display = on ? '' : 'none';
+  $('bulkToggle').textContent = on ? 'Add one at a time' : 'Add several at once';
+}
+$('bulkToggle').addEventListener('click', function(e) { e.preventDefault(); setBulkMode(!bulkMode); });
+
 function openAdd() {
   $('modalTitle').textContent = 'Add Worker';
   $('workerForm').reset();
+  $('bulkToggle').style.display = 'inline-block'; setBulkMode(false);
   $('wId').value = '';
   $('wGender').value = '';
   $('wWorkShift').value = '';
@@ -499,6 +516,7 @@ async function openEdit(id) {
   if (!res || !res.ok) { App.toast('Failed to load worker', 'error'); return; }
   var w = await res.json();
   $('modalTitle').textContent = 'Edit Worker';
+  $('bulkToggle').style.display = 'none'; setBulkMode(false);
   $('wId').value = w.id;
   $('wName').value = w.name || '';
   $('wEmpId').value = w.employeeId || '';
@@ -522,6 +540,28 @@ async function openEdit(id) {
 $('workerForm').addEventListener('submit', async function(e) {
   e.preventDefault();
   var id = $('wId').value;
+  if (!id && bulkMode) {
+    var workers = $('wList').value.split('\n').map(function(line) {
+      var p = line.split(',').map(function(x) { return x.trim(); });
+      var w = { name: p[0] };
+      if (p[1]) w.employeeId = p[1];
+      if (p[2]) w.phone = p[2];
+      return w;
+    }).filter(function(w) { return w.name; });
+    if (!workers.length) { App.showError('modalError', 'Type at least one worker'); return; }
+    if (workers.length > 500) { App.showError('modalError', 'Up to 500 workers at once'); return; }
+    var bbtn = $('saveBtn'); bbtn.disabled = true; bbtn.textContent = 'Saving…';
+    try {
+      var bres = await App.apiFetch('/workers/bulk', { method: 'POST', body: JSON.stringify({ workShiftId: $('wWorkShift').value || null, workers: workers }) });
+      if (!bres) return;
+      var bdata = await bres.json().catch(function() { return {}; });
+      if (!bres.ok) { App.showError('modalError', bdata.error || 'Failed'); return; }
+      App.closeModal('modal');
+      App.toast(bdata.count + ' workers added', 'success');
+      loadWorkers(1);
+    } finally { bbtn.disabled = false; bbtn.textContent = 'Save'; }
+    return;
+  }
   var body = { name: $('wName').value.trim() };
 
   // Always send all fields so empty strings can clear values
