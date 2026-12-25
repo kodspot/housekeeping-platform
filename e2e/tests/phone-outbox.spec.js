@@ -10,7 +10,7 @@
 // service-worker requests).
 const fs = require('node:fs');
 const { test, expect, devices } = require('@playwright/test');
-const { setupHospital, cameraPhoto, auth, ok, PASSWORD } = require('./helpers');
+const { setupHospital, cameraPhoto, auth, ok, PASSWORD, pickRound } = require('./helpers');
 
 test.use({ ...devices['Pixel 7'], extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.12' }, serviceWorkers: 'block' });
 
@@ -37,8 +37,7 @@ async function signIn(page, s, email = s.supEmail) {
 async function fillRoom(page, s, room, files) {
   await page.goto(`/s/${room.qrCode}`);
   await expect(page.locator('#locName')).toHaveText(room.name, { timeout: 60_000 });
-  await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
-  await page.locator('.cs-option', { hasText: 'General' }).click();
+  await pickRound(page, 'General');
   await page.locator('#photoInput').setInputFiles(files);
   await expect(page.locator('#photoCount')).toHaveText(String(files.length), { timeout: 60_000 });
   const w = page.locator('#workerList label', { hasText: s.workers[0].name }).locator('input');

@@ -5,7 +5,7 @@
 // cleaning"; marks made without network wait on the phone like cleaning records.
 const { test, expect, devices } = require('@playwright/test');
 const fs = require('node:fs');
-const { setupHospital, PASSWORD, auth, ok, cameraPhoto } = require('./helpers');
+const { setupHospital, PASSWORD, auth, ok, cameraPhoto, pickRound } = require('./helpers');
 
 test.use({ ...devices['Pixel 7'], extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.31' } });
 
@@ -60,8 +60,7 @@ test('mark a room empty with one photo; scan again: still empty or patient is he
   expect((await vacancies(request, s))[0].status).toBe('VACANT');
 
   // A cleaning of the empty room is accepted and shows as "cleaned since vacated".
-  await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
-  await page.locator('.cs-option', { hasText: 'General' }).click();
+  await pickRound(page, 'General');
   const p = await cameraPhoto('IMG_101.jpg');
   const f = testInfo.outputPath(p.name); fs.writeFileSync(f, p.buffer);
   await page.locator('#photoInput').setInputFiles([f]);

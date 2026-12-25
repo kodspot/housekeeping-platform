@@ -162,4 +162,14 @@ async function watchScreens(page, test, testInfo) {
   return { step, finish };
 }
 
-module.exports = { PASSWORD, auth, todayIST, minutesIST, photo, form, ok, setupHospital, writeCameraFeed, sharp, watchScreens, trackUploads, cameraPhoto };
+// Pick a round on the cleaning form. The list slides open (css csSlideIn); a click that finds it still
+// moving is retried, and Playwright's 4th try scrolls the option with scrollIntoView({block:'start'}).
+// Any page scroll closes the list (custom-select.js), so that click lands behind it. Wait for the slide.
+async function pickRound(page, name) {
+  await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
+  const list = page.locator('#cs-list-shift');
+  await list.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await list.locator('.cs-option', { hasText: name }).click();
+}
+
+module.exports = { PASSWORD, auth, todayIST, minutesIST, photo, form, ok, setupHospital, writeCameraFeed, sharp, watchScreens, trackUploads, cameraPhoto, pickRound };

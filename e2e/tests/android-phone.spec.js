@@ -20,7 +20,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { test, expect, _android } = require('@playwright/test');
-const { setupHospital, trackUploads, cameraPhoto, auth, ok } = require('./helpers');
+const { setupHospital, trackUploads, cameraPhoto, auth, ok, pickRound } = require('./helpers');
 
 const sdk = process.env.ANDROID_HOME || path.join(process.env.LOCALAPPDATA || '', 'Android', 'Sdk');
 const adbPath = fs.existsSync(path.join(sdk, 'platform-tools', 'adb.exe')) ? path.join(sdk, 'platform-tools', 'adb.exe') : 'adb';
@@ -93,8 +93,7 @@ test('2 GB Android phone on 3G: one room with 5 camera photos', async ({ request
     await page.goto(`${base}/s/${room.qrCode}`);
     await expect(page.locator('#locName')).toHaveText(room.name, { timeout: 60_000 });
     t.roomScreenMs = Date.now() - t0;
-    await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
-    await page.locator('.cs-option', { hasText: 'General' }).click();
+    await pickRound(page, 'General');
     mem.roomScreenMb = chromeMb();
 
     let peak = mem.roomScreenMb;
@@ -169,8 +168,7 @@ test('Chrome closed by Android with a record waiting: sent once after reopening'
   await expect(page).toHaveURL(/supervisor-scan/, { timeout: 60_000 });
   await page.goto(`${base}/s/${room.qrCode}`);
   await expect(page.locator('#locName')).toHaveText(room.name, { timeout: 60_000 });
-  await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
-  await page.locator('.cs-option', { hasText: 'General' }).click();
+  await pickRound(page, 'General');
   await page.evaluate(async (names) => {
     const dt = new DataTransfer();
     for (const n of names) dt.items.add(new File([await (await fetch('/__test-photo/' + n)).blob()], n, { type: 'image/jpeg' }));

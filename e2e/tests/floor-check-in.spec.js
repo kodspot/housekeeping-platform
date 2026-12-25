@@ -5,7 +5,7 @@
 // the supervisor's own attendance (decision 5). New hospitals start with check-in on.
 const { test, expect, devices } = require('@playwright/test');
 const fs = require('node:fs');
-const { setupHospital, PASSWORD, auth, todayIST, ok, cameraPhoto } = require('./helpers');
+const { setupHospital, PASSWORD, auth, todayIST, ok, cameraPhoto, pickRound } = require('./helpers');
 
 test.use({ ...devices['Pixel 7'], extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.21' } });
 
@@ -148,8 +148,7 @@ test.describe('check-in waiting on the phone, then a room on that floor', () => 
     await expect(page.locator('#locName')).toHaveText(room.name);
     await expect(page.locator('#cleanForm')).toBeVisible();
     await expect(page.locator('#checkInGate')).toBeHidden();
-    await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
-    await page.locator('.cs-option', { hasText: 'General' }).click();
+    await pickRound(page, 'General');
     const p = await cameraPhoto('IMG_201.jpg');
     const f = testInfo.outputPath(p.name); fs.writeFileSync(f, p.buffer);
     await page.locator('#photoInput').setInputFiles([f]);

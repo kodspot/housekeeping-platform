@@ -5,7 +5,7 @@
 // overlap, and the later one redrew the list without the ticks made in between, so the
 // supervisor got "Please select at least one worker". A tick (or untick) must survive.
 const { test, expect, devices } = require('@playwright/test');
-const { setupHospital } = require('./helpers');
+const { setupHospital, pickRound } = require('./helpers');
 
 test.use({ ...devices['Pixel 7'], extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.11' } });
 
@@ -26,8 +26,7 @@ test('a worker ticked while the list reloads on slow 3G stays ticked', async ({ 
   await page.goto(`/s/${s.rooms[0].qrCode}`);
   await expect(page.locator('#locName')).toHaveText(s.rooms[0].name, { timeout: 60_000 });
   // The supervisor picks the round at once, then ticks a worker as soon as the list shows.
-  await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
-  await page.locator('.cs-option', { hasText: 'General' }).click();
+  await pickRound(page, 'General');
   const worker = page.locator('#workerList label', { hasText: s.workers[0].name }).locator('input');
   await worker.check({ timeout: 60_000 });
   // Both loads finished: the tick is still there.

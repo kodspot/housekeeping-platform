@@ -7,7 +7,7 @@
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, devices } = require('@playwright/test');
-const { auth, minutesIST, photo, ok, setupHospital, writeCameraFeed, watchScreens } = require('./helpers');
+const { auth, minutesIST, photo, ok, setupHospital, writeCameraFeed, watchScreens, pickRound } = require('./helpers');
 
 // The phone's camera is a video file of the first room's QR code.
 const CAMERA_FEED = path.join(os.tmpdir(), 'hk-e2e-camera.y4m');
@@ -124,8 +124,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
   // The cleaning form, once a room is open: pick the General round, add photos, tick workers, submit.
   const submitCleaning = async (roomName, addPhotos, tick = []) => {
     await expect(page.locator('#locName')).toHaveText(roomName);
-    await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
-    await page.locator('.cs-option', { hasText: 'General' }).click();
+    await pickRound(page, 'General');
     await expect(page.locator('#workerList input[name=workers]').first()).toBeVisible();
     const count = await addPhotos();
     await expect(page.locator('#photoCount')).toHaveText(String(count));
@@ -172,8 +171,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
   await step('the same room cannot be submitted twice for the same round', async () => {
     await page.goto(`/s/${ward101.qrCode}`);
     await expect(page.locator('#locName')).toHaveText('Ward 101');
-    await page.locator('.cs-wrap:has(#shift) .cs-trigger').click();
-    await page.locator('.cs-option', { hasText: 'General' }).click();
+    await pickRound(page, 'General');
     await expect(page.locator('#workerList input[name=workers]').first()).toBeVisible();
     await addPhoto('ward-101-again');
     await page.locator('#submitBtn').click();
