@@ -1515,6 +1515,16 @@ if ('serviceWorker' in navigator && location.pathname.split('/').filter(Boolean)
   navigator.serviceWorker.register('/sw.js').catch(function(e) { console.warn('service worker not registered', e); });
 }
 
+// The module worker keeps the scan and cleaning screens' look-ups on the phone, so a room opens
+// without network (M9). They belong to the person signed in: cleared whenever someone signs in
+// or out, so on a shared phone another supervisor never sees them.
+(function () {
+  var who = (App.getSupUser().id || '') + '|' + (App.getUser().id || '');
+  if (!window.caches || localStorage.getItem('keptAnswersFor') === who) return;
+  caches.delete('kodspot-answers').then(function () { localStorage.setItem('keptAnswersFor', who); })
+    .catch(function(e) { console.warn('kept answers not cleared', e); });
+})();
+
 // Global error boundary — prevent white-screen crashes
 window.addEventListener('unhandledrejection', function(e) {
   console.error('Unhandled promise rejection:', e.reason);
