@@ -1,6 +1,7 @@
 'use strict';
 
 const { prisma } = require('./prisma');
+const { safeErrorMessage, safeStackFrames } = require('./redact');
 
 /**
  * Fire-and-forget audit log helper.
@@ -36,7 +37,7 @@ function audit(opts) {
       deviceType: opts.deviceType || null,
       sessionId: opts.sessionId || null
     }
-  }).catch(err => { console.error('[audit] write failed:', err.message); });
+  }).catch(err => { console.error('[audit] write failed:', { reason: safeErrorMessage(err), stack: safeStackFrames(err) }); });
 }
 
 /**
