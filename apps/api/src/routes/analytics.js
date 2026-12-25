@@ -4,7 +4,7 @@ const { prisma } = require('../lib/prisma');
 const { heavyGate } = require('../lib/heavy-gate');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getWorkerPerformance } = require('../services/worker-performance');
-const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState } = require('../services/round-times');
+const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState, roundOccurrence } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
 // Single authority for effective attendance — see services/attendance-calendar.js
@@ -25,6 +25,19 @@ function istToday() { return istNow().toISOString().split('T')[0]; }
 function istDayStart(dateStr) { return new Date(dateStr + 'T00:00:00+05:30'); }
 function istDayEnd(dateStr) { return new Date(dateStr + 'T23:59:59.999+05:30'); }
 function istHourMin() { const n = istNow(); return n.getUTCHours() * 60 + n.getUTCMinutes(); }
+
+// Which records count on today's screens. A round over midnight is one night (roundOccurrence,
+// bug N3): `at` picks the night, and 23:00 and 01:00 count for the same night (bug N5).
+// Other rounds: the India day from dayStart. `from` is the earliest moment to read.
+function todaysRounds(times, at, dayStart) {
+  const nights = {};
+  for (const [s, c] of Object.entries(times)) {
+    if (s !== 'GENERAL' && c.endHour * 60 + (c.endMin || 0) < c.startHour * 60 + (c.startMin || 0)) nights[s] = roundOccurrence(times, s, at);
+  }
+  const from = new Date(Math.min(dayStart.getTime(), ...Object.values(nights).map(w => w.from.getTime())));
+  const counts = (r) => nights[r.shift] ? r.cleanedAt >= nights[r.shift].from && r.cleanedAt < nights[r.shift].to : r.cleanedAt >= dayStart;
+  return { from, counts };
+}
 
 function isoDateKey(date) {
   return date.toISOString().split('T')[0];
@@ -709,12 +722,14 @@ async function analyticsRoutes(fastify, opts) {
     // 2. Fetch all cleaning records for these locations on the target date
     //    Single bulk query with orgId + date range index
     const locationIds = activeSchedules.map(s => s.locationId);
+    // Today, a night round is checked against the night that ended this morning (bug N5).
+    const rounds = isToday ? todaysRounds(odConfigs, dayStart, dayStart) : { from: dayStart, counts: () => true };
 
-    const records = await prisma.cleaningRecord.findMany({
+    const records = (await prisma.cleaningRecord.findMany({
       where: {
         orgId,
         locationId: { in: locationIds },
-        cleanedAt: { gte: dayStart, lte: dayEnd }
+        cleanedAt: { gte: rounds.from, lte: dayEnd }
       },
       select: {
         locationId: true,
@@ -723,7 +738,7 @@ async function analyticsRoutes(fastify, opts) {
         supervisorId: true,
         supervisor: { select: { id: true, name: true } }
       }
-    });
+    })).filter(rounds.counts);
 
     // 3. Build a lookup: locationId → Set of completed shifts + last record info
     const completedMap = new Map();
@@ -839,12 +854,14 @@ async function analyticsRoutes(fastify, opts) {
     }
 
     const scheduledLocationIds = schedules.map(s => s.locationId);
+    // A night round is checked against the night that ended this morning (bug N5).
+    const rounds = todaysRounds(shiftCfg, todayStart, todayStart);
     let todayRecords = [];
     if (scheduledLocationIds.length > 0) {
-      todayRecords = await prisma.cleaningRecord.findMany({
-        where: { orgId, locationId: { in: scheduledLocationIds }, cleanedAt: { gte: todayStart, lte: todayEnd } },
-        select: { locationId: true, shift: true }
-      });
+      todayRecords = (await prisma.cleaningRecord.findMany({
+        where: { orgId, locationId: { in: scheduledLocationIds }, cleanedAt: { gte: rounds.from, lte: todayEnd } },
+        select: { locationId: true, shift: true, cleanedAt: true }
+      })).filter(rounds.counts);
     }
 
     const completedToday = new Map();
@@ -954,6 +971,9 @@ async function analyticsRoutes(fastify, opts) {
       }
     }
 
+    // Today, a night round shows the night running now, or the one that ended this morning (bug N5).
+    const rounds = isToday ? todaysRounds(shiftConfigs, new Date(), dayStart) : { from: dayStart, counts: () => true };
+
     const locations = await prisma.location.findMany({
       where: { orgId, isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } },
       select: {
@@ -961,7 +981,7 @@ async function analyticsRoutes(fastify, opts) {
         parent: { select: { name: true, sortOrder: true } },
         cleaningSchedules: { select: { shifts: true }, where: { isActive: true } },
         cleaningRecords: {
-          where: { cleanedAt: { gte: dayStart, lte: dayEnd } },
+          where: { cleanedAt: { gte: rounds.from, lte: dayEnd } },
           select: { shift: true, cleanedAt: true, supervisor: { select: { name: true } } },
           orderBy: { cleanedAt: 'desc' }
         }
@@ -973,6 +993,7 @@ async function analyticsRoutes(fastify, opts) {
     const weekly = await weeklyRounds(orgId, dayStart, dayEnd);
 
     return locations.map(loc => {
+      loc.cleaningRecords = loc.cleaningRecords.filter(rounds.counts);
       let requiredShifts = loc.cleaningSchedules[0]?.shifts || [];
       let completedShifts = loc.cleaningRecords.map(r => r.shift);
 
