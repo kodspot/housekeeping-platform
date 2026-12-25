@@ -253,6 +253,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **C3 The cleaning CSV export silently stops at 5,000 rows.**
   - Where: cleaning.js:470.
   - wrong data · Confirmed
+  - **Fixed 2026-12-25 on dev (branch fix/cleaning-csv-complete).** The export (no date limit: all history without dates) kept only the newest 5,000 rows. It now reads the records in batches of 2,000 and streams the file, so it is complete and memory stays bounded; the bytes are as before. It counts as a heavy report (one per hospital at a time, S15). Proven first by test/integration/cleaning-csv-complete.int.test.js (5,200 records: 5,000 before).
 - **C4 QR card printing fails for more than 500 rooms.**
   - Where: locations.js:203; admin-qr-print.html:498-504.
   - blocks work · Confirmed

@@ -9,6 +9,8 @@ const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { DEFAULT_ROUND_TIMES, orgRoundTimes, roundOccurrence } = require('../services/round-times');
+const { heavyGate } = require('../lib/heavy-gate');
+const { Readable } = require('node:stream');
 const { checkInNeeded, roomQrCheckIn } = require('../services/floor-check-in');
 
 function normalizeImageMime(file) {
@@ -468,7 +470,8 @@ async function cleaningRoutes(fastify, opts) {
 
   // Export cleaning records as CSV (Admin only)
   fastify.get('/cleaning-records/export', {
-    preHandler: [requireRole('ADMIN')]
+    // A whole-history export is a heavy report: one per hospital at a time (bug S15).
+    preHandler: [requireRole('ADMIN'), heavyGate.enter], onResponse: heavyGate.leave, onRequestAbort: heavyGate.leave
   }, async (request, reply) => {
     const orgId = request.user.orgId;
     const { locationId, shift, from, to, status, isLate } = request.query;
@@ -484,16 +487,14 @@ async function cleaningRoutes(fastify, opts) {
       if (to) where.cleanedAt.lte = new Date(to.length === 10 ? to + 'T23:59:59.999+05:30' : to);
     }
 
-    const records = await prisma.cleaningRecord.findMany({
-      where,
-      orderBy: { cleanedAt: 'desc' },
-      take: 5000, // Safety cap
-      include: {
-        location: { select: { name: true, type: true } },
-        supervisor: { select: { name: true } },
-        workers: { select: { name: true } }
-      }
-    });
+    // Read in batches and stream the file out (bug C3: it silently stopped at the newest 5,000
+    // rows). Memory stays bounded whatever the period; the bytes are as before.
+    const BATCH = 2000;
+    const include = {
+      location: { select: { name: true, type: true } },
+      supervisor: { select: { name: true } },
+      workers: { select: { name: true } }
+    };
 
     // Build CSV
     const esc = (v) => {
@@ -505,7 +506,7 @@ async function cleaningRoutes(fastify, opts) {
     };
 
     const header = 'Date,Time,Location,Type,Shift,Supervisor,Workers,Status,Late,Late Reason,Notes';
-    const rows = records.map(r => {
+    const row = (r) => {
       const d = new Date(r.cleanedAt);
       return [
         d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }),
@@ -520,15 +521,30 @@ async function cleaningRoutes(fastify, opts) {
         esc(r.lateReason),
         esc(r.notes)
       ].join(',');
-    });
+    };
 
-    const csv = [header, ...rows].join('\n');
+    async function* lines() {
+      yield header;
+      let cursor = null;
+      for (;;) {
+        const batch = await prisma.cleaningRecord.findMany({
+          where,
+          orderBy: [{ cleanedAt: 'desc' }, { id: 'desc' }],
+          take: BATCH,
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+          include
+        });
+        for (const r of batch) yield '\n' + row(r);
+        if (batch.length < BATCH) return;
+        cursor = batch[batch.length - 1].id;
+      }
+    }
     const filename = `cleaning-records-${new Date().toISOString().split('T')[0]}.csv`;
 
     reply
       .header('content-type', 'text/csv; charset=utf-8')
-      .header('content-disposition', `attachment; filename="${filename}"`)
-      .send(csv);
+      .header('content-disposition', `attachment; filename="${filename}"`);
+    return reply.send(Readable.from(lines()));
   });
 
   // Flag / unflag a cleaning record (Admin only)
