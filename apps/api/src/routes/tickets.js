@@ -502,6 +502,7 @@ async function ticketRoutes(fastify, opts) {
         workerIdList = typeof workerIdsRaw === 'string' ? JSON.parse(workerIdsRaw) : (Array.isArray(workerIdsRaw) ? workerIdsRaw : []);
       } catch { /* ignore parse error */ }
     }
+    if (!Array.isArray(workerIdList)) workerIdList = []; // valid JSON that is not a list ('{}', '5') is ignored, as before
 
     // Validate workers belong to same org if provided
     if (workerIdList.length > 0) {
@@ -524,9 +525,9 @@ async function ticketRoutes(fastify, opts) {
       resolvedImageUrl,
       resolvedNote
     };
-    if (workerIdList.length > 0) {
-      updateData.resolvedWorkers = { connect: workerIdList.map(id => ({ id })) };
-    }
+    // This resolution's crew replaces the old one, like its photo and note: the crew of a
+    // fix the guest rejected did not resolve the ticket (bug T7).
+    updateData.resolvedWorkers = { set: workerIdList.map(id => ({ id })) };
 
     // Generate review token for PUBLIC tickets (including re-resolves after rejection)
     // Nursing tickets skip review — resolve directly to CLOSED
