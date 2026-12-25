@@ -3,7 +3,7 @@
 const { z } = require('zod');
 const crypto = require('crypto');
 const { prisma } = require('../lib/prisma');
-const { safeErrorMessage } = require('../lib/redact');
+const { safeErrorMessage, safeStackFrames } = require('../lib/redact');
 const { decryptField } = require('../lib/crypto');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { postToSlack } = require('../errors');
@@ -2370,7 +2370,7 @@ async function aiRoutes(fastify, opts) {
           return { response: result, provider: org.aiProvider, source: 'instant' };
         }
       } catch (sqlErr) {
-        fastify.log.warn({ err: sqlErr.message, handler: sqlHandler }, 'SQL handler failed, falling through to LLM');
+        fastify.log.warn({ reason: safeErrorMessage(sqlErr), stack: safeStackFrames(sqlErr), handler: sqlHandler }, 'SQL handler failed, falling through to LLM');
       }
     }
 
@@ -2466,7 +2466,7 @@ async function aiRoutes(fastify, opts) {
       orgDataContext = await getCachedContext(orgId);
       systemPrompt = buildSystemPrompt(orgDataContext);
     } catch (ctxErr) {
-      fastify.log.error({ err: ctxErr, orgId }, 'AI context build failed');
+      fastify.log.error({ reason: safeErrorMessage(ctxErr), stack: safeStackFrames(ctxErr), orgId }, 'AI context build failed');
       return reply.code(500).send({ error: 'Failed to gather organization data. Please try again.', code: 'AI_CONTEXT_ERROR' });
     }
 
@@ -2508,7 +2508,7 @@ async function aiRoutes(fastify, opts) {
 
       return { response: result.text, provider: org.aiProvider, source: 'ai' };
     } catch (err) {
-      fastify.log.error({ err: err.message, orgId, provider: org.aiProvider }, 'AI chat error');
+      fastify.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err), orgId, provider: org.aiProvider }, 'AI chat error');
       sendAiAlert(`🚨 *AI Chat Error*\nOrg: \`${orgId}\`\nProvider: \`${org.aiProvider}\`\nModel: \`${org.aiModel || 'default'}\`\nError: ${(err.message || 'unknown').slice(0, 300)}`);
       return handleProviderError(reply, err);
     }
@@ -2564,7 +2564,7 @@ async function aiRoutes(fastify, opts) {
           return { response: result, type, provider: org.aiProvider, source: 'instant' };
         }
       } catch (sqlErr) {
-        fastify.log.warn({ err: sqlErr.message, type }, 'SQL analyze failed, falling through to LLM');
+        fastify.log.warn({ reason: safeErrorMessage(sqlErr), stack: safeStackFrames(sqlErr), type }, 'SQL analyze failed, falling through to LLM');
       }
     }
 
@@ -2615,7 +2615,7 @@ async function aiRoutes(fastify, opts) {
     try {
       orgDataContext = await getCachedContext(orgId);
     } catch (ctxErr) {
-      fastify.log.error({ err: ctxErr, orgId }, 'AI analyze context error');
+      fastify.log.error({ reason: safeErrorMessage(ctxErr), stack: safeStackFrames(ctxErr), orgId }, 'AI analyze context error');
       return reply.code(500).send({ error: 'Failed to gather data', code: 'AI_CONTEXT_ERROR' });
     }
 
@@ -2660,7 +2660,7 @@ RULES:
 
       return { response: result.text, type, provider: org.aiProvider, source: 'ai' };
     } catch (err) {
-      fastify.log.error({ err: err.message, orgId, provider: org.aiProvider }, 'AI analyze error');
+      fastify.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err), orgId, provider: org.aiProvider }, 'AI analyze error');
       sendAiAlert(`🚨 *AI Analyze Error*\nOrg: \`${orgId}\`\nProvider: \`${org.aiProvider}\`\nModel: \`${org.aiModel || 'default'}\`\nType: \`${type}\`\nError: ${(err.message || 'unknown').slice(0, 300)}`);
       return handleProviderError(reply, err);
     }
