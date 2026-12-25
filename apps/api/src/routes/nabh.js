@@ -4,6 +4,7 @@ const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
 const { heavyGate } = require('../lib/heavy-gate');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { audit, auditCtx } = require('../lib/audit');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
@@ -312,6 +313,7 @@ async function nabhRoutes(fastify) {
     if (from > to) return reply.code(400).send({ error: 'From date must be before or equal to To date' });
     const days = Math.round((new Date(to + 'T00:00:00Z') - new Date(from + 'T00:00:00Z')) / 86400000) + 1;
     if (days > 400) return reply.code(400).send({ error: 'Date range cannot exceed 400 days' });
+    audit({ ...auditCtx(request), action: 'nabh_report_pdf_exported', newValue: { from, to } });
 
     const data = await computeComplianceReport(orgId, from, to);
     const reportSignatories = await getOrgReportSignatories(prisma, orgId);

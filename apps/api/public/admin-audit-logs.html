@@ -246,7 +246,14 @@ function formatAction(a) {
     attendance_worker_corrected: 'Attendance Worker Corrected',
     attendance_worker_correction_failed: 'Attendance Worker Correction Failed',
     public_attendance_workers_failed: 'Public Attendance Worker Lookup Failed',
-    public_attendance_mark_failed: 'Public Attendance Mark Failed'
+    public_attendance_mark_failed: 'Public Attendance Mark Failed',
+    attendance_report_csv_exported: 'Attendance Report Downloaded (CSV)',
+    attendance_report_pdf_exported: 'Attendance Report Downloaded (PDF)',
+    attendance_individual_pdf_exported: 'One Person\'s Attendance Downloaded (PDF)',
+    cleaning_records_exported: 'Cleaning Records Downloaded (CSV)',
+    nabh_report_pdf_exported: 'NABH Report Downloaded (PDF)',
+    full_report_exported: 'Full Hospital Report Downloaded (PDF)',
+    employee360_pdf_exported: 'Employee 360 Report Downloaded (PDF)'
   };
   if (labels[a]) return labels[a];
   return a.replace(/_/g, ' ').replace(/\b\w/g, function(c) { return c.toUpperCase(); });
