@@ -6,6 +6,10 @@ app.{$DOMAIN:kodspot.in} {
         header_up X-Real-IP {remote_host}
         header_up X-Forwarded-For {remote_host}
         header_up X-Forwarded-Proto {scheme}
+        # While a deploy restarts the app, keep trying it for up to 30 s instead of answering
+        # an error at once (IMPROVEMENTS O6). Only requests that could not reach the app are retried.
+        lb_try_duration 30s
+        lb_try_interval 250ms
     }
 
     encode gzip
