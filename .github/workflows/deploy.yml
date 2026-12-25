@@ -109,9 +109,11 @@ jobs:
           cd ~/housekeeping-platform
 
           AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
-          git fetch --prune "$AUTH_REPO_URL" main
+          # This run's own commit, not whatever the branch points at now: when two merges come close
+          # together, the first run would otherwise find the second commit and stop (IMPROVEMENTS O14).
+          git fetch --prune "$AUTH_REPO_URL" main "$DEPLOY_SHA"
           git checkout main
-          git reset --hard FETCH_HEAD
+          git reset --hard "$DEPLOY_SHA"
           # Built into the image, so /api/health/live says which commit is running (also after a rollback).
           export GIT_SHA="$DEPLOY_SHA"
 
