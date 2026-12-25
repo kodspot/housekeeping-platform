@@ -472,13 +472,16 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         showAttSuccess(selectedWorker.name, loc, code);
       } catch(e) {
         if (!navigator.onLine) {
-          saveAttOffline({ locationCode: code, workerId: selectedWorker.id, workerName: selectedWorker.name, workShiftId: selectedWorkShiftId || null, clientRequestId: clientReqId, savedAt: Date.now() });
-          document.getElementById('attOffline').style.display = 'inline-block';
-          attError.style.color = 'var(--success)';
-          attError.textContent = 'Saved offline. Will submit automatically when connected.';
-          attError.style.display = 'block';
-          submitBtn.textContent = 'Saved Offline ✓';
-          return;
+          if (saveAttOffline({ locationCode: code, workerId: selectedWorker.id, workerName: selectedWorker.name, workShiftId: selectedWorkShiftId || null, clientRequestId: clientReqId, savedAt: Date.now() })) {
+            document.getElementById('attOffline').style.display = 'inline-block';
+            attError.style.color = 'var(--success)';
+            attError.textContent = 'Saved offline. Will submit automatically when connected.';
+            attError.style.display = 'block';
+            submitBtn.textContent = 'Saved Offline ✓';
+            return;
+          }
+          // The phone could not keep it (store full): say so (D8).
+          e = new Error('Could not save on this phone. Try again with network.');
         }
         attError.textContent = e.message || 'Something went wrong.';
         attError.style.display = 'block';
@@ -513,7 +516,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       var q = JSON.parse(localStorage.getItem(ATT_OFFLINE_KEY) || '[]');
       q.push(data);
       localStorage.setItem(ATT_OFFLINE_KEY, JSON.stringify(q));
-    } catch(e) {}
+      return true;
+    } catch(e) {
+      console.error('attendance: could not save the mark on the phone', e);
+      return false;
+    }
   }
 
   // Send what was saved offline: when the phone comes back online, and when this page opens
@@ -540,6 +547,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
           .then(function(res) {
             // Server error or rate limit: not taken, try again later (M19, as the nursing queue).
             if (res.status >= 500 || res.status === 429) throw new Error('server ' + res.status);
+            // Only the app answers in JSON: a Wi-Fi sign-in page's 200 is not a delivery (D8, as M57).
+            if (!(res.headers.get('content-type') || '').includes('application/json')) throw new Error('not the app ' + res.status);
             // A refusal (worker or room switched off…) cannot succeed later.
             if (!res.ok) console.error('attendance: a mark saved offline was refused, not kept', res.status);
             dropAttOffline(item);
