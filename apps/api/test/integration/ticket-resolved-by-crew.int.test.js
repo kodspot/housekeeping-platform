@@ -111,6 +111,13 @@ test('another hospital\'s worker cannot be named as the crew', { skip }, async (
   assert.deepEqual(await crewOf(t.id), ['Ravi'], 'nothing changed');
 });
 
+test('a hand-made workerIds that is not a list is ignored, not a server error', { skip }, async () => {
+  const t = await rejectedOnce();
+  const second = await resolve(supB, t.id, {}); // sent as '{}': valid JSON, not a list
+  assert.equal(second.statusCode, 200, second.body);
+  assert.deepEqual(await crewOf(t.id), []);
+});
+
 test('a first fix still records its crew, as before', { skip }, async () => {
   const t = await prisma.ticket.create({ data: { orgId, locationId: room.id, title: 'Spill', status: 'IN_PROGRESS', assignedToId: supA.id } });
   const res = await resolve(supA, t.id, [ravi.id, sita.id]);
