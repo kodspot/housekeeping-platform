@@ -117,7 +117,8 @@ function keptAnswer(event, key) {
     });
   }).catch((e) => console.warn('sw: nothing kept for', key, e)));
   return net.catch(() => Promise.all([caches.open(ANSWERS).then((c) => c.match(key)), who]).then(([r, w]) =>
-    (r && r.headers.get('X-Kept-For') === w && Date.now() - Number(r.headers.get('X-Kept-At')) <= ANSWER_MAX_MS ? r : Response.error())));
+    (r && r.headers.get('X-Kept-For') === w && Date.now() - Number(r.headers.get('X-Kept-At')) <= ANSWER_MAX_MS ? r : Response.error()))
+    .catch((e) => { console.warn('sw: kept answer unreadable', key, e); return Response.error(); }));
 }
 
 self.addEventListener('fetch', (event) => {
