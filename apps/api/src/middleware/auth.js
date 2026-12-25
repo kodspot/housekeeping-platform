@@ -2,6 +2,7 @@
 
 const jwt = require('jsonwebtoken');
 const { prisma } = require('../lib/prisma');
+const { safeErrorMessage, safeStackFrames } = require('../lib/redact');
 
 // JWT authentication — verifies token, attaches user to request
 async function authenticateJWT(request, reply) {
@@ -68,7 +69,7 @@ async function authenticateJWT(request, reply) {
       prisma.loginSession.updateMany({
         where: { userId: user.id, logoutAt: null },
         data: { lastSeenAt: new Date() }
-      }).catch(() => {});
+      }).catch((err) => request.log.warn({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'lastSeenAt update failed'));
     }
   } catch (err) {
     // Only a bad token is an invalid session (TokenExpiredError and
