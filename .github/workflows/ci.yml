@@ -129,5 +129,7 @@ jobs:
         run: if [ -f .github/workflows/deploy-dev.yml ]; then WORKFLOW=.github/workflows/deploy-dev.yml bash infrastructure/test-deploy-script.sh; else echo "not on this branch"; fi
       - name: Deploy rollback with real Docker
         run: if [ -f infrastructure/test-deploy-rollback-docker.sh ]; then bash infrastructure/test-deploy-rollback-docker.sh; else echo "not on this branch"; fi
+      - name: Database backup and restore check with real PostgreSQL
+        run: if [ -f infrastructure/test-backup-restore.sh ]; then bash infrastructure/test-backup-restore.sh; else echo "not on this branch"; fi
       - name: Log volume permissions with real Docker
         run: if [ -f infrastructure/test-log-volume.sh ]; then bash infrastructure/test-log-volume.sh; else echo "not on this branch"; fi

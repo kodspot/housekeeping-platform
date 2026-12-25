@@ -282,7 +282,7 @@ Proof (✔ measured):
 
 ## O. Deployment and operations
 
-- **O1 No database backup you control.** — *Dropped 2026-12-05 by the owner: GCP snapshots and backups inside the VM are enough.*
+- **O1 No database backup you control.** — *Dropped 2026-12-05 by the owner: GCP snapshots and backups inside the VM are enough.* — *2026-12-25 (master audit M1, the only Critical finding): the "backups inside the VM" now exist and are tested. infrastructure/backup-db.sh (nightly pg_dump, checked readable, 14 kept, alert on failure) and infrastructure/restore-db.sh check (restores into a scratch database and compares every table); both tested against real PostgreSQL 15 in CI (infrastructure/test-backup-restore.sh). The dev deploy installs the schedule; production only after the owner's OK at the release. Copies off the server wait for the owner's bucket. Runbook: docs/backup-and-restore.md.*
   - Only GCP disk snapshots (2–3 days) exist. Those restore the whole disk, can't restore one hospital, and have never been test-restored.
   - Add:
     - a nightly `pg_dump` to an S3 Mumbai bucket (write-only key, 35-day expiry, costs cents);
