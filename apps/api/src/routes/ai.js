@@ -219,6 +219,10 @@ async function getVertexProjectId() {
   throw new Error('VERTEX_CONFIG_ERROR: VERTEX_AI_PROJECT not set, no SA key, and metadata unreachable.');
 }
 
+// Thinking is switched off for faster answers, but Pro models cannot switch it off: Google
+// refuses budget 0 (400) and 128 is their least (bug I7; ai.google.dev/gemini-api/docs/thinking).
+const thinkingBudgetFor = (modelName) => /pro/i.test(modelName) ? 128 : 0;
+
 async function callVertexAI(_unused, model, systemPrompt, userMessage, maxTokens) {
   const project = await getVertexProjectId();
   const region = process.env.VERTEX_AI_REGION || 'asia-south1';
@@ -234,7 +238,7 @@ async function callVertexAI(_unused, model, systemPrompt, userMessage, maxTokens
     temperature: isThinkingModel ? undefined : 0.3
   };
   if (isThinkingModel) {
-    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    generationConfig.thinkingConfig = { thinkingBudget: thinkingBudgetFor(modelName) };
   }
 
   const res = await fetch(endpoint, {
@@ -351,7 +355,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, maxTokens) {
     temperature: isThinkingModel ? undefined : 0.3
   };
   if (isThinkingModel) {
-    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    generationConfig.thinkingConfig = { thinkingBudget: thinkingBudgetFor(model || '') };
   }
 
   const res = await fetch(endpoint, {
@@ -2786,4 +2790,4 @@ function handleProviderError(reply, err) {
 
 module.exports = aiRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
-module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, fetchSupervisorsData, logAiUsage, classifyQuery, sqlGreeting, sqlPersonInfo, sqlRoomInfo, sqlTicketsSummary, sqlLateSubmissions, buildOrgDataContext, findPersonByName, extractDate };
+module.exports.dataForTests = { callGemini, callVertexAI, fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, fetchSupervisorsData, logAiUsage, classifyQuery, sqlGreeting, sqlPersonInfo, sqlRoomInfo, sqlTicketsSummary, sqlLateSubmissions, buildOrgDataContext, findPersonByName, extractDate };
