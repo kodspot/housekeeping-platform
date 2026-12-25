@@ -46,7 +46,8 @@ async function workerRoutes(fastify, opts) {
     const orderBy = sortMap[sort] || { name: 'asc' };
 
     const pageNum = Math.max(1, parseInt(page) || 1);
-    const take = Math.min(100, Math.max(1, parseInt(limit) || 25));
+    // Up to 1000: the cleaning worker picker and Assign Workers ask for 500 at once (bug A15).
+    const take = Math.min(1000, Math.max(1, parseInt(limit) || 25));
     const skip = (pageNum - 1) * take;
 
     const baseSelect = {
