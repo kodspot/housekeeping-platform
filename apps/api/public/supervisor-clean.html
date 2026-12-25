@@ -446,6 +446,25 @@ function hasShiftStarted(shift) {
   }
 }
 
+// A round over midnight that ended this morning (Night 20:00-06:00 at 07:00): it can still be
+// sent late, for last night, with a reason (bug N4; the server judges it so since N3).
+function isEndedNightRound(shift) {
+  var c = _shiftConfigs[shift];
+  if (!c || shift === 'GENERAL') return false;
+  var start = timeInMinutes(c.startHour, c.startMin);
+  var end = timeInMinutes(c.endHour, c.endMin);
+  return end < start && !hasShiftStarted(shift);
+}
+
+// The rounds offered: those that have started (no future round); none started -> General, so a
+// supervisor is never blocked; then an ended night round, last, so the default choice is unchanged.
+function roundChoices(allShifts) {
+  var list = allShifts.filter(function(s) { return hasShiftStarted(s); });
+  if (!list.length) list = ['GENERAL'];
+  allShifts.forEach(function(s) { if (isEndedNightRound(s) && list.indexOf(s) === -1) list.push(s); });
+  return list;
+}
+
 function checkShiftMismatch() {
   var selected = $('shift').value;
   if (!selected) {
@@ -557,12 +576,11 @@ async function loadShiftConfig() {
 
   // Populate dropdown — only shifts that have started (no future shifts)
   var allShifts = _roomShifts || ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
-  var shiftsToShow = allShifts.filter(function(s) { return hasShiftStarted(s); });
+  var shiftsToShow = roundChoices(allShifts);
   _shiftInfoText = '';
-  if (!shiftsToShow.length) {
-    // If none of the scheduled rounds has started yet, allow GENERAL so the
-    // supervisor is never blocked from submitting urgent cleaning updates.
-    shiftsToShow = ['GENERAL'];
+  if (!allShifts.some(function(s) { return hasShiftStarted(s); })) {
+    // None of the scheduled rounds has started yet: General leads the list, so the supervisor is
+    // never blocked from submitting urgent cleaning updates.
     _shiftInfoText = 'No configured round has started yet. Using General round for this submission.';
   }
   var sel = $('shift');
