@@ -264,14 +264,15 @@ window.App = (function () {
   function logout() {
     var slug = getOrgSlug();
     var mod = getModule();
-    // Fire-and-forget audit call before clearing token
-    fetch(API + '/auth/logout', { method: 'POST', headers: adminHeaders() }).catch(function(){});
+    // Fire-and-forget audit call before clearing token. No JSON content type: the request has no
+    // body, and the server refuses an empty JSON body (bug G2: logouts were never recorded).
+    fetch(API + '/auth/logout', { method: 'POST', headers: adminHeaders(false) }).catch(function(e){ console.warn('logout not recorded', e); });
     _clearAuthStorage();
     location.href = slug ? '/' + slug + '/' + mod + '/admin-login' : '/admin-login';
   }
 
   function logoutSA() {
-    fetch(API + '/auth/logout', { method: 'POST', headers: adminHeaders() }).catch(function(){});
+    fetch(API + '/auth/logout', { method: 'POST', headers: adminHeaders(false) }).catch(function(e){ console.warn('logout not recorded', e); });
     _clearAuthStorage();
     location.href = '/superadmin-login';
   }
