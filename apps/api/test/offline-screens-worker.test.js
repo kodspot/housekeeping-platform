@@ -6,7 +6,7 @@
 // screens and their look-ups (network first, about 4 s; look-ups at most 48 hours old), and
 // nothing else under /api. Runs the worker the server sends with fake caches and a fake network.
 
-const { test } = require('node:test');
+const { test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
@@ -92,6 +92,9 @@ async function phone() {
 
 const WORKERS = '/api/workers?limit=500&active=true';
 const T = { timeout: 10_000 };
+
+// Build the worker once, outside the tests' 10 s limit: starting the app took 13.5 s on a busy PC.
+before(async () => { await workerCode(); });
 
 test('the cleaning screen\'s look-ups are kept, and used when there is no network', T, async () => {
   const p = await phone();

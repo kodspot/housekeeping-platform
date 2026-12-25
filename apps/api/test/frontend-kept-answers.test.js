@@ -47,7 +47,7 @@ function phone() {
       await new Promise((r) => setTimeout(r, 10));
       return sandbox.App;
     },
-    signIn(id) { store.set('sup_token', 'token-' + id); store.set('sup_user', JSON.stringify({ id, name: id })); },
+    signIn(id, n = 1) { store.set('sup_token', 'token-' + id + '-' + n); store.set('sup_user', JSON.stringify({ id, name: id })); },
     signOut() { store.delete('sup_token'); store.delete('sup_user'); }
   };
 }
@@ -60,6 +60,15 @@ test('kept answers are cleared when a supervisor signs in, and not again on the 
   await p.open('/city/hk/supervisor-clean');
   await p.open('/city/hk/supervisor-scan');
   assert.deepEqual(p.deleted, ['kodspot-answers'], 'the same person: kept');
+});
+
+test('the same supervisor signing in again clears them: answers of an older sign-in are never served again', async () => {
+  const p = phone();
+  p.signIn('sup-a', 1);
+  await p.open('/city/hk/supervisor-scan');
+  p.signIn('sup-a', 2); // the next morning: a new 24-hour sign-in, same person
+  await p.open('/city/hk/supervisor-scan');
+  assert.equal(p.deleted.length, 2, 'cleared again, so they do not pile up on the phone');
 });
 
 test('signing out, and another supervisor signing in on the same phone, clear them', async () => {
