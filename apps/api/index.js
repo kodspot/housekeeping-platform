@@ -37,6 +37,7 @@ const { startCleanupScheduler } = require('./src/services/cleanup');
 // Error handling & logging
 const { logError, postToSlack, registerErrorHandlers } = require('./src/errors');
 const { startMemoryWatch } = require('./src/lib/memory-watch');
+const { checkEncryptionKey } = require('./src/services/encryption-key-check');
 
 //==================== LIFECYCLE ====================
 fastify.addHook('onClose', async () => {
@@ -70,6 +71,15 @@ async function start() {
     // Their own logger writes info lines even when the app logs only warnings, so it is
     // visible that they ran.
     startCleanupScheduler(fastify.log.child({ job: 'background' }, { level: 'info' }));
+
+    // A wrong DATA_ENCRYPTION_KEY (server move, mistyped setting) would otherwise go unnoticed:
+    // stored Aadhaar numbers would show as scrambled text. Reported, never blocks the start.
+    checkEncryptionKey(prisma).then((result) => {
+      if (result === 'mismatch') {
+        fastify.log.error('[encryption] DATA_ENCRYPTION_KEY does not decrypt stored data: check the key in .env (it must be the one the data was saved with)');
+        logError(new Error('DATA_ENCRYPTION_KEY does not decrypt stored data (wrong key after a move or a settings change?)'));
+      }
+    }).catch((err) => fastify.log.error({ reason: safeErrorMessage(err) }, '[encryption] key check failed'));
 
     // Detect stale data-reset locks (crash recovery)
     try {
