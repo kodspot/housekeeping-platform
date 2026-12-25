@@ -2168,11 +2168,12 @@ async function attendanceRoutes(fastify, opts) {
       where.workerId = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
     }
 
+    // Every row of the period, as on the screen: a 10,000-row cap here silently turned the
+    // later days into Absent (bug A6). Lean rows keep a year of 300 people at ~37 MB.
     const records = await prisma.attendance.findMany({
       where,
-      include: { worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true } } },
-      orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }],
-      take: 10000
+      select: REPORT_ROW_SELECT,
+      orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }]
     });
 
     // ── Get all workers (including those with zero attendance) ──
@@ -2184,6 +2185,7 @@ async function attendanceRoutes(fastify, opts) {
       where: csvWorkerWhere,
       select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true }
     });
+    const csvRowWorkers = await workersOnlyInRows(orgId, records, allCsvWorkers);
 
     // ── Deduplicate per worker per day ──
     const CSV_PRIO = SHARED_STATUS_PRIO; // shared: services/attendance-calendar.js
@@ -2209,7 +2211,7 @@ async function attendanceRoutes(fastify, opts) {
     for (const r of records) {
       if (!csvWorkerStats[r.workerId]) {
         csvWorkerStats[r.workerId] = {
-          worker: r.worker, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0
+          worker: csvRowWorkers.get(r.workerId), present: 0, absent: 0, leave: 0, halfDay: 0, total: 0
         };
       }
     }
