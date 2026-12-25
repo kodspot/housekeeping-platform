@@ -1457,9 +1457,11 @@ async function fetchWorkersRanked(orgId) {
 
 async function fetchSupervisorsData(orgId) {
   const weekAgo = new Date(); weekAgo.setDate(weekAgo.getDate() - 7);
+  // Every record has a supervisor (supervisorId is required): a "not null" filter here was
+  // refused by Prisma and supervisor activity never answered (bug I10, as R9).
   const records = await prisma.cleaningRecord.groupBy({
     by: ['supervisorId'],
-    where: { orgId, cleanedAt: { gte: weekAgo }, supervisorId: { not: null } },
+    where: { orgId, cleanedAt: { gte: weekAgo } },
     _count: true
   });
 
@@ -2768,4 +2770,4 @@ function handleProviderError(reply, err) {
 
 module.exports = aiRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
-module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, logAiUsage, classifyQuery, sqlPersonInfo, findPersonByName, extractDate };
+module.exports.dataForTests = { fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, fetchSupervisorsData, logAiUsage, classifyQuery, sqlPersonInfo, findPersonByName, extractDate };
