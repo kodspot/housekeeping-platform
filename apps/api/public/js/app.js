@@ -1436,7 +1436,7 @@ window.App = (function () {
 
     // Register module-scoped service worker
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register(scope + 'sw.js', { scope: scope }).catch(function() {});
+      navigator.serviceWorker.register(scope + 'sw.js', { scope: scope }).catch(function(e) { console.warn('service worker not registered', e); });
     }
   }
 
