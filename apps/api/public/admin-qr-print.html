@@ -497,29 +497,34 @@ async function generateAllSections() {
   _generating = false;
 }
 
-/* ── Generate location-based cards for a section ── */
-async function genLocationCards(prefix, locs, cfg, done, total) {
-  var secKey = prefix === 'att' ? 'attendance' : prefix;
-
-  // 1. Bulk-fetch all QR SVGs in a single API call
-  var ids = locs.map(function(l) { return l.id; });
-  var svgMap = {};
+/* ── QR SVGs for some locations in one API call: { id: svg }, {} when the call fails ── */
+async function fetchQrSvgs(locs, type) {
   try {
     var res = await App.apiFetch('/locations/qr-svgs', {
       method: 'POST',
-      body: JSON.stringify({ ids: ids, type: cfg.qrType || 'scan' })
+      body: JSON.stringify({ ids: locs.map(function(l) { return l.id; }), type: type })
     });
     if (res && res.ok) {
       var data = await res.json();
-      svgMap = data.svgs || {};
+      return data.svgs || {};
     }
   } catch(e) {
     console.error('Bulk QR fetch failed:', e);
   }
+  return {};
+}
 
-  // 2. Generate card images from the SVG map (client-side, no API calls)
-  var BATCH = 10;
+/* ── Generate location-based cards for a section ── */
+async function genLocationCards(prefix, locs, cfg, done, total) {
+  var secKey = prefix === 'att' ? 'attendance' : prefix;
+
+  // 1. QR SVGs come 100 rooms per API call: the server takes at most 500 per call (bug C4),
+  //    and a smaller answer keeps the browser's memory low on big hospitals.
+  // 2. Card images are made from them 10 at a time (client-side, no API calls).
+  var CHUNK = 100, BATCH = 10; // CHUNK must be a multiple of BATCH
+  var svgMap = {};
   for (var b = 0; b < locs.length; b += BATCH) {
+    if (b % CHUNK === 0) svgMap = await fetchQrSvgs(locs.slice(b, b + CHUNK), cfg.qrType || 'scan');
     var batch = locs.slice(b, b + BATCH);
     var promises = batch.map(function(loc) {
       var svg = svgMap[loc.id];
