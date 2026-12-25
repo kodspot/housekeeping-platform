@@ -1007,7 +1007,9 @@ window.App = (function () {
     _processQueue();
   });
   window.addEventListener('offline', function () {
-    toast('You are offline. Submissions will be queued.', 'warning', 6000);
+    // Only cleaning records, floor check-ins and room marks are kept on the phone (js/outbox.js);
+    // the old "Submissions will be queued" made people leave screens whose work was then lost.
+    toast('You are offline. Cleaning records you save are kept on this phone and sent later; other screens need the network.', 'warning', 6000);
   });
 
   // ─── Error Helpers ───
