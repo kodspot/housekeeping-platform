@@ -59,6 +59,35 @@ test('a call of 100 rooms answers a QR for each of them', { skip }, async () => 
   assert.ok(Object.values(svgs).every((s) => s.startsWith('<svg')));
 });
 
+// Bug C5: printed cards showed https://<slug>.kodspot.com/<code>, an address that goes nowhere.
+// The answer now also says the address each QR encodes, so the card can print that.
+test('the answer also gives the address each QR encodes (room /s/, attendance /a/)', { skip }, async () => {
+  const { APP_URL } = require('../../src/config/env');
+  const rooms = await prisma.location.findMany({ where: { id: { in: roomIds } }, select: { id: true, qrCode: true } });
+  for (const type of ['scan', 'attendance']) {
+    const res = await post(adminToken, { ids: roomIds, type });
+    const { svgs, urls } = res.json();
+    assert.equal(Object.keys(svgs).length, 100, 'svgs still there');
+    for (const r of rooms) assert.equal(urls[r.id], `${APP_URL}${type === 'scan' ? '/s/' : '/a/'}${r.qrCode}`);
+  }
+  const other = await post(otherAdminToken, { ids: roomIds, type: 'scan' });
+  assert.deepEqual(other.json().urls, {}, 'no address for another hospital\'s rooms');
+});
+
+// Bug C5, Locations page: the single QR image also reports its address, in a header.
+test('GET /locations/:id/qr-image reports the address its QR encodes; not for another hospital', { skip }, async () => {
+  const { APP_URL } = require('../../src/config/env');
+  const room = await prisma.location.findUnique({ where: { id: roomIds[0] }, select: { qrCode: true } });
+  const get = (token) => app.inject({ method: 'GET', url: `/api/locations/${roomIds[0]}/qr-image`, headers: { authorization: `Bearer ${token}` } });
+  const res = await get(adminToken);
+  assert.equal(res.statusCode, 200);
+  assert.ok(res.body.startsWith('<svg'), 'body is still the SVG');
+  assert.equal(res.headers['x-qr-url'], `${APP_URL}/s/${room.qrCode}`);
+  const other = await get(otherAdminToken);
+  assert.equal(other.statusCode, 404);
+  assert.equal(other.headers['x-qr-url'], undefined);
+});
+
 test('more than 500 rooms in one call is still refused', { skip }, async () => {
   const ids = Array.from({ length: 501 }, () => crypto.randomUUID());
   const res = await post(adminToken, { ids, type: 'scan' });

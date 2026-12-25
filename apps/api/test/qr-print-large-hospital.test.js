@@ -19,9 +19,12 @@ function openQrPrint() {
       if (req.url !== '/locations/qr-svgs') return null;
       calls.push(req.body.ids.length);
       if (req.body.ids.length > ROUTE_MAX) return { status: 400, body: { error: 'Validation failed' } };
-      const svgs = {};
-      for (const id of req.body.ids) svgs[id] = '<svg>' + id + '</svg>';
-      return { body: { svgs } };
+      const svgs = {}, urls = {};
+      for (const id of req.body.ids) {
+        svgs[id] = '<svg>' + id + '</svg>';
+        urls[id] = 'https://app.example.org/' + (req.body.type === 'attendance' ? 'a/' : 's/') + id;
+      }
+      return { body: { svgs, urls } };
     }
   });
   const { page } = sandbox;
@@ -66,4 +69,31 @@ test('one failed call fails only its own cards', async () => {
   await page.genLocationCards('room', locs, { qrType: 'scan' }, 0, locs.length);
   assert.equal(page._failCount, 100);
   assert.equal(Object.keys(page.SEC.room.blobs).length, 150);
+});
+
+// Bug C5: the address printed under the QR was https://<slug>.kodspot.com/<code>, which goes
+// nowhere. The card now prints the address the QR encodes, as the server reports it.
+test('each card prints the address its QR encodes', async () => {
+  const { page, made } = openQrPrint();
+  const locs = rooms(3);
+  await page.genLocationCards('room', locs, { qrType: 'scan' }, 0, 3);
+  await page.genLocationCards('att', locs, { qrType: 'attendance' }, 3, 6);
+  assert.deepEqual(made.map((o) => o.ctaUrl), [
+    ...locs.map((l) => 'https://app.example.org/s/' + l.id),
+    ...locs.map((l) => 'https://app.example.org/a/' + l.id)
+  ]);
+});
+
+test('an older server without addresses leaves the card to its own text (no crash)', async () => {
+  const { page, made } = openQrPrint();
+  const apiFetch = page.App.apiFetch;
+  page.App.apiFetch = async (url, opts) => {
+    const res = await apiFetch(url, opts);
+    if (url !== '/locations/qr-svgs') return res;
+    const body = await res.json();
+    return { ok: true, status: 200, json: async () => ({ svgs: body.svgs }) };
+  };
+  await page.genLocationCards('room', rooms(2), { qrType: 'scan' }, 0, 2);
+  assert.equal(page._failCount, 0);
+  assert.deepEqual(made.map((o) => o.ctaUrl), [undefined, undefined]);
 });

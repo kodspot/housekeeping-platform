@@ -775,7 +775,8 @@ async function showQR(id, name, qrCode) {
         qrCode: qrCode,
         qrSvg: svg,
         features: features,
-        orgSlug: App.getOrgSlug()
+        orgSlug: App.getOrgSlug(),
+        ctaUrl: res.headers.get('X-QR-Url') || undefined
       });
       if (blob) {
         _currentQRBlob = blob;
