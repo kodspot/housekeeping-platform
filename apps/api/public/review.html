@@ -123,15 +123,21 @@ body{background:var(--bg);min-height:100dvh}
 
   function showAlreadyReviewed(data) {
     var isConfirm = data.reviewStatus === 'CONFIRMED';
+    var when = data.reviewedAt ? ' (' + timeAgo(data.reviewedAt) + ')' : '';
+    // An accepted fix was accepted by the guest or, when the review time ran out, automatically;
+    // the answer does not say which, so the page must not say the guest sent a review (bug T11).
     root.innerHTML =
       '<div class="rv-header"><div class="rv-logo">🏥 Kodspot</div></div>' +
       '<div class="rv-result">' +
         '<div class="rv-result-icon info"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div>' +
-        '<div class="rv-result-title">Already Reviewed</div>' +
-        '<div class="rv-result-sub">You\'ve already submitted your review' +
-          (data.reviewedAt ? ' (' + timeAgo(data.reviewedAt) + ')' : '') +
-          '.<br>Status: <strong>' + (isConfirm ? '✅ Confirmed' : '❌ Rejected') + '</strong></div>' +
-        '<div style="margin-top:1rem;font-size:.75rem;color:var(--text-light)">Thank you for your feedback!</div>' +
+        (isConfirm
+          ? '<div class="rv-result-title">Resolution Accepted</div>' +
+            '<div class="rv-result-sub">This resolution has been accepted' + when + '.</div>' +
+            '<div style="margin-top:1rem;font-size:.75rem;color:var(--text-light)">If you still have concerns, please scan the QR code again to submit a new complaint.</div>'
+          : '<div class="rv-result-title">Already Reviewed</div>' +
+            '<div class="rv-result-sub">You\'ve already submitted your review' + when +
+              '.<br>Status: <strong>❌ Rejected</strong></div>' +
+            '<div style="margin-top:1rem;font-size:.75rem;color:var(--text-light)">Thank you for your feedback!</div>') +
       '</div>';
   }
 
