@@ -1029,7 +1029,10 @@ $('cleanForm').addEventListener('submit', async function(e) {
       var ref = await Outbox.add({
         locationId: payload.locationId, locationName: payload.locationName, shift: payload.shift,
         notes: payload.notes, workerIds: payload.workerIds, lateReason: payload.lateReason,
-        photos: payload.photos, submittedAt: Date.now()
+        photos: payload.photos,
+        // After a direct send whose answer was lost, keep its ref and time so the server knows it.
+        clientRef: directSend ? directSend.clientRef : undefined,
+        submittedAt: directSend ? directSend.submittedAt : Date.now()
       });
       clearDraft();
       showSavedOnPhone(payload, ref);
@@ -1050,6 +1053,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
       App.toast(((payload.photos || []).length - savedCount) + ' photo(s) failed to upload, ' + savedCount + ' saved', 'warning');
     }
     clearDraft();
+    directSend = null; // this form is done; a page restored from the back/forward cache starts fresh
     App.toast('Cleaning record submitted successfully!', 'success');
     applySuccessView(payload, savedCount, false);
   } catch (err) {

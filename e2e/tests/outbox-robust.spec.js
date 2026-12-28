@@ -166,6 +166,31 @@ test('phone storage full, the server saved it but the answer was lost: Submit ag
   await waitForRecords(request, s, s.rooms[0], 1);
 });
 
+test('phone storage full, the answer was lost, then the phone can store again: the outbox keeps the same clientRef', async ({ page, request }, testInfo) => {
+  const s = await setupHospital(request); const files = await photos(testInfo, 1);
+  await signIn(page, s);
+  await fillRoom(page, s, s.rooms[0], files);
+  await page.evaluate(() => { // storage fails for the first press only
+    const add = Outbox.add; let fail = 1;
+    Outbox.add = function () { return fail-- > 0 ? Promise.reject(new Error('QuotaExceededError')) : add.apply(this, arguments); };
+  });
+  const tries = []; let lose = 1;
+  await page.route('**/api/cleaning-records', async (r) => {
+    if (r.request().method() !== 'POST') return r.continue();
+    tries.push(sentFields(r.request()));
+    if (lose-- <= 0) return r.continue();
+    await r.fetch(); // saved on the server, answer lost
+    return r.abort('connectionreset');
+  });
+  await page.locator('#submitBtn').click(); await page.locator('#_cfmYes').click();
+  await expect(page.locator('#formError')).toContainText('NOT saved');
+  await page.locator('#submitBtn').click(); await page.locator('#_cfmYes').click(); // now kept on the phone
+  await expect(page.locator('#sendStatus')).toContainText('Sent to the office', { timeout: 30_000 });
+  expect(tries.map((t) => t.clientRef), 'the outbox sent the first press\'s clientRef').toEqual([tries[0].clientRef, tries[0].clientRef]);
+  expect(tries[1].submittedAt).toBe(tries[0].submittedAt);
+  await waitForRecords(request, s, s.rooms[0], 1);
+});
+
 // M54: a cleaning draft (the form kept on the phone, photos included) is used only on the same
 // India day and for at most 12 hours, but an expired one was never deleted: on a 2 GB phone
 // their photos piled up. Opening a cleaning screen now deletes expired drafts.
