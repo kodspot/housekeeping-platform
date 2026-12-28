@@ -367,7 +367,7 @@
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
 <script src="/js/app.js?v=36"></script>
-<script src="/js/outbox.js?v=7"></script>
+<script src="/js/outbox.js?v=9"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -665,14 +665,24 @@ function showView(v) {
   $('successView').style.display = v === 'success' ? 'block' : 'none';
 }
 
-// One roster per floor per day; the newest is the floor the supervisor opened last.
+// The floor this supervisor last opened, per day, kept on the phone: going back to an earlier
+// floor changes nothing on the server, so the server's list cannot tell which it was.
+function lastFloorKey() { return 'attFloor:' + ((App.getSupUser() || {}).id || ''); }
+function lastFloorId(date) {
+  var v = (localStorage.getItem(lastFloorKey()) || '').split('|');
+  return v[0] === date ? v[1] : '';
+}
+
+// One roster per floor per day: the floor the supervisor opened last on this phone, else the
+// newest roster (created last).
 async function fetchRosterByShift(date, shift) {
   if (!date || !shift) return null;
   var res = await App.supFetch('/duty-roster/mine-all?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
   if (!res || !res.ok) return null;
   var data = await res.json();
   var rosters = (data && data.rosters) || [];
-  return rosters.length ? rosters[rosters.length - 1] : null;
+  var last = lastFloorId(date);
+  return rosters.filter(function (r) { return last && r.locationId === last; })[0] || (rosters.length ? rosters[rosters.length - 1] : null);
 }
 
 // Opens this floor's roster for the day, or starts one. A roster is never moved to another
@@ -684,6 +694,7 @@ async function openFloorRoster(date, shift, locationId) {
   if (!res) return null;
   var data = await res.json();
   if (data.error) { App.toast(data.error, 'error'); return null; }
+  try { localStorage.setItem(lastFloorKey(), date + '|' + locationId); } catch (e) { console.warn('attendance: could not remember the floor', e); }
   return data;
 }
 

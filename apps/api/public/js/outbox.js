@@ -187,8 +187,12 @@
           return;
         }
         // The server refused it (for example already cleaned by someone else): keep it, with
-        // its photos as evidence, and show the reason; only the supervisor removes it.
+        // its photos as evidence, and show the reason; the supervisor opens it again to fix
+        // it (a cleaning record) or removes it.
         var data = await res.json().catch(function (e) { console.warn('outbox: answer was not JSON', e); return {}; });
+        // Not about the record: the hospital is suspended for now. Kept waiting, as when
+        // signed out, and sent once it is active again.
+        if (data && data.code === 'ORG_INACTIVE') return;
         item.status = 'failed';
         item.error = (data && data.error) || ('Refused (' + res.status + ')');
         await tx('outbox', 'readwrite', function (s) { s.put(item); });
@@ -241,6 +245,13 @@
       : '⏳ ' + parts.join(' and ') + ' waiting to send';
   }
 
+  // A refused cleaning record opens again as its room's form, photos and ticks included, to
+  // be fixed and submitted (supervisor-clean.html ?reopen=).
+  function reopenUrl(i) {
+    return App.orgPath('supervisor-clean') + '?locationId=' + encodeURIComponent(i.locationId) + '&name=' + encodeURIComponent(i.locationName || '') +
+      (i.floorId ? '&floorId=' + encodeURIComponent(i.floorId) : '') + '&reopen=' + encodeURIComponent(i.clientRef);
+  }
+
   async function showList() {
     var items = (await all()).filter(function (i) { return i.supervisorId === me(); });
     var rows = items.map(function (i) {
@@ -251,7 +262,9 @@
         : (i.locationName || 'Room');
       return '<div style="padding:.55rem 0;border-bottom:1px solid var(--border)"><b>' + App.esc(what) + '</b> · ' + App.esc(when) +
         (i.status === 'failed'
-          ? '<div style="color:var(--danger);font-size:.78rem">Not saved: ' + App.esc(i.error) + '</div><button type="button" class="btn btn-ghost btn-sm" data-remove="' + App.esc(i.clientRef) + '">Remove</button>'
+          ? '<div style="color:var(--danger);font-size:.78rem">Not saved: ' + App.esc(i.error) + '</div>' +
+            (i.kind ? '' : '<a class="btn btn-primary btn-sm" style="text-decoration:none;margin-right:.4rem" href="' + App.esc(reopenUrl(i)) + '">Open again</a>') +
+            '<button type="button" class="btn btn-ghost btn-sm" data-remove="' + App.esc(i.clientRef) + '">Remove</button>'
           : '<div style="color:var(--text-muted);font-size:.78rem">Waiting to send — it goes automatically when the network is back.</div>') +
         '</div>';
     }).join('');
@@ -279,5 +292,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { showBadge(); sendNow(); });
   else { showBadge(); sendNow(); }
 
-  window.Outbox = { add: add, sendNow: sendNow, all: all, remove: remove, store: tx };
+  window.Outbox = { add: add, sendNow: sendNow, all: all, remove: remove, store: tx, reopenUrl: reopenUrl };
 })();

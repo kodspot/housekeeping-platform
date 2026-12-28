@@ -173,7 +173,7 @@
 <script src="/js/app.js?v=36"></script>
 <script src="/js/custom-select.js"></script>
 <script src="/js/photo-shrink.js?v=2" defer></script>
-<script src="/js/outbox.js?v=7"></script>
+<script src="/js/outbox.js?v=9"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -535,9 +535,30 @@ function clearDraft() {
   clearTimeout(_draftTimer);
   Outbox.store('drafts', 'readwrite', function (st) { st.delete(draftKey()); }).catch(function (e) { console.error('draft: could not clear', e); });
 }
-var draftReady = loadDraft();
+// "Open again" on a record the office refused (?reopen=<clientRef>): it becomes this room's
+// draft again and leaves the outbox, and the office's reason is shown, so the supervisor fixes
+// it and submits again without retaking photos (as production kept the form). Submitted
+// again it gets a new clientRef: the refused one was never saved.
+var reopenedError = '';
+function reopenRefused() {
+  var ref = params.get('reopen');
+  if (!ref || !window.Outbox) return Promise.resolve();
+  return Outbox.store('outbox', 'readonly', function (st) { return st.get(ref); }).then(function (item) {
+    if (!item || item.kind || item.status !== 'failed' || item.locationId !== locationId || item.supervisorId !== (App.getSupUser() || {}).id) return;
+    var choices = Object.assign({}, item.workerChoices);
+    (item.workerIds || []).forEach(function (id) { choices[id] = true; });
+    return Outbox.store('drafts', 'readwrite', function (st) {
+      st.put({ key: draftKey(), shift: item.shift, workerChoices: choices, notes: item.notes || '', lateReason: item.lateReason || '', photos: item.photos || [], savedAt: Date.now() });
+    }).then(function () {
+      reopenedError = item.error || '';
+      return Outbox.remove(ref);
+    });
+  }).catch(function (e) { console.error('reopen: could not open the refused record', e); });
+}
+var draftReady = reopenRefused().then(loadDraft);
 deleteExpiredDrafts();
 draftReady.then(function (d) {
+  if (reopenedError) App.showError('formError', 'Not saved: ' + reopenedError + ' Fix this and press Submit again.');
   if (!d) return;
   photos = (d.photos || []).slice(0, 5);
   renderPhotos();
@@ -966,7 +987,13 @@ function showSavedOnPhone(payload, ref) {
     status.textContent = '⚠ Not saved: ' + e.detail.error;
     document.querySelector('#successView .success-title').textContent = 'Not Saved';
     document.querySelector('#successView .success-check').style.background = 'var(--danger)';
-    sub.textContent = 'The office did not accept this record. It stays in the list at the bottom until you remove it.';
+    sub.textContent = 'The office did not accept this record. Open it again to fix it and submit, or remove it from the list at the bottom.';
+    var again = document.createElement('a');
+    again.className = 'btn btn-primary btn-block';
+    again.style.cssText = 'text-decoration:none;margin-top:.6rem';
+    again.textContent = 'Open again';
+    again.href = Outbox.reopenUrl({ locationId: locationId, locationName: payload.locationName, floorId: floorId, clientRef: ref });
+    $('successDetails').appendChild(again);
   });
 }
 
@@ -1030,6 +1057,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
         locationId: payload.locationId, locationName: payload.locationName, shift: payload.shift,
         notes: payload.notes, workerIds: payload.workerIds, lateReason: payload.lateReason,
         photos: payload.photos,
+        workerChoices: Object.assign({}, workerChoices), floorId: floorId, // for "Open again" if refused
         // After a direct send whose answer was lost, keep its ref and time so the server knows it.
         clientRef: directSend ? directSend.clientRef : undefined,
         submittedAt: directSend ? directSend.submittedAt : Date.now()

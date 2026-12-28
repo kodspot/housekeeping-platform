@@ -95,6 +95,11 @@ test('inactive organisation is still 403', async () => {
   assert.equal((await call(sign())).statusCode, 403);
 });
 
+test('inactive organisation names itself (code ORG_INACTIVE), so the phone keeps records waiting', async () => {
+  state.org = { status: 'SUSPENDED', dataResetInProgress: false };
+  assert.deepEqual((await call(sign())).json(), { error: 'Organization is not active', code: 'ORG_INACTIVE' });
+});
+
 test('database pool timeout during user lookup is 503 with Retry-After, not 401', async () => {
   state.userError = poolTimeout();
   const res = await call(sign());
