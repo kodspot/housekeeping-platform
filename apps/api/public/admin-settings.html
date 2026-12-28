@@ -79,7 +79,7 @@
     <h3 style="margin:0 0 .25rem;font-size:1rem">Change setting?</h3>
     <div class="st-change" id="stChange"></div>
     <div id="stPwWrap">
-      <label class="form-label" for="stPassword">Your password</label>
+      <label class="form-label" for="stPassword" id="stPwLabel">Your password</label>
       <input type="password" class="form-input" id="stPassword" autocomplete="current-password">
       <div class="st-help">Asked once; then changes for the next 15 minutes do not ask again.</div>
     </div>
@@ -96,6 +96,8 @@
 if (!App.initAdmin('settings')) throw '';
 App.initNotifications(App.apiFetch);
 var esc = App.esc, $ = App.$;
+// The owner signs in with the admin key and confirms with it (routes/settings.js).
+if ((App.getUser() || {}).role === 'SUPER_ADMIN') $('stPwLabel').textContent = 'Your admin key';
 var settings = {};          // key -> setting from GET /settings
 var confirmToken = null;    // password pass, kept only in this page
 var confirmUntil = 0;

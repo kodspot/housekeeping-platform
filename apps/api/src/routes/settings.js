@@ -8,6 +8,7 @@ const { z } = require('zod');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const { prisma } = require('../lib/prisma');
+const { safeCompareKeys } = require('./auth');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { auditCtx, audit, auditInTransaction } = require('../lib/audit');
 const { confirmSecret, confirmed, CONFIRM_REQUIRED } = require('../lib/settings-confirm');
@@ -46,7 +47,10 @@ async function settingsRoutes(fastify) {
   fastify.post('/settings/confirm-password', { preHandler: guard, config: { rateLimit: confirmRateLimit } }, async (request, reply) => {
     const { password } = z.object({ password: z.string().min(1).max(200) }).parse(request.body);
     const user = await prisma.user.findUnique({ where: { id: request.user.id }, select: { passwordHash: true } });
-    const ok = !!(user && user.passwordHash) && await bcrypt.compare(password, user.passwordHash);
+    // The owner (super admin) signs in with the admin key only, so the key confirms too (constant-time,
+    // as at sign-in); a password set at first set-up still works. Hospital admins: their own password.
+    const ownerKey = request.user.role === 'SUPER_ADMIN' && !!process.env.ADMIN_KEY && safeCompareKeys(password, process.env.ADMIN_KEY);
+    const ok = ownerKey || (!!(user && user.passwordHash) && await bcrypt.compare(password, user.passwordHash));
     if (!ok) {
       audit({ ...auditCtx(request), action: 'settings_password_check_failed', entityType: 'User', entityId: request.user.id });
       // 400, not 401: the pages treat 401 as "signed out" and would log the admin out.
