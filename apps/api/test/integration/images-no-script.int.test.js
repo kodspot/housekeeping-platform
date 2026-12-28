@@ -68,4 +68,7 @@ test('an SVG logo the server cannot turn into a plain picture is refused, not st
   const up = await app.inject({ method: 'POST', url: `/api/superadmin/organizations/${org.id}/logo`, payload: f.payload, headers: { ...f.headers, authorization: `Bearer ${saTok}` } });
   assert.equal(up.statusCode, 400, up.body);
   assert.equal((await prisma.organization.findUnique({ where: { id: org.id } })).logoUrl, before, 'the logo is unchanged');
+  assert.ok(before, 'the first test stored a logo');
+  const old = await app.inject({ method: 'GET', url: `/api${before}?token=${adTok}` });
+  assert.equal(old.statusCode, 200, 'the old logo still opens (its file was not deleted)');
 });
