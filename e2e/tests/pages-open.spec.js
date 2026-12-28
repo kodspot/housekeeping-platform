@@ -20,9 +20,11 @@ async function ok(response) {
   return response.json();
 }
 const DEMO_PASSWORD = ON_DEV ? process.env.DEMO_PASSWORD : PASSWORD;
-const SLUG = 'demo-city-hospital';
-const ADMIN = 'admin.city@example.com';
-const SUPERVISOR = 'supervisor1.city@example.com';
+// The robot hospital (seed-demo.js): people test the other demo hospitals by hand and may change
+// their passwords (it happened on 28 Dec 2026 and stopped this check), nobody uses this one.
+const SLUG = 'demo-robot-hospital';
+const ADMIN = 'admin.robot@example.com';
+const SUPERVISOR = 'supervisor1.robot@example.com';
 
 const ADMIN_PAGES = ['admin-dashboard', 'admin-analytics', 'admin-locations', 'admin-workers', 'admin-supervisors',
   'admin-cleaning', 'admin-tickets', 'admin-attendance', 'admin-work-shifts', 'admin-qr-print', 'admin-audit-logs',
