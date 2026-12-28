@@ -83,7 +83,7 @@ async function ticketRoutes(fastify, opts) {
       data = {
         locationId: fv(request.body.locationId),
         title: fv(request.body.title)?.trim(),
-        description: fv(request.body.description)?.trim() || null,
+        description: fv(request.body.description)?.replace(/\r\n/g, '\n').trim() || null, // a line break counts once, as in the box
         priority: fv(request.body.priority) || 'NORMAL'
       };
       // Empty fields are simply absent; the stored values stay as they were.
