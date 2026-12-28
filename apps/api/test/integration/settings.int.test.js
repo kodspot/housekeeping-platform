@@ -153,6 +153,17 @@ test('the super admin changes a chosen hospital, and must choose one first', { s
   assert.equal(setting((await call('GET', '/api/settings', 'adminA')).json()).changedBy, 'Owner');
 });
 
+// The owner signs in with the admin key only, so the owner confirms a change with it (review 28 Dec 2026).
+test('the super admin confirms with the admin key; a wrong key or a hospital admin typing it is refused', { skip }, async () => {
+  const ask = (who, password, ip) => call('POST', '/api/settings/confirm-password', who, { body: { password }, ip });
+  const good = await ask('superAdmin', process.env.ADMIN_KEY, '10.70.0.1');
+  assert.equal(good.statusCode, 200, good.body);
+  const put = await call('PUT', `/api/settings/${KEY}`, 'superAdmin', { body: { value: true }, confirm: good.json().confirmToken, orgHeader: orgA.id });
+  assert.equal(put.statusCode, 200, put.body);
+  assert.equal((await ask('superAdmin', process.env.ADMIN_KEY + 'x', '10.70.0.2')).statusCode, 400);
+  assert.equal((await ask('adminA', process.env.ADMIN_KEY, '10.70.0.3')).statusCode, 400);
+});
+
 test('a password pass from before a password change no longer works', { skip }, async () => {
   const pass = await confirmToken('adminA2');
   await new Promise((r) => setTimeout(r, 1100));

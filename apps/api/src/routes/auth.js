@@ -474,3 +474,4 @@ async function authRoutes(fastify, opts) {
 }
 
 module.exports = authRoutes;
+module.exports.safeCompareKeys = safeCompareKeys; // the owner confirms settings with the admin key (routes/settings.js)
