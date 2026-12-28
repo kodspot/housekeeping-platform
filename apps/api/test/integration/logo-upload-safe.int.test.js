@@ -31,9 +31,15 @@ function form(file) {
   return { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } };
 }
 const PNG = () => ({ name: 'logo.png', type: 'image/png', data: png });
+// The hospital admin's logo upload asks for the password again (Settings page): every upload
+// here carries that user's password pass.
+const passFor = (token) => {
+  const jwt = require('jsonwebtoken');
+  return jwt.sign({ userId: jwt.decode(token).userId, purpose: 'settings' }, require('../../src/lib/settings-confirm').confirmSecret());
+};
 const upload = (url, token, file, extra = {}) => {
   const f = form(file);
-  return app.inject({ method: 'POST', url, payload: f.payload, headers: { ...f.headers, ...extra, authorization: `Bearer ${token}` } });
+  return app.inject({ method: 'POST', url, payload: f.payload, headers: { ...f.headers, ...extra, authorization: `Bearer ${token}`, 'x-confirm-token': passFor(token) } });
 };
 const logoOf = async (orgId) => (await prisma.organization.findUnique({ where: { id: orgId }, select: { logoUrl: true } })).logoUrl;
 const keyOf = (logoUrl) => logoUrl.replace('/images/', '');

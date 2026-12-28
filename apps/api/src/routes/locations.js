@@ -7,6 +7,7 @@ const { auditInTransaction, auditCtx } = require('../lib/audit');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { isUnsafeSvg, UNSAFE_SVG_ERROR, replaceOrgLogo } = require('../lib/org-logo');
+const { confirmed, CONFIRM_REQUIRED } = require('../lib/settings-confirm');
 const { APP_URL } = require('../config/env');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 
@@ -724,6 +725,8 @@ async function locationRoutes(fastify, opts) {
   fastify.post('/locations/org-logo', {
     preHandler: [requireRole('ADMIN')]
   }, async (request, reply) => {
+    // Changed on the Settings page, so the password is asked again as for every setting.
+    if (!(await confirmed(request))) return reply.code(403).send(CONFIRM_REQUIRED);
     if (!request.isMultipart()) return reply.code(400).send({ error: 'Multipart form data required' });
 
     const file = request.body.file;

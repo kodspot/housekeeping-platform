@@ -204,6 +204,7 @@ PATCH /api/leave/requests/:id/review
 PATCH /api/locations/:id
 PATCH /api/notifications/:id/read
 PATCH /api/notifications/read-all
+PATCH /api/settings/hospital-details
 PATCH /api/superadmin/organizations/:id
 PATCH /api/superadmin/organizations/:id/ai-config
 PATCH /api/superadmin/users/:id
