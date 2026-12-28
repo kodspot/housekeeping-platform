@@ -231,12 +231,32 @@ var currentLoc = null;
 var myWorker = null;
 var _checkIn = null;      // floor check-in: { rules, checkIns } from /floor-check-ins/mine
 var _myAttMarked = false; // own attendance marked today (asked before the first check-in)
+var _checkInLoad = null;  // the running /floor-check-ins/mine request of this scan
 var workShifts = [];
 var todayStr = (function() {
   var d = new Date();
   var pad = function(n) { return n < 10 ? '0' + n : '' + n; };
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 })();
+
+// A night supervisor marks attendance before midnight, dated that day; after midnight the
+// phone's date has moved on. Yesterday's own row counts for floor check-in while its work
+// shift crosses midnight and is still running (as checkInEndsAt, services/floor-check-in.js).
+// Which date a night belongs to is not decided here (owner question N6).
+async function _yesterdayNightRunning() {
+  var d = new Date();
+  var y = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+  var pad = function(n) { return n < 10 ? '0' + n : '' + n; };
+  var data = null;
+  try {
+    var res = await App.supFetch('/attendance/my-worker?date=' + y.getFullYear() + '-' + pad(y.getMonth() + 1) + '-' + pad(y.getDate()));
+    data = res && res.ok ? await res.json() : null;
+  } catch (e) { console.warn('floor check-in: yesterday\'s attendance not loaded', e); }
+  var ws = data && data.attendance && data.attendance.status && data.attendance.workShift;
+  if (!ws) return false;
+  var start = ws.startHour * 60 + (ws.startMin || 0), end = ws.endHour * 60 + (ws.endMin || 0);
+  return end <= start && d.getHours() * 60 + d.getMinutes() < end;
+}
 
 function lookupManual() {
   var code = $('manualCode').value.trim();
@@ -271,7 +291,7 @@ async function lookupCode(raw) {
   // Render the location header + a placeholder for the attendance section while we load context.
   renderLocationCard();
   App.toast('Location found!', 'success');
-  loadCheckIn();
+  _checkInLoad = loadCheckIn();
   // Load supervisor's worker record + active work shifts in parallel for the self-attendance flow.
   loadAttendanceContext();
   } catch(e) {
@@ -441,6 +461,15 @@ async function loadAttendanceContext() {
     _myAttMarked = alreadyMarked;
     renderAttendanceSection(alreadyMarked, meData && meData.attendance);
     renderCheckIn();
+    // Only where floor check-in is asked for, and after the attendance box is shown: one more
+    // request for yesterday's row (a night shift still running after midnight).
+    if (!alreadyMarked && myWorker) {
+      await _checkInLoad;
+      if (_checkIn && !_checkIn.offline && _checkIn.rules && _checkIn.rules.required && await _yesterdayNightRunning()) {
+        _myAttMarked = true;
+        renderCheckIn();
+      }
+    }
   } catch (e) {
     renderAttendanceSection(false, null, 'Could not load shifts. Please retry.');
   }

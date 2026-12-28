@@ -19,7 +19,8 @@ const loginRateLimit = {
   max: 10,
   timeWindow: 900000,
   hook: 'preHandler',
-  keyGenerator: byIpAnd((req) => fieldOf(req.body && req.body.email))
+  // An admin-key login never reads the e-mail: one allowance per address, whatever e-mail is sent.
+  keyGenerator: byIpAnd((req) => (fieldOf(req.body && req.body.adminKey) ? '#adminkey' : fieldOf(req.body && req.body.email)))
 };
 
 // One allowance per address across a whole group of routes, as an onRequest hook (before any
