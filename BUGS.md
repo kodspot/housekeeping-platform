@@ -141,8 +141,10 @@ A6, C3, C4, R8 (very large exports or lists).
   - **Fixed 2026-12-07 on dev (plan P2, outbox).** Submit now saves the record and photos on the phone (IndexedDB, js/outbox.js) and sends them in the background from any supervisor page; the server saves each record once (clientRef) and judges it at press time. Proven by e2e/tests/phone-outbox.spec.js (next room, reload, weak signal, lost answer, shared phone) and on the 2 GB Android emulator (Chrome force-stopped with a record waiting: sent once after reopening).
 - **D7 The QR attendance page removes its whole offline list before sending it.** If Chrome is closed while a resend waits for its answer (common on 2 GB phones), those marks are lost. The server ignores a repeated clientRequestId, so removing each mark only after a 2xx answer is safe. The nursing queue has the same design (D4).
   - data loss · Confirmed in the code (found while reviewing M19, 25 Dec)
+  - **QR attendance part fixed 2026-12-28 on dev (PR #206).** Each mark stays on the phone until its own answer, and one page never sends it twice at once. Test: test/qr-attendance-queue-keep-until-sent.test.js. The nursing queue (same design) needs a Ticket field so the server can ignore a repeat: owner question.
 - **D8 Offline lists treat any 2xx answer as delivered and some saves swallow errors.** A Wi-Fi sign-in page answering 200 would drop a waiting attendance mark or nursing report; attendance.html saveAttOffline and scan.html (fetchTicketStatus, saveOfflineNursingReport, saveTicket) have empty catches, so a full phone store still shows "Saved offline" (rule 9).
   - data loss in rare cases · Confirmed in the code (found while fixing M19/M57, 25 Dec)
+  - **Fixed 2026-12-28 on dev (PR #207).** Only the app's own JSON answer counts as delivered; failed saves to the phone are logged and the visitor is told the truth. Test: test/visitor-queues-honest.test.js.
 
 ## A. Attendance and payroll
 
@@ -287,6 +289,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: cleaning.js:254-294; supervisor-clean.html:283-285, 379.
   - blocks work · Confirmed
   - **Fixed on branch, PR #224 held for the 2 GB Android check (25 Dec).** Submit checks the round again and the server checks the reason before storing photos. Tests: test/clean-page-round-change.test.js, test/integration/late-reason-before-photos.int.test.js.
+  - **Merged 2026-12-28 (PR #224)** after the 2 GB Android check.
 - **C2 ✔ New round timings take up to 5 minutes to apply to cleaning submissions.** The cache-clear never runs.
   - Where: cleaning.js:79; attendance.js:3290.
   - blocks work · Confirmed
@@ -508,6 +511,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **U3 The two phone caches delete each other, so the "you are offline" page is never stored.** Module pages register two service workers (`/sw.js`, cache `kodspot-v91`, and `/{org}/{mod}/sw.js`, cache `kodspot-hk-v10`). Each one, when it starts, deletes every cache except its own. Measured 2026-12-06 in the phone test after a supervisor visit: neither cache holds `/offline.html`. A supervisor who opens a page with no network sees Chrome's own error page instead of ours. Not a slowness or storage cause: total app storage was 950 KB. Both precache lists are also out of date (app.js v23/v21, CSS v16).
   - Where: public/sw.js:4-36; src/routes/pages.js:150-170; js/app.js:1420, 1486.
   - offline · Traced and measured, no failing test yet
+  - **Fixed 2026-12-28 on dev (PRs #191, #192).** One service worker per module page, each deleting only its own old caches, its pre-load list following the pages; the supervisor scan and cleaning screens open with no network for rooms opened online since the last sign-in (M9). Checked on the 2 GB Android emulator: three rooms recorded with the network cut, each sent once (e2e/tests/android-offline-rooms.spec.js). Tests: test/one-service-worker.test.js, test/offline-screens-worker.test.js, test/frontend-kept-answers.test.js, e2e/tests/offline-rooms.spec.js.
 - **U4 On a slow network, a worker ticked on the cleaning screen can be unticked again.** The screen loads the worker list when it opens, and again when the supervisor picks the round. Both loads redraw the list; when they overlap (slow 3G), the later one wipes ticks made in between. The supervisor then gets "Please select at least one worker" and ticks again. Nothing is saved wrongly. Seen 2026-12-07 in the old-phone test (CPU 6×, Fast 3G): worker ticked after choosing General, list redrawn, submit refused.
   - Where: public/supervisor-clean.html:381 (load on open), :96 (load on round change), :392 and :483 (list redrawn without keeping ticks).
   - cleaning · Seen in a test, cause traced; intent check and failing test still to do
@@ -598,7 +602,7 @@ Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a te
 - **H17 The audit log's date filter cut days at UTC** (entries from midnight to 05:30 India time showed under the previous day). Fixed (PR #194): India days on the server and on the page's quick buttons. Tests: audit-log-india-days.int.test.js, audit-log-quick-dates.test.js.
 - **H18 The admin vacancy and floor check-in lists ran several queries per row and stopped at 500 rows without saying so.** Fixed (PR #195): a fixed number of queries, and truncated: true when the 500 limit cut the list (pages do not show it yet). Test: admin-lists-batched.int.test.js.
 - **H19 A hospital address could take a word the app uses itself** (api, s, a, review, health, ...). Fixed (PR #196): refused on create and on slug change; existing hospitals untouched. Tests: reserved-slugs.test.js, reserved-hospital-slugs.int.test.js.
-- **H20 Cleaning notes, late reasons and a guest's rejection note had no length limit on the server.** Cleaning notes and late reasons fixed (PR #197): the same 500 characters the page allows (a line break counts once). Test: cleaning-note-limits.int.test.js. The guest's rejection note is in PR #208, held with the visitor offline fixes for the Android check.
+- **H20 Cleaning notes, late reasons and a guest's rejection note had no length limit on the server.** Cleaning notes and late reasons fixed (PR #197): the same 500 characters the page allows (a line break counts once). Test: cleaning-note-limits.int.test.js. The guest's rejection note fixed in PR #208 (test: review-note-limit-with-photo.int.test.js).
 - **H21 A few AI queries filtered by a person's or room's id only.** Fixed (PR #201): every AI query also filters by the hospital (rule 4; the ids came from the hospital's own look-ups, so nothing leaked). Test: ai-hospital-wall.int.test.js.
 - **H22 The dev deploy migrated the database without a fresh dump.** Fixed (PR #209): it dumps first and stops if the dump fails. Production needs the same lines at the release (owner OK). Test: infrastructure/test-deploy-script.sh case 10.
 - **H23 Only one restore procedure was written.** Done (PR #210): docs/backup-and-restore.md has "restore everything" and "restore one hospital" (SQL checked against the schema in a rolled-back transaction).
@@ -607,6 +611,7 @@ Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a te
 - **H26 Exporting personal data left no record.** Fixed (PR #225): attendance CSV/PDF, cleaning CSV, NABH PDF, full report and Employee 360 PDF each write one audit row (who, which export, which period or person); export bytes unchanged.
 - **H27 A new hospital's admin had no list of what to set up.** Done (PR #226): a checklist on the admin home (rooms, schedules, posters when floor check-in is on, workers, supervisors, first cleaning), counts only, gone once all are done.
 - **H28 Nothing tested setting up a hospital the way the owner does.** Done (PR #227): a browser journey from New Organization through 150 pasted rooms and 40 pasted workers to the first cleaning.
+- **H29 In a dead zone only the oldest waiting room said "No network"; the next room saved showed "Sending to the office..." until the network returned.** Found by the 2 GB Android offline check. Fixed (PR #233): every record still waiting is told when sending stops. Test: e2e/tests/phone-outbox.spec.js "no network, two rooms".
 
 ## K. Code hygiene (nothing visible to users today)
 
