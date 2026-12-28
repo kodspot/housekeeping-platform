@@ -79,3 +79,22 @@ test('room history: records with the same time come in the same order every time
   assert.equal(res.statusCode, 200, res.body);
   assert.deepEqual(res.json().recentRecords.map((r) => r.id), [...ids].sort());
 });
+
+// The worker names of one cleaning came in database order, which can differ between runs (seen
+// 2026-12-28 as the room-history saved answer failing once in CI on a docs-only change). They
+// now come in name order. Workers created and linked in the reverse of name order.
+test('room history: the workers of one cleaning come in name order', { skip }, async () => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const org = await prisma.organization.create({ data: { name: 'Names Hospital', slug: `names-${tag}` } });
+  const admin = await prisma.user.create({ data: { orgId: org.id, name: 'Admin', email: `adm-${tag}@example.invalid`, passwordHash: 'x', role: 'ADMIN' } });
+  const sup = await prisma.user.create({ data: { orgId: org.id, name: 'Ravi', email: `sup-${tag}@example.invalid`, passwordHash: 'x', role: 'SUPERVISOR' } });
+  const room = await prisma.location.create({ data: { orgId: org.id, name: 'Room W', type: 'ROOM', qrCode: `OW${tag.toUpperCase()}` } });
+  const workers = [];
+  for (const name of ['Zara', 'Meena', 'Asha']) workers.push(await prisma.worker.create({ data: { orgId: org.id, name } }));
+  await prisma.cleaningRecord.create({ data: { orgId: org.id, locationId: room.id, supervisorId: sup.id, shift: 'MORNING', cleanedAt: new Date(Date.now() - 3600000), workers: { connect: workers.map((w) => ({ id: w.id })) } } });
+  const token = require('jsonwebtoken').sign({ userId: admin.id, orgId: org.id, role: 'ADMIN' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  const res = await app.inject({ method: 'GET', url: `/api/analytics/room/${room.id}/history?days=2`, headers: { authorization: `Bearer ${token}` } });
+  assert.equal(res.statusCode, 200, res.body);
+  const names = res.json().recentRecords[0].workers.map((w) => (typeof w === 'string' ? w : w.name));
+  assert.deepEqual(names, ['Asha', 'Meena', 'Zara']);
+});

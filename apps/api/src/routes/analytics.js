@@ -1624,7 +1624,7 @@ async function analyticsRoutes(fastify, opts) {
       select: {
         id: true, shift: true, cleanedAt: true, status: true, notes: true,
         supervisor: { select: { name: true } },
-        workers: { select: { name: true } },
+        workers: { select: { name: true }, orderBy: { name: 'asc' } }, // a fixed order (seen once in CI)
         images: { select: { id: true } }
       },
       orderBy: [{ cleanedAt: 'desc' }, { id: 'asc' }] // equal times keep a fixed order (bug R12)
