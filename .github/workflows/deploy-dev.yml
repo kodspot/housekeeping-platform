@@ -386,9 +386,12 @@ jobs:
           retention-days: 30
 
   # After the deploy: check that dev runs this commit, then open every screen on it as the
-  # demo hospital's admin and supervisor and as a visitor (e2e/tests/pages-open.spec.js).
-  # Read-only: page loads and sign-ins; nothing is written on dev. The demo password is used
-  # only for the sign-in API call and never appears in the log, a report or a screenshot.
+  # demo hospital's admin and supervisor and as a visitor (e2e/tests/pages-open.spec.js), then do
+  # one everyday journey on the real screens (e2e/tests/dev-journey.spec.js): logo, the QR card
+  # read by the phone camera, a round with a photo, a visitor complaint. Both work only in the
+  # robot demo hospital (demo-robot-hospital), never in the ones people test by hand. The demo
+  # password goes only into sign-in API calls and a masked password box, and never appears in
+  # the log, a report or a screenshot.
   # A failure here means the deploy itself worked but something on dev is broken: the run's
   # summary names the screen, and the dev-check-screenshots artifact shows it.
   verify:
@@ -407,7 +410,7 @@ jobs:
         run: |
           npm ci
           npx playwright install chromium
-      - name: Open every screen on dev
+      - name: Open every screen and do one everyday journey on dev
         working-directory: e2e
         env:
           DEV_BASE_URL: https://app.dev.kodspot.in
