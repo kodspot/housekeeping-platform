@@ -583,6 +583,68 @@ A6, C3, C4, R8 (very large exports or lists).
 - **I11 The AI routes log raw error messages** (ai.js: SQL handler, context build and chat errors log err.message or the error object). A raw message can echo query values; the rest of the app logs the redacted reason (lib/redact.js).
   - **Fixed 2026-12-25 on dev (PR #218).** Logs and the two error alerts use the redacted reason. Test: test/ai-logs-redacted.test.js. Still open: the prompt-injection and high-token alerts include the first 100 characters of the question (owner question).
 
+## P. Production versus dev review, 28 Dec 2026
+
+The owner's first minutes of testing dev by hand found a missing logo on a room QR card and a room
+scan that said "location not found", while every automated check passed. A review compared
+production (`main`) with `dev` for every role and everyday flow: 57 findings, 53 confirmed by a
+second reviewer. Why the checks missed them: tests call the API directly, sign in seconds before
+they look, use one hospital per browser, never read the QR card a person prints, and never keep a
+page open while something changes. `e2e/tests/dev-journey.spec.js` (#253) now does the everyday
+job on the real screens, after every dev deploy too.
+
+**Fixed on dev** (each with a test that failed first):
+- #253: the after-deploy check works in a robot hospital (demo-robot-hospital), and does one everyday
+  journey: logo, QR card read as a picture, camera scan of that card, a round with a photo, a visitor.
+- #254: a round the office refuses can be **opened again** with its photos (production kept the form);
+  records of a suspended hospital wait instead of failing for good; Attendance reopens the floor last opened.
+- #255: a room QR of another hospital says whose it is (phone camera and in-app Scan; both versions
+  used to send it to the phone's own hospital and say "not found"); a supervisor page of another
+  hospital asks to sign in; floor posters link to their own hospital and the signed-in supervisor's
+  button makes the floor check-in; "today" on the Scan screen is taken when used; the camera falls
+  back to the second QR reader when the phone's own one fails.
+- #256: photo addresses last as long as the sign-in (dev's 6-hour photo pass made the QR card's logo
+  disappear on a page left open); the Locations card reads the logo when the card is made; a replaced
+  logo file is kept (screens holding its address show the old logo, not nothing); the owner inside a
+  hospital gets its attendance mode, modules and logo (QR posters were wrong); an admin page keeps
+  the hospital it was opened for when the owner enters another one in a second tab; the owner's edit
+  form no longer writes back old contact details.
+- #257: Analytics and the NABH screen for 31 days or less are no longer held by the heavy-report
+  queue (H40 L4); the dashboard's night tile, the AI and the PDF count a night round like the room
+  board (N5 follow-up); the PDF says "No round has started yet today"; cut lists say they are cut (H18);
+  line breaks count once against text limits; the refused-SVG message is shown in production mode;
+  the root service worker pre-loads the current files.
+
+**Open: the owner decides**
+- P1. Worker QR attendance marks saved offline are sent whenever the page next opens, even days
+  later, and count for the day they arrive (D3). On release day, marks stuck on phones by production
+  would be sent at once. Proposal: drop marks not from today (India date).
+- P2. The owner's Settings (inside a hospital) asks "Your password"; the owner signs in with the admin
+  key, which is refused there. Proposal: accept the admin key for the super admin.
+
+**Open: listed, not fixed** (same in production unless marked "dev")
+- P3. Night round: a vacant room is judged at midnight, not when the round starts (dev).
+- P4. A cleaning draft started before midnight on a night round is dropped just after midnight (dev).
+- P5. Guest review link lives 30 minutes and the status tracker 1 hour, so guests rarely review;
+  auto-accepted fixes show as "Guest Confirmed".
+- P6. A nurse's second report from the same floor is filed as a guest complaint.
+- P7. An alert for a ticket another supervisor picked up opens "Ticket not found"; "guest rejected"
+  alerts stay unread after the ticket is fixed again.
+- P8. One device with two roles or hospitals (owner testing, agency supervisors): photos, logo, name,
+  attendance mode and offline choices can follow the other sign-in; one sign-out ends both; an admin
+  of A on B's admin address prints A's cards under B's name.
+- P9. Changing a hospital's address code (slug) breaks printed login cards and installed apps, with no warning.
+- P10. The owner's rename or deactivation of a supervisor does not update their attendance record.
+- P11. Entering a suspended or just-restored hospital shows it empty.
+- P12. The photo gallery stops at 200 cleanings a day; the "vacant now" list at 500; neither says so.
+- P13. "Print QR" does nothing when the hospital or admin name has a character outside Latin-1
+  (curly apostrophe, Devanagari).
+- P14. A room name containing "%" stops the cleaning screen (the name is decoded twice).
+- P15. Visitor and worker QR pages share a fixed limit of 300 calls a minute per address (one
+  hospital Wi-Fi), not settable in .env (dev).
+- P16. Locations cards opened in the 24 h before the release keep the old printed address until reloaded.
+- P17. Tests: `first-login-password-change.int.test.js` depends on test order.
+
 ## Not reachable today
 
 - **Leave module: no page calls it.** Its code counts Sundays and holidays as leave days, double-deducts overlapping leave, and can accrue twice a month. Fix it before adding a leave page.
