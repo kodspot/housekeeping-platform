@@ -242,8 +242,11 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A25 ✔ Floor roster actions (`duty_roster_*`) have no readable label in the audit log.** Found 2026-12-07.
   - Where: admin-audit-logs.html label list; duty-roster routes.
   - cosmetic · Fixed on dev (PR #65; test/audit-labels.test.js failed before)
+- **A26b The holiday list in admin attendance shows each date one day early on a computer west of UTC** (admin-attendance.html ~1753, toLocaleDateString without a time zone).
+  - display only · Confirmed by the A26 review (28 Dec)
 - **A26 The admin attendance daily table shows First In, Last Out and Time in the computer's time zone** (toLocaleTimeString). On a computer not set to India time they disagree with the edit box (A13 family).
   - display only · Confirmed (found while fixing A12/A13, 25 Dec)
+  - **Fixed 2026-12-28 on dev (PR #235).** The three cells use India time. Test: admin-daily-table-india-time.test.js.
 - **A27 Work shift follow-ups.** "Workers assigned!" also shows when workers were only removed or nothing changed; the shift card shows no "Grace" label when grace is 0; the supervisor early-punch prompt reads a 0 grace as 10 (supervisor-attendance.html) and 15 (shift config), so no reason is asked within 10 minutes of the start or end (owner question: should 0 grace mean more prompts?); POST /work-shifts/unassign takes no shift id, so a stale Assign dialog can undo another admin's move (rare).
   - cosmetic, one owner question · Confirmed (found while fixing A14/A16, 25 Dec)
 - **A28 The admin attendance edit box knows only the break names "Tea Break" and "Lunch Break".** A custom-named break (e.g. "Lunch", which works on the supervisor page since A7) is read there as a clock-in or clock-out, so its time can land in the check-out box.
@@ -251,10 +254,12 @@ A6, C3, C4, R8 (very large exports or lists).
   - **Fixed 2026-12-25 on dev (PR #229).** The edit box treats every break the hospital set up (plus the two old names) as a break; two breaks fill the Tea and Lunch boxes in time order, so a save keeps the day in order. Test: test/admin-edit-break-names.test.js.
 - **A28a A "Tea Break" later in the day than a "Lunch Break" is saved with lunch and check-out on the next day** by the admin edit box (the server files tea before lunch and moves a time that is not after the previous punch to the next day).
   - wrong data in admin edits · Confirmed by the A28 review (attendance.js admin-edit-full)
+  - **Fixed 2026-12-28 on dev (PR #235).** Both breaks are placed from the check-in and saved in time order (also night shifts). Test: admin-edit-break-order.int.test.js.
 - **A28b Saving changed times in the admin edit box deletes any punch the box cannot show** (a third break, a second clock-in pair): the day's punches are replaced by what the box shows, with no warning. The audit row keeps the old punches (oldValue), so they can be restored by hand.
   - data loss in rare cases · Confirmed in the code (attendance.js admin-edit-full: deleteMany, then createMany) · Owner question: refuse such a save, ask for confirmation, or keep the extra punches?
 - **A28c A save in the admin edit box renames break notes to "Tea Break" / "Lunch Break"**, so the supervisor page no longer matches a custom break such as "Lunch".
   - wrong labels · Confirmed by the A28 review · Owner question: keep the hospital's own break names on save?
+  - Related, open: **A28d** two breaks that start at the same time or overlap still push lunch and check-out to the next day and answer 200 (should be refused). Confirmed by the A28a review.
 - **A28d The edit box reads break names only from active work shifts**, so a break named only in a shift switched off later is still read as a clock-in or clock-out.
   - rare · Confirmed by the A28 review (GET /attendance/work-shifts returns active shifts only)
 
@@ -317,10 +322,13 @@ A6, C3, C4, R8 (very large exports or lists).
 - **C8 HEIC photos (some Samsung phones) are probably rejected.**
   - Where: cleaning.js:36-46.
   - blocks work · Likely
+  - **Fixed 2026-12-28 on dev (PR #235).** A HEIC photo the server cannot read gets a clear message, and the reason is logged. Test: heic-photo-clear-error.int.test.js. Open: the phone still accepts and uploads HEIC first (see C8b).
+  - Open: **C8b** the phone accepts a HEIC photo and uploads it before the server refuses it (data wasted on 3G; a record saved offline is refused later). Refuse it when chosen? Owner question.
 
 - **C9 ✔ A room without a cleaning schedule makes every phone log an error.** The cleaning page asks for the room's schedule; the server answers 404 "No schedule found", which the page reads as "no schedule", so it works, but each phone logs a failed request. Found 2026-12-05 by the phone-journey console check, which allows it for now.
   - Where: locations.js:526; supervisor-clean.html:311.
   - Fix: answer 200 with no schedule (keep the page working with both during the change). cosmetic · Confirmed
+  - **Fixed 2026-12-28 on dev (PR #239).** The page asks with ?optional=1 and gets null for a room without a schedule (old pages still get the 404). Test: room-schedule-optional.int.test.js.
 - **C10 ✔ A supervisor page link without the hospital's address gives "page not found".** When a phone has a supervisor login but no saved hospital address, the floor poster's "Supervisor Panel" link (advanced mode) goes to `/supervisor-attendance?qr=…` and a room QR sends the supervisor to `/supervisor-clean?qr=…`. Such one-part addresses are caught by the hospital-address route and answer 404 "Organization not found". Proven 2026-12-23 on app.dev.kodspot.in: `/supervisor-scan` → 404, `/demo-city-hospital/hk/supervisor-scan` → 200. (Floor check-in step 1, PR #59, first called this "not a bug" from reading errors.js; the real server proved otherwise.) Rare: the address is saved at sign-in.
   - Where: attendance.html:171, scan.html:167 (fallbacks); routes/pages.js hospital-address route.
   - Fixed on dev (branch fix/supervisor-links-hospital-address): both links use the location's own hospital address when none is saved. Test: e2e supervisor-links.spec.js (failed before with the one-part addresses). blocks work (rare) · Fixed
@@ -369,9 +377,11 @@ A6, C3, C4, R8 (very large exports or lists).
 - **T8 Bell notifications for nursing reports and rejections don't open the ticket, and nursing alerts stay unread.** A rejection also notifies the assigned supervisor twice.
   - Where: app.js:1324; tickets.js:555-564; public.js:656-673.
   - cosmetic · Confirmed
+  - **Fixed 2026-12-28 on dev (PR #236).** Both alerts open their ticket and supervisors' alerts clear when the ticket is resolved. Test: bell-notifications.test.js.
 - **T9 The bell chimes and shows a "new" toast on every page load whenever anything is unread.**
   - Where: app.js:1109, 1206.
   - cosmetic · Confirmed
+  - **Fixed 2026-12-28 on dev (PR #236).** The bell chimes once per new notification per user and browser, and still chimes when it cannot tell. Test: bell-notifications.test.js.
 - **T10 The "New Ticket" pop-up doesn't fire for the first ticket when the list was empty.**
   - Where: admin-tickets.html:735; supervisor-tickets.html:661.
   - cosmetic · Confirmed
@@ -612,6 +622,18 @@ Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a te
 - **H27 A new hospital's admin had no list of what to set up.** Done (PR #226): a checklist on the admin home (rooms, schedules, posters when floor check-in is on, workers, supervisors, first cleaning), counts only, gone once all are done.
 - **H28 Nothing tested setting up a hospital the way the owner does.** Done (PR #227): a browser journey from New Organization through 150 pasted rooms and 40 pasted workers to the first cleaning.
 - **H29 In a dead zone only the oldest waiting room said "No network"; the next room saved showed "Sending to the office..." until the network returned.** Found by the 2 GB Android offline check. Fixed (PR #233): every record still waiting is told when sending stops. Test: e2e/tests/phone-outbox.spec.js "no network, two rooms".
+- **H30 A hospital Wi-Fi sign-in page answering 200 made the phone drop a waiting room as "Sent to the office".** Fixed (PR #238): a record counts as sent only when the app's own answer names it. Test: e2e/tests/outbox-robust.spec.js.
+- **H31 When phone storage failed, the cleaning screen said "queued and will retry automatically" but kept the record only in memory.** Fixed (PR #238): it sends once with one record id kept for the form and says "NOT saved" if that fails; pressing Submit again never makes a second record. Test: outbox-robust.spec.js.
+- **H32 Expired cleaning drafts (and their photos) were hidden but never deleted** (they piled up on 2 GB phones). Fixed (PR #238): deleted when a cleaning screen opens. Test: outbox-robust.spec.js.
+- **H33 A room saved while another was still uploading waited until the next page opened** ("Sending to the office..." meanwhile). Fixed (PR #238); also found by the release review. Test: outbox-robust.spec.js.
+- **H34 A guest complaint or nursing report sent twice (bad network, two taps) made two tickets; a nursing report saved offline was dropped if Chrome closed while sending.** Fixed (PR #237): the phone sends a record id and the server saves it once (new Ticket.clientRef, add-only); the report stays on the phone until its own answer. Tests: complaint-client-ref.int.test.js, nursing-queue-keep-until-sent.test.js, scan-client-ref.test.js.
+- **H35 A password the owner set stayed in use for ever.** Changed (PR #237, #241): an admin or supervisor the super admin creates or resets chooses their own password at first sign-in (new User.mustChangePassword, add-only); pages holding such a login go to the login page. Tests: first-login-password-change.int.test.js, first-login-password-page.test.js, frontend-password-change-required.test.js. Owner questions: may the same password be typed again; should hospital admins' resets force it too?
+- **H36 A stored value the encryption key cannot read was shown as empty with no trace.** Fixed (PR #235): a fixed placeholder and one log line per process. Open: while the key is wrong, saving any other change to that worker is refused, and emptying the box replaces the stored value.
+- **H37 Photo addresses carried the full sign-in key.** Fixed (PR #236): they carry a 6-hour photo-only key that no other API accepts; old cached pages keep working.
+- **H38 A night supervisor could not check in on a new floor after midnight** (floor check-in on): the page asked for attendance on the new date only. Fixed (PR #240): yesterday's row counts while its night work shift is still running; only where floor check-in is on. Which date a night belongs to stays N6. Test: floor-check-in-night-gate-page.test.js.
+- **H39 The super-admin key login limit could be avoided by changing the e-mail field on each try.** Fixed (PR #240): all admin-key tries from one address share one allowance. Test: login-adminkey-limit.test.js.
+- **H40 Load check (new, test/load-check branch): at a busy peak, 10 hospitals with 90 days of history on 2 cores gave multi-second answers, memory up to ~800 MB (limit 400 MB) and a few failed photo submissions (retried by the phone).** Open items: L1 worker/supervisor/room lists counted every hospital's rows (PR #243); L2 the dashboard's worker performance reads the whole history (owner question); L3 memory above 400 MB during report bursts; L4 normal 7/30-day analytics share the 2-at-a-time heavy-report gate with exports; L5 a photo submission waits only 2 s for a database connection under load (500, photo already uploaded); L6 the same whole-table count in GET /cleaning-records and two other places (in progress); L7 /workers sort=cleanings has no tie-break, so pages can repeat or skip a worker.
+- **H41 More found in reviews, open:** "Room empty" / "Patient is here now" sends used when phone storage fails count any 2xx as saved and carry no record id; when two copies of a guest complaint race, the losing copy's photos stay in the bucket unused; a nurse who changes the room after a failed send gets "Invalid clientRef" until the form is reopened.
 
 ## K. Code hygiene (nothing visible to users today)
 
