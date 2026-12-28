@@ -51,15 +51,25 @@ async function supervisorRoutes(fastify, opts) {
     const select = {
       id: true, name: true, email: true, phone: true, designation: true,
       employeeId: true, department: true, gender: true,
-      isActive: true, createdAt: true,
-      _count: { select: { cleaningRecords: true, ticketsAssigned: true } }
+      isActive: true, createdAt: true
     };
 
-    const [supervisors, total, activeCount] = await Promise.all([
+    const [rows, total, activeCount] = await Promise.all([
       prisma.user.findMany({ where, orderBy, select, skip, take }),
       prisma.user.count({ where }),
       prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } })
     ]);
+    // Prisma's _count counts every hospital's rows on each call (load check): count only this page's supervisors.
+    const ids = rows.map(s => s.id);
+    const [records, tickets] = await Promise.all([
+      prisma.cleaningRecord.groupBy({ by: ['supervisorId'], where: { supervisorId: { in: ids } }, _count: { _all: true } }),
+      prisma.ticket.groupBy({ by: ['assignedToId'], where: { assignedToId: { in: ids } }, _count: { _all: true } })
+    ]);
+    const recordCount = new Map(records.map(r => [r.supervisorId, r._count._all]));
+    const ticketCount = new Map(tickets.map(t => [t.assignedToId, t._count._all]));
+    const supervisors = rows.map(s => ({
+      ...s, _count: { cleaningRecords: recordCount.get(s.id) || 0, ticketsAssigned: ticketCount.get(s.id) || 0 }
+    }));
 
     return {
       supervisors,
@@ -80,12 +90,16 @@ async function supervisorRoutes(fastify, opts) {
         id: true, name: true, email: true, phone: true, designation: true,
         employeeId: true, department: true, gender: true, bloodGroup: true,
         dateOfBirth: true, dateOfJoin: true, address: true, aadharNo: true, notes: true,
-        isActive: true, createdAt: true, updatedAt: true,
-        _count: { select: { cleaningRecords: true, ticketsAssigned: true } }
+        isActive: true, createdAt: true, updatedAt: true
       }
     });
     if (!user) return reply.code(404).send({ error: 'Supervisor not found' });
-    return decryptWorkerPII(user);
+    // Counted for this supervisor only (Prisma's _count read every hospital's rows).
+    const [cleaningRecords, ticketsAssigned] = await Promise.all([
+      prisma.cleaningRecord.count({ where: { supervisorId: id } }),
+      prisma.ticket.count({ where: { assignedToId: id } })
+    ]);
+    return decryptWorkerPII({ ...user, _count: { cleaningRecords, ticketsAssigned } });
   });
 
   // Create supervisor
