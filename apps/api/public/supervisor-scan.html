@@ -833,6 +833,15 @@ async function startSelfAttendance() {
   }
 }
 
+// Opened from a floor poster (attendance.html, the phone camera): look the code up once, as if
+// scanned, and drop it from the address so a reload or the installed app does not repeat it.
+(function() {
+  var qr = new URLSearchParams(location.search).get('qr');
+  if (!qr) return;
+  history.replaceState(null, '', location.pathname);
+  lookupCode(qr);
+})();
+
 window.addEventListener('pagehide', function() {
   if (selfieStream) {
     selfieStream.getTracks().forEach(function(t) { t.stop(); });

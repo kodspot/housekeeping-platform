@@ -74,3 +74,41 @@ test('another hospital\'s supervisor pages show its sign-in, not the kept hospit
   await signIn(page, b);
   await expect(page.locator('.topbar-brand')).toContainText(b.org.name);
 });
+
+test('a floor poster links to its own hospital, and its check-in button really checks in', async ({ page, request }) => {
+  const { a, b } = await hospitals(request);
+  const poster = `/a/${b.floors[1].qrCode}`;
+
+  // Signed in to A: told so; the sign-in link is B's.
+  await signIn(page, a);
+  await page.goto(poster);
+  await expect(page.getByText(`This phone is signed in to ${a.org.name}`)).toBeVisible();
+  await expect(page.getByRole('link', { name: /Supervisor sign in/ })).toHaveAttribute('href', `/${b.org.slug}/hk/supervisor-login`);
+
+  // Signed out of A (the phone keeps A's address): the sign-in link is still B's.
+  await page.goto(`/${a.org.slug}/hk/supervisor-scan`);
+  await page.evaluate(() => App.logoutSup());
+  await expect(page).toHaveURL(/supervisor-login/);
+  await page.goto(poster);
+  await expect(page.getByRole('link', { name: /Supervisor sign in/ })).toHaveAttribute('href', `/${b.org.slug}/hk/supervisor-login`);
+
+  // Signed in to B, own attendance marked: the poster's button opens Scan, which checks in.
+  await signIn(page, b);
+  const supToken = await page.evaluate(() => localStorage.getItem('sup_token'));
+  const me = await (await request.get(`/api/attendance/my-worker?date=${todayIST()}`, { headers: auth(supToken) })).json();
+  const marked = await request.post('/api/attendance/admin-edit-full', {
+    headers: auth(b.admin),
+    data: { workerId: me.worker.id, date: todayIST(), targetShift: 'GENERAL', status: 'PRESENT', editReason: 'e2e: supervisor present' }
+  });
+  expect(marked.ok(), await marked.text()).toBeTruthy();
+
+  await page.goto(poster);
+  await expect(page.getByRole('link', { name: /Open this floor/ })).toHaveAttribute('href', `/${b.org.slug}/hk/supervisor-attendance?qr=${b.floors[1].qrCode}`);
+  await page.getByRole('link', { name: /Check in on this floor/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/${b.org.slug}/hk/supervisor-scan$`));
+  await expect(page.locator('#locationCard h3')).toHaveText('Floor 2');
+  await page.locator('#checkInSection').getByRole('button', { name: 'Check in on this floor' }).click();
+  await expect(page.locator('.toast', { hasText: 'Checked in on Main Building → Floor 2' }).last()).toBeVisible();
+  const { checkIns } = await (await request.get('/api/floor-check-ins/mine', { headers: auth(supToken) })).json();
+  expect(checkIns.map((c) => [c.floorName, c.active])).toEqual([['Main Building → Floor 2', true]]);
+});
