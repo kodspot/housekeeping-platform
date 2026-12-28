@@ -741,8 +741,7 @@ async function locationRoutes(fastify, opts) {
     if (isUnsafeSvg(file.mimetype, buffer)) return reply.code(400).send({ error: UNSAFE_SVG_ERROR });
 
     const orgId = request.user.orgId;
-    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { logoUrl: true } });
-    const logoPath = await replaceOrgLogo({ orgId, oldUrl: org && org.logoUrl, buffer, mimetype: file.mimetype, log: fastify.log });
+    const logoPath = await replaceOrgLogo({ orgId, buffer, mimetype: file.mimetype });
 
     await prisma.auditLog.create({
       data: { orgId, actorType: 'admin', actorId: request.user.id, action: 'organization_logo_updated', entityType: 'Organization', entityId: orgId }

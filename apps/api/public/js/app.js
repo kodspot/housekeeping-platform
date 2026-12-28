@@ -1539,7 +1539,7 @@ window.App = (function () {
     logout: logout, logoutSA: logoutSA, logoutSup: logoutSup,
     toast: toast, confirmDialog: confirmDialog, promptDialog: promptDialog,
     initAdmin: initAdmin, initSupervisor: initSupervisor,
-    initModulePWA: initModulePWA,
+    initModulePWA: initModulePWA, applyOrgBrand: _applyOrgBrand,
     buildUserMenu: _buildUserMenu,
     initNotifications: initNotifications, stopNotifications: stopNotifications,
     showSkeleton: showSkeleton, showSkeletonCards: showSkeletonCards, showSkeletonRows: showSkeletonRows,

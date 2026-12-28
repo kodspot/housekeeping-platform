@@ -95,7 +95,10 @@ const ROUTES = [
 ];
 
 for (const [who, url, token] of ROUTES) {
-  test(`${who}: a new logo replaces the old one, and the old file is removed from the bucket`, { skip }, async () => {
+  // Requirement changed (review 28 Dec 2026, owner policy 2026-12-05: nothing is deleted
+  // automatically): the old file used to be removed at once, so every screen still holding its
+  // address (top bar, supervisors' phones) showed no logo. It is now kept.
+  test(`${who}: a new logo replaces the old one, and the old file stays in the bucket for screens still showing it`, { skip }, async () => {
     const first = await upload(url(), token(), PNG());
     assert.equal(first.statusCode, 200, first.body);
     const old = await logoOf(A.orgId);
@@ -103,7 +106,7 @@ for (const [who, url, token] of ROUTES) {
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(res.json().logoUrl, await logoOf(A.orgId));
     assert.notEqual(res.json().logoUrl, old);
-    assert.ok(wasDeleted(old), 'old logo removed');
+    assert.ok(!wasDeleted(old), 'old logo kept');
     assert.ok(!wasDeleted(res.json().logoUrl), 'new logo kept');
   });
 

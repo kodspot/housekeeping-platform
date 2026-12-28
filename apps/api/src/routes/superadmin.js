@@ -204,7 +204,7 @@ async function superadminRoutes(fastify, opts) {
     if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) return reply.code(400).send({ error: 'File too large (' + MAX_IMAGE_UPLOAD_MB + ' MB max)' });
     if (isUnsafeSvg(file.mimetype, buffer)) return reply.code(400).send({ error: UNSAFE_SVG_ERROR });
 
-    const logoPath = await replaceOrgLogo({ orgId: id, oldUrl: org.logoUrl, buffer, mimetype: file.mimetype, log: fastify.log });
+    const logoPath = await replaceOrgLogo({ orgId: id, buffer, mimetype: file.mimetype });
 
     await prisma.auditLog.create({
       data: { orgId: id, actorType: 'super_admin', actorId: request.user.id, action: 'organization_logo_updated', entityType: 'Organization', entityId: id }

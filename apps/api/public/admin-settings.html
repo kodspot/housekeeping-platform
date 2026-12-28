@@ -91,7 +91,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=36"></script>
+<script src="/js/app.js?v=37"></script>
 <script>
 if (!App.initAdmin('settings')) throw '';
 App.initNotifications(App.apiFetch);
@@ -156,9 +156,10 @@ function ask(key, value) {
   });
 }
 
-// Shows the change (html, already escaped) and asks for the password if needed; Save runs send().
-function confirmChange(html, saved, send) {
-  pending = { send: send, saved: saved };
+// Shows the change (html, already escaped) and asks for the password if needed; Save runs send(),
+// then done(answer) if given.
+function confirmChange(html, saved, send, done) {
+  pending = { send: send, saved: saved, done: done };
   $('stChange').innerHTML = html;
   var needPw = !confirmToken || Date.now() > confirmUntil;
   $('stPwWrap').style.display = needPw ? '' : 'none';
@@ -200,6 +201,7 @@ async function save() {
     }
     if (!res.ok) { App.showError('stModalError', data.error || 'Could not save.'); return; }
     App.toast(p.saved, 'success');
+    if (p.done) p.done(data);
     closeModal();
   } finally {
     $('stSave').disabled = false;
@@ -256,6 +258,12 @@ $('hdLogoFile').addEventListener('change', function() {
     var fd = new FormData();
     fd.append('file', file);
     return App.apiFetch('/locations/org-logo', { method: 'POST', body: fd, headers: { 'X-Confirm-Token': confirmToken } });
+  }, function(data) {
+    // The top bar shows the new logo now, not after the next sign-in or Enter (review 28 Dec 2026).
+    if (!data.logoUrl) return;
+    localStorage.setItem('orgLogoUrl', data.logoUrl);
+    if (localStorage.getItem('selectedOrgId')) localStorage.setItem('selectedOrgLogoUrl', data.logoUrl);
+    App.applyOrgBrand();
   });
 });
 $('stCancel').onclick = closeModal;
