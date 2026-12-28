@@ -66,8 +66,9 @@ async function workerRoutes(fastify, opts) {
       select = baseSelect;
     }
 
-    const [workers, total, activeCount, departments] = await Promise.all([
-      prisma.worker.findMany({ where, orderBy, select, skip, take }),
+    // Prisma's _count counts every hospital's cleanings on each call (load check): count only this page's workers.
+    const [rows, total, activeCount, departments] = await Promise.all([
+      prisma.worker.findMany({ where, orderBy, select: { ...select, _count: undefined }, skip, take }),
       prisma.worker.count({ where }),
       prisma.worker.count({ where: { orgId, type: 'WORKER', isActive: true } }),
       prisma.worker.findMany({
@@ -77,6 +78,12 @@ async function workerRoutes(fastify, opts) {
       })
     ]);
     const deptList = departments.map(d => d.department).filter(Boolean).sort();
+    const counts = new Map((await prisma.$queryRaw`
+      SELECT "B" AS id, COUNT(*)::int AS n FROM "_CleaningRecordToWorker"
+      WHERE "B" = ANY(${rows.map(w => w.id)}) GROUP BY "B"`).map(c => [c.id, c.n]));
+    // Same keys in the same order as before (_count sits between createdAt and workShiftId).
+    const workers = rows.map(w => Object.fromEntries(Object.keys(select).map(k =>
+      [k, k === '_count' ? { cleaningRecords: counts.get(w.id) || 0 } : w[k]])));
 
     return {
       workers,

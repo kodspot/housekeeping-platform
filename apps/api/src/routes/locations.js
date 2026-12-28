@@ -94,16 +94,20 @@ async function locationRoutes(fastify, opts) {
             }
           }
         } : false,
-        cleaningSchedules: true,
-        _count: { select: { cleaningRecords: true, tickets: true } }
+        cleaningSchedules: true
       }
     });
+    const list = tree === 'true' && parentId === undefined ? locations.filter(l => l.parentId === null) : locations;
 
-    if (tree === 'true' && parentId === undefined) {
-      return locations.filter(l => l.parentId === null);
-    }
-
-    return locations;
+    // Prisma's _count counts every hospital's rows on each call (load check): count only the listed locations.
+    const ids = list.map(l => l.id);
+    const [records, tickets] = await Promise.all([
+      prisma.cleaningRecord.groupBy({ by: ['locationId'], where: { orgId, locationId: { in: ids } }, _count: { _all: true } }),
+      prisma.ticket.groupBy({ by: ['locationId'], where: { orgId, locationId: { in: ids } }, _count: { _all: true } })
+    ]);
+    const recordCount = new Map(records.map(r => [r.locationId, r._count._all]));
+    const ticketCount = new Map(tickets.map(t => [t.locationId, t._count._all]));
+    return list.map(l => ({ ...l, _count: { cleaningRecords: recordCount.get(l.id) || 0, tickets: ticketCount.get(l.id) || 0 } }));
   });
 
   // Get single location
