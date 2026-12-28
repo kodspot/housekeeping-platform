@@ -332,6 +332,10 @@ function registerErrorHandlers(fastify) {
     }
 
     const statusCode = error.statusCode || 500;
+    // An error written for the person (expose, as http-errors marks them): its own words, 4xx only.
+    if (error.expose === true && statusCode >= 400 && statusCode < 500) {
+      return reply.status(statusCode).send({ error: error.message });
+    }
     if (statusCode >= 500) {
       sendErrorAlert(error, request); // non-blocking alert
     }

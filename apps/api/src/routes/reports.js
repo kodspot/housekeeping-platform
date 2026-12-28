@@ -24,7 +24,7 @@ const { getEffectiveAttendance } = require('../services/attendance-calendar');
 const { getReportActivity } = require('../services/report-activity');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
-const { orgRoundTimes, roundState } = require('../services/round-times');
+const { orgRoundTimes, roundState, todaysRounds } = require('../services/round-times');
 const sharp = require('sharp');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -682,38 +682,41 @@ async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, ms
   // Shift progress (today): how many scheduled vs completed per shift.
   let shiftProgress = null;
   try {
+    // Only rounds that have started count today (bug R2); a night round is the night running now (bug N5).
+    const times = await orgRoundTimes(prisma, orgId);
+    const now = new Date();
+    const rounds = todaysRounds(times, now, todayStart);
     const [schedules, todayRecs] = await Promise.all([
       prisma.cleaningSchedule.findMany({
         where: { orgId, isActive: true },
         select: { locationId: true, shifts: true }
       }),
       prisma.cleaningRecord.findMany({
-        where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } },
-        select: { locationId: true, shift: true }
+        where: { orgId, cleanedAt: { gte: rounds.from, lte: todayEnd } },
+        select: { locationId: true, shift: true, cleanedAt: true }
       })
     ]);
-    const completed = new Set(todayRecs.map(r => r.locationId + '|' + r.shift));
+    const completed = new Set(todayRecs.filter(rounds.counts).map(r => r.locationId + '|' + r.shift));
     const req = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     const done = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     // Vacant rooms: a round is not required when the room was vacant at its start and was
     // not cleaned. No vacancies: { req, done } exactly as before.
     const vac = await vacantRounds(orgId, todayStart, todayEnd);
     const weekly = await weeklyRounds(orgId, todayStart, todayEnd);
-    // Only rounds that have started count today (bug R2).
-    const times = await orgRoundTimes(prisma, orgId);
-    const now = new Date();
     const vacant = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
+    let upcoming = 0;
     for (const s of schedules) {
       for (const sh of s.shifts) {
         const isDone = completed.has(s.locationId + '|' + sh);
-        if (!isDone && roundState(times, sh, todayStr, now) === 'upcoming') continue;
+        if (!isDone && roundState(times, sh, todayStr, now) === 'upcoming') { upcoming++; continue; }
         if (!isDone && weekly.notDue(s.locationId, todayStr, sh)) continue; // weekly room cleaned this week (bug R4)
         if (!isDone && vac.isVacant(s.locationId, todayStr, sh)) { vacant[sh] = (vacant[sh] || 0) + 1; continue; }
         req[sh] = (req[sh] || 0) + 1;
         if (isDone) done[sh] = (done[sh] || 0) + 1;
       }
     }
-    shiftProgress = vac.any ? { req, done, vacant } : { req, done };
+    // upcoming: rounds not started yet, only when there are some (the PDF's empty-table line).
+    shiftProgress = { req, done, ...(vac.any ? { vacant } : {}), ...(upcoming ? { upcoming } : {}) };
   } catch (err) { log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.shiftProgress failed'); }
 
   // Overdue cleanings today (locations × shifts whose window has passed without a record).
@@ -858,7 +861,8 @@ function buildReportPDF(data, fromStr, toStr, meta) {
       doc.fillColor('#0f172a');
     } else {
       doc.fontSize(8).font('Helvetica-Oblique').fillColor('#94a3b8')
-        .text(vacantToday > 0 ? 'No cleaning required today: every scheduled room is vacant (' + fmtInt(vacantToday) + ' rounds).' : 'No active cleaning schedules configured.');
+        .text(vacantToday > 0 ? 'No cleaning required today: every scheduled room is vacant (' + fmtInt(vacantToday) + ' rounds).'
+          : sp.upcoming ? 'No round has started yet today.' : 'No active cleaning schedules configured.');
       doc.fillColor('#0f172a');
     }
   } else {

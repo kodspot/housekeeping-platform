@@ -57,6 +57,7 @@ async function uploadToR2(buffer, mimetype, orgId) {
       // Never store an SVG as it is: it can carry script. Only its plain-picture copy is kept.
       const err = new Error('This SVG could not be read as a picture. Use a PNG or JPEG logo.');
       err.statusCode = 400;
+      err.expose = true; // written for the admin: shown as it is (errors.js)
       throw err;
     }
     logger.warn({ reason: safeErrorMessage(e) }, 'sharp compression failed, uploading original');

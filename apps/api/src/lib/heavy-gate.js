@@ -6,6 +6,7 @@
 // 503 does not pause the whole page the way a 429 does).
 // shortcut: counted in this process's memory; a shared counter when the app runs as several copies.
 const RETRY_AFTER_SEC = 3;
+const SHORT_PERIOD_DAYS = 31;
 
 function createHeavyGate({ perHospital = 1, total = 2 } = {}) {
   const held = Symbol('heavyReport');
@@ -33,7 +34,21 @@ function createHeavyGate({ perHospital = 1, total = 2 } = {}) {
     if (left > 0) running.set(key, left); else running.delete(key);
   };
 
-  return { enter, leave, routeOptions: { preHandler: [enter], onResponse: leave, onRequestAbort: leave } };
+  // Screens with a from/to period (Analytics, NABH preview): a month or less is everyday work and is
+  // answered at once; longer periods queue like exports (H40 L4). A missing date is today, as the
+  // routes read it; a bad date is refused by the route itself.
+  const enterIfLong = async (request, reply) => {
+    const { from, to } = request.query || {};
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); // YYYY-MM-DD
+    const days = (Date.parse((to || today) + 'T00:00:00Z') - Date.parse((from || today) + 'T00:00:00Z')) / 86400000 + 1;
+    if (days > SHORT_PERIOD_DAYS) return enter(request, reply);
+  };
+
+  return {
+    enter, leave, enterIfLong,
+    routeOptions: { preHandler: [enter], onResponse: leave, onRequestAbort: leave },
+    longPeriodOptions: { preHandler: [enterIfLong], onResponse: leave, onRequestAbort: leave }
+  };
 }
 
 const heavyGate = createHeavyGate();
