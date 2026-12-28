@@ -25,11 +25,12 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
-// Clean old caches on activate
+// Clean this worker's own old caches on activate; the module workers (/{org}/{mod}/sw.js) keep
+// theirs (U3: each worker deleted every cache but its own, so neither kept the offline page)
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => /^kodspot-v\d+$/.test(k) && k !== CACHE_NAME).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();

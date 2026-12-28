@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const { prisma } = require('../lib/prisma');
 const { perAddressLimit } = require('../middleware/rateLimits');
 
@@ -25,6 +28,65 @@ const MODULE_META = {
   complaints: { name: 'Kodspot Complaints',   short: 'Complaints',  color: '#e11d48', desc: 'Complaint management' },
   nursing:    { name: 'Kodspot Nursing',      short: 'Nursing',     color: '#7c3aed', desc: 'Nursing housekeeping' }
 };
+
+// What the module worker pre-loads: the offline page, the shared files the supervisor's scan and
+// cleaning screens load, at the ?v= numbers those pages ask for (read once at start; the list was
+// typed by hand and months behind, bug U3), and two icons. Its cache is named after this list, so
+// a new version of any of these files starts a new cache and the old one is deleted.
+const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
+const SW_PRELOAD = ['/offline.html', ...new Set(['supervisor-scan.html', 'supervisor-clean.html'].flatMap((page) =>
+  [...fs.readFileSync(path.join(PUBLIC_DIR, page), 'utf8').matchAll(/(?:src|href)="(\/(?:js|css)\/[\w.-]+\.(?:js|css)\?v=\d+)"/g)].map((m) => m[1]))),
+'/favicon-32x32.png', '/android-chrome-192x192.png'];
+const SW_TAG = crypto.createHash('sha256').update(SW_PRELOAD.join()).digest('hex').slice(0, 10);
+
+// The module worker (/{org}/{mod}/sw.js). It deletes only its own module's older caches: the
+// root /sw.js keeps its own (U3: each deleted every cache but its own, so neither kept offline.html).
+function moduleWorkerCode(mod, scope) {
+  const meta = MODULE_META[mod] || MODULE_META.hk;
+  return `// ${meta.name} — Module Service Worker (auto-generated)
+const CACHE_NAME = 'kodspot-${mod}-${SW_TAG}';
+const SCOPE = '${scope}';
+const OFFLINE_URL = '/offline.html';
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.addAll(${JSON.stringify(SW_PRELOAD)})
+    )
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k.startsWith('kodspot-${mod}-') && k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
+});
+
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+  if (!event.request.url.startsWith(self.location.origin)) return;
+  const url = new URL(event.request.url);
+  if (url.pathname.startsWith('/api/')) return;
+  if (event.request.mode === 'navigate') {
+    event.respondWith(fetch(event.request).catch(() => caches.match(OFFLINE_URL)));
+    return;
+  }
+  // Network-first for JS/CSS/assets so new deploys are never blocked by stale cache.
+  // Falls back to cache only when offline.
+  if (url.pathname.match(/\\.(css|js|png|ico|woff2?)$/)) {
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        if (response.ok) { const clone = response.clone(); caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)); }
+        return response;
+      }).catch(() => caches.match(event.request))
+    );
+  }
+});`;
+}
 
 async function pageRoutes(fastify) {
   const sendPage = (file, opts) => (_req, reply) => {
@@ -156,52 +218,8 @@ async function pageRoutes(fastify) {
     if (!VALID_MODULES.includes(mod)) return reply.callNotFound();
     const org = await validateOrg(orgSlug);
     if (!org) return reply.callNotFound();
-    const meta = MODULE_META[mod] || MODULE_META.hk;
     const scope = `/${orgSlug}/${mod}/`;
-
-    const swCode = `// ${meta.name} — Module Service Worker (auto-generated)
-const CACHE_NAME = 'kodspot-${mod}-v10';
-const SCOPE = '${scope}';
-const OFFLINE_URL = '/offline.html';
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll([OFFLINE_URL, '/css/design-system.css?v=16', '/js/app.js?v=21', '/favicon-32x32.png', '/android-chrome-192x192.png'])
-    )
-  );
-  self.skipWaiting();
-});
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
-  );
-  self.clients.claim();
-});
-
-self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-  if (!event.request.url.startsWith(self.location.origin)) return;
-  const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api/')) return;
-  if (event.request.mode === 'navigate') {
-    event.respondWith(fetch(event.request).catch(() => caches.match(OFFLINE_URL)));
-    return;
-  }
-  // Network-first for JS/CSS/assets so new deploys are never blocked by stale cache.
-  // Falls back to cache only when offline.
-  if (url.pathname.match(/\\.(css|js|png|ico|woff2?)$/)) {
-    event.respondWith(
-      fetch(event.request).then((response) => {
-        if (response.ok) { const clone = response.clone(); caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)); }
-        return response;
-      }).catch(() => caches.match(event.request))
-    );
-  }
-});`;
+    const swCode = moduleWorkerCode(mod, scope);
     reply.header('Content-Type', 'application/javascript');
     reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
     reply.header('Service-Worker-Allowed', scope);
