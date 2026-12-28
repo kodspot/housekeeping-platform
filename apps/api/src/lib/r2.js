@@ -53,6 +53,12 @@ async function uploadToR2(buffer, mimetype, orgId) {
     mimetype = 'image/webp';
   } catch (e) {
     // If sharp fails (corrupt image edge case), upload original
+    if (mimetype === 'image/svg+xml') {
+      // Never store an SVG as it is: it can carry script. Only its plain-picture copy is kept.
+      const err = new Error('This SVG could not be read as a picture. Use a PNG or JPEG logo.');
+      err.statusCode = 400;
+      throw err;
+    }
     logger.warn({ reason: safeErrorMessage(e) }, 'sharp compression failed, uploading original');
   }
 

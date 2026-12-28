@@ -62,6 +62,8 @@ async function imageRoutes(fastify, opts) {
       const response = await getFromR2(key);
       reply.header('Content-Type', response.ContentType || 'image/webp');
       reply.header('Cache-Control', 'private, max-age=3600');
+      // A stored file is only ever a picture: opened directly, nothing in it may run or load.
+      reply.header('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox");
       return reply.send(response.Body);
     } catch (err) {
       if (err.name === 'NoSuchKey' || err.$metadata?.httpStatusCode === 404) {
