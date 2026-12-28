@@ -144,7 +144,7 @@ async function authRoutes(fastify, opts) {
 
     const users = await prisma.user.findMany({
       where: { email: normalizedEmail, isActive: true },
-      select: { id: true, orgId: true, role: true, name: true, email: true, passwordHash: true }
+      select: { id: true, orgId: true, role: true, name: true, email: true, passwordHash: true, mustChangePassword: true }
     });
 
     if (users.length === 0) {
@@ -244,7 +244,7 @@ async function authRoutes(fastify, opts) {
     return {
       token,
       ...photoTokenFields(user.id, user.orgId),
-      user: { id: user.id, name: user.name, email: user.email, role: user.role, orgId: user.orgId, orgSlug: orgSlugValue, orgName: orgNameValue, orgLogoUrl: orgLogoValue }
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, orgId: user.orgId, orgSlug: orgSlugValue, orgName: orgNameValue, orgLogoUrl: orgLogoValue, mustChangePassword: user.mustChangePassword }
     };
   });
 
@@ -256,7 +256,7 @@ async function authRoutes(fastify, opts) {
       where: { id: request.user.id },
       select: {
         id: true, name: true, email: true, phone: true, role: true, orgId: true,
-        isActive: true, createdAt: true,
+        isActive: true, createdAt: true, mustChangePassword: true,
         org: { select: { id: true, name: true, type: true, slug: true, logoUrl: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true, nabhEnabled: true } }
       }
     });
@@ -288,7 +288,7 @@ async function authRoutes(fastify, opts) {
     const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST);
     await prisma.user.update({
       where: { id: request.user.id },
-      data: { passwordHash, tokenInvalidBefore: new Date() }
+      data: { passwordHash, tokenInvalidBefore: new Date(), mustChangePassword: false }
     });
 
     // Audit: password changed

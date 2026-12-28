@@ -5,6 +5,10 @@ const { prisma } = require('../lib/prisma');
 const { safeErrorMessage, safeStackFrames } = require('../lib/redact');
 const { PHOTO_AUDIENCE } = require('../lib/photo-token');
 
+// While a password set by someone else is not yet changed (M35), only these stay open.
+const OPEN_BEFORE_PASSWORD_CHANGE = new Set(['GET /api/auth/me', 'PATCH /api/auth/password', 'POST /api/auth/logout']);
+const PASSWORD_CHANGE_REQUIRED = { error: 'Please choose your own password first.', code: 'PASSWORD_CHANGE_REQUIRED' };
+
 // JWT authentication — verifies token, attaches user to request
 async function authenticateJWT(request, reply) {
   try {
@@ -18,7 +22,7 @@ async function authenticateJWT(request, reply) {
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },
-      select: { id: true, orgId: true, role: true, isActive: true, name: true, email: true, tokenInvalidBefore: true }
+      select: { id: true, orgId: true, role: true, isActive: true, name: true, email: true, tokenInvalidBefore: true, mustChangePassword: true }
     });
 
     if (!user || !user.isActive) {
@@ -28,6 +32,10 @@ async function authenticateJWT(request, reply) {
     // Reject tokens issued before a password change
     if (user.tokenInvalidBefore && decoded.iat && decoded.iat < Math.floor(user.tokenInvalidBefore.getTime() / 1000)) {
       return reply.code(401).send({ error: 'Session expired. Please log in again.' });
+    }
+
+    if (user.mustChangePassword && !OPEN_BEFORE_PASSWORD_CHANGE.has(request.method + ' ' + request.routeOptions.url)) {
+      return reply.code(403).send(PASSWORD_CHANGE_REQUIRED);
     }
 
     // For org-scoped users, verify their org is still active
@@ -97,4 +105,4 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { authenticateJWT, requireRole };
+module.exports = { authenticateJWT, requireRole, PASSWORD_CHANGE_REQUIRED };

@@ -16,6 +16,19 @@ const { getISTDateStr, IST_OFFSET_MS } = require('../services/attendance-calenda
 const indiaMinutes = (now) => Math.floor(((now.getTime() + IST_OFFSET_MS) % 86400000) / 60000);
 
 const ISSUE_TYPES = ['NOT_CLEAN', 'BAD_SMELL', 'BROKEN_EQUIPMENT', 'WATER_ISSUE', 'PEST', 'LINEN', 'WASTE', 'OTHER'];
+// Issue type → readable ticket title (moved out of the complaint route, unchanged).
+const ISSUE_LABELS = {
+  NOT_CLEAN: 'Room Not Clean',
+  BAD_SMELL: 'Bad Smell / Odor',
+  BROKEN_EQUIPMENT: 'Broken Equipment',
+  WATER_ISSUE: 'Water / Plumbing Issue',
+  PEST: 'Pest Problem',
+  LINEN: 'Linen / Bedding Issue',
+  WASTE: 'Waste Not Cleared',
+  OTHER: 'Other Issue'
+};
+// The phone's id for one complaint or nursing report (M23), as for room vacancies.
+const CLIENT_REF_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const NURSING_ISSUE_TYPES = ['DIRTY_ROOM', 'BIOHAZARD', 'LINEN_SOILED', 'SPILL', 'BATHROOM_DIRTY', 'EQUIPMENT_DIRTY', 'WASTE_OVERFLOW', 'OTHER'];
 
 // Nursing issue type → priority mapping (hospital urgency)
@@ -56,6 +69,28 @@ async function publicRoutes(fastify, opts) {
       ipAddress: request?.ip || null,
       userAgent: cut(request?.headers?.['user-agent'], 200) || null
     });
+  }
+
+  // A complaint or nursing report sent again after its answer was lost (M23): answered with the
+  // ticket already saved, so there is one ticket and one round of alerts. A clientRef used for
+  // another room or form is refused, so an anonymous sender is never shown someone else's ticket.
+  async function answeredSaved(reply, location, clientRef, source) {
+    const saved = await prisma.ticket.findUnique({
+      where: { orgId_clientRef: { orgId: location.orgId, clientRef } },
+      select: { id: true, title: true, status: true, priority: true, createdAt: true, locationId: true, source: true, location: { select: { name: true } } }
+    });
+    if (!saved) return false;
+    if (saved.locationId !== location.id || saved.source !== source) return reply.code(400).send({ error: 'Invalid clientRef' });
+    const ticket = { id: saved.id, title: saved.title, status: saved.status };
+    if (source === 'NURSING') ticket.priority = saved.priority;
+    ticket.location = saved.location.name;
+    ticket.createdAt = saved.createdAt;
+    return reply.send({ success: true, duplicate: true, ticket });
+  }
+  // Two copies of one complaint or report arrived at the same moment: the other copy was saved.
+  async function answeredOnRace(err, reply, location, clientRef, source) {
+    if (err && err.code === 'P2002' && clientRef && await answeredSaved(reply, location, clientRef, source)) return null;
+    throw err;
   }
 
   // ── Public: Get location info by QR code (no auth required) ──
@@ -141,7 +176,8 @@ async function publicRoutes(fastify, opts) {
       issueType: z.enum(ISSUE_TYPES),
       description: z.string().max(500).optional(),
       guestName: z.string().max(100).optional(),
-      guestPhone: z.string().max(20).optional()
+      guestPhone: z.string().max(20).optional(),
+      clientRef: z.string().regex(CLIENT_REF_RE).optional()
     });
 
     if (request.isMultipart()) {
@@ -156,7 +192,8 @@ async function publicRoutes(fastify, opts) {
         issueType: fieldValue(request.body.issueType),
         description: fieldValue(request.body.description)?.trim() || null,
         guestName: fieldValue(request.body.guestName)?.trim() || null,
-        guestPhone: fieldValue(request.body.guestPhone)?.trim() || null
+        guestPhone: fieldValue(request.body.guestPhone)?.trim() || null,
+        clientRef: fieldValue(request.body.clientRef) || null
       };
       // Empty fields are simply absent; the stored values stay as they were.
       schema.parse(Object.fromEntries(Object.entries(data).filter(([, v]) => v != null)));
@@ -218,6 +255,8 @@ async function publicRoutes(fastify, opts) {
       return reply.code(410).send({ error: 'This facility is currently not accepting complaints' });
     }
 
+    if (data.clientRef && await answeredSaved(reply, location, data.clientRef, 'PUBLIC')) return reply;
+
     // Handle image uploads with proper orgId
     let imageUrls = [];
     if (_pendingImages.length > 0) {
@@ -226,18 +265,6 @@ async function publicRoutes(fastify, opts) {
     }
     // Set legacy imageUrl to first image for backward compat
     imageUrl = imageUrls.length > 0 ? imageUrls[0] : null;
-
-    // Map issue type to a readable title
-    const ISSUE_LABELS = {
-      NOT_CLEAN: 'Room Not Clean',
-      BAD_SMELL: 'Bad Smell / Odor',
-      BROKEN_EQUIPMENT: 'Broken Equipment',
-      WATER_ISSUE: 'Water / Plumbing Issue',
-      PEST: 'Pest Problem',
-      LINEN: 'Linen / Bedding Issue',
-      WASTE: 'Waste Not Cleared',
-      OTHER: 'Other Issue'
-    };
 
     const title = ISSUE_LABELS[data.issueType] + ' — ' + location.name;
 
@@ -253,7 +280,8 @@ async function publicRoutes(fastify, opts) {
         source: 'PUBLIC',
         guestName: data.guestName || null,
         guestPhone: data.guestPhone || null,
-        issueType: data.issueType
+        issueType: data.issueType,
+        clientRef: data.clientRef || null
       },
       select: {
         id: true,
@@ -263,7 +291,8 @@ async function publicRoutes(fastify, opts) {
         createdAt: true,
         location: { select: { name: true } }
       }
-    });
+    }).catch((err) => answeredOnRace(err, reply, location, data.clientRef, 'PUBLIC'));
+    if (!ticket) return reply;
 
     // Audit log: the address and browser are the only trace of an anonymous sender (M56)
     await prisma.auditLog.create({
@@ -781,7 +810,8 @@ async function publicRoutes(fastify, opts) {
       issueType: z.enum(NURSING_ISSUE_TYPES),
       description: z.string().max(500).optional(),
       nurseName: z.string().min(1).max(100),
-      nurseEmployeeId: z.string().max(50).optional()
+      nurseEmployeeId: z.string().max(50).optional(),
+      clientRef: z.string().regex(CLIENT_REF_RE).optional()
     });
 
     if (request.isMultipart()) {
@@ -796,7 +826,8 @@ async function publicRoutes(fastify, opts) {
         issueType: fieldValue(request.body.issueType),
         description: fieldValue(request.body.description)?.trim() || null,
         nurseName: fieldValue(request.body.nurseName)?.trim() || null,
-        nurseEmployeeId: fieldValue(request.body.nurseEmployeeId)?.trim() || null
+        nurseEmployeeId: fieldValue(request.body.nurseEmployeeId)?.trim() || null,
+        clientRef: fieldValue(request.body.clientRef) || null
       };
       // Empty fields are simply absent; the stored values stay as they were.
       schema.parse(Object.fromEntries(Object.entries(data).filter(([, v]) => v != null)));
@@ -863,6 +894,8 @@ async function publicRoutes(fastify, opts) {
       return reply.code(403).send({ error: 'Nursing module is not enabled for this facility' });
     }
 
+    if (data.clientRef && await answeredSaved(reply, location, data.clientRef, 'NURSING')) return reply;
+
     // Upload images
     let imageUrls = [];
     if (_pendingImages.length > 0) {
@@ -901,7 +934,8 @@ async function publicRoutes(fastify, opts) {
         source: 'NURSING',
         issueType: data.issueType,
         nurseName: data.nurseName,
-        nurseEmployeeId: data.nurseEmployeeId || null
+        nurseEmployeeId: data.nurseEmployeeId || null,
+        clientRef: data.clientRef || null
       },
       select: {
         id: true,
@@ -912,7 +946,8 @@ async function publicRoutes(fastify, opts) {
         createdAt: true,
         location: { select: { name: true } }
       }
-    });
+    }).catch((err) => answeredOnRace(err, reply, location, data.clientRef, 'NURSING'));
+    if (!ticket) return reply;
 
     // Audit log with IP
     await prisma.auditLog.create({

@@ -70,6 +70,11 @@ test('a new hospital from "New Organization" to its first cleaning, on the real 
     await page.locator('#email').fill(adminEmail);
     await page.locator('#password').fill(PASSWORD);
     await page.getByRole('button', { name: 'Sign In' }).click();
+    // The owner set this password, so the admin chooses their own first (M35).
+    await expect(page.getByText('Choose your own to continue')).toBeVisible();
+    await page.locator('#newPassword').fill(PASSWORD + '-own');
+    await page.locator('#newPassword2').fill(PASSWORD + '-own');
+    await page.locator('#pwBtn').click();
     await expect(page).toHaveURL(/admin-dashboard/);
     await expect(page.locator('#onboardingCard')).toBeVisible();
     await expect(steps()).toHaveCount(6); // work shift asked (floor check-in on); floor posters join once the hospital has floors

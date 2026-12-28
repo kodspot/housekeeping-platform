@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const { prisma } = require('../lib/prisma');
 const { getFromR2 } = require('../lib/r2');
 const { PHOTO_AUDIENCE } = require('../lib/photo-token');
+const { PASSWORD_CHANGE_REQUIRED } = require('../middleware/auth');
 
 async function imageRoutes(fastify, opts) {
   // Private image proxy — serves R2 images through the API
@@ -21,7 +22,7 @@ async function imageRoutes(fastify, opts) {
       if (typeof userId !== 'string') return reply.code(401).send({ error: 'Unauthorized' });
       user = await prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, orgId: true, role: true, isActive: true, tokenInvalidBefore: true, org: { select: { status: true } } }
+        select: { id: true, orgId: true, role: true, isActive: true, tokenInvalidBefore: true, mustChangePassword: true, org: { select: { status: true } } }
       });
       if (!user || !user.isActive) return reply.code(401).send({ error: 'Unauthorized' });
       // The same checks as every other request (middleware/auth.js; bug S6): a login from before
@@ -30,6 +31,7 @@ async function imageRoutes(fastify, opts) {
         return reply.code(401).send({ error: 'Session expired. Please log in again.' });
       }
       if (user.orgId && (!user.org || user.org.status !== 'ACTIVE')) return reply.code(403).send({ error: 'Organization is not active' });
+      if (user.mustChangePassword) return reply.code(403).send(PASSWORD_CHANGE_REQUIRED); // as every other request (M35)
     } catch (err) {
       // Bad token -> 401; database/pool failure -> 503 (temporary, not an auth failure).
       if (err instanceof jwt.JsonWebTokenError) {

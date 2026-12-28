@@ -115,7 +115,12 @@ async function api(method, path, token, body) {
   if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${text.slice(0, 300)}`);
   return text ? JSON.parse(text) : null;
 }
-const login = async (email) => (await api('POST', '/auth/login', null, { email, password: PASSWORD })).token;
+// An admin the owner made chooses their own password at first sign-in (M35); the demo keeps the shared one.
+async function login(email) {
+  const first = await api('POST', '/auth/login', null, { email, password: PASSWORD });
+  if (!first.user.mustChangePassword) return first.token;
+  return (await api('PATCH', '/auth/password', first.token, { currentPassword: PASSWORD, newPassword: PASSWORD })).token;
+}
 
 // A plain coloured "photo" with a tick (the server image has no fonts for text).
 const COLOURS = ['#2a7f62', '#3b6ea8', '#8a5a9e', '#b5653a', '#4f8a3a', '#a8483f', '#2f7f8f', '#7a6a2f'];
