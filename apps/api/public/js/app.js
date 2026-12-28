@@ -424,11 +424,20 @@ window.App = (function () {
   }
 
   // The hospital's current name and logo from an /auth/me answer (a changed logo shows without signing in again).
+  // The super admin inside a hospital gets it too (also its selected* keys, which its top bar shows),
+  // but only while this browser is still inside that hospital: another tab may have entered another one.
   function _keepOrgBrand(me) {
     if (!me || !me.org) return;
-    if (me.org.name) localStorage.setItem('orgName', me.org.name);
-    if (me.org.logoUrl) localStorage.setItem('orgLogoUrl', me.org.logoUrl);
-    else localStorage.removeItem('orgLogoUrl');
+    var keys = [['orgName', 'orgLogoUrl']];
+    if (me.role === 'SUPER_ADMIN') {
+      if (me.org.id !== localStorage.getItem('selectedOrgId')) return;
+      keys.push(['selectedOrgName', 'selectedOrgLogoUrl']);
+    }
+    keys.forEach(function (k) {
+      if (me.org.name) localStorage.setItem(k[0], me.org.name);
+      if (me.org.logoUrl) localStorage.setItem(k[1], me.org.logoUrl);
+      else localStorage.removeItem(k[1]);
+    });
     _applyOrgBrand();
   }
 

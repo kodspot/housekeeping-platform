@@ -249,6 +249,7 @@ async function authRoutes(fastify, opts) {
   });
 
   // Get current user profile
+  const ME_ORG_FIELDS = { id: true, name: true, type: true, slug: true, logoUrl: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true, nabhEnabled: true };
   fastify.get('/auth/me', {
     preHandler: [authenticateJWT]
   }, async (request, reply) => {
@@ -257,10 +258,15 @@ async function authRoutes(fastify, opts) {
       select: {
         id: true, name: true, email: true, phone: true, role: true, orgId: true,
         isActive: true, createdAt: true, mustChangePassword: true,
-        org: { select: { id: true, name: true, type: true, slug: true, logoUrl: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true, nabhEnabled: true } }
+        org: { select: ME_ORG_FIELDS }
       }
     });
     if (!user) return reply.code(404).send({ error: 'User not found' });
+    // The super admin inside a hospital (X-Org-Id, middleware/auth.js) gets that hospital, as its
+    // admin does: pages read its attendance mode, modules and logo from here (review 28 Dec 2026).
+    if (user.role === 'SUPER_ADMIN' && request.user.orgId) {
+      user.org = await prisma.organization.findUnique({ where: { id: request.user.orgId }, select: ME_ORG_FIELDS });
+    }
     return { ...user, ...photoTokenFields(request.user.id, request.user.orgId, request.signInExp) };
   });
 
