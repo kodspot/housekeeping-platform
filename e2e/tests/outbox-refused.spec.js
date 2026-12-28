@@ -127,3 +127,33 @@ test('refused after Submit: "Open again" in the phone\'s list on another screen;
   await submit(page);
   await expectSavedOnce(page, request, s, refs);
 });
+
+// Finding superadmin-suspend-fails-phone-outbox: a record waiting on the phone while the owner
+// suspends the hospital got 403 "Organization is not active" and became "Not saved" for good;
+// Active again did not bring it back. It now waits, as for a signed-out phone, and is sent
+// once the hospital is active again.
+test('a hospital suspended while a record waits on the phone: it keeps waiting and is sent when the hospital is active again', async ({ page, request }, testInfo) => {
+  const s = await setupHospital(request); const files = await photos(testInfo, 2);
+  await signIn(page, s);
+  await fillRoom(page, s, files);
+  let offline = true;
+  await page.route('**/api/cleaning-records', (r) => (r.request().method() === 'POST' && offline ? r.abort('internetdisconnected') : r.continue()));
+  await submit(page);
+  await expect(page.locator('#sendStatus')).toContainText('No network', { timeout: 15_000 });
+
+  const org = (status) => request.patch(`/api/superadmin/organizations/${s.org.id}`, { headers: auth(s.owner), data: { status } });
+  await ok(await org('SUSPENDED'));
+  offline = false;
+  const refused = page.waitForResponse((r) => r.url().endsWith('/api/cleaning-records') && r.request().method() === 'POST');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  expect((await refused).status()).toBe(403);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(async () => (await Outbox.all()).map((i) => i.status)), 'still waiting, not "not saved"').toEqual(['waiting']);
+  await expect(page.locator('#outboxBadge')).toContainText('1 room waiting to send');
+  await expect(page.locator('#successView')).not.toContainText('Not Saved');
+
+  await ok(await org('ACTIVE'));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.locator('#sendStatus')).toContainText('Sent to the office', { timeout: 30_000 });
+  await expect.poll(async () => (await records(request, s)).length, { timeout: 30_000 }).toBe(1);
+});

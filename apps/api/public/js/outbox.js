@@ -190,6 +190,9 @@
         // its photos as evidence, and show the reason; the supervisor opens it again to fix
         // it (a cleaning record) or removes it.
         var data = await res.json().catch(function (e) { console.warn('outbox: answer was not JSON', e); return {}; });
+        // Not about the record: the hospital is suspended for now. Kept waiting, as when
+        // signed out, and sent once it is active again.
+        if (data && data.code === 'ORG_INACTIVE') return;
         item.status = 'failed';
         item.error = (data && data.error) || ('Refused (' + res.status + ')');
         await tx('outbox', 'readwrite', function (s) { s.put(item); });
