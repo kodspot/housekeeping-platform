@@ -228,6 +228,14 @@ shows the old version runs on the upgraded database and sees work done on the ne
 version does not know the first-login flag, so users created meanwhile sign in with the
 password you gave them.
 
+**Before a roll-back:** records waiting on supervisors' phones (the phone outbox, new in this
+release) are sent only by the new pages. Ask supervisors to open the app on network until no room
+is waiting to send, then roll back; otherwise those rooms show as missed until the next update.
+
+**Since these notes were written (28 Dec, #251-#257):** hospital admins change their own logo and
+contact details (Settings → Hospital details); the fixes of BUGS.md section P. The upgrade
+rehearsal (3a) was taken on c90e271 and must be run again on the final release candidate.
+
 **When:** Saturday evening: lowest activity, Sunday to watch real use, and you are available.
 
 ## 6. Left for after this release
