@@ -207,7 +207,7 @@ test('expired cleaning drafts and their photos are deleted when a cleaning scree
     await Outbox.store('drafts', 'readwrite', (st) => {
       st.put(draft('old-sup:old-room', 13 * 60 * 60 * 1000)); // past the 12 hours
       st.put(draft('old-sup:week-old-room', 7 * 24 * 60 * 60 * 1000));
-      st.put(draft('other-sup:fresh-room', 60 * 1000)); // still usable: kept
+      st.put(draft('other-sup:fresh-room', 0)); // saved just now (not a minute ago: that fails just after India midnight): kept
     });
   }, photo);
   expect((await draftKeys()).sort()).toEqual(['old-sup:old-room', 'old-sup:week-old-room', 'other-sup:fresh-room']);

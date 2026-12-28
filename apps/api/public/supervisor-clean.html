@@ -496,7 +496,7 @@ var DRAFT_MAX_MS = 12 * 60 * 60 * 1000;
 var _draftTimer = null;
 function draftKey() { return (App.getSupUser() || {}).id + ':' + locationId; }
 function indiaDay(ms) { return new Date(ms + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10); }
-function draftExpired(d) { return Date.now() - d.savedAt > DRAFT_MAX_MS || indiaDay(d.savedAt) !== indiaDay(Date.now()); }
+function draftExpired(d) { return !(d.savedAt > 0) || Date.now() - d.savedAt > DRAFT_MAX_MS || indiaDay(d.savedAt) !== indiaDay(Date.now()); }
 function loadDraft() {
   if (!window.Outbox) return Promise.resolve(null);
   return Outbox.store('drafts', 'readonly', function (st) { return st.get(draftKey()); }).then(function (d) {
