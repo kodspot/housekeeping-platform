@@ -42,7 +42,11 @@ async function ok(response) {
 async function firstSignIn(request, email) {
   const first = await ok(await request.post('/api/auth/login', { data: { email, password: PASSWORD } }));
   if (!first.user.mustChangePassword) return first.token;
-  return (await ok(await request.patch('/api/auth/password', { headers: auth(first.token), data: { currentPassword: PASSWORD, newPassword: PASSWORD } }))).token;
+  const changed = await ok(await request.patch('/api/auth/password', { headers: auth(first.token), data: { currentPassword: PASSWORD, newPassword: PASSWORD } }));
+  // Settings refuses a password check made in the same second as a password change, so the next
+  // step starts in the next second. A person never reaches Settings that fast.
+  await new Promise((r) => setTimeout(r, 1010 - (Date.now() % 1000)));
+  return changed.token;
 }
 
 // A fresh hospital of its own for one test file: owner login, hospital in "semi"
