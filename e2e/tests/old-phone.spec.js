@@ -71,7 +71,7 @@ test('old phone on 3G: one room with 5 camera photos', async ({ page, request },
   await page.locator('#photoInput').setInputFiles(photos);
   // The supervisor sees progress and each photo as soon as it is ready, not a still screen.
   await expect(page.locator('#photoStatus')).toHaveText(/Preparing photo [1-5] of 5/);
-  await expect(page.locator('#photoCount')).toHaveText('1', { timeout: 60_000 });
+  await expect(page.locator('#photoCount')).toHaveText(/^[1-5]$/, { timeout: 60_000 }); // first photo shown (a fast runner can pass 1 between two looks)
   t.firstPhotoShownMs = Date.now() - p0;
   await expect(page.locator('#photoCount')).toHaveText('5', { timeout: 120_000 });
   t.preparePhotosMs = Date.now() - p0;
