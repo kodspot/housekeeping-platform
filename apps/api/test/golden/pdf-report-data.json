@@ -120,7 +120,8 @@
       "GENERAL": 0,
       "MORNING": 6,
       "NIGHT": 0
-    }
+    },
+    "upcoming": 2
   },
   "signatories": [],
   "supervisorRows": [
