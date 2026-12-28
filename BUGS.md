@@ -644,6 +644,9 @@ job on the real screens, after every dev deploy too.
   hospital Wi-Fi), not settable in .env (dev).
 - P16. Locations cards opened in the 24 h before the release keep the old printed address until reloaded.
 - P17. Tests: `first-login-password-change.int.test.js` depends on test order.
+- P18. Tests: old-phone.spec.js "first photo shown well before the last is ready" compares two times measured
+  on a shared CI machine: same code 2.3-2.7 s of 5-6 s in the dev deploys, 3.7-5.4 s of 6-9 s in three runs
+  of a docs-only PR on the evening of 28 Dec (slow runners). Not an app change; the check needs a sturdier measure.
 
 ## Not reachable today
 
