@@ -130,19 +130,33 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     }
   }
 
+  // This phone's supervisor sign-in, against the poster's own hospital: links always go to the
+  // poster's hospital; a sign-in of another hospital is named (it cannot work there).
+  function supervisorHere(loc) {
+    var s = { here: false, elsewhere: '', mod: '' };
+    try {
+      if (!localStorage.getItem('sup_token')) return s;
+      var u = JSON.parse(localStorage.getItem('sup_user') || '{}');
+      var mine = u.orgSlug || localStorage.getItem('orgSlug') || ''; // older sign-ins keep only orgSlug
+      if (mine && mine !== loc.orgSlug) { s.elsewhere = u.orgName || mine; return s; }
+      s.here = true; // no saved address: the poster's hospital (C10)
+      s.mod = localStorage.getItem('activeModule') || '';
+    } catch (e) { console.warn('attendance: storage unavailable', e); }
+    return s;
+  }
+
+  function elsewhereNote(sv) {
+    return sv.elsewhere ? '<div class="sv-banner-sub" style="margin:.25rem 0 .6rem;color:#92400e">This phone is signed in to ' + esc(sv.elsewhere) + '; sign out there to work here.</div>' : '';
+  }
+
   function showSupervisorPoster(loc, code) {
     var parentInfo = loc.parentName ? esc(loc.parentName) + ' → ' + esc(loc.name) : esc(loc.name);
-    var slug = '', mod = '', signedIn = false;
-    try {
-      signedIn = !!localStorage.getItem('sup_token');
-      slug = localStorage.getItem('orgSlug') || '';
-      mod = localStorage.getItem('activeModule') || '';
-    } catch (e) { console.warn('attendance: storage unavailable', e); }
-    slug = slug || loc.orgSlug || '';
-    mod = mod || (loc.enabledModules && loc.enabledModules[0]) || 'hk';
-    var base = slug ? '/' + encodeURIComponent(slug) + '/' + encodeURIComponent(mod) + '/' : '/';
-    var action = signedIn
-      ? '<a class="sv-banner-btn" href="' + base + 'supervisor-attendance?qr=' + encodeURIComponent(code) + '">Open this floor →</a>'
+    var sv = supervisorHere(loc);
+    var mod = sv.mod || (loc.enabledModules && loc.enabledModules[0]) || 'hk';
+    var base = '/' + encodeURIComponent(loc.orgSlug) + '/' + encodeURIComponent(mod) + '/';
+    // The check-in is made on the Scan screen (supervisor-scan ?qr=); the roster page makes none.
+    var action = sv.here
+      ? '<a class="sv-banner-btn" href="' + base + 'supervisor-scan?qr=' + encodeURIComponent(code) + '">Check in on this floor →</a>'
       : '<a class="sv-banner-btn" href="' + base + 'supervisor-login">Supervisor sign in →</a>';
     root.innerHTML =
       '<div class="loc-card"><div class="loc-name">' + parentInfo + '</div>' +
@@ -152,9 +166,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         '<div class="sv-banner-icon">👤</div>' +
         '<div class="sv-banner-info">' +
           '<div class="sv-banner-title">Supervisor floor check-in</div>' +
-          '<div class="sv-banner-sub">' + (signedIn ? 'Open the supervisor panel for this floor.' : 'This poster is for supervisors. Sign in, then scan it again.') + '</div>' +
+          '<div class="sv-banner-sub">' + (sv.here ? 'Check in on this floor on the Scan screen.' : 'This poster is for supervisors. Sign in, then scan it again.') + '</div>' +
         '</div>' + action +
       '</div>' +
+      elsewhereNote(sv) +
+      (sv.here ? '<div style="text-align:center;font-size:.8rem"><a href="' + base + 'supervisor-attendance?qr=' + encodeURIComponent(code) + '">Open this floor\'s attendance roster →</a></div>' : '') +
       '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
   }
 
@@ -163,14 +179,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
     // ── Supervisor detection: check if logged-in supervisor ──
     var svBannerHtml = '';
+    var sv = supervisorHere(loc);
+    if (sv.elsewhere) svBannerHtml = elsewhereNote(sv);
     try {
-      var svToken = localStorage.getItem('sup_token');
-      if (svToken) {
-        var orgSlug = localStorage.getItem('orgSlug') || loc.orgSlug || ''; // C10: no saved address
-        var mod = localStorage.getItem('activeModule') || 'hk';
-        var svUrl = orgSlug ? '/' + orgSlug + '/' + mod + '/supervisor-attendance?qr=' + encodeURIComponent(code) : '/supervisor-attendance?qr=' + encodeURIComponent(code);
+      if (sv.here) {
+        var svBase = '/' + encodeURIComponent(loc.orgSlug) + '/' + encodeURIComponent(sv.mod || 'hk') + '/';
+        var svUrl = svBase + 'supervisor-attendance?qr=' + encodeURIComponent(code);
         var svUser = {};
-        try { svUser = JSON.parse(localStorage.getItem('sup_user') || '{}'); } catch(e2) {}
+        try { svUser = JSON.parse(localStorage.getItem('sup_user') || '{}'); } catch(e2) { console.warn('attendance: sign-in unreadable', e2); }
         var svName = svUser.name || 'Supervisor';
         svBannerHtml =
           '<div class="sv-banner">' +
@@ -180,9 +196,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
               '<div class="sv-banner-sub">Open supervisor panel to mark for all workers</div>' +
             '</div>' +
             '<a href="' + svUrl + '" class="sv-banner-btn">Supervisor Panel →</a>' +
-          '</div>';
+          '</div>' +
+          // The floor check-in is made on the Scan screen, not the panel.
+          '<div style="text-align:center;font-size:.8rem;margin:-.4rem 0 .8rem"><a href="' + svBase + 'supervisor-scan?qr=' + encodeURIComponent(code) + '">Check in on this floor →</a></div>';
       }
-    } catch(e) {}
+    } catch(e) { console.warn('attendance: supervisor banner not shown', e); }
 
     root.innerHTML =
       '<div class="loc-card"><div class="loc-name">' + parentInfo + '</div>' +
