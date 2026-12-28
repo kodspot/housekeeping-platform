@@ -112,3 +112,15 @@ test('a floor poster links to its own hospital, and its check-in button really c
   const { checkIns } = await (await request.get('/api/floor-check-ins/mine', { headers: auth(supToken) })).json();
   expect(checkIns.map((c) => [c.floorName, c.active])).toEqual([['Main Building → Floor 2', true]]);
 });
+
+test('the Scan screen left open past midnight asks for the new day', async ({ page, request }) => {
+  const { a } = await hospitals(request);
+  const day = todayIST();
+  const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  await page.clock.install({ time: new Date(`${day}T23:58:00+05:30`) });
+  await signIn(page, a);
+  await page.clock.setSystemTime(new Date(`${next}T00:03:00+05:30`));
+  const asked = page.waitForRequest((r) => r.url().includes('/api/attendance/my-worker?date='));
+  await page.evaluate((code) => window.lookupCode(code), a.rooms[0].qrCode);
+  expect(new URL((await asked).url()).searchParams.get('date')).toBe(next);
+});

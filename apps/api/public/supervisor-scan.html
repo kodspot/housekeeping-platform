@@ -233,11 +233,9 @@ var _checkIn = null;      // floor check-in: { rules, checkIns } from /floor-che
 var _myAttMarked = false; // own attendance marked today (asked before the first check-in)
 var _checkInLoad = null;  // the running /floor-check-ins/mine request of this scan
 var workShifts = [];
-var todayStr = (function() {
-  var d = new Date();
-  var pad = function(n) { return n < 10 ? '0' + n : '' + n; };
-  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-})();
+// India's date when it is used, not when the page loaded: an installed app or a page kept open
+// past midnight (back/forward cache) otherwise marks and reads yesterday.
+function todayStr() { return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); }
 
 // A night supervisor marks attendance before midnight, dated that day; after midnight the
 // phone's date has moved on. Yesterday's own row counts for floor check-in while its work
@@ -462,7 +460,7 @@ async function loadAttendanceContext() {
     // as 'already marked' so the QR-scan screen never re-prompts a supervisor
     // who's already done attendance for the day (PRESENT, HALF_DAY, LEAVE or
     // ABSENT all count).
-    var meRes = App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+    var meRes = App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr()));
     var wsRes = App.supFetch('/attendance/work-shifts');
     var meR = await meRes;
     var wsR = await wsRes;
@@ -576,7 +574,7 @@ var _selfHalf = 'FIRST_HALF';
 // flow updates in place (no duplicate row).
 window.reopenSelfAttendance = async function() {
   try {
-    var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+    var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr()));
     var meData = meRes && meRes.ok ? await meRes.json() : null;
     var att = meData && meData.attendance ? meData.attendance : null;
     // Render the picker UI (alreadyMarked=false branch)
@@ -746,6 +744,7 @@ async function startSelfAttendance() {
   var workShiftId = sel.value;
   var status = _selfStatus || 'PRESENT';
   var halfDayType = (status === 'HALF_DAY') ? (_selfHalf || 'FIRST_HALF') : null;
+  var day = todayStr(); // the mark and its selfie, one date
 
   btn.disabled = true;
   var originalLabel = btn.innerHTML;
@@ -776,7 +775,7 @@ async function startSelfAttendance() {
     };
     if (halfDayType) record.halfDayType = halfDayType;
     var payload = {
-      date: todayStr,
+      date: day,
       shift: 'GENERAL',
       locationId: currentLoc.id,
       records: [record]
@@ -802,7 +801,7 @@ async function startSelfAttendance() {
       // Filtering by shift=GENERAL would then return null and the selfie
       // would silently fail to attach. Letting /attendance/my-worker pick
       // the freshest row across shifts mirrors the consolidation logic.
-      var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+      var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(day));
       var meData = meRes && meRes.ok ? await meRes.json() : null;
       var attId = meData && meData.attendance && meData.attendance.id;
       if (attId) {
