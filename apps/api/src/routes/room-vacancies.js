@@ -128,7 +128,7 @@ async function supervisorRoomVacancyRoutes(fastify) {
         return tx.roomVacancy.create({
           data: { orgId, locationId: location.id, vacantAt: at, vacantById: request.user.id, photoUrl, clientRef: parsed.clientRef || null }
         });
-      });
+      }, { maxWait: 10000 }); // the photo is stored: wait for a connection like any query (L5)
     } catch (err) {
       if (err && err.code === 'P2002' && parsed.clientRef) { // two copies of one offline mark raced
         const prev = await prisma.roomVacancy.findUnique({ where: { orgId_clientRef: { orgId, clientRef: parsed.clientRef } } });

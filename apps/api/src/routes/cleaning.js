@@ -371,7 +371,10 @@ async function cleaningRoutes(fastify, opts) {
         },
         include: SUBMIT_INCLUDE
       });
-    }).catch(async err => {
+    // The photos are already in the bucket: at a busy moment wait for a connection as long as any
+    // other query does (Prisma's pool_timeout, 10 s), not the 2 s default, rather than make the
+    // phone send them all again (load check L5).
+    }, { maxWait: 10000 }).catch(async err => {
       // The same record arrived twice at the same moment: the other copy was saved (the unique
       // clientRef, or the "already cleaned" re-check that waited for it on the room's lock).
       if ((err.code === 'P2002' || err.code === 'DUPLICATE_CLEANING') && clientRef) {
