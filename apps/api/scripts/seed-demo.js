@@ -84,6 +84,20 @@ const HOSPITALS = [
     supervisors: [['Savita Hegde', 'Female'], ['Mahesh Naik', 'Male']],
     workers: [['Rekha Gowda', 'Female'], ['Sunil Kamble', 'Male'], ['Anita Desai', 'Female'], ['Prakash Hiremath', 'Male'], ['Shobha Patil', 'Female']],
   },
+  {
+    // The automatic check after each dev deploy (e2e/tests/dev-journey.spec.js) works here: it changes
+    // the logo and saves rounds, so the hospitals people test by hand are never touched by it.
+    name: 'Robot Check Hospital (automatic, do not use)', slug: 'demo-robot-hospital', code: 'robot', mode: 'semi', weeklyOffDays: [],
+    days: 3, // a short history: nobody reads it
+    phone: '9000000009', address: 'Made-up address for the automatic check',
+    admin: 'Robot Admin',
+    workShift: { name: 'Day shift 8 AM - 4 PM', startHour: 8, endHour: 16, breaks: [{ name: 'Lunch', startHour: 13, durationMins: 30 }] },
+    rounds: { MORNING: [8, 11], AFTERNOON: [11, 17], EVENING: [17, 20], NIGHT: [20, 6] }, // a round at every hour of the day
+    // A fresh room for every run of the day (a room is cleaned once per round): 30 is more than dev deploys in a day.
+    floors: { 'Ground Floor': Array.from({ length: 15 }, (_, i) => `Room ${String(i + 1).padStart(2, '0')}`), 'First Floor': Array.from({ length: 15 }, (_, i) => `Room ${i + 16}`) },
+    supervisors: [['Robot Supervisor', 'Female']],
+    workers: [['Robot Worker', 'Male']],
+  },
 ];
 const adminEmail = (h) => `admin.${h.code}@example.com`;
 const supervisorEmail = (h, i) => `supervisor${i + 1}.${h.code}@example.com`;
@@ -292,7 +306,7 @@ async function seedHospital(h, getOwner) {
   const adminToken = async () => token || (token = await login(adminEmail(h)));
   let days = 0;
   let records = 0;
-  for (let d = DAYS; d >= 1; d--) {
+  for (let d = Math.min(h.days || DAYS, DAYS); d >= 1; d--) {
     const added = await fillDay(ctx, istDate(d), adminToken);
     if (added) { days++; records += added; }
   }

@@ -1,9 +1,10 @@
 'use strict';
 
-// The read-only page check (tests/pages-open.spec.js) against the dev server, run by
-// .github/workflows/deploy-dev.yml after each deploy, or by hand:
+// The checks against the dev server, run by .github/workflows/deploy-dev.yml after each deploy,
+// or by hand: every screen opens (tests/pages-open.spec.js) and one everyday journey
+// (tests/dev-journey.spec.js).
 //   DEV_BASE_URL=https://app.dev.kodspot.in DEMO_PASSWORD=... npx playwright test -c playwright.dev.config.js
-// It starts no app and no database, and writes nothing on the server.
+// It starts no app and no database; it writes only in the robot demo hospital (demo-robot-hospital).
 const { defineConfig, devices } = require('@playwright/test');
 
 const baseURL = process.env.DEV_BASE_URL;
@@ -13,7 +14,7 @@ if (!process.env.DEMO_PASSWORD) throw new Error('DEMO_PASSWORD is not set');
 
 module.exports = defineConfig({
   testDir: './tests',
-  testMatch: 'pages-open.spec.js',
+  testMatch: ['pages-open.spec.js', 'dev-journey.spec.js'],
   workers: 1,
   retries: 1, // a real server on a real network: one retry, and the report says when it was needed
   timeout: 120_000,
