@@ -88,9 +88,7 @@ test('the app\'s own answers for check-ins and room marks still count as sent', 
     await Outbox.add({ kind: 'checkin', locationId: floorId, locationName: 'Floor 1', submittedAt: Date.now() - 2000 });
     await Outbox.add({ kind: 'vacant', locationId: roomId, locationName: 'Ward 101', photos: [blob], submittedAt: Date.now() - 1000 });
     await Outbox.add({ kind: 'occupied', locationId: roomId, locationName: 'Ward 101', submittedAt: Date.now() });
-    // A record added while another is being sent waits for the next send (a page opening,
-    // the network coming back); ask for it here.
-    for (let i = 0; i < 300 && done.length + failed.length < 3; i++) { await new Promise((r) => setTimeout(r, 100)); Outbox.sendNow(); }
+    for (let i = 0; i < 300 && done.length + failed.length < 3; i++) await new Promise((r) => setTimeout(r, 100));
     return { done, failed, left: (await Outbox.all()).length };
   }, { floorId: s.floors[0].id, roomId: s.rooms[0].id, photo: [...p.buffer] });
   expect(sent).toEqual({ done: ['checkin', 'vacant', 'occupied'], failed: [], left: 0 });
@@ -191,4 +189,28 @@ test('expired cleaning drafts and their photos are deleted when a cleaning scree
   await page.goto(`/s/${s.rooms[1].qrCode}`);
   await expect(page.locator('#locName')).toHaveText(s.rooms[1].name, { timeout: 60_000 });
   await expect.poll(draftKeys, { timeout: 10_000 }).toEqual(['other-sup:fresh-room']);
+});
+
+// A record saved while the outbox is busy sending an older one was left waiting until the
+// next page opened or the network came back: its screen said "Sending to the office…" all
+// the while. Here room A's upload is slow (held) while the supervisor saves room B.
+test('a room saved while an older one is still uploading is sent right after it', async ({ page, request }, testInfo) => {
+  const s = await setupHospital(request); const files = await photos(testInfo, 1);
+  await signIn(page, s);
+  let release; const gate = new Promise((r) => { release = r; });
+  let hold = true;
+  await page.route('**/api/cleaning-records', async (r) => {
+    if (r.request().method() === 'POST' && hold) await gate; // a slow 3G upload
+    try { await r.continue(); } catch (e) { console.log('request left with its page:', e.message); }
+  });
+  await fillRoom(page, s, s.rooms[0], files);
+  await page.locator('#submitBtn').click(); await page.locator('#_cfmYes').click();
+  await expect(page.locator('#successView')).toContainText('Cleaning Saved!');
+  await fillRoom(page, s, s.rooms[1], files); // the next room's page sends room A again, still slow
+  await page.locator('#submitBtn').click(); await page.locator('#_cfmYes').click();
+  await expect(page.locator('#successView')).toContainText('Cleaning Saved!');
+  hold = false; release(); // room A's upload finishes
+  await expect(page.locator('#sendStatus')).toContainText('Sent to the office', { timeout: 20_000 });
+  await waitForRecords(request, s, s.rooms[0], 1);
+  await waitForRecords(request, s, s.rooms[1], 1);
 });

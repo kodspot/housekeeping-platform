@@ -20,6 +20,7 @@
   var RETRY_MS = [5000, 15000, 30000, 60000, 120000];
   var dbPromise = null;
   var sending = false;
+  var sendAgain = false; // asked to send while a send was running
   var retryTimer = null;
   var attempt = 0;
 
@@ -145,8 +146,12 @@
   // Sends waiting records one by one. Stops at the first network problem and tries again
   // later (or when the network or the page comes back).
   async function sendNow() {
-    if (sending || !App.getSupToken()) return;
+    if (!App.getSupToken()) return;
+    // One send at a time; a record saved meanwhile goes on the next pass, not at the next
+    // page or network change.
+    if (sending) { sendAgain = true; return; }
     sending = true;
+    sendAgain = false;
     clearTimeout(retryTimer);
     try {
       var items = (await all()).filter(function (i) { return i.status === 'waiting' && i.supervisorId === me(); });
@@ -194,6 +199,7 @@
     } finally {
       sending = false;
       showBadge();
+      if (sendAgain) setTimeout(sendNow, 0);
     }
   }
 
