@@ -98,3 +98,72 @@ test('the app\'s own answers for check-ins and room marks still count as sent', 
   expect(vacancies.length, 'the room was marked empty, then occupied').toBe(1);
   expect(vacancies[0].occupiedAt).toBeTruthy();
 });
+
+// M22: when the phone cannot store the record (storage full, or blocked), the screen used to
+// fall back to an in-memory queue that sent no clientRef or press time, said "queued and will
+// sync automatically", and lost the record when the supervisor left the page. Now it is sent
+// once, directly, with one clientRef and press time for this form; when that fails the
+// screen says plainly it is NOT saved and keeps the form for another try.
+const noPhoneStorage = (page) => page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true }));
+const sentFields = (req) => {
+  const body = (req.postDataBuffer() || Buffer.alloc(0)).toString('latin1');
+  const field = (name) => (new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`).exec(body) || [])[1];
+  return { clientRef: field('clientRef'), submittedAt: field('submittedAt'), sentAt: field('sentAt') };
+};
+
+test('phone storage full: sent directly with a clientRef; a failed send says "not saved" and keeps the form', async ({ page, request }, testInfo) => {
+  const s = await setupHospital(request); const files = await photos(testInfo, 2);
+  await noPhoneStorage(page);
+  await signIn(page, s);
+  await fillRoom(page, s, s.rooms[0], files);
+  const tries = [];
+  let mode = 'no-network';
+  await page.route('**/api/cleaning-records', (r) => {
+    if (r.request().method() !== 'POST') return r.continue();
+    tries.push(sentFields(r.request()));
+    if (mode === 'no-network') return r.abort('internetdisconnected');
+    if (mode === 'portal') return r.fulfill({ status: 200, contentType: 'text/html', body: '<html>Sign in to Wi-Fi</html>' });
+    return r.continue();
+  });
+  const submit = async () => { await page.locator('#submitBtn').click(); await page.locator('#_cfmYes').click(); };
+
+  await submit();
+  await expect(page.locator('#formError')).toContainText('NOT saved');
+  await expect(page.locator('#formError')).not.toContainText(/queued|automatically/i);
+  await expect(page.locator('#formView')).toBeVisible();
+  await expect(page.locator('#submitBtn')).toBeEnabled();
+  await expect(page.locator('#photoCount')).toHaveText('2');
+
+  mode = 'portal'; // a Wi-Fi sign-in page answering 200 is not the app saying "saved"
+  await submit();
+  await expect(page.locator('#formError')).toContainText('NOT saved');
+  await expect(page.locator('#formView')).toBeVisible();
+
+  mode = 'real';
+  await submit();
+  await expect(page.locator('#successView')).toContainText('Cleaning Submitted!', { timeout: 30_000 });
+  await waitForRecords(request, s, s.rooms[0], 1);
+  expect(tries.length).toBe(3);
+  expect(tries[0].clientRef, 'sent with a clientRef').toMatch(/^[A-Za-z0-9-]{10,64}$/);
+  expect(tries.map((t) => t.clientRef), 'the same clientRef every time').toEqual([tries[0].clientRef, tries[0].clientRef, tries[0].clientRef]);
+  expect(tries.map((t) => t.submittedAt), 'the time Submit was first pressed').toEqual([tries[0].submittedAt, tries[0].submittedAt, tries[0].submittedAt]);
+  expect(Number(tries[2].sentAt)).toBeGreaterThanOrEqual(Number(tries[2].submittedAt));
+});
+
+test('phone storage full, the server saved it but the answer was lost: Submit again does not make a second record', async ({ page, request }, testInfo) => {
+  const s = await setupHospital(request); const files = await photos(testInfo, 1);
+  await noPhoneStorage(page);
+  await signIn(page, s);
+  await fillRoom(page, s, s.rooms[0], files);
+  let lose = 1;
+  await page.route('**/api/cleaning-records', async (r) => {
+    if (r.request().method() !== 'POST' || lose-- <= 0) return r.continue();
+    await r.fetch(); // reaches the server and is saved...
+    return r.abort('connectionreset'); // ...but the phone never hears back
+  });
+  await page.locator('#submitBtn').click(); await page.locator('#_cfmYes').click();
+  await expect(page.locator('#formError')).toContainText('NOT saved');
+  await page.locator('#submitBtn').click(); await page.locator('#_cfmYes').click();
+  await expect(page.locator('#successView')).toContainText('Cleaning Submitted!', { timeout: 30_000 });
+  await waitForRecords(request, s, s.rooms[0], 1);
+});
