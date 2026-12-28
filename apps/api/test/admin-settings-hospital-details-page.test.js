@@ -85,6 +85,6 @@ test('Cancel pressed while the save is on its way: the change is still reported 
   $('stCancel').onclick();
   release();
   await saving;
-  assert.equal(sent.at(-1).url, '/settings/hospital-details');
+  assert.ok(sent.some((r) => r.method === 'PATCH' && r.url === '/settings/hospital-details'), 'the change was sent');
   assert.deepEqual(toasts.at(-1), { msg: 'Hospital details saved', type: 'success' });
 });
