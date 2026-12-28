@@ -45,3 +45,39 @@ test('an older server without the header leaves the card to its own text (no cra
   assert.equal(made.length, 1);
   assert.equal(made[0].ctaUrl, undefined);
 });
+
+// Review 28 Dec 2026 (admin-setup-logo-photo-token): the page read the hospital's logo once when
+// it opened and kept that photo address, so a logo changed later (Settings in another tab, the
+// super admin) and a photo address whose token had run out both left the card without a logo.
+// Scenario: the Locations page is open; meanwhile the logo is replaced; the admin opens a room's QR.
+test('the card shows the hospital logo as it is when the card is made, with a fresh photo address', async () => {
+  let logo = '/images/uploads/org-1/old.webp';
+  let made = 0;
+  const run = vm.runInContext;
+  vm.runInContext = (code, ctx, opts) => {
+    ctx.App.getOrgModules = async () => [];
+    ctx.App.getOrgSlug = () => 'demo';
+    ctx.App.imgUrl = (src) => '/api' + src + '?token=t' + (++made);
+    ctx.App.apiFetch = async (url) => (url === '/org/demo' ? { ok: true, status: 200, json: async () => ({ name: 'Demo City', type: 'HOSPITAL', logoUrl: logo }) } : null);
+    return run(code, ctx, opts);
+  };
+  let sandbox;
+  try { sandbox = openPage('admin-locations.html'); } finally { vm.runInContext = run; }
+  const { page } = sandbox;
+  await sandbox.settle();
+  logo = '/images/uploads/org-1/new.webp';
+  const cards = [];
+  page.HospitalQR = { generateCard: async (o) => { cards.push(o); return { size: 1 }; } };
+  page.URL = { createObjectURL: () => 'blob:card', revokeObjectURL() {} };
+  const orgAnswer = page.App.apiFetch;
+  page.App.apiFetch = async (url) => (url === '/locations/room-1/qr-image'
+    ? { ok: true, status: 200, text: async () => '<svg/>', headers: { get: () => null } }
+    : orgAnswer(url));
+  await page.showQR('room-1', 'Room 1', 'QR1');
+  assert.equal(cards.length, 1);
+  assert.match(cards[0].logoUrl, /^\/api\/images\/uploads\/org-1\/new\.webp\?token=t\d+$/);
+  assert.equal(cards[0].orgName, 'Demo City');
+  const before = cards[0].logoUrl;
+  await page.showQR('room-1', 'Room 1', 'QR1');
+  assert.notEqual(cards[1].logoUrl, before, 'the photo address is built again for each card');
+});

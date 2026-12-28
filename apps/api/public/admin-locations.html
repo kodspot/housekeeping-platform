@@ -724,20 +724,18 @@ var currentQRName = '';
 var _currentQRBlob = null;
 var _currentQRBlobUrl = null;
 var _orgInfo = null;
-var _logoUrl = '';
 
-// Load org info once for card generation
-(async function loadOrgInfoOnce() {
+// The hospital's name and logo, read for each card: the logo may have changed since the page
+// opened (Settings in another tab, the super admin), and its photo address is built at card time
+// (review 28 Dec 2026). Keeps the last answer if this one fails.
+async function loadOrgInfo() {
   var slug = App.getOrgSlug();
   if (!slug) return;
   try {
     var res = await App.apiFetch('/org/' + slug);
-    if (res && res.ok) {
-      _orgInfo = await res.json();
-      if (_orgInfo.logoUrl) _logoUrl = App.imgUrl(_orgInfo.logoUrl);
-    }
-  } catch(e) {}
-})();
+    if (res && res.ok) _orgInfo = await res.json();
+  } catch (e) { console.warn('hospital details not loaded', e); }
+}
 
 async function showQR(id, name, qrCode) {
   currentQRName = name;
@@ -749,7 +747,7 @@ async function showQR(id, name, qrCode) {
   App.openModal('qrModal');
 
   try {
-    var res = await App.apiFetch('/locations/' + id + '/qr-image');
+    var res = (await Promise.all([App.apiFetch('/locations/' + id + '/qr-image'), loadOrgInfo()]))[0];
     if (!res || !res.ok) { $('qrCardPreview').innerHTML = '<span class="error-msg" style="display:block">Failed to load QR</span>'; return; }
     var svg = await res.text();
 
@@ -769,7 +767,7 @@ async function showQR(id, name, qrCode) {
         theme: 'cleanBlue',
         orgName: orgName,
         orgType: orgType,
-        logoUrl: _logoUrl || '',
+        logoUrl: (_orgInfo && _orgInfo.logoUrl) ? App.imgUrl(_orgInfo.logoUrl) : '',
         serviceTitle: isNursing ? 'Floor Hygiene' : 'Housekeeping',
         locationName: name,
         qrCode: qrCode,
