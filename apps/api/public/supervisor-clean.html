@@ -543,7 +543,7 @@ async function loadShiftConfig() {
 
   var results = await Promise.allSettled([
     App.supFetch('/shift-config'),
-    App.supFetch('/locations/' + locationId + '/schedule')
+    App.supFetch('/locations/' + locationId + '/schedule?optional=1') // null: no schedule (bug C9)
   ]);
 
   // Parse org shift config
@@ -561,7 +561,7 @@ async function loadShiftConfig() {
   if (results[1].status === 'fulfilled' && results[1].value && results[1].value.ok) {
     try {
       var sched = await results[1].value.json();
-      if (sched.shifts && sched.shifts.length) _roomShifts = sched.shifts;
+      if (sched && sched.shifts && sched.shifts.length) _roomShifts = sched.shifts;
     } catch(e) {}
   }
 

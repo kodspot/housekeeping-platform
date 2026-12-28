@@ -612,6 +612,9 @@ async function locationRoutes(fastify, opts) {
       include: { location: { select: { id: true, name: true, type: true } } }
     });
     if (!schedule || schedule.orgId !== request.user.orgId) {
+      // A room without a schedule is normal: the cleaning screen asks with ?optional=1 and gets null, not a 404
+      // every phone logs as an error (bug C9). Without the flag (older cached screens) the answer is unchanged.
+      if (request.query.optional === '1') return reply.send(null);
       return reply.code(404).send({ error: 'No schedule found for this location' });
     }
     return schedule;
