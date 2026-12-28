@@ -71,6 +71,8 @@ function openPage(page, { answer = () => null } = {}) {
     escJs: (s) => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\"').replace(/\r/g, '\\r').replace(/\n/g, '\\n'),
     initAdmin: () => true, initSupervisor: () => true, getAttendanceMode: async () => 'basic',
     apiFetch: fetchFake, supFetch: fetchFake,
+    // As app.js: the answer's JSON, or null. Goes through App.apiFetch as a test may have replaced it.
+    apiFetchJson: async (url, opts) => { const r = await helpers.apiFetch(url, opts); return r && r.ok ? r.json() : null; },
     toast: (msg, type) => { toasts.push({ msg, type }); }
   };
   const sandbox = {

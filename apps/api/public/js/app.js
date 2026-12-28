@@ -103,10 +103,13 @@ window.App = (function () {
     catch { return {}; }
   }
 
+  // The hospital this admin page was opened for (the super admin's Enter), kept by initAdmin: a page
+  // left open never sends to a hospital another tab entered later (review 28 Dec 2026).
+  var _pageOrgId;
   function adminHeaders(includeJson) {
     const h = { 'Authorization': 'Bearer ' + getToken() };
     if (includeJson !== false) h['Content-Type'] = 'application/json';
-    const oid = localStorage.getItem('selectedOrgId');
+    const oid = _pageOrgId !== undefined ? _pageOrgId : localStorage.getItem('selectedOrgId');
     if (oid) h['X-Org-Id'] = oid;
     return h;
   }
@@ -559,6 +562,7 @@ window.App = (function () {
     if (user.role === 'SUPER_ADMIN' && !localStorage.getItem('selectedOrgId')) {
       location.href = '/superadmin-dashboard'; return false;
     }
+    _pageOrgId = localStorage.getItem('selectedOrgId');
 
     // Store active module from URL
     var mod = getModule();
@@ -1548,7 +1552,7 @@ window.App = (function () {
     logout: logout, logoutSA: logoutSA, logoutSup: logoutSup,
     toast: toast, confirmDialog: confirmDialog, promptDialog: promptDialog,
     initAdmin: initAdmin, initSupervisor: initSupervisor,
-    initModulePWA: initModulePWA, applyOrgBrand: _applyOrgBrand,
+    initModulePWA: initModulePWA, keepOrgBrand: _keepOrgBrand,
     buildUserMenu: _buildUserMenu,
     initNotifications: initNotifications, stopNotifications: stopNotifications,
     showSkeleton: showSkeleton, showSkeletonCards: showSkeletonCards, showSkeletonRows: showSkeletonRows,

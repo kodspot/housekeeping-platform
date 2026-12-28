@@ -91,25 +91,29 @@ test('Cancel pressed while the save is on its way: the change is still reported 
 
 // Review 28 Dec 2026 (superadmin-logo-change-stale-topbar): after a new logo the top bar kept the
 // old logo's address (kept on the computer at sign-in or Enter) until the next sign-in or Enter.
-for (const [who, selectedOrgId] of [['hospital admin', null], ['super admin inside the hospital', 'org-1']]) {
-  test(`${who}: after a new logo is saved the top bar shows it at once`, async () => {
-    const { page, $ } = await openSettings();
-    const store = new Map([['orgLogoUrl', '/images/uploads/o1/logo.webp']]);
-    if (selectedOrgId) { store.set('selectedOrgId', selectedOrgId); store.set('selectedOrgLogoUrl', '/images/uploads/o1/logo.webp'); }
-    page.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
-    let brandShown = 0;
-    page.App.applyOrgBrand = () => { brandShown++; };
-    const fetch = page.App.apiFetch;
-    page.App.apiFetch = async (url, opts) => (url === '/locations/org-logo'
-      ? { ok: true, status: 200, json: async () => ({ logoUrl: '/images/uploads/o1/new.webp' }) }
-      : fetch(url, opts));
-    $('hdLogoFile').files = [{ name: 'new.png' }];
-    $('hdLogoFile').listeners.change[0].call($('hdLogoFile'));
-    $('stPassword').value = 'pw';
-    await page.save();
-    assert.equal(store.get('orgLogoUrl'), '/images/uploads/o1/new.webp');
-    if (selectedOrgId) assert.equal(store.get('selectedOrgLogoUrl'), '/images/uploads/o1/new.webp');
-    else assert.equal(store.has('selectedOrgLogoUrl'), false, 'an admin gets no super admin key');
-    assert.equal(brandShown, 1, 'top bar drawn again');
-  });
-}
+// The page now reads the hospital again and hands it to keepOrgBrand (app.js), which writes only
+// the keys of the hospital this browser is inside (superadmin-inside-hospital-page.test.js).
+test('after a new logo is saved the top bar is refreshed from /auth/me', async () => {
+  const { page, $, sent } = await openSettings();
+  const me = { id: 'u', role: 'ADMIN', org: { id: 'o1', name: 'Demo Night Hospital', logoUrl: '/images/uploads/o1/new.webp' } };
+  page.App.apiFetchJson = async (url) => { sent.push({ url, method: 'GET' }); return url === '/auth/me' ? me : null; };
+  const kept = [];
+  page.App.keepOrgBrand = (answer) => { kept.push(answer); };
+  $('hdLogoFile').files = [{ name: 'new.png' }];
+  $('hdLogoFile').listeners.change[0].call($('hdLogoFile'));
+  $('stPassword').value = 'pw';
+  await page.save();
+  await new Promise((r) => setTimeout(r, 10));
+  const order = sent.map((r) => r.method + ' ' + r.url);
+  assert.ok(order.indexOf('POST /locations/org-logo') < order.indexOf('GET /auth/me'), order.join(', '));
+  assert.deepEqual(kept, [me]);
+});
+
+test('a saved setting other than the logo does not ask /auth/me', async () => {
+  const { page, $, sent } = await openSettings();
+  $('hdPhone').value = '020-9999';
+  $('hdSave').onclick();
+  $('stPassword').value = 'pw';
+  await page.save();
+  assert.ok(!sent.some((r) => r.url === '/auth/me'));
+});

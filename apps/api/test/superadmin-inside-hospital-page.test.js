@@ -85,3 +85,27 @@ test('super admin: an answer for another hospital than the one this browser is i
   assert.equal(store.get('selectedOrgLogoUrl'), '/images/uploads/org-a/old.webp');
   assert.equal(store.get('orgLogoUrl'), '/images/uploads/org-a/old.webp');
 });
+
+// superadmin-tabs-share-selected-hospital: every request read the hospital from the browser's
+// shared storage, so a page left open in tab 1 (City) wrote to whichever hospital tab 2 entered
+// last (Care), and showed empty lists once tab 2 opened the dashboard. A page now keeps the
+// hospital it was opened for.
+test('super admin: an open page keeps sending to its own hospital after another tab enters another one', async () => {
+  const { App, store, calls } = ownerPage((h) => hospital(h['X-Org-Id'], 'City', null));
+  App.initAdmin('admin-settings');
+  store.set('selectedOrgId', 'org-b'); // tab 2: Enter Demo Care Clinic
+  await App.apiFetch('/settings/attendance.mode', { method: 'PUT', body: JSON.stringify({ value: 'off' }) });
+  store.delete('selectedOrgId'); // tab 2: back to the dashboard
+  await App.apiFetch('/workers');
+  const sent = calls.filter((c) => c.url === '/api/settings/attendance.mode' || c.url === '/api/workers');
+  assert.equal(sent.length, 2);
+  for (const c of sent) assert.equal(c.headers['X-Org-Id'], 'org-a', c.url);
+});
+
+test('hospital admin: no hospital header is sent (the server uses the account\'s own hospital)', async () => {
+  const { App, store, calls } = ownerPage(() => ({ id: 'u', role: 'ADMIN', org: null }), { user: JSON.stringify({ id: 'u', role: 'ADMIN' }) });
+  store.delete('selectedOrgId');
+  App.initAdmin('admin-settings');
+  await App.apiFetch('/workers');
+  assert.equal(calls.find((c) => c.url === '/api/workers').headers['X-Org-Id'], undefined);
+});
