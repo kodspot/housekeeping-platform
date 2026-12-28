@@ -97,7 +97,7 @@ for (const label of ['A', 'B']) {
       ['limit=25&sort=cleanings', { cleaningRecords: { _count: 'desc' } }, 0, 25]
     ]) {
       const w = query.includes('active=true') ? { ...where, isActive: true } : where;
-      const old = await prisma.worker.findMany({ where: w, orderBy, select: workerSelect, skip: skipN, take });
+      const old = await prisma.worker.findMany({ where: w, orderBy: [orderBy, { id: 'asc' }], select: workerSelect, skip: skipN, take });
       const res = await get(`/api/workers?${query}`, h);
       assert.equal(res.statusCode, 200);
       const body = res.json();

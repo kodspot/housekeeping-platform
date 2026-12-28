@@ -43,7 +43,7 @@ async function workerRoutes(fastify, opts) {
       'dept': { department: 'asc' },
       'cleanings': { cleaningRecords: { _count: 'desc' } }
     };
-    const orderBy = sortMap[sort] || { name: 'asc' };
+    const orderBy = [sortMap[sort] || { name: 'asc' }, { id: 'asc' }]; // equal entries keep one order across pages (H40 L7)
 
     const pageNum = Math.max(1, parseInt(page) || 1);
     // Up to 1000: the cleaning worker picker and Assign Workers ask for 500 at once (bug A15).
