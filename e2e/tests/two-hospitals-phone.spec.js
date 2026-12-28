@@ -44,7 +44,8 @@ test('a room QR of another hospital, opened with the phone camera, says whose it
 
   // A's own room still opens A's cleaning screen.
   await page.goto(`/s/${a.rooms[0].qrCode}`);
-  await expect(page).toHaveURL(new RegExp(`/${a.org.slug}/hk/supervisor-clean\\?qr=`));
+  // The cleaning screen of A: it opens with ?qr= and at once replaces it with the room (locationId=).
+  await expect(page).toHaveURL(new RegExp(`/${a.org.slug}/hk/supervisor-clean\\?(qr|locationId)=`));
   await expect(page.locator('#locName')).toHaveText('Ward 101');
 });
 
