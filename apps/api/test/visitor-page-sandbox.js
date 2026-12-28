@@ -32,6 +32,7 @@ function openPage(file, { pathname, fetch, store = new Map() }) {
   const el = (id) => { if (!els.has(id)) els.set(id, fakeEl()); return els.get(id); };
   const logged = [];
   const alerts = [];
+  const handlers = {};
   const sandbox = {
     alert: (m) => alerts.push(m),
     console: { log() {}, info() {}, warn: (...a) => logged.push(a), error: (...a) => logged.push(a) },
@@ -41,13 +42,15 @@ function openPage(file, { pathname, fetch, store = new Map() }) {
     document: { getElementById: el, createElement: fakeEl, querySelector: () => null },
     URL: { createObjectURL: () => 'blob:photo', revokeObjectURL() {} },
     FormData, Blob,
-    addEventListener() {},
+    // Window events ('online', 'pagehide') are kept so a test can fire them: fire('online').
+    addEventListener(type, fn) { (handlers[type] = handlers[type] || []).push(fn); },
     fetch
   };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(script, sandbox, { filename: file });
-  return { el, store, logged, alerts, window: sandbox };
+  const fire = (type) => (handlers[type] || []).forEach((fn) => fn({ type }));
+  return { el, store, logged, alerts, window: sandbox, fire };
 }
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
