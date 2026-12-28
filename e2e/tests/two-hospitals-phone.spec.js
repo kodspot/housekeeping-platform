@@ -58,3 +58,19 @@ test('the in-app Scan names the other hospital, and the hospital wall still hold
   const other = await request.get(`/api/locations/qr/${b.rooms[0].qrCode}`, { headers: auth(supToken) });
   expect(other.status()).toBe(404);
 });
+
+test('another hospital\'s supervisor pages show its sign-in, not the kept hospital\'s Scan', async ({ page, request }) => {
+  const { a, b } = await hospitals(request);
+  await signIn(page, a);
+
+  await page.goto(`/${b.org.slug}/hk/supervisor-login`);
+  await expect(page.locator('#email')).toBeVisible();
+  await expect(page.getByText(`This phone is signed in to ${a.org.name}`)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/${b.org.slug}/hk/supervisor-login`));
+
+  await page.goto(`/${b.org.slug}/hk/supervisor-scan`);
+  await expect(page).toHaveURL(new RegExp(`/${b.org.slug}/hk/supervisor-login`));
+
+  await signIn(page, b);
+  await expect(page.locator('.topbar-brand')).toContainText(b.org.name);
+});
