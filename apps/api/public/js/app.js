@@ -191,7 +191,10 @@ window.App = (function () {
       try {
         await _waitForRateLimitWindow();
         var res = await fetch(API + path, fetchOpts);
-        if (res.status === 401) {
+        // A login whose password the owner set must be changed first (M35): end it like a 401,
+        // so the login page shows "choose your own password". Other 403s go to the page.
+        var mustChange = res.status === 403 && ((await res.clone().json().catch(function (e) { console.warn('403 answer is not JSON', e); return null; })) || {}).code === 'PASSWORD_CHANGE_REQUIRED';
+        if (res.status === 401 || mustChange) {
           localStorage.removeItem('token'); localStorage.removeItem('user');
           localStorage.removeItem('sup_token'); localStorage.removeItem('sup_user');
           localStorage.removeItem('selectedOrgId'); localStorage.removeItem('selectedOrgName');
