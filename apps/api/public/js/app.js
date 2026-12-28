@@ -423,6 +423,15 @@ window.App = (function () {
     brandEl.appendChild(wrap);
   }
 
+  // The hospital's current name and logo from an /auth/me answer (a changed logo shows without signing in again).
+  function _keepOrgBrand(me) {
+    if (!me || !me.org) return;
+    if (me.org.name) localStorage.setItem('orgName', me.org.name);
+    if (me.org.logoUrl) localStorage.setItem('orgLogoUrl', me.org.logoUrl);
+    else localStorage.removeItem('orgLogoUrl');
+    _applyOrgBrand();
+  }
+
   // ─── Admin Navigation ───
   var NAV_ITEMS = [
     { page: 'admin-dashboard', label: 'Dashboard' },
@@ -553,13 +562,7 @@ window.App = (function () {
     _applyOrgBrand();
 
     // Refresh org branding (name/logo) from authoritative org profile.
-    apiFetchJson('/auth/me').then(function(me) {
-      if (!me || !me.org) return;
-      if (me.org.name) localStorage.setItem('orgName', me.org.name);
-      if (me.org.logoUrl) localStorage.setItem('orgLogoUrl', me.org.logoUrl);
-      else localStorage.removeItem('orgLogoUrl');
-      _applyOrgBrand();
-    }).catch(function() {});
+    apiFetchJson('/auth/me').then(_keepOrgBrand).catch(function() {});
 
     var resolvedActivePage = _resolveAdminActivePage(activePage);
 
@@ -624,6 +627,9 @@ window.App = (function () {
     initModulePWA();
 
     _applyOrgBrand();
+    // Asks /auth/me only when the photo token is missing or nearly used up; its answer also
+    // brings the hospital's current name and logo (no request of its own).
+    _photoToken(getSupToken());
 
     // Rewrite supervisor nav links to module-scoped paths
     var svNav = $('sv-nav');
@@ -1095,7 +1101,7 @@ window.App = (function () {
       fetch(API + '/auth/me', { headers: { 'Authorization': 'Bearer ' + login } })
         // Not an answer the phone kept from earlier (module worker, X-Kept-At): its token may be over.
         .then(function (r) { return r.ok && !r.headers.get('X-Kept-At') ? r.json() : null; })
-        .then(function (me) { keepPhotoToken(login, me); })
+        .then(function (me) { keepPhotoToken(login, me); _keepOrgBrand(me); })
         .catch(function (e) { console.warn('photo token not fetched', e); });
     }
     return mine ? mine.t : null;
