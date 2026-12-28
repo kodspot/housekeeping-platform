@@ -68,3 +68,23 @@ test('a new logo is uploaded with the password pass to the logo route', async ()
   assert.equal(upload.headers['X-Confirm-Token'], 'ct');
   assert.deepEqual(toasts.at(-1), { msg: 'Logo saved', type: 'success' });
 });
+
+// Review of 28 Dec: on slow 3G an admin can press Cancel while the save is on its way. The save
+// still went through, but the page then threw (pending was cleared) and said nothing.
+test('Cancel pressed while the save is on its way: the change is still reported as saved', async () => {
+  const { page, $, sent, toasts } = await openSettings();
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  const fetch = page.App.apiFetch;
+  page.App.apiFetch = async (url, opts) => { if (url === '/settings/hospital-details') await slow; return fetch(url, opts); };
+  $('hdPhone').value = '020-4444';
+  $('hdSave').onclick();
+  $('stPassword').value = 'pw';
+  const saving = page.save();
+  await new Promise((r) => setTimeout(r, 10));
+  $('stCancel').onclick();
+  release();
+  await saving;
+  assert.equal(sent.at(-1).url, '/settings/hospital-details');
+  assert.deepEqual(toasts.at(-1), { msg: 'Hospital details saved', type: 'success' });
+});

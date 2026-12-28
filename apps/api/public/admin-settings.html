@@ -175,7 +175,8 @@ function closeModal() {
 }
 
 async function save() {
-  if (!pending) return;
+  var p = pending; // Cancel may clear `pending` while the save is on its way (slow 3G)
+  if (!p) return;
   $('stSave').disabled = true;
   try {
     if (!confirmToken || Date.now() > confirmUntil) {
@@ -188,7 +189,7 @@ async function save() {
       confirmToken = cdata.confirmToken;
       confirmUntil = Date.now() + (cdata.expiresInSec - 30) * 1000;
     }
-    var res = await pending.send();
+    var res = await p.send();
     if (!res) { App.showError('stModalError', 'No connection. Try again.'); return; }
     var data = await res.json().catch(function(e) { console.error('settings: bad answer', e); return {}; });
     if (res.status === 403 && data.code === 'CONFIRM_REQUIRED') {
@@ -198,7 +199,7 @@ async function save() {
       return;
     }
     if (!res.ok) { App.showError('stModalError', data.error || 'Could not save.'); return; }
-    App.toast(pending.saved, 'success');
+    App.toast(p.saved, 'success');
     closeModal();
   } finally {
     $('stSave').disabled = false;
