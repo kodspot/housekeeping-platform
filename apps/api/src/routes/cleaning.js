@@ -6,6 +6,7 @@ const { uploadToR2 } = require('../lib/r2');
 const sharp = require('sharp');
 const { audit, auditCtx } = require('../lib/audit');
 const { validateImageBuffer } = require('../errors');
+const { safeErrorMessage } = require('../lib/redact');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { DEFAULT_ROUND_TIMES, orgRoundTimes, roundOccurrence } = require('../services/round-times');
@@ -29,7 +30,7 @@ function normalizeImageMime(file) {
   return null;
 }
 
-async function normalizeImageBufferForUpload(buffer, mime) {
+async function normalizeImageBufferForUpload(buffer, mime, log) {
   // Fast path for natively accepted formats with valid signatures.
   if (mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp') {
     if (!validateImageBuffer(buffer, mime)) return null;
@@ -45,7 +46,9 @@ async function normalizeImageBufferForUpload(buffer, mime) {
         .toBuffer();
       if (!validateImageBuffer(converted, 'image/jpeg')) return null;
       return { buffer: converted, mimetype: 'image/jpeg' };
-    } catch {
+    } catch (err) {
+      // The prebuilt sharp has no HEVC decoder, so most HEIC photos end here (bug C8).
+      log.warn({ reason: safeErrorMessage(err) }, 'HEIC/HEIF photo could not be converted');
       return null;
     }
   }
@@ -308,7 +311,10 @@ async function cleaningRoutes(fastify, opts) {
         return reply.code(400).send({ error: 'Image too large. Max ' + MAX_IMAGE_UPLOAD_MB + 'MB per file.' });
       }
 
-      const normalized = await normalizeImageBufferForUpload(rawBuffer, normalizedMime);
+      const normalized = await normalizeImageBufferForUpload(rawBuffer, normalizedMime, request.log);
+      if (!normalized && (normalizedMime === 'image/heic' || normalizedMime === 'image/heif')) {
+        return reply.code(400).send({ error: 'HEIC photos cannot be read. Please take the photo again with the camera, or choose a JPG photo.' });
+      }
       if (!normalized) {
         return reply.code(400).send({ error: 'Invalid image file. Please upload a valid JPG, PNG, WebP, or HEIC image.' });
       }
