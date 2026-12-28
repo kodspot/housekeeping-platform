@@ -144,7 +144,7 @@
 
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
-<script src="/js/app.js?v=30"></script>
+<script src="/js/app.js?v=31"></script>
 <script src="/js/outbox.js?v=5"></script>
 <script>
 if (!App.initSupervisor()) throw '';
@@ -325,6 +325,11 @@ async function loadCheckIn() {
   } catch (e) {
     console.warn('floor check-in: could not load', e);
     _checkIn = null;
+    // No network, but the place was found from what this phone kept (service worker): a floor's
+    // check-in can still be saved on the phone, as when the code cannot be looked up at all.
+    var rules = null;
+    try { rules = JSON.parse(localStorage.getItem('floorCheckInRules') || 'null'); } catch (e2) { console.warn('floor check-in: rules unreadable', e2); }
+    if (rules) _checkIn = { rules: rules, checkIns: [], offline: true };
   }
   renderCheckIn();
 }
@@ -344,6 +349,10 @@ function renderCheckIn() {
   var active = (_checkIn.checkIns || []).filter(function(c) { return c.active && c.locationId === floorId; })[0];
   var label = '<div class="att-section-label">Floor Check-in</div>';
   box.style.display = '';
+  if (_checkIn.offline) {
+    box.innerHTML = label + '<button type="button" class="att-mark-btn" onclick="queueCheckIn({ locationId: currentLoc.id, locationName: currentLoc.name })">Save floor check-in on this phone</button>';
+    return;
+  }
   if (active) {
     box.innerHTML = label + '<div class="att-status-msg">✓ Checked in on ' + esc(active.floorName) + ' until ' + esc(_istTime(active.endsAt)) + '</div>';
     return;
