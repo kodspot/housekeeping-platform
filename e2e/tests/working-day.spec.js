@@ -3,7 +3,7 @@
 // One full working day in a hospital, start to finish, through the same server
 // calls the pages make. Every step uses data this test created itself.
 const { test, expect } = require('@playwright/test');
-const { PASSWORD, auth, todayIST, photo, form, ok, setupHospital, sharp } = require('./helpers');
+const { PASSWORD, auth, todayIST, photo, form, ok, firstSignIn, setupHospital, sharp } = require('./helpers');
 
 test.describe.configure({ mode: 'serial' });
 // Its own address, so the app's login limit (10 per 15 minutes per address) counts each test file separately.
@@ -102,7 +102,7 @@ test('privacy: another hospital cannot open this hospital\'s photos or records',
   const other = await ok(await request.post('/api/superadmin/organizations', { headers: auth(s.owner), data: { name: `E2E Other Hospital ${run}` } }));
   const email = `other-admin-${run}@example.invalid`;
   await ok(await request.post(`/api/superadmin/organizations/${other.id}/admins`, { headers: auth(s.owner), data: { name: 'Other Admin', email, password: PASSWORD } }));
-  const token = (await ok(await request.post('/api/auth/login', { data: { email, password: PASSWORD } }))).token;
+  const token = await firstSignIn(request, email);
 
   expect((await request.get(`/api${s.photoUrl}?token=${token}`)).status()).toBe(403);
   expect((await request.get(`/api${s.photoUrl}`)).status()).toBe(401);

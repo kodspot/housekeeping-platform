@@ -253,7 +253,8 @@ async function superadminRoutes(fastify, opts) {
         email: normalizedEmail,
         phone: data.phone || null,
         passwordHash,
-        role: 'ADMIN'
+        role: 'ADMIN',
+        mustChangePassword: true // the owner typed it: the admin chooses their own at first sign-in (M35)
       },
       select: { id: true, name: true, email: true, phone: true, role: true, orgId: true, createdAt: true }
     });
@@ -380,7 +381,8 @@ async function superadminRoutes(fastify, opts) {
     if (!user) return reply.code(404).send({ error: 'User not found' });
 
     const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
-    await prisma.user.update({ where: { id }, data: { passwordHash, tokenInvalidBefore: new Date() } });
+    // A hospital user given a password by the owner chooses their own at the next sign-in (M35).
+    await prisma.user.update({ where: { id }, data: { passwordHash, tokenInvalidBefore: new Date(), mustChangePassword: user.role !== 'SUPER_ADMIN' } });
 
     await prisma.auditLog.create({
       data: {
@@ -424,7 +426,7 @@ async function superadminRoutes(fastify, opts) {
     const passwordHash = await bcrypt.hash(data.password, BCRYPT_COST);
 
     const supervisor = await prisma.user.create({
-      data: { orgId, name: data.name, email: normalizedEmail, phone: data.phone || null, passwordHash, role: 'SUPERVISOR' },
+      data: { orgId, name: data.name, email: normalizedEmail, phone: data.phone || null, passwordHash, role: 'SUPERVISOR', mustChangePassword: true },
       select: { id: true, name: true, email: true, phone: true, role: true, orgId: true, createdAt: true }
     });
 

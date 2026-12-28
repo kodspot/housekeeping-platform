@@ -37,6 +37,14 @@ async function ok(response) {
   return response.headers()['content-type']?.includes('json') ? response.json() : response.body();
 }
 
+// Signs in a user the owner made. Such a user chooses their own password first (M35); the tests
+// keep the same one. Returns the login to use.
+async function firstSignIn(request, email) {
+  const first = await ok(await request.post('/api/auth/login', { data: { email, password: PASSWORD } }));
+  if (!first.user.mustChangePassword) return first.token;
+  return (await ok(await request.patch('/api/auth/password', { headers: auth(first.token), data: { currentPassword: PASSWORD, newPassword: PASSWORD } }))).token;
+}
+
 // A fresh hospital of its own for one test file: owner login, hospital in "semi"
 // attendance mode, admin, one work shift, a building with two floors and three
 // rooms, three workers and a supervisor. `shift` sets the work shift's hours.
@@ -54,7 +62,7 @@ async function setupHospital(request, shift = { startHour: 0, startMin: 0, endHo
   await ok(await request.patch(`/api/superadmin/organizations/${s.org.id}`, { headers: auth(s.owner), data: { attendanceMode: 'semi' } }));
   s.adminEmail = `admin-${run}@example.invalid`;
   await ok(await request.post(`/api/superadmin/organizations/${s.org.id}/admins`, { headers: auth(s.owner), data: { name: 'E2E Admin', email: s.adminEmail, password: PASSWORD } }));
-  s.admin = (await ok(await request.post('/api/auth/login', { data: { email: s.adminEmail, password: PASSWORD } }))).token;
+  s.admin = await firstSignIn(request, s.adminEmail);
   const h = { headers: auth(s.admin) };
   // The same for vacant rooms (owner decision 2026-12-23): on for new hospitals, off here unless opts.vacantRooms.
   const { confirmToken } = await ok(await request.post('/api/settings/confirm-password', { ...h, data: { password: PASSWORD } }));
@@ -172,4 +180,4 @@ async function pickRound(page, name) {
   await list.locator('.cs-option', { hasText: name }).click();
 }
 
-module.exports = { PASSWORD, auth, todayIST, minutesIST, photo, form, ok, setupHospital, writeCameraFeed, sharp, watchScreens, trackUploads, cameraPhoto, pickRound };
+module.exports = { PASSWORD, auth, todayIST, minutesIST, photo, form, ok, firstSignIn, setupHospital, writeCameraFeed, sharp, watchScreens, trackUploads, cameraPhoto, pickRound };
