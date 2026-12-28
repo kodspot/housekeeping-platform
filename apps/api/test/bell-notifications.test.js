@@ -161,3 +161,12 @@ test('T9: another user on the same browser hears their own unread notifications'
   const other = await openPage(store, waiting(1, '2026-12-28T03:00:00.000Z'));
   assert.equal(other.chimes(), 1);
 });
+
+test('T9: the check for what is new fails (network dropped, Wi-Fi sign-in page): the bell still chimes', async () => {
+  const store = new Map([['user', JSON.stringify({ id: 'admin-1', role: 'ADMIN' })]]);
+  const b = await openPage(store, (url) => {
+    if (url.startsWith('/notifications?limit=1')) throw new Error('network dropped');
+    return { count: 1 };
+  });
+  assert.equal(b.chimes(), 1, 'cannot tell what is new: ring, as before');
+});

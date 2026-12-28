@@ -1247,9 +1247,12 @@ window.App = (function () {
     var u = _notifPage === 'supervisor' ? getSupUser() : getUser();
     var key = 'notifAnnounced:' + (u.id || '');
     try {
-      var res = await _notifFetcher('/notifications?limit=1&offset=0');
-      if (!res || !res.ok) { _ringBell(); return; } // cannot tell: ring, as before
-      var data = await res.json();
+      var res, data;
+      try {
+        res = await _notifFetcher('/notifications?limit=1&offset=0');
+        if (res && res.ok) data = await res.json();
+      } catch (e) { console.warn('bell: could not check what is new', e); }
+      if (!data) { _ringBell(); return; } // cannot tell (no answer, network dropped, Wi-Fi sign-in page): ring, as before
       var n = (data.notifications || [])[0];
       if (!n || n.isRead) return; // already seen
       var last = localStorage.getItem(key);
