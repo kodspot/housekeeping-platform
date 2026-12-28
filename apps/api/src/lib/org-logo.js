@@ -2,8 +2,7 @@
 
 // Hospital logo uploads: shared by the super admin and the hospital admin routes.
 const { prisma } = require('./prisma');
-const { uploadToR2, deleteFromR2 } = require('./r2');
-const { safeErrorMessage } = require('./redact');
+const { uploadToR2 } = require('./r2');
 
 const UNSAFE_SVG_ERROR = 'SVG files must not contain scripts or event handlers';
 
@@ -14,14 +13,12 @@ function isUnsafeSvg(mimetype, buffer) {
   return svgStr.includes('<script') || svgStr.includes('javascript:') || svgStr.includes('onerror') || svgStr.includes('onload');
 }
 
-// The new file is stored first and the old one removed last: if storing fails, the hospital keeps
-// its old logo. A failed removal only leaves an unused file in the bucket.
-async function replaceOrgLogo({ orgId, oldUrl, buffer, mimetype, log }) {
+// The new file is stored first: if storing fails, the hospital keeps its old logo. The old file is
+// kept (owner policy 2026-12-05: nothing is deleted automatically): top bars and supervisors'
+// phones still hold its address and would show no logo until they read the new one (review 28 Dec 2026).
+async function replaceOrgLogo({ orgId, buffer, mimetype }) {
   const logoPath = await uploadToR2(buffer, mimetype, orgId);
   await prisma.organization.update({ where: { id: orgId }, data: { logoUrl: logoPath } });
-  if (oldUrl) {
-    try { await deleteFromR2(oldUrl); } catch (e) { log.warn({ reason: safeErrorMessage(e) }, 'Failed to delete old logo'); }
-  }
   return logoPath;
 }
 

@@ -97,3 +97,17 @@ test('the full sign-in still opens photos, for pages cached on phones', { skip }
   assert.equal((await open(photoA, A.tokens.ADMIN)).statusCode, 200);
   assert.equal((await open(photoB, A.tokens.ADMIN)).statusCode, 403);
 });
+
+// Review 28 Dec 2026 (shared-photo-token-frozen-url): the photo token lived 6 hours, so a photo
+// address built when a page opened (the Locations QR card's logo) stopped working while the
+// 24-hour sign-in, which production put there, still held. It now ends with its sign-in.
+test('the photo token from /auth/me ends exactly when the sign-in ends (never later, never sooner)', { skip }, async () => {
+  for (const hoursLeft of [23, 2]) {
+    const exp = Math.floor(Date.now() / 1000) + hoursLeft * 3600;
+    const login = jwt.sign({ userId: A.ids.supUser, orgId: A.orgId, role: 'SUPERVISOR', exp }, process.env.JWT_SECRET);
+    const body = (await me(login)).json();
+    assert.equal(jwt.decode(body.photoToken).exp, exp, `${hoursLeft} h left`);
+    assert.ok(Math.abs(body.photoTokenExpiresIn - hoursLeft * 3600) <= 5, `${hoursLeft} h left: ${body.photoTokenExpiresIn}`);
+    assert.equal(jwt.decode(body.photoToken).aud, 'images', 'still opens photos only');
+  }
+});

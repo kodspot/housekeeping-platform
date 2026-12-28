@@ -68,6 +68,7 @@ async function authenticateJWT(request, reply) {
     }
 
     request.user = user;
+    request.signInExp = decoded.exp; // a photo token from /auth/me ends with this sign-in (lib/photo-token.js)
 
     // Throttled lastSeenAt update for LoginSession (once per 60s per user)
     const now = Date.now();
