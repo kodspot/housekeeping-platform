@@ -83,6 +83,9 @@ for (const [url, body] of FORMS) {
     assert.equal(again.json().success, true);
     await settle();
     assert.equal(await prisma.ticket.count({ where: { orgId: orgA.id, clientRef } }), 1);
+    // Alerts are written after the answer: wait until they are there (a busy PC took over 300 ms once), then check.
+    for (let t = 0; t < 50 && await prisma.notification.count({ where: { orgId: orgA.id, entityId: id } }) < 2; t++) await new Promise((r) => setTimeout(r, 100));
+    await settle(); // and no third alert comes later
     assert.equal(await prisma.notification.count({ where: { orgId: orgA.id, entityId: id } }), 2, 'admin + supervisor alerted once');
     assert.equal(await prisma.auditLog.count({ where: { orgId: orgA.id, entityId: id } }), 1);
   });
