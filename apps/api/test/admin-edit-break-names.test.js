@@ -117,3 +117,18 @@ test('the old names and other notes read as before', async () => {
   const p = await editBox([punch('IN', '09:00', 'bus late'), punch('OUT', '13:00', 'Lunch Break'), punch('IN', '13:30', 'Lunch Break'), punch('OUT', '18:00')]);
   assert.deepEqual(boxes(p), { checkIn: '09:00', checkOut: '18:00', teaStart: '', teaEnd: '', lunchStart: '13:00', lunchEnd: '13:30' });
 });
+
+test('"Tea Break" later than "Lunch Break": each keeps its own box and the page sends them as shown (A28a)', async () => {
+  // The page keeps these two names in their own boxes, so the server orders the breaks by time
+  // (test/integration/admin-edit-break-order.int.test.js saves exactly this body on one day).
+  const p = await editBox([
+    punch('IN', '09:00'), punch('OUT', '13:00', 'Lunch Break'), punch('IN', '13:30', 'Lunch Break'),
+    punch('OUT', '16:00', 'Tea Break'), punch('IN', '16:10', 'Tea Break'), punch('OUT', '18:00')
+  ]);
+  assert.deepEqual(boxes(p), { checkIn: '09:00', checkOut: '18:00', teaStart: '16:00', teaEnd: '16:10', lunchStart: '13:00', lunchEnd: '13:30' });
+  const sent = await saveWithLaterCheckIn(p);
+  assert.deepEqual(
+    [sent.checkInTime, sent.teaBreakStart, sent.teaBreakEnd, sent.lunchBreakStart, sent.lunchBreakEnd, sent.checkOutTime],
+    ['09:15', '16:00', '16:10', '13:00', '13:30', '18:00']
+  );
+});

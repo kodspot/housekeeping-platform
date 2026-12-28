@@ -830,7 +830,7 @@ async function loadDaily() {
       statusTxt = '💰 PAID LEAVE';
     }
     var markedBy = r.markedBy ? esc(r.markedBy.name) : '—';
-    var time = r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+    var time = r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
 
     html += '<tr' + (r.fraudFlags && r.fraudFlags.length ? ' style="background:rgba(239,68,68,.04)"' : '') + '>';
     html += '<td style="font-size:.72rem;color:var(--text-muted);text-align:center">' + rowNum + '</td>';
@@ -861,8 +861,8 @@ async function loadDaily() {
       html += '<td><span class="att-source ' + srcCls + '">' + srcTxt + '</span></td>';
     }
     // Time-tracking columns
-    var fIn = r.firstIn ? new Date(r.firstIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
-    var lOut = r.lastOut ? new Date(r.lastOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+    var fIn = r.firstIn ? new Date(r.firstIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
+    var lOut = r.lastOut ? new Date(r.lastOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
     var workStr = '—';
     if (r.totalWorkMins != null) {
       var hrs = Math.floor(r.totalWorkMins / 60), mins = r.totalWorkMins % 60;
