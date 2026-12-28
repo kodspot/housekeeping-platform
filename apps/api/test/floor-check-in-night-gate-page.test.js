@@ -16,7 +16,8 @@ const DAY = { id: 'ws-day', name: 'Day', startHour: 9, startMin: 0, endHour: 17,
 const FLOOR = { id: 'floor-1', name: 'Floor 2', type: 'FLOOR', parent: null };
 
 // The page at a fixed phone clock, with own attendance rows by India date.
-async function scanFloorAt(iso, rowsByDate) {
+async function scanFloorAt(iso, rowsByDate, { required = true } = {}) {
+  const asked = [];
   const RealDate = Date;
   const at = RealDate.parse(iso);
   globalThis.Date = class extends RealDate {
@@ -27,8 +28,9 @@ async function scanFloorAt(iso, rowsByDate) {
   try {
     p = openPage('supervisor-scan.html', {
       answer: ({ url }) => {
+        asked.push(url);
         if (url.startsWith('/locations/qr/')) return { body: FLOOR };
-        if (url.startsWith('/floor-check-ins/mine')) return { body: { rules: { required: true, selfie: 'NONE', roomQrChecksIn: false, lasts: 'SHIFT_END' }, checkIns: [] } };
+        if (url.startsWith('/floor-check-ins/mine')) return { body: { rules: { required, selfie: 'NONE', roomQrChecksIn: false, lasts: 'SHIFT_END' }, checkIns: [] } };
         if (url.startsWith('/attendance/work-shifts')) return { body: { shifts: [NIGHT, DAY] } };
         const m = /^\/attendance\/my-worker\?date=(\d{4}-\d{2}-\d{2})$/.exec(url);
         if (m) return { body: { worker: { id: 'w1', name: 'Sup' }, attendance: rowsByDate[m[1]] || null } };
@@ -39,7 +41,9 @@ async function scanFloorAt(iso, rowsByDate) {
   await p.page.lookupCode('FLOOR2');
   await p.settle();
   const html = p.$('checkInSection').innerHTML;
-  return { enabled: /id="checkInBtn"(?![^>]*disabled)/.test(html), askedFirst: html.includes('Mark your own attendance above first') };
+  const r = { enabled: /id="checkInBtn"(?![^>]*disabled)/.test(html), askedFirst: html.includes('Mark your own attendance above first') };
+  Object.defineProperty(r, 'asked', { value: asked }); // not compared by deepEqual
+  return r;
 }
 const row = (ws) => ({ id: 'a1', status: 'PRESENT', shift: 'GENERAL', workShiftId: ws.id, workShift: ws });
 
@@ -71,4 +75,9 @@ test('07:30: once yesterday\'s night shift has ended, attendance is asked first 
 test('no attendance at all: still asked first', async () => {
   const r = await scanFloorAt('2026-12-28T01:00:00+05:30', {});
   assert.deepEqual(r, { enabled: false, askedFirst: true });
+});
+
+test('floor check-in off (the default): no extra request for yesterday, the page stays as light', async () => {
+  const r = await scanFloorAt('2026-12-28T01:00:00+05:30', { '2026-12-27': row(NIGHT) }, { required: false });
+  assert.deepEqual(r.asked.filter((u) => u.startsWith('/attendance/my-worker')), ['/attendance/my-worker?date=2026-12-28']);
 });
