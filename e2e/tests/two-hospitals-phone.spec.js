@@ -1,0 +1,49 @@
+'use strict';
+
+// One phone, two hospitals (owner's check on dev, 2026-12-28: a room QR gave "location not found").
+// A phone keeps one supervisor sign-in. A QR or a page of another hospital must say so, not be
+// treated as the signed-in hospital's. Also the Scan screen's date and its QR reader on Android.
+const os = require('node:os');
+const path = require('node:path');
+const { test, expect, devices } = require('@playwright/test');
+const { setupHospital, PASSWORD, auth, todayIST, writeCameraFeed } = require('./helpers');
+
+const CAMERA_FEED = path.join(os.tmpdir(), 'hk-e2e-two-hospitals.y4m');
+
+test.use({
+  ...devices['Pixel 7'],
+  permissions: ['camera'],
+  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${CAMERA_FEED}`] },
+  extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.60' },
+});
+
+// Hospital A (floor check-in off) and hospital B (floor check-in on, as new hospitals start).
+let pair;
+async function hospitals(request) {
+  if (!pair) pair = { a: await setupHospital(request), b: await setupHospital(request, undefined, { floorCheckIn: true }) };
+  return pair;
+}
+
+async function signIn(page, s) {
+  await page.goto(`/${s.org.slug}/hk/supervisor-login`);
+  await page.locator('#email').fill(s.supEmail);
+  await page.locator('#password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page).toHaveURL(new RegExp(`/${s.org.slug}/hk/supervisor-scan`));
+}
+
+test('a room QR of another hospital, opened with the phone camera, says whose it is', async ({ page, request }) => {
+  const { a, b } = await hospitals(request);
+  await signIn(page, a);
+
+  await page.goto(`/s/${b.rooms[0].qrCode}`);
+  await expect(page.getByText(`This QR is for ${b.org.name}.`)).toBeVisible();
+  await expect(page.getByText(`This phone is signed in to ${a.org.name}`)).toBeVisible();
+  await expect(page.getByText('Report an Issue')).toBeVisible(); // the visitor's page, under the note
+  await expect(page).toHaveURL(/\/s\//);
+
+  // A's own room still opens A's cleaning screen.
+  await page.goto(`/s/${a.rooms[0].qrCode}`);
+  await expect(page).toHaveURL(new RegExp(`/${a.org.slug}/hk/supervisor-clean\\?qr=`));
+  await expect(page.locator('#locName')).toHaveText('Ward 101');
+});

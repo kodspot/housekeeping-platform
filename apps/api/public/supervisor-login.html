@@ -122,8 +122,9 @@ document.getElementById('pwForm').addEventListener('submit', async function(e) {
 function keepLogin(data) {
   localStorage.setItem('sup_token', data.token);
   App.keepPhotoToken(data.token, data);
-  localStorage.setItem('sup_user', JSON.stringify({ id: data.user.id, name: data.user.name, orgId: data.user.orgId }));
   var slug = data.user.orgSlug || orgSlug;
+  // The hospital of this sign-in, kept with it: orgSlug/orgName alone are also written by admin pages.
+  localStorage.setItem('sup_user', JSON.stringify({ id: data.user.id, name: data.user.name, orgId: data.user.orgId, orgSlug: slug, orgName: data.user.orgName }));
   if (slug) localStorage.setItem('orgSlug', slug);
   if (data.user.orgName) localStorage.setItem('orgName', data.user.orgName);
   if (data.user.orgLogoUrl) localStorage.setItem('orgLogoUrl', data.user.orgLogoUrl);
