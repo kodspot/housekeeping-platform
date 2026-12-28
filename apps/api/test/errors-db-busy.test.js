@@ -9,7 +9,9 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
 
+// Error log in a temporary folder, not the repo's data/logs (as errors-redaction.test.js).
 Object.assign(process.env, {
+  ERROR_LOG_DIR: require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'errors-db-busy-')),
   NODE_ENV: 'test',
   DATABASE_URL: 'postgresql://unit:unit@127.0.0.1:1/unit',
   JWT_SECRET: 'unit-test-only', COOKIE_SECRET: 'unit-test-only', ADMIN_KEY: 'unit-test-only',
