@@ -39,7 +39,7 @@
   </p>
 </div>
 
-<script src="/js/app.js?v=33"></script>
+<script src="/js/app.js?v=34"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 var $ = App.$;
@@ -90,6 +90,7 @@ $('loginForm').addEventListener('submit', async function(e) {
       showErr('This login is for organization admins only.'); return;
     }
     localStorage.setItem('token', data.token);
+    App.keepPhotoToken(data.token, data);
     localStorage.setItem('user', JSON.stringify(data.user));
     localStorage.setItem('activeModule', mod);
     var slug = data.user.orgSlug || orgSlug;

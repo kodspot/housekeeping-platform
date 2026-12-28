@@ -258,7 +258,7 @@ window.App = (function () {
 
   // ─── Logout ───
   function _clearAuthStorage() {
-    ['token','user','sup_token','sup_user','orgSlug','orgName','orgLogoUrl','activeModule','selectedOrgId','selectedOrgName','selectedOrgLogoUrl'].forEach(function(k) { localStorage.removeItem(k); });
+    ['token','user','sup_token','sup_user','photoToken','orgSlug','orgName','orgLogoUrl','activeModule','selectedOrgId','selectedOrgName','selectedOrgLogoUrl'].forEach(function(k) { localStorage.removeItem(k); });
   }
 
   function logout() {
@@ -296,6 +296,7 @@ window.App = (function () {
     fetch(API + '/auth/logout', { method: 'POST', headers: supHeaders() }).catch(function(e){ console.warn('logout not recorded', e); });
     localStorage.removeItem('sup_token');
     localStorage.removeItem('sup_user');
+    localStorage.removeItem('photoToken');
     location.href = slug ? '/' + slug + '/' + mod + '/supervisor-login' : '/supervisor-login';
   }
 
@@ -1068,12 +1069,41 @@ window.App = (function () {
   }
 
   // ─── Image URL with auth token ───
+  // Photos carry a photo token (M32): it opens only this hospital's photos, for a few hours, so a
+  // copied photo address does not hand over the sign-in. It comes with the sign-in answer, and
+  // from /auth/me when missing or nearly used up. Without one, the sign-in itself, as before.
+  var PHOTO_KEY = 'photoToken';
+  var _photoAsked = false;
+
+  // login: the sign-in token the photo token belongs to; answer: { photoToken, photoTokenExpiresIn }.
+  function keepPhotoToken(login, answer) {
+    if (!login || !answer || !answer.photoToken) return;
+    try {
+      localStorage.setItem(PHOTO_KEY, JSON.stringify({ t: answer.photoToken, of: login.slice(-16), until: Date.now() + answer.photoTokenExpiresIn * 1000 }));
+    } catch (e) { console.warn('photo token not kept', e); }
+  }
+
+  function _photoToken(login) {
+    var kept = null;
+    try { kept = JSON.parse(localStorage.getItem(PHOTO_KEY) || 'null'); } catch (e) { console.warn('photo token unreadable', e); }
+    var mine = kept && kept.of === login.slice(-16) && kept.until > Date.now() ? kept : null;
+    if ((!mine || mine.until - Date.now() < 3600000) && !_photoAsked) {
+      _photoAsked = true; // once per page
+      fetch(API + '/auth/me', { headers: { 'Authorization': 'Bearer ' + login } })
+        // Not an answer the phone kept from earlier (module worker, X-Kept-At): its token may be over.
+        .then(function (r) { return r.ok && !r.headers.get('X-Kept-At') ? r.json() : null; })
+        .then(function (me) { keepPhotoToken(login, me); })
+        .catch(function (e) { console.warn('photo token not fetched', e); });
+    }
+    return mine ? mine.t : null;
+  }
+
   function imgUrl(src) {
     if (!src) return '';
     var t = getToken() || getSupToken();
     if (!t || !src.startsWith('/images/')) return src;
     // Image proxy lives at /api/images/* but stored URLs omit /api prefix
-    return '/api' + src + (src.includes('?') ? '&' : '?') + 'token=' + t;
+    return '/api' + src + (src.includes('?') ? '&' : '?') + 'token=' + (_photoToken(t) || t);
   }
 
   // ─── Shared Audio Context (unlocked on first gesture for mobile) ───
@@ -1509,7 +1539,7 @@ window.App = (function () {
     enqueueRetry: enqueueRetry,
     getImageUploadLimitBytes: getImageUploadLimitBytes,
     getImageUploadLimitLabel: getImageUploadLimitLabel,
-    imgUrl: imgUrl,
+    imgUrl: imgUrl, keepPhotoToken: keepPhotoToken,
     playNotifChime: playNotifChime,
     getOrgModules: getOrgModules, hasModule: hasModule,
     getAttendanceMode: getAttendanceMode

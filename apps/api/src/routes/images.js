@@ -3,20 +3,24 @@
 const jwt = require('jsonwebtoken');
 const { prisma } = require('../lib/prisma');
 const { getFromR2 } = require('../lib/r2');
+const { PHOTO_AUDIENCE } = require('../lib/photo-token');
 
 async function imageRoutes(fastify, opts) {
   // Private image proxy — serves R2 images through the API
-  // Auth via query param ?token=JWT (since <img> tags can't send headers)
+  // Auth via query param ?token=JWT (since <img> tags can't send headers): a photo token
+  // (lib/photo-token.js, M32), or the full sign-in that pages cached on phones still send (rule 6).
   fastify.get('/images/*', async (request, reply) => {
     const token = request.query.token;
     if (!token) return reply.code(401).send({ error: 'Unauthorized' });
 
-    let user;
+    let user, photo;
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      if (!decoded || typeof decoded.userId !== 'string') return reply.code(401).send({ error: 'Unauthorized' });
+      photo = !!decoded && decoded.aud === PHOTO_AUDIENCE ? decoded : null;
+      const userId = photo ? decoded.sub : decoded && decoded.userId;
+      if (typeof userId !== 'string') return reply.code(401).send({ error: 'Unauthorized' });
       user = await prisma.user.findUnique({
-        where: { id: decoded.userId },
+        where: { id: userId },
         select: { id: true, orgId: true, role: true, isActive: true, tokenInvalidBefore: true, org: { select: { status: true } } }
       });
       if (!user || !user.isActive) return reply.code(401).send({ error: 'Unauthorized' });
@@ -47,7 +51,8 @@ async function imageRoutes(fastify, opts) {
     // SUPER_ADMIN can access any org's images
     const parts = key.split('/');
     if (parts.length < 3) return reply.code(404).send({ error: 'Not found' });
-    if (user.role !== 'SUPER_ADMIN' && parts[1] !== user.orgId) {
+    // A photo token is also bound to the hospital it was made for.
+    if (user.role !== 'SUPER_ADMIN' && (parts[1] !== user.orgId || (photo && photo.orgId !== user.orgId))) {
       return reply.code(403).send({ error: 'Access denied' });
     }
 

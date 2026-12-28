@@ -3,6 +3,7 @@
 const jwt = require('jsonwebtoken');
 const { prisma } = require('../lib/prisma');
 const { safeErrorMessage, safeStackFrames } = require('../lib/redact');
+const { PHOTO_AUDIENCE } = require('../lib/photo-token');
 
 // JWT authentication — verifies token, attaches user to request
 async function authenticateJWT(request, reply) {
@@ -12,8 +13,8 @@ async function authenticateJWT(request, reply) {
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     // A verified token without a user id is still an invalid session (401),
-    // not a database failure (the lookup below would throw).
-    if (!decoded || typeof decoded.userId !== 'string') return reply.code(401).send({ error: 'Unauthorized' });
+    // not a database failure (the lookup below would throw). A photo token opens photos only (M32).
+    if (!decoded || typeof decoded.userId !== 'string' || decoded.aud === PHOTO_AUDIENCE) return reply.code(401).send({ error: 'Unauthorized' });
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },

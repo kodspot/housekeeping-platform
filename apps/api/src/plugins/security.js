@@ -4,6 +4,7 @@ const path = require('path');
 const jwt = require('jsonwebtoken');
 const { isProduction, APP_URL } = require('../config/env');
 const { COOKIE_CONFIG } = require('../lib/security');
+const { PHOTO_AUDIENCE } = require('../lib/photo-token');
 
 async function registerSecurityPlugins(fastify) {
   // When the request came in, before its body (photos) is read: phone outbox records are
@@ -58,7 +59,9 @@ async function registerSecurityPlugins(fastify) {
       const queryToken = !auth && req.url.startsWith('/api/images/') && req.query && typeof req.query.token === 'string' ? req.query.token : null;
       if ((auth && auth.startsWith('Bearer ')) || queryToken) {
         try {
-          const { userId } = jwt.verify(queryToken || auth.slice(7), process.env.JWT_SECRET);
+          const claims = jwt.verify(queryToken || auth.slice(7), process.env.JWT_SECRET);
+          // A photo token (lib/photo-token.js, M32) names its user in "sub".
+          const userId = queryToken && claims.aud === PHOTO_AUDIENCE ? claims.sub : claims.userId;
           if (typeof userId === 'string') return 'user:' + userId;
         } catch { /* not a valid session: count by address */ }
       }
