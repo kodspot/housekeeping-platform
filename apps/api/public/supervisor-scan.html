@@ -144,7 +144,7 @@
 
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
-<script src="/js/app.js?v=36"></script>
+<script src="/js/app.js?v=38"></script>
 <script src="/js/outbox.js?v=9"></script>
 <script>
 if (!App.initSupervisor()) throw '';
@@ -166,9 +166,8 @@ async function startCamera() {
     // iOS Safari requires explicit play() call
     await videoEl.play().catch(function(){});
     scanning = true;
-    if ('BarcodeDetector' in window) {
-      var detector = new BarcodeDetector({ formats: ['qr_code'] });
-      scanLoop(detector);
+    if (await _detectorReadsQr()) {
+      scanLoop(new BarcodeDetector({ formats: ['qr_code'] }));
     } else if (typeof jsQR === 'function') {
       scanLoopJsQR();
     } else {
@@ -184,6 +183,13 @@ async function startCamera() {
   }
 }
 
+// The phone's own QR detector only when it says it reads QR codes; otherwise jsQR (supervisor-phone-03).
+async function _detectorReadsQr() {
+  if (!('BarcodeDetector' in window)) return false;
+  try { return (await BarcodeDetector.getSupportedFormats()).indexOf('qr_code') !== -1; }
+  catch (e) { console.warn('scan: the phone\'s QR detector is not usable', e); return false; }
+}
+
 async function scanLoop(detector) {
   while (scanning) {
     try {
@@ -192,7 +198,10 @@ async function scanLoop(detector) {
         var code = barcodes[0].rawValue;
         if (code) { scanning = false; stopCamera(); lookupCode(code); return; }
       }
-    } catch(e) {}
+    } catch(e) {
+      console.error('scan: the phone\'s QR detector failed, reading with jsQR instead', e);
+      if (typeof jsQR === 'function') { scanLoopJsQR(); return; }
+    }
     await new Promise(function(r) { setTimeout(r, 300); });
   }
 }
@@ -233,11 +242,9 @@ var _checkIn = null;      // floor check-in: { rules, checkIns } from /floor-che
 var _myAttMarked = false; // own attendance marked today (asked before the first check-in)
 var _checkInLoad = null;  // the running /floor-check-ins/mine request of this scan
 var workShifts = [];
-var todayStr = (function() {
-  var d = new Date();
-  var pad = function(n) { return n < 10 ? '0' + n : '' + n; };
-  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-})();
+// India's date when it is used, not when the page loaded: an installed app or a page kept open
+// past midnight (back/forward cache) otherwise marks and reads yesterday.
+function todayStr() { return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); }
 
 // A night supervisor marks attendance before midnight, dated that day; after midnight the
 // phone's date has moved on. Yesterday's own row counts for floor check-in while its work
@@ -282,7 +289,9 @@ async function lookupCode(raw) {
   var res = await App.supFetch('/locations/qr/' + encodeURIComponent(code) + '?_t=' + Date.now(), { cache: 'no-store' });
   if (!res) { $('locationCard').classList.remove('show'); return; }
   if (!res.ok) {
-    App.toast(res.status === 410 ? 'This location has been deactivated' : 'Location not found for: ' + code, 'error');
+    var notFound = 'Location not found for: ' + code;
+    if (res.status === 404) notFound = (await _otherHospital(code)) || notFound;
+    App.toast(res.status === 410 ? 'This location has been deactivated' : notFound, 'error');
     $('locationCard').classList.remove('show');
     return;
   }
@@ -309,6 +318,17 @@ async function lookupCode(raw) {
       App.toast('Failed to look up location', 'error');
     }
   } finally { _lookingUp = false; }
+}
+
+// The room lookup above sees only this hospital's rooms (the hospital wall). For a code it does not
+// know, the public lookup (the one a visitor's scan makes) says whether another hospital has it.
+async function _otherHospital(code) {
+  try {
+    var res = await fetch('/api/public/location/' + encodeURIComponent(code), { cache: 'no-store' });
+    var loc = res.ok ? await res.json() : null;
+    if (loc && loc.orgSlug !== App.getOrgSlug()) return 'This QR is for ' + loc.orgName + ', not this hospital. Sign out to work there.';
+  } catch (e) { console.warn('scan: public lookup failed', e); }
+  return null;
 }
 
 function _cleanHref(loc) {
@@ -449,7 +469,7 @@ async function loadAttendanceContext() {
     // as 'already marked' so the QR-scan screen never re-prompts a supervisor
     // who's already done attendance for the day (PRESENT, HALF_DAY, LEAVE or
     // ABSENT all count).
-    var meRes = App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+    var meRes = App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr()));
     var wsRes = App.supFetch('/attendance/work-shifts');
     var meR = await meRes;
     var wsR = await wsRes;
@@ -563,7 +583,7 @@ var _selfHalf = 'FIRST_HALF';
 // flow updates in place (no duplicate row).
 window.reopenSelfAttendance = async function() {
   try {
-    var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+    var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr()));
     var meData = meRes && meRes.ok ? await meRes.json() : null;
     var att = meData && meData.attendance ? meData.attendance : null;
     // Render the picker UI (alreadyMarked=false branch)
@@ -733,6 +753,7 @@ async function startSelfAttendance() {
   var workShiftId = sel.value;
   var status = _selfStatus || 'PRESENT';
   var halfDayType = (status === 'HALF_DAY') ? (_selfHalf || 'FIRST_HALF') : null;
+  var day = todayStr(); // the mark and its selfie, one date
 
   btn.disabled = true;
   var originalLabel = btn.innerHTML;
@@ -763,7 +784,7 @@ async function startSelfAttendance() {
     };
     if (halfDayType) record.halfDayType = halfDayType;
     var payload = {
-      date: todayStr,
+      date: day,
       shift: 'GENERAL',
       locationId: currentLoc.id,
       records: [record]
@@ -789,7 +810,7 @@ async function startSelfAttendance() {
       // Filtering by shift=GENERAL would then return null and the selfie
       // would silently fail to attach. Letting /attendance/my-worker pick
       // the freshest row across shifts mirrors the consolidation logic.
-      var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+      var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(day));
       var meData = meRes && meRes.ok ? await meRes.json() : null;
       var attId = meData && meData.attendance && meData.attendance.id;
       if (attId) {
@@ -819,6 +840,15 @@ async function startSelfAttendance() {
     btn.innerHTML = originalLabel;
   }
 }
+
+// Opened from a floor poster (attendance.html, the phone camera): look the code up once, as if
+// scanned, and drop it from the address so a reload or the installed app does not repeat it.
+(function() {
+  var qr = new URLSearchParams(location.search).get('qr');
+  if (!qr) return;
+  history.replaceState(null, '', location.pathname);
+  lookupCode(qr);
+})();
 
 window.addEventListener('pagehide', function() {
   if (selfieStream) {

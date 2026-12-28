@@ -292,7 +292,7 @@ async function nabhRoutes(fastify) {
   });
 
   // JSON preview — used by the admin UI to show numbers before generating PDF
-  fastify.get('/nabh/preview', heavyGate.routeOptions, async (request, reply) => {
+  fastify.get('/nabh/preview', heavyGate.longPeriodOptions, async (request, reply) => {
     const orgId = request.user.orgId;
     if (!(await ensureNabhEnabled(orgId, reply))) return;
     const { from, to } = request.query;

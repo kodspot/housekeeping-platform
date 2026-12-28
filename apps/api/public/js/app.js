@@ -103,10 +103,13 @@ window.App = (function () {
     catch { return {}; }
   }
 
+  // The hospital this admin page was opened for (the super admin's Enter), kept by initAdmin: a page
+  // left open never sends to a hospital another tab entered later (review 28 Dec 2026).
+  var _pageOrgId;
   function adminHeaders(includeJson) {
     const h = { 'Authorization': 'Bearer ' + getToken() };
     if (includeJson !== false) h['Content-Type'] = 'application/json';
-    const oid = localStorage.getItem('selectedOrgId');
+    const oid = _pageOrgId !== undefined ? _pageOrgId : localStorage.getItem('selectedOrgId');
     if (oid) h['X-Org-Id'] = oid;
     return h;
   }
@@ -424,11 +427,20 @@ window.App = (function () {
   }
 
   // The hospital's current name and logo from an /auth/me answer (a changed logo shows without signing in again).
+  // The super admin inside a hospital gets it too (also its selected* keys, which its top bar shows),
+  // but only while this browser is still inside that hospital: another tab may have entered another one.
   function _keepOrgBrand(me) {
     if (!me || !me.org) return;
-    if (me.org.name) localStorage.setItem('orgName', me.org.name);
-    if (me.org.logoUrl) localStorage.setItem('orgLogoUrl', me.org.logoUrl);
-    else localStorage.removeItem('orgLogoUrl');
+    var keys = [['orgName', 'orgLogoUrl']];
+    if (me.role === 'SUPER_ADMIN') {
+      if (me.org.id !== localStorage.getItem('selectedOrgId')) return;
+      keys.push(['selectedOrgName', 'selectedOrgLogoUrl']);
+    }
+    keys.forEach(function (k) {
+      if (me.org.name) localStorage.setItem(k[0], me.org.name);
+      if (me.org.logoUrl) localStorage.setItem(k[1], me.org.logoUrl);
+      else localStorage.removeItem(k[1]);
+    });
     _applyOrgBrand();
   }
 
@@ -550,6 +562,7 @@ window.App = (function () {
     if (user.role === 'SUPER_ADMIN' && !localStorage.getItem('selectedOrgId')) {
       location.href = '/superadmin-dashboard'; return false;
     }
+    _pageOrgId = localStorage.getItem('selectedOrgId');
 
     // Store active module from URL
     var mod = getModule();
@@ -615,8 +628,20 @@ window.App = (function () {
     return true;
   }
 
+  // The hospital of this phone's supervisor sign-in when the address is another hospital's (one
+  // phone used for two hospitals): its pages would show the kept hospital's data under this address.
+  function supOrgElsewhere() {
+    if (!getSupToken()) return null;
+    var u = getSupUser();
+    var mine = u.orgSlug || localStorage.getItem('orgSlug'); // older sign-ins keep only orgSlug
+    var here = getOrgSlug();
+    if (!mine || !here || mine === here) return null;
+    return { slug: mine, name: u.orgName || mine };
+  }
+
   function initSupervisor() {
-    if (!getSupToken()) { location.href = orgPath('supervisor-login'); return false; }
+    // Signed in to another hospital: this hospital's sign-in page says so (supervisor-phone-02).
+    if (!getSupToken() || supOrgElsewhere()) { location.href = orgPath('supervisor-login'); return false; }
     var user = getSupUser();
 
     // Store active module from URL
@@ -1532,14 +1557,14 @@ window.App = (function () {
     $: $, esc: esc, escJs: escJs, fmtDate: fmtDate, fmtDateShort: fmtDateShort,
     getOrgSlug: getOrgSlug, orgPath: orgPath,
     getModule: getModule, modulePath: modulePath,
-    getToken: getToken, getSupToken: getSupToken, getUser: getUser, getSupUser: getSupUser,
+    getToken: getToken, getSupToken: getSupToken, getUser: getUser, getSupUser: getSupUser, supOrgElsewhere: supOrgElsewhere,
     adminHeaders: adminHeaders, supHeaders: supHeaders,
     apiFetch: apiFetch, apiFetchJson: apiFetchJson,
     supFetch: supFetch, supFetchJson: supFetchJson,
     logout: logout, logoutSA: logoutSA, logoutSup: logoutSup,
     toast: toast, confirmDialog: confirmDialog, promptDialog: promptDialog,
     initAdmin: initAdmin, initSupervisor: initSupervisor,
-    initModulePWA: initModulePWA,
+    initModulePWA: initModulePWA, keepOrgBrand: _keepOrgBrand,
     buildUserMenu: _buildUserMenu,
     initNotifications: initNotifications, stopNotifications: stopNotifications,
     showSkeleton: showSkeleton, showSkeletonCards: showSkeletonCards, showSkeletonRows: showSkeletonRows,

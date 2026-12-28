@@ -58,7 +58,7 @@
   </section>
 </main>
 
-<script src="/js/app.js?v=36"></script>
+<script src="/js/app.js?v=38"></script>
 <script>
 if (!App.initAdmin('settings')) throw '';
 App.initNotifications(App.apiFetch);
@@ -77,9 +77,10 @@ async function loadList() {
   $('fcListTitle').textContent = 'Check-ins on ' + date;
   var res = await App.apiFetch('/floor-check-ins?date=' + encodeURIComponent(date));
   if (!res || !res.ok) { $('fcList').innerHTML = '<div class="error-msg">Could not load check-ins.</div>'; return; }
-  var rows = (await res.json()).checkIns;
+  var data = await res.json(), rows = data.checkIns;
   if (!rows.length) { $('fcList').innerHTML = '<div class="empty-state" style="padding:1rem;font-size:.85rem;color:var(--text-muted)">No check-ins on this day.</div>'; return; }
-  $('fcList').innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>Supervisor</th><th>Floor</th><th>Checked in</th><th>Until</th><th>How</th><th>Selfie</th></tr></thead><tbody>' +
+  // The list stops at 500 rows (truncated): say so rather than look complete.
+  $('fcList').innerHTML = (data.truncated ? '<p class="fc-reason" role="status">Showing the newest 500 check-ins of this day.</p>' : '') + '<div class="table-wrap"><table class="table"><thead><tr><th>Supervisor</th><th>Floor</th><th>Checked in</th><th>Until</th><th>How</th><th>Selfie</th></tr></thead><tbody>' +
     rows.map(function(r) {
       var late = new Date(r.createdAt) - new Date(r.scannedAt) > 120000; // sent later from the phone
       return '<tr><td>' + esc(r.supervisorName || '—') + '</td><td>' + esc(r.floorName) + '</td>' +

@@ -51,7 +51,9 @@ test('every heavy report route carries the gate', async () => {
   app.addHook('onRoute', (r) => {
     if (r.method !== 'GET') return;
     const pre = [].concat(r.preHandler || []);
-    seen[r.url] = pre.includes(heavyGate.enter) && [].concat(r.onResponse || []).includes(heavyGate.leave);
+    // Analytics and the NABH preview queue only for periods over a month (H40 L4, owner-planned).
+    const gate = ['/api/analytics/report', '/api/nabh/preview'].includes(r.url) ? heavyGate.enterIfLong : heavyGate.enter;
+    seen[r.url] = pre.includes(gate) && [].concat(r.onResponse || []).includes(heavyGate.leave);
   });
   for (const f of ['analytics', 'attendance', 'nabh', 'reports', 'employee360']) app.register(require(`../src/routes/${f}`), { prefix: '/api' });
   await app.ready();

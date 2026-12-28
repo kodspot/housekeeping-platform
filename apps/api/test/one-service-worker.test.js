@@ -60,6 +60,19 @@ test('the module worker pre-loads the offline page and the supervisor screens\' 
   assert.match(code, /["']\/offline\.html["']/);
 });
 
+// Review shared-root-sw-stale-preload: the root /sw.js pre-loaded app.js?v=23 and design-system.css?v=17
+// while every page loaded v=36 and v=18; its list is typed by hand, so check it against the pages.
+test('the root worker pre-loads shared files at the versions the pages use', () => {
+  const root = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8');
+  const listed = [...root.matchAll(/'(\/(?:js|css)\/[\w.-]+\.(?:js|css))\?v=(\d+)'/g)];
+  assert.ok(listed.length >= 2, 'found the pre-loaded files');
+  const pages = fs.readdirSync(PUBLIC).filter((f) => f.endsWith('.html')).map((f) => fs.readFileSync(path.join(PUBLIC, f), 'utf8')).join('\n');
+  for (const [, file, v] of listed) {
+    const used = [...new Set([...pages.matchAll(new RegExp(`(?:src|href)="${file.replace(/[.]/g, '\\.')}\\?v=(\\d+)"`, 'g'))].map((m) => m[1]))];
+    assert.deepEqual(used, [v], `${file}: pages load ?v=${used.join(', ')}, the root worker pre-loads ?v=${v}`);
+  }
+});
+
 test('the module worker\'s cache is named after its pre-load list, so a new version starts a new cache', async () => {
   const code = await moduleWorker();
   const list = JSON.parse(code.match(/cache\.addAll\((\[[^\]]*\])\)/)[1]);

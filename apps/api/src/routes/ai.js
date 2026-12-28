@@ -1365,9 +1365,10 @@ async function fetchDashboardData(orgId) {
   // counting every record let re-cleans and unscheduled rooms push it past 100% (bug I3).
   const shiftDone = {};
   {
+    const rounds = todaysRounds(dashTimes, dashNow, todayStart); // a night round: the night running now (bug N5)
     const cleaned = new Set((await prisma.cleaningRecord.findMany({
-      where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } }, select: { locationId: true, shift: true }
-    })).map(r => r.locationId + '|' + r.shift));
+      where: { orgId, cleanedAt: { gte: rounds.from, lte: todayEnd } }, select: { locationId: true, shift: true, cleanedAt: true }
+    })).filter(rounds.counts).map(r => r.locationId + '|' + r.shift));
     const today = istDateStr();
     schedules.forEach(s => (s.shifts || []).forEach(shift => {
       if (cleaned.has(s.locationId + '|' + shift)) { shiftDone[shift] = (shiftDone[shift] || 0) + 1; return; }

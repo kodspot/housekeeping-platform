@@ -135,7 +135,7 @@ async function authRoutes(fastify, opts) {
         loginAt: new Date(), lastSeenAt: new Date(),
         ipAddress: _ac1.ipAddress, userAgent: _ac1.userAgent, device: _ac1.deviceType
       } }).catch(() => {});
-      return { token, ...photoTokenFields(superAdmin.id, null), user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
+      return { token, ...photoTokenFields(superAdmin.id, null, jwt.decode(token).exp), user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
     }
 
     // Normal email+password login
@@ -243,12 +243,13 @@ async function authRoutes(fastify, opts) {
 
     return {
       token,
-      ...photoTokenFields(user.id, user.orgId),
+      ...photoTokenFields(user.id, user.orgId, jwt.decode(token).exp),
       user: { id: user.id, name: user.name, email: user.email, role: user.role, orgId: user.orgId, orgSlug: orgSlugValue, orgName: orgNameValue, orgLogoUrl: orgLogoValue, mustChangePassword: user.mustChangePassword }
     };
   });
 
   // Get current user profile
+  const ME_ORG_FIELDS = { id: true, name: true, type: true, slug: true, logoUrl: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true, nabhEnabled: true };
   fastify.get('/auth/me', {
     preHandler: [authenticateJWT]
   }, async (request, reply) => {
@@ -257,11 +258,16 @@ async function authRoutes(fastify, opts) {
       select: {
         id: true, name: true, email: true, phone: true, role: true, orgId: true,
         isActive: true, createdAt: true, mustChangePassword: true,
-        org: { select: { id: true, name: true, type: true, slug: true, logoUrl: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true, nabhEnabled: true } }
+        org: { select: ME_ORG_FIELDS }
       }
     });
     if (!user) return reply.code(404).send({ error: 'User not found' });
-    return { ...user, ...photoTokenFields(request.user.id, request.user.orgId) };
+    // The super admin inside a hospital (X-Org-Id, middleware/auth.js) gets that hospital, as its
+    // admin does: pages read its attendance mode, modules and logo from here (review 28 Dec 2026).
+    if (user.role === 'SUPER_ADMIN' && request.user.orgId) {
+      user.org = await prisma.organization.findUnique({ where: { id: request.user.orgId }, select: ME_ORG_FIELDS });
+    }
+    return { ...user, ...photoTokenFields(request.user.id, request.user.orgId, request.signInExp) };
   });
 
   // Change own password

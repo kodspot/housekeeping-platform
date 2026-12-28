@@ -17,6 +17,7 @@
 .vr-note{font-size:.75rem;color:var(--text-muted)}
 .vr-yes{color:var(--success);font-weight:600}
 .vr-no{color:var(--danger);font-weight:600}
+.vr-cut{font-size:.8rem;color:var(--warning-text);font-weight:600;margin:0 0 .5rem}
 .vr-range{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-bottom:.6rem}
 .vr-photo{width:44px;height:44px;object-fit:cover;border-radius:6px}
 .vr-actions{display:flex;gap:.35rem;flex-wrap:wrap}
@@ -58,12 +59,13 @@
   </section>
 </main>
 
-<script src="/js/app.js?v=36"></script>
+<script src="/js/app.js?v=38"></script>
 <script>
 if (!App.initAdmin('settings')) throw '';
 App.initNotifications(App.apiFetch);
 var esc = App.esc, $ = App.$;
-var allRows = [];
+var allRows = [], allCut = false;
+var CUT = 'Showing the newest 500: choose a shorter period'; // the list stops at 500 rows (truncated)
 
 function istDay(offsetDays) {
   return new Date(Date.now() + 330 * 60000 + (offsetDays || 0) * 86400000).toISOString().slice(0, 10);
@@ -95,11 +97,11 @@ function empty(text) {
 async function fetchList(query) {
   var res = await App.apiFetch('/room-vacancies' + query);
   if (!res || !res.ok) return null;
-  return (await res.json()).vacancies;
+  return await res.json();
 }
 
 async function loadOpen() {
-  var rows = await fetchList('?state=open');
+  var data = await fetchList('?state=open'), rows = data && data.vacancies;
   if (!rows) { $('vrOpen').innerHTML = '<div class="error-msg">Could not load vacant rooms.</div>'; return; }
   $('vrOpenTitle').textContent = 'Vacant now (' + rows.length + ')';
   if (!rows.length) { $('vrOpen').innerHTML = empty('No room is marked empty.'); return; }
@@ -114,11 +116,12 @@ async function loadOpen() {
 
 var STATUS = { VACANT: 'Vacant now', ENDED: 'Ended', REJECTED: 'Rejected' };
 async function loadAll() {
-  var rows = await fetchList('?state=all&from=' + encodeURIComponent($('vrFrom').value) + '&to=' + encodeURIComponent($('vrTo').value));
+  var data = await fetchList('?state=all&from=' + encodeURIComponent($('vrFrom').value) + '&to=' + encodeURIComponent($('vrTo').value)), rows = data && data.vacancies;
   if (!rows) { $('vrAll').innerHTML = '<div class="error-msg">Could not load the history.</div>'; return; }
   allRows = rows;
+  allCut = !!data.truncated;
   if (!rows.length) { $('vrAll').innerHTML = empty('No room was marked empty in these days.'); return; }
-  $('vrAll').innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>Room</th><th>Vacant from</th><th>Until</th><th>Marked by</th><th>Photo</th><th>Cleaned since vacated</th><th>Status</th><th></th></tr></thead><tbody>' +
+  $('vrAll').innerHTML = (allCut ? '<p class="vr-cut" role="status">' + CUT + '</p>' : '') + '<div class="table-wrap"><table class="table"><thead><tr><th>Room</th><th>Vacant from</th><th>Until</th><th>Marked by</th><th>Photo</th><th>Cleaned since vacated</th><th>Status</th><th></th></tr></thead><tbody>' +
     rows.map(function(v) {
       var note = v.status === 'REJECTED' ? (v.rejectedByName || '') + ': ' + (v.rejectReason || '')
         : v.endReason ? (v.occupiedByName || '') + ': ' + v.endReason
@@ -169,10 +172,10 @@ function csvCell(x) {
   return '"' + s.replace(/"/g, '""') + '"';
 }
 $('vrCsv').addEventListener('click', function() {
-  var lines = [['Room', 'Vacant from', 'Until', 'Marked by', 'Cleaned since vacated', 'Status', 'Ended or rejected by', 'Reason']].concat(allRows.map(function(v) {
+  var lines = (allCut ? [[CUT]] : []).concat([['Room', 'Vacant from', 'Until', 'Marked by', 'Cleaned since vacated', 'Status', 'Ended or rejected by', 'Reason']].concat(allRows.map(function(v) {
     return [v.roomName, when(v.vacantAt), v.occupiedAt ? when(v.occupiedAt) : '', v.vacantByName, v.cleanedSince ? when(v.cleanedSince) : 'No',
       STATUS[v.status] || v.status, v.status === 'REJECTED' ? v.rejectedByName : v.occupiedByName, v.status === 'REJECTED' ? v.rejectReason : v.endReason];
-  }));
+  })));
   var blob = new Blob(['\ufeff' + lines.map(function(l) { return l.map(csvCell).join(','); }).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   var a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
