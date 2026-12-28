@@ -327,9 +327,12 @@ model Ticket {
   rejectionCount  Int       @default(0) // Track how many times guest rejected resolution
   reviewImageUrl  String? // Guest image uploaded during rejection (shows what's wrong)
 
+  clientRef String? // phone's id for one public complaint or nursing report, so a resend is saved once
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([orgId, clientRef])
   @@index([orgId, status])
   @@index([orgId, locationId])
   @@index([assignedToId, status])
