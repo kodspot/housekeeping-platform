@@ -48,8 +48,16 @@
 var orgSlug = App.getOrgSlug();
 var mod = App.getModule();
 
-// Redirect if already logged in as supervisor
-if (localStorage.getItem('sup_token')) location.href = App.orgPath('supervisor-scan');
+// Redirect if already logged in as supervisor of this hospital; signed in to another: say so, show the form.
+var elsewhere = App.supOrgElsewhere();
+if (localStorage.getItem('sup_token') && !elsewhere) location.href = App.orgPath('supervisor-scan');
+if (elsewhere) {
+  var note = document.createElement('p');
+  note.style.cssText = 'font-size:.8rem;margin-bottom:var(--sp-md);padding:.5rem .7rem;border-radius:8px;background:#fef3c7;color:#92400e';
+  note.innerHTML = 'This phone is signed in to ' + App.esc(elsewhere.name) + '. Signing in here replaces that sign-in. ' +
+    '<a href="/' + encodeURIComponent(elsewhere.slug) + '/' + encodeURIComponent(localStorage.getItem('activeModule') || 'hk') + '/supervisor-scan">Back to ' + App.esc(elsewhere.name) + '</a>';
+  document.getElementById('loginForm').prepend(note);
+}
 
 // Initialise module PWA (dynamic manifest + service worker)
 App.initModulePWA();
@@ -61,6 +69,7 @@ if (orgSlug) {
       document.getElementById('brandTitle').textContent = org.name;
       document.getElementById('brandSub').innerHTML = 'Supervisor Login <span style="display:block;margin-top:.3rem;font-size:.72rem;color:var(--text-light)">Powered by Kodspot</span>';
       document.title = 'Supervisor Login \u2014 ' + org.name;
+      if (elsewhere) return; // the kept hospital's pages keep their own name and logo
       localStorage.setItem('orgName', org.name);
       if (org.logoUrl) localStorage.setItem('orgLogoUrl', org.logoUrl);
       else localStorage.removeItem('orgLogoUrl');
@@ -122,8 +131,9 @@ document.getElementById('pwForm').addEventListener('submit', async function(e) {
 function keepLogin(data) {
   localStorage.setItem('sup_token', data.token);
   App.keepPhotoToken(data.token, data);
-  localStorage.setItem('sup_user', JSON.stringify({ id: data.user.id, name: data.user.name, orgId: data.user.orgId }));
   var slug = data.user.orgSlug || orgSlug;
+  // The hospital of this sign-in, kept with it: orgSlug/orgName alone are also written by admin pages.
+  localStorage.setItem('sup_user', JSON.stringify({ id: data.user.id, name: data.user.name, orgId: data.user.orgId, orgSlug: slug, orgName: data.user.orgName }));
   if (slug) localStorage.setItem('orgSlug', slug);
   if (data.user.orgName) localStorage.setItem('orgName', data.user.orgName);
   if (data.user.orgLogoUrl) localStorage.setItem('orgLogoUrl', data.user.orgLogoUrl);

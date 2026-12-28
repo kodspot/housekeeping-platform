@@ -45,7 +45,7 @@ async function authenticateJWT(request, reply) {
         select: { status: true, dataResetInProgress: true }
       });
       if (!org || org.status !== 'ACTIVE') {
-        return reply.code(403).send({ error: 'Organization is not active' });
+        return reply.code(403).send({ error: 'Organization is not active', code: 'ORG_INACTIVE' });
       }
       // Block non-superadmin requests during data reset
       if (org.dataResetInProgress && user.role !== 'SUPER_ADMIN') {

@@ -628,8 +628,20 @@ window.App = (function () {
     return true;
   }
 
+  // The hospital of this phone's supervisor sign-in when the address is another hospital's (one
+  // phone used for two hospitals): its pages would show the kept hospital's data under this address.
+  function supOrgElsewhere() {
+    if (!getSupToken()) return null;
+    var u = getSupUser();
+    var mine = u.orgSlug || localStorage.getItem('orgSlug'); // older sign-ins keep only orgSlug
+    var here = getOrgSlug();
+    if (!mine || !here || mine === here) return null;
+    return { slug: mine, name: u.orgName || mine };
+  }
+
   function initSupervisor() {
-    if (!getSupToken()) { location.href = orgPath('supervisor-login'); return false; }
+    // Signed in to another hospital: this hospital's sign-in page says so (supervisor-phone-02).
+    if (!getSupToken() || supOrgElsewhere()) { location.href = orgPath('supervisor-login'); return false; }
     var user = getSupUser();
 
     // Store active module from URL
@@ -1545,7 +1557,7 @@ window.App = (function () {
     $: $, esc: esc, escJs: escJs, fmtDate: fmtDate, fmtDateShort: fmtDateShort,
     getOrgSlug: getOrgSlug, orgPath: orgPath,
     getModule: getModule, modulePath: modulePath,
-    getToken: getToken, getSupToken: getSupToken, getUser: getUser, getSupUser: getSupUser,
+    getToken: getToken, getSupToken: getSupToken, getUser: getUser, getSupUser: getSupUser, supOrgElsewhere: supOrgElsewhere,
     adminHeaders: adminHeaders, supHeaders: supHeaders,
     apiFetch: apiFetch, apiFetchJson: apiFetchJson,
     supFetch: supFetch, supFetchJson: supFetchJson,
