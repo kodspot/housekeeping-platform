@@ -135,7 +135,7 @@ async function authRoutes(fastify, opts) {
         loginAt: new Date(), lastSeenAt: new Date(),
         ipAddress: _ac1.ipAddress, userAgent: _ac1.userAgent, device: _ac1.deviceType
       } }).catch(() => {});
-      return { token, ...photoTokenFields(superAdmin.id, null), user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
+      return { token, ...photoTokenFields(superAdmin.id, null, jwt.decode(token).exp), user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
     }
 
     // Normal email+password login
@@ -243,7 +243,7 @@ async function authRoutes(fastify, opts) {
 
     return {
       token,
-      ...photoTokenFields(user.id, user.orgId),
+      ...photoTokenFields(user.id, user.orgId, jwt.decode(token).exp),
       user: { id: user.id, name: user.name, email: user.email, role: user.role, orgId: user.orgId, orgSlug: orgSlugValue, orgName: orgNameValue, orgLogoUrl: orgLogoValue, mustChangePassword: user.mustChangePassword }
     };
   });
@@ -261,7 +261,7 @@ async function authRoutes(fastify, opts) {
       }
     });
     if (!user) return reply.code(404).send({ error: 'User not found' });
-    return { ...user, ...photoTokenFields(request.user.id, request.user.orgId) };
+    return { ...user, ...photoTokenFields(request.user.id, request.user.orgId, request.signInExp) };
   });
 
   // Change own password
