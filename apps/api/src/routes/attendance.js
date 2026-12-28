@@ -1416,26 +1416,25 @@ async function attendanceRoutes(fastify, opts) {
       const events = [{ punchType: 'IN', punchTime: checkInAt, note: null }];
       let cursor = checkInAt;
 
-      if (normalizedTimes.teaBreakStart && normalizedTimes.teaBreakEnd) {
-        const teaOutAt = parseISTTimeToUtc(data.date, normalizedTimes.teaBreakStart, cursor);
-        const teaInAt = parseISTTimeToUtc(data.date, normalizedTimes.teaBreakEnd, teaOutAt);
-        if (!teaOutAt || !teaInAt || teaInAt <= teaOutAt) {
-          return reply.code(400).send({ error: 'Invalid tea break timing' });
-        }
-        events.push({ punchType: 'OUT', punchTime: teaOutAt, note: 'Tea Break' });
-        events.push({ punchType: 'IN', punchTime: teaInAt, note: 'Tea Break' });
-        cursor = teaInAt;
+      // The two breaks go in the order they happen after the check-in, whichever box holds them: a Tea
+      // Break later than the Lunch Break must not push lunch and the check-out to the next day (bug A28a).
+      const breaks = [
+        { start: normalizedTimes.teaBreakStart, end: normalizedTimes.teaBreakEnd, note: 'Tea Break', error: 'Invalid tea break timing' },
+        { start: normalizedTimes.lunchBreakStart, end: normalizedTimes.lunchBreakEnd, note: 'Lunch Break', error: 'Invalid lunch break timing' }
+      ].filter((b) => b.start && b.end);
+      if (breaks.length === 2 && parseISTTimeToUtc(data.date, breaks[1].start, checkInAt) < parseISTTimeToUtc(data.date, breaks[0].start, checkInAt)) {
+        breaks.reverse();
       }
 
-      if (normalizedTimes.lunchBreakStart && normalizedTimes.lunchBreakEnd) {
-        const lunchOutAt = parseISTTimeToUtc(data.date, normalizedTimes.lunchBreakStart, cursor);
-        const lunchInAt = parseISTTimeToUtc(data.date, normalizedTimes.lunchBreakEnd, lunchOutAt);
-        if (!lunchOutAt || !lunchInAt || lunchInAt <= lunchOutAt) {
-          return reply.code(400).send({ error: 'Invalid lunch break timing' });
+      for (const b of breaks) {
+        const outAt = parseISTTimeToUtc(data.date, b.start, cursor);
+        const inAt = parseISTTimeToUtc(data.date, b.end, outAt);
+        if (!outAt || !inAt || inAt <= outAt) {
+          return reply.code(400).send({ error: b.error });
         }
-        events.push({ punchType: 'OUT', punchTime: lunchOutAt, note: 'Lunch Break' });
-        events.push({ punchType: 'IN', punchTime: lunchInAt, note: 'Lunch Break' });
-        cursor = lunchInAt;
+        events.push({ punchType: 'OUT', punchTime: outAt, note: b.note });
+        events.push({ punchType: 'IN', punchTime: inAt, note: b.note });
+        cursor = inAt;
       }
 
       const checkOutAt = parseISTTimeToUtc(data.date, normalizedTimes.checkOutTime, cursor);
