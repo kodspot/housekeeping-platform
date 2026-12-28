@@ -45,7 +45,7 @@ function element(id) {
       return inputs.filter((i) => i.type === want[1]);
     },
     querySelector: () => null, closest: () => null, getAttribute: () => null,
-    removeEventListener() {}, setAttribute() {}, appendChild() {}, remove() {}, reset() {}, focus() {}, blur() {}, click() {}
+    removeEventListener() {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, remove() {}, reset() {}, focus() {}, blur() {}, click() {}
   };
   return el;
 }
