@@ -313,6 +313,7 @@ async function analyticsRoutes(fastify, opts) {
     const weekAgoDate = new Date(todayStart.getTime() - 7 * 86400000);
     const weekAgoIST = new Date(weekAgoDate.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
     const weekAgo = istDayStart(weekAgoIST);
+    const nowForRounds = new Date(), rounds = todaysRounds(await orgRoundTimes(prisma, orgId), nowForRounds, todayStart); // a night round: the night running now, as the room board (bug N5)
 
     const [
       totalLocations,
@@ -345,8 +346,8 @@ async function analyticsRoutes(fastify, opts) {
       }),
       // Today's cleaning records (shift + location) for progress
       prisma.cleaningRecord.findMany({
-        where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } },
-        select: { locationId: true, shift: true }
+        where: { orgId, cleanedAt: { gte: rounds.from, lte: todayEnd } },
+        select: { locationId: true, shift: true, cleanedAt: true }
       }),
       // Org shift config
       prisma.shiftConfig.findMany({ where: { orgId } }),
@@ -378,10 +379,7 @@ async function analyticsRoutes(fastify, opts) {
     // Calculate shift-wise progress
     const shiftRequired = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     const shiftDone = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
-    const completedSet = new Set();
-    for (const rec of todayCleaningShifts) {
-      completedSet.add(rec.locationId + '|' + rec.shift);
-    }
+    const completedSet = new Set(todayCleaningShifts.filter(rounds.counts).map(r => r.locationId + '|' + r.shift));
     let totalRequired = 0;
     let totalDone = 0;
     // Vacant rooms: a round is not required when the room was vacant at the round's start
@@ -390,7 +388,7 @@ async function analyticsRoutes(fastify, opts) {
     const weekly = await weeklyRounds(orgId, todayStart, todayEnd);
     const shiftVacant = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     let totalVacant = 0;
-    const shiftUpcoming = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 }, roundTimesNow = roundTimes(shiftConfigRows), nowForRounds = new Date(); // not started yet: not counted today (bug R2)
+    const shiftUpcoming = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 }, roundTimesNow = roundTimes(shiftConfigRows); // not started yet: not counted today (bug R2)
     for (const sched of schedules) {
       for (const shift of sched.shifts) {
         const done = completedSet.has(sched.locationId + '|' + shift);
