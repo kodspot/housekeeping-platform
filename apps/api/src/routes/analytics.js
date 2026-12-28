@@ -1071,7 +1071,7 @@ async function analyticsRoutes(fastify, opts) {
   // ── Comprehensive report for analytics page (period-based) ──
   // Accepts ?from=YYYY-MM-DD&to=YYYY-MM-DD
   // Returns: summary, cleaning by shift, location breakdown, ticket stats, top workers, top supervisors
-  fastify.get('/analytics/report', heavyGate.routeOptions, async (request, reply) => {
+  fastify.get('/analytics/report', heavyGate.longPeriodOptions, async (request, reply) => {
     const orgId = request.user.orgId;
     const { from, to } = request.query;
 
