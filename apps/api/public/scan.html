@@ -164,10 +164,19 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   function toSupervisorClean(slug, mod) {
     location.href = '/' + encodeURIComponent(slug) + '/' + encodeURIComponent(mod) + '/supervisor-clean?qr=' + encodeURIComponent(qrCode);
   }
+  // The phone's camera opens this page for any hospital's card: the room is looked up first and the
+  // cleaning screen opens only for the hospital this phone is signed in to. No answer: as before.
+  var savedSlug = '', savedName = '', toSaved = null, fallback = null;
   if (supToken) {
-    var savedSlug = localStorage.getItem('orgSlug') || '';
+    var supUser = {};
+    try { supUser = JSON.parse(localStorage.getItem('sup_user') || '{}'); } catch (e) { console.warn('scan: sign-in unreadable', e); }
+    savedSlug = supUser.orgSlug || localStorage.getItem('orgSlug') || ''; // older sign-ins keep only orgSlug
+    savedName = supUser.orgName || localStorage.getItem('orgName') || savedSlug;
     // No saved hospital address: the location lookup below gives it (BUGS.md C10).
-    if (savedSlug) { toSupervisorClean(savedSlug, localStorage.getItem('activeModule') || 'hk'); return; }
+    if (savedSlug) {
+      toSaved = function() { toSupervisorClean(savedSlug, localStorage.getItem('activeModule') || 'hk'); };
+      fallback = setTimeout(toSaved, 8000); // a dead zone that never answers
+    }
   }
 
   // Check if there's a recent ticket we can show status for
@@ -181,7 +190,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   async function loadLocation(code) {
     try {
       var res = await fetch('/api/public/location/' + encodeURIComponent(code) + '?_t=' + Date.now(), { cache: 'no-store' });
+      if (fallback) clearTimeout(fallback);
       if (!res.ok) {
+        if (toSaved) { toSaved(); return; } // the cleaning screen says why (deactivated, not found)
         var err = await res.json().catch(function() { return {}; });
         if (res.status === 404) showError('Location Not Found', 'This QR code is not linked to any active room.');
         else if (res.status === 410) showError('Unavailable', err.error || 'Facility not accepting feedback.');
@@ -189,7 +200,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         return;
       }
       var loc = await res.json();
-      if (supToken) { toSupervisorClean(loc.orgSlug, (loc.enabledModules && loc.enabledModules[0]) || 'hk'); return; }
+      if (supToken && (!savedSlug || loc.orgSlug === savedSlug)) {
+        if (toSaved) toSaved();
+        else toSupervisorClean(loc.orgSlug, (loc.enabledModules && loc.enabledModules[0]) || 'hk');
+        return;
+      }
+      if (supToken) { // another hospital's QR: say so above the visitor's page
+        toSaved = null;
+        var note = document.createElement('div');
+        note.style.cssText = 'max-width:480px;margin:.75rem auto 0;padding:.6rem .8rem;border-radius:8px;background:#fef3c7;color:#92400e;font-size:.8rem';
+        note.textContent = 'This QR is for ' + loc.orgName + '. This phone is signed in to ' + savedName + '; sign out to work there.';
+        document.body.insertBefore(note, root);
+      }
 
       // If there's a recent complaint for this location, show its status
       if (recentTicket) {
@@ -214,6 +236,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       try { localStorage.setItem('activeModule', availableModules[0]); } catch(e){}
       showComplaintForm(loc, code);
     } catch(e) {
+      if (fallback) clearTimeout(fallback);
+      if (toSaved) { toSaved(); return; } // no network: the cleaning screen works from what the phone kept
+      console.error('scan: location lookup failed', e);
       showError('Connection Error', 'Could not connect. Please check your internet.');
     }
   }

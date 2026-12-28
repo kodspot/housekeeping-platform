@@ -98,3 +98,33 @@ for (const how of ['Change floor button', 'floor 2 QR scanned on the Attendance 
     expect(await rostersByFloor(request, s)).toEqual({ 'Floor 1': 2, 'Floor 2': 1 });
   });
 }
+
+// Finding attendance-roster-reopens-newest-floor: the Attendance screen opened again (reload,
+// menu, Android closing Chrome) showed the floor whose roster was CREATED last, not the floor
+// the supervisor was on. Production reopened the floor last chosen.
+test('the Attendance screen opened again shows the floor the supervisor was last on', async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const s = await setupHospital(request);
+  const [asha, , meena] = s.workers;
+  await signIn(page, s);
+  const openFloor = async (name) => {
+    await page.locator('.setup-loc-item', { hasText: name }).click();
+    await page.getByRole('button', { name: 'Start Roster' }).click();
+    await skipOwnShiftStart(page);
+    await expect(page.locator('#rosterLoc')).toContainText(name);
+  };
+  await page.goto(`/${s.org.slug}/hk/supervisor-attendance`);
+  await openFloor('Floor 1');
+  await addAndSave(page, [asha]);
+  await page.getByTitle('Change floor').click();
+  await openFloor('Floor 2');
+  await addAndSave(page, [meena]);
+  await page.getByTitle('Change floor').click();
+  await openFloor('Floor 1'); // back on floor 1
+
+  await page.reload();
+  await expect(page.locator('#rosterLoc')).toContainText('Floor 1', { timeout: 30_000 });
+  await page.goto(`/${s.org.slug}/hk/supervisor-scan`);
+  await page.goto(`/${s.org.slug}/hk/supervisor-attendance`); // from the menu
+  await expect(page.locator('#rosterLoc')).toContainText('Floor 1', { timeout: 30_000 });
+});
