@@ -969,7 +969,8 @@ $('cleanForm').addEventListener('submit', async function(e) {
     return;
   }
 
-  // Validate: late reason required when cross-shift
+  // Validate: late reason required when cross-shift (checked again now: the round may have changed while the screen was open, C1)
+  checkShiftMismatch();
   var isShiftMismatch = $('shiftWarning').style.display !== 'none';
   var lateVal = $('lateReason').value.trim();
   if (isShiftMismatch && !lateVal) {

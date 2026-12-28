@@ -275,6 +275,20 @@ async function cleaningRoutes(fastify, opts) {
       }
     }
 
+    // Shift validation: detect if submission is outside the shift window
+    const expectedShift = getExpectedShiftFromConfig(shiftConfigs, at);
+    const isLate = !isWithinShiftWindowConfig(shift, shiftConfigs, at);
+
+    // If submitting outside the shift window, lateReason is required. Checked before any photo
+    // is stored, so a refused record leaves no photo behind (C1).
+    if (isLate && (!lateReason || !lateReason.trim())) {
+      return reply.code(400).send({
+        error: 'You are submitting for ' + shift + ' shift outside the allowed time window (' + expectedShift + ' shift is currently active). Please provide a reason.',
+        code: 'SHIFT_MISMATCH',
+        expectedShift
+      });
+    }
+
     // Handle image upload(s)
     const imageField = request.body.image;
     if (!imageField) return reply.code(400).send({ error: 'At least one image is required' });
@@ -310,19 +324,6 @@ async function cleaningRoutes(fastify, opts) {
 
     if (uploadedUrls.length === 0) {
       return reply.code(502).send({ error: 'Image upload failed. Please check your network and try again.', code: 'UPLOAD_FAILED' });
-    }
-
-    // Shift validation: detect if submission is outside the shift window
-    const expectedShift = getExpectedShiftFromConfig(shiftConfigs, at);
-    const isLate = !isWithinShiftWindowConfig(shift, shiftConfigs, at);
-
-    // If submitting outside the shift window, lateReason is required
-    if (isLate && (!lateReason || !lateReason.trim())) {
-      return reply.code(400).send({
-        error: 'You are submitting for ' + shift + ' shift outside the allowed time window (' + expectedShift + ' shift is currently active). Please provide a reason.',
-        code: 'SHIFT_MISMATCH',
-        expectedShift
-      });
     }
 
     const record = await prisma.$transaction(async (tx) => {
