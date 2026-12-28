@@ -124,6 +124,15 @@
   var SENDERS = { checkin: checkInRequest, vacant: vacantRequest, occupied: occupiedRequest };
   var isMark = function (i) { return i.kind === 'vacant' || i.kind === 'occupied'; };
 
+  // Sent only when the answer is the app's own JSON naming this record: a Wi-Fi sign-in page
+  // or a proxy can answer 200 with a web page of its own (master plan M50).
+  function namesRecord(item, a) {
+    if (!a) return false;
+    if (item.kind === 'occupied') return typeof a.ended === 'number'; // { ended: n }, no record of its own
+    var rec = item.kind === 'checkin' ? a.checkIn : item.kind === 'vacant' ? a.vacancy : a;
+    return !!rec && rec.clientRef === item.clientRef;
+  }
+
   // Every record still waiting is told, not only the first: a newer room's screen would
   // otherwise show "Sending…" until the network returns.
   function retryLater(refs) {
@@ -156,7 +165,12 @@
         }
         if (res.status === 401) return; // signed out: kept until this supervisor signs in again
         if (res.ok) {
-          var record = await res.json().catch(function (e) { console.warn('outbox: answer was not JSON', e); return {}; });
+          var record = await res.json().catch(function (e) { console.warn('outbox: answer was not JSON', e); return null; });
+          if (!namesRecord(item, record)) {
+            console.warn('outbox: the answer was not from the app, will retry', res.status);
+            retryLater(items.slice(k).map(function (i) { return i.clientRef; }));
+            return;
+          }
           await remove(item.clientRef);
           attempt = 0;
           emit('outbox:sent', { clientRef: item.clientRef, kind: item.kind || 'cleaning', record: record, photoCount: (item.photos || []).length });
