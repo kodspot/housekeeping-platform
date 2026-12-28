@@ -181,6 +181,9 @@ test('Chrome closed by Android with a record waiting: sent once after reopening'
   await worker.check();
 
   // No network when Submit is pressed.
+  // The browser is offline too: the route alone goes away while Chrome is being closed, and an
+  // outbox retry at that moment reached the server (seen 1 in 4 runs on the emulator).
+  await context.setOffline(true);
   await page.route('**/api/**', (r) => r.abort('internetdisconnected'));
   await page.locator('#submitBtn').click();
   await page.locator('#_cfmYes').click();
