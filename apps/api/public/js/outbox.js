@@ -124,8 +124,10 @@
   var SENDERS = { checkin: checkInRequest, vacant: vacantRequest, occupied: occupiedRequest };
   var isMark = function (i) { return i.kind === 'vacant' || i.kind === 'occupied'; };
 
-  function retryLater(ref) {
-    emit('outbox:waiting', { clientRef: ref });
+  // Every record still waiting is told, not only the first: a newer room's screen would
+  // otherwise show "Sending…" until the network returns.
+  function retryLater(refs) {
+    refs.forEach(function (ref) { emit('outbox:waiting', { clientRef: ref }); });
     clearTimeout(retryTimer);
     retryTimer = setTimeout(sendNow, RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]);
     attempt++;
@@ -149,7 +151,7 @@
             : await fetch('/api/cleaning-records', { method: 'POST', headers: App.supHeaders(), body: formFor(item) });
         } catch (netErr) {
           console.warn('outbox: no network, will retry', netErr);
-          retryLater(item.clientRef);
+          retryLater(items.slice(k).map(function (i) { return i.clientRef; }));
           return;
         }
         if (res.status === 401) return; // signed out: kept until this supervisor signs in again
@@ -162,7 +164,7 @@
         }
         if (res.status >= 500 || res.status === 429 || res.status === 408) {
           console.warn('outbox: server busy, will retry', res.status);
-          retryLater(item.clientRef);
+          retryLater(items.slice(k).map(function (i) { return i.clientRef; }));
           return;
         }
         // The server refused it (for example already cleaned by someone else): keep it, with

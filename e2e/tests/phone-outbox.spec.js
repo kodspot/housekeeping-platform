@@ -92,6 +92,25 @@ test('no network: saved on the phone, supervisor goes to the next room, sent whe
   await waitForRecords(request, s, s.rooms[0], 1);
 });
 
+// The outbox sends the oldest record first and stops at the first network failure. The newer
+// room's screen must still say it is waiting, not "Sending…" until the network returns.
+test('no network, two rooms: the second room also says "No network", and both are sent once later', async ({ page, request }, testInfo) => {
+  const s = await setupHospital(request); const files = await photos(testInfo, 1);
+  await signIn(page, s);
+  const blockUpload = (r) => (r.request().method() === 'POST' ? r.abort('internetdisconnected') : r.continue());
+  await page.route('**/api/cleaning-records', blockUpload); // look-ups still load; sending fails
+  await fillRoom(page, s, s.rooms[0], files);
+  await submit(page);
+  await expect(page.locator('#sendStatus')).toContainText('No network');
+  await fillRoom(page, s, s.rooms[1], files);
+  await submit(page);
+  await expect(page.locator('#sendStatus')).toContainText('No network', { timeout: 15_000 });
+  await page.unroute('**/api/cleaning-records', blockUpload);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await waitForRecords(request, s, s.rooms[0], 1);
+  await waitForRecords(request, s, s.rooms[1], 1);
+});
+
 test('no network, then Android closes Chrome (page reloaded): still sent once', async ({ page, request }, testInfo) => {
   const s = await setupHospital(request); const files = await photos(testInfo, 3);
   await signIn(page, s);
