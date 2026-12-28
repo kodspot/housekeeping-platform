@@ -98,3 +98,27 @@ test('room history: the workers of one cleaning come in name order', { skip }, a
   const names = res.json().recentRecords[0].workers.map((w) => (typeof w === 'string' ? w : w.name));
   assert.deepEqual(names, ['Asha', 'Meena', 'Zara']);
 });
+
+// Worker list: workers created at the same moment (bulk "add several at once") or with the same
+// count came in database order, so paging could repeat or skip a worker (BUGS.md H40 L7) and a
+// saved comparison failed once in CI. Equal entries now come in id order for every sort.
+test('worker list: equal entries keep one order across pages, for every sort', { skip }, async () => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const org = await prisma.organization.create({ data: { name: 'Tie Hospital', slug: `tie-${tag}` } });
+  const admin = await prisma.user.create({ data: { orgId: org.id, name: 'Admin', email: `adm-${tag}@example.invalid`, passwordHash: 'x', role: 'ADMIN' } });
+  const at = new Date();
+  // Same name, department, time and count; ids chosen so that id order is the reverse of storage order.
+  const ids = ['ffffffff', 'cccccccc', 'aaaaaaaa'].map((p) => `${p}-${crypto.randomUUID().slice(9)}`);
+  for (const id of ids) await prisma.worker.create({ data: { id, orgId: org.id, name: 'Same Name', department: 'Ward', createdAt: at } });
+  const token = require('jsonwebtoken').sign({ userId: admin.id, orgId: org.id, role: 'ADMIN' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  for (const sort of ['name', 'name-desc', 'newest', 'oldest', 'dept', 'cleanings']) {
+    const seen = [];
+    for (const page of [1, 2, 3]) {
+      const res = await app.inject({ method: 'GET', url: `/api/workers?limit=1&page=${page}&sort=${sort}`, headers: { authorization: `Bearer ${token}` } });
+      assert.equal(res.statusCode, 200, res.body);
+      const b = res.json();
+      seen.push(...(b.workers || b.data || b).map((w) => w.id));
+    }
+    assert.deepEqual(seen, [...ids].sort(), `sort=${sort}`);
+  }
+});
