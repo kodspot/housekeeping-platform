@@ -39,7 +39,7 @@ async function notificationRoutes(fastify) {
     // without requiring a database migration or manual intervention.
     if (request.user.role === 'SUPERVISOR') {
       const staleNotifs = await prisma.notification.findMany({
-        where: { userId: request.user.id, isRead: false, type: 'public_complaint' },
+        where: { userId: request.user.id, isRead: false, type: { in: ['public_complaint', 'nursing_complaint'] } },
         select: { id: true, entityId: true }
       });
       if (staleNotifs.length > 0) {
@@ -134,11 +134,11 @@ async function notificationRoutes(fastify) {
 }
 
 /**
- * Notify all active supervisors of an org.
+ * Notify all active supervisors of an org (except exceptUserId, who gets a message of their own).
  */
-async function notifySupervisors(orgId, { type, title, body, entityId }) {
+async function notifySupervisors(orgId, { type, title, body, entityId, exceptUserId }) {
   const supervisors = await prisma.user.findMany({
-    where: { orgId, role: 'SUPERVISOR', isActive: true },
+    where: { orgId, role: 'SUPERVISOR', isActive: true, ...(exceptUserId ? { id: { not: exceptUserId } } : {}) },
     select: { id: true }
   });
   if (!supervisors.length) return;

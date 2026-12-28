@@ -49,7 +49,7 @@
   </p>
 </div>
 
-<script src="/js/app.js?v=31"></script>
+<script src="/js/app.js?v=34"></script>
 <script>
 var $ = App.$;
 
@@ -66,6 +66,7 @@ $('saLoginForm').addEventListener('submit', async function(e) {
     var data = await res.json();
     if (!res.ok) { showErr(data.error || 'Login failed'); return; }
     localStorage.setItem('token', data.token);
+    App.keepPhotoToken(data.token, data);
     localStorage.setItem('user', JSON.stringify(data.user));
     location.href = '/superadmin-dashboard';
   } catch (err) { showErr('Network error. Please try again.'); }

@@ -258,7 +258,7 @@ window.App = (function () {
 
   // ─── Logout ───
   function _clearAuthStorage() {
-    ['token','user','sup_token','sup_user','orgSlug','orgName','orgLogoUrl','activeModule','selectedOrgId','selectedOrgName','selectedOrgLogoUrl'].forEach(function(k) { localStorage.removeItem(k); });
+    ['token','user','sup_token','sup_user','photoToken','orgSlug','orgName','orgLogoUrl','activeModule','selectedOrgId','selectedOrgName','selectedOrgLogoUrl'].forEach(function(k) { localStorage.removeItem(k); });
   }
 
   function logout() {
@@ -296,6 +296,7 @@ window.App = (function () {
     fetch(API + '/auth/logout', { method: 'POST', headers: supHeaders() }).catch(function(e){ console.warn('logout not recorded', e); });
     localStorage.removeItem('sup_token');
     localStorage.removeItem('sup_user');
+    localStorage.removeItem('photoToken');
     location.href = slug ? '/' + slug + '/' + mod + '/supervisor-login' : '/supervisor-login';
   }
 
@@ -1068,12 +1069,41 @@ window.App = (function () {
   }
 
   // ─── Image URL with auth token ───
+  // Photos carry a photo token (M32): it opens only this hospital's photos, for a few hours, so a
+  // copied photo address does not hand over the sign-in. It comes with the sign-in answer, and
+  // from /auth/me when missing or nearly used up. Without one, the sign-in itself, as before.
+  var PHOTO_KEY = 'photoToken';
+  var _photoAsked = false;
+
+  // login: the sign-in token the photo token belongs to; answer: { photoToken, photoTokenExpiresIn }.
+  function keepPhotoToken(login, answer) {
+    if (!login || !answer || !answer.photoToken) return;
+    try {
+      localStorage.setItem(PHOTO_KEY, JSON.stringify({ t: answer.photoToken, of: login.slice(-16), until: Date.now() + answer.photoTokenExpiresIn * 1000 }));
+    } catch (e) { console.warn('photo token not kept', e); }
+  }
+
+  function _photoToken(login) {
+    var kept = null;
+    try { kept = JSON.parse(localStorage.getItem(PHOTO_KEY) || 'null'); } catch (e) { console.warn('photo token unreadable', e); }
+    var mine = kept && kept.of === login.slice(-16) && kept.until > Date.now() ? kept : null;
+    if ((!mine || mine.until - Date.now() < 3600000) && !_photoAsked) {
+      _photoAsked = true; // once per page
+      fetch(API + '/auth/me', { headers: { 'Authorization': 'Bearer ' + login } })
+        // Not an answer the phone kept from earlier (module worker, X-Kept-At): its token may be over.
+        .then(function (r) { return r.ok && !r.headers.get('X-Kept-At') ? r.json() : null; })
+        .then(function (me) { keepPhotoToken(login, me); })
+        .catch(function (e) { console.warn('photo token not fetched', e); });
+    }
+    return mine ? mine.t : null;
+  }
+
   function imgUrl(src) {
     if (!src) return '';
     var t = getToken() || getSupToken();
     if (!t || !src.startsWith('/images/')) return src;
     // Image proxy lives at /api/images/* but stored URLs omit /api prefix
-    return '/api' + src + (src.includes('?') ? '&' : '?') + 'token=' + t;
+    return '/api' + src + (src.includes('?') ? '&' : '?') + 'token=' + (_photoToken(t) || t);
   }
 
   // ─── Shared Audio Context (unlocked on first gesture for mobile) ───
@@ -1230,29 +1260,38 @@ window.App = (function () {
       var prev = _notifUnread;
       _notifUnread = data.count || 0;
       _updateBadge(_notifUnread);
-      // New notification detected — play chime + show toast + animate bell
-      if (_notifUnread > prev && prev >= 0) {
-        var bell = $('notifBell');
-        if (bell) { bell.classList.add('notif-bell-ring'); setTimeout(function() { bell.classList.remove('notif-bell-ring'); }, 600); }
-        playNotifChime();
-        // Show toast with latest notification preview
-        _fetchLatestNotifForToast();
-      }
+      // More unread than before (or than nothing, on a page's first poll): maybe a new one
+      if (_notifUnread > prev && prev >= 0) _announceNewNotif();
     } catch (e) { /* silent */ }
   }
 
-  async function _fetchLatestNotifForToast() {
+  function _ringBell() {
+    var bell = $('notifBell');
+    if (bell) { bell.classList.add('notif-bell-ring'); setTimeout(function() { bell.classList.remove('notif-bell-ring'); }, 600); }
+    playNotifChime();
+  }
+
+  // Chime + toast only for a notification newer than the last one this browser announced to
+  // this user, so moving between pages does not ring again for the same unread ones (T9).
+  async function _announceNewNotif() {
+    var u = _notifPage === 'supervisor' ? getSupUser() : getUser();
+    var key = 'notifAnnounced:' + (u.id || '');
     try {
-      var res = await _notifFetcher('/notifications?limit=1&offset=0');
-      if (!res || !res.ok) return;
-      var data = await res.json();
-      var notifs = data.notifications || [];
-      if (notifs.length === 0) return;
-      var n = notifs[0];
-      if (n.isRead) return; // already seen
+      var res, data;
+      try {
+        res = await _notifFetcher('/notifications?limit=1&offset=0');
+        if (res && res.ok) data = await res.json();
+      } catch (e) { console.warn('bell: could not check what is new', e); }
+      if (!data) { _ringBell(); return; } // cannot tell (no answer, network dropped, Wi-Fi sign-in page): ring, as before
+      var n = (data.notifications || [])[0];
+      if (!n || n.isRead) return; // already seen
+      var last = localStorage.getItem(key);
+      if (last && new Date(n.createdAt) <= new Date(last)) return; // announced on an earlier page
+      try { localStorage.setItem(key, n.createdAt); } catch (e) { console.warn('bell: last notification not remembered', e); }
+      _ringBell();
       var icon = n.type === 'public_complaint' ? '🎫' : n.type === 'ticket_assigned' ? '📋' : n.type === 'ticket_resolved' ? '✅' : '🔔';
       toast(icon + ' ' + (n.title || 'New notification'), 'info', 5000);
-    } catch(e) {}
+    } catch (e) { console.warn('bell: new notification not shown', e); }
   }
 
   function _updateBadge(count) {
@@ -1349,7 +1388,7 @@ window.App = (function () {
           el.classList.add('read');
         }
         // Navigate to relevant page with ticket ID
-        if (entityId && (type === 'ticket_assigned' || type === 'ticket_resolved' || type === 'public_complaint')) {
+        if (entityId && ['ticket_assigned', 'ticket_resolved', 'public_complaint', 'nursing_complaint', 'ticket_review_rejected'].indexOf(type) !== -1) {
           _notifPanelEl.classList.remove('open');
           var base = _notifPage === 'supervisor' ? orgPath('supervisor-tickets') : orgPath('admin-tickets');
           window.location.href = base + '?ticket=' + entityId;
@@ -1500,7 +1539,7 @@ window.App = (function () {
     enqueueRetry: enqueueRetry,
     getImageUploadLimitBytes: getImageUploadLimitBytes,
     getImageUploadLimitLabel: getImageUploadLimitLabel,
-    imgUrl: imgUrl,
+    imgUrl: imgUrl, keepPhotoToken: keepPhotoToken,
     playNotifChime: playNotifChime,
     getOrgModules: getOrgModules, hasModule: hasModule,
     getAttendanceMode: getAttendanceMode

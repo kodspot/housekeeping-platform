@@ -10,6 +10,7 @@ const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { strictRateLimit, loginRateLimit } = require('../middleware/rateLimits');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { APP_URL } = require('../config/env');
+const { photoTokenFields } = require('../lib/photo-token');
 
 // ── Audit helpers ──
 function getClientIp(request) {
@@ -134,7 +135,7 @@ async function authRoutes(fastify, opts) {
         loginAt: new Date(), lastSeenAt: new Date(),
         ipAddress: _ac1.ipAddress, userAgent: _ac1.userAgent, device: _ac1.deviceType
       } }).catch(() => {});
-      return { token, user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
+      return { token, ...photoTokenFields(superAdmin.id, null), user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
     }
 
     // Normal email+password login
@@ -242,6 +243,7 @@ async function authRoutes(fastify, opts) {
 
     return {
       token,
+      ...photoTokenFields(user.id, user.orgId),
       user: { id: user.id, name: user.name, email: user.email, role: user.role, orgId: user.orgId, orgSlug: orgSlugValue, orgName: orgNameValue, orgLogoUrl: orgLogoValue }
     };
   });
@@ -259,7 +261,7 @@ async function authRoutes(fastify, opts) {
       }
     });
     if (!user) return reply.code(404).send({ error: 'User not found' });
-    return user;
+    return { ...user, ...photoTokenFields(request.user.id, request.user.orgId) };
   });
 
   // Change own password

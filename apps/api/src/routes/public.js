@@ -680,12 +680,13 @@ async function publicRoutes(fastify, opts) {
       entityId: ticket.id
     }).catch(() => {});
 
-    // Notify supervisors about the rejection
+    // Notify supervisors about the rejection (the one who fixed it gets the message below instead)
     notifySupervisors(ticket.orgId, {
       type: 'ticket_review_rejected',
       title: 'Guest rejected resolution' + escalationNote,
       body: ticket.title + (ticket.location ? ' — ' + ticket.location.name : ''),
-      entityId: ticket.id
+      entityId: ticket.id,
+      exceptUserId: ticket.assignedToId
     }).catch(() => {});
 
     // Notify the supervisor who resolved it
