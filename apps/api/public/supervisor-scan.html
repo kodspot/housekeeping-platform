@@ -166,9 +166,8 @@ async function startCamera() {
     // iOS Safari requires explicit play() call
     await videoEl.play().catch(function(){});
     scanning = true;
-    if ('BarcodeDetector' in window) {
-      var detector = new BarcodeDetector({ formats: ['qr_code'] });
-      scanLoop(detector);
+    if (await _detectorReadsQr()) {
+      scanLoop(new BarcodeDetector({ formats: ['qr_code'] }));
     } else if (typeof jsQR === 'function') {
       scanLoopJsQR();
     } else {
@@ -184,6 +183,13 @@ async function startCamera() {
   }
 }
 
+// The phone's own QR detector only when it says it reads QR codes; otherwise jsQR (supervisor-phone-03).
+async function _detectorReadsQr() {
+  if (!('BarcodeDetector' in window)) return false;
+  try { return (await BarcodeDetector.getSupportedFormats()).indexOf('qr_code') !== -1; }
+  catch (e) { console.warn('scan: the phone\'s QR detector is not usable', e); return false; }
+}
+
 async function scanLoop(detector) {
   while (scanning) {
     try {
@@ -192,7 +198,10 @@ async function scanLoop(detector) {
         var code = barcodes[0].rawValue;
         if (code) { scanning = false; stopCamera(); lookupCode(code); return; }
       }
-    } catch(e) {}
+    } catch(e) {
+      console.error('scan: the phone\'s QR detector failed, reading with jsQR instead', e);
+      if (typeof jsQR === 'function') { scanLoopJsQR(); return; }
+    }
     await new Promise(function(r) { setTimeout(r, 300); });
   }
 }

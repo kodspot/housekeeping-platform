@@ -124,3 +124,22 @@ test('the Scan screen left open past midnight asks for the new day', async ({ pa
   await page.evaluate((code) => window.lookupCode(code), a.rooms[0].qrCode);
   expect(new URL((await asked).url()).searchParams.get('date')).toBe(next);
 });
+
+for (const [name, formats, detect] of [
+  ['does not read QR codes', [], 'nothing'],
+  ['fails', ['qr_code'], 'error'],
+]) {
+  test(`the in-app QR reader still reads a room when the phone's own detector ${name}`, async ({ page, request, baseURL }) => {
+    const { a } = await hospitals(request);
+    await writeCameraFeed(CAMERA_FEED, `${baseURL}/s/${a.rooms[0].qrCode}`);
+    await page.addInitScript(({ formats, detect }) => {
+      window.BarcodeDetector = class {
+        static async getSupportedFormats() { return formats; }
+        async detect() { if (detect === 'error') throw new Error('detector not ready'); return []; }
+      };
+    }, { formats, detect });
+    await signIn(page, a);
+    await page.locator('#startBtn').click();
+    await expect(page.locator('#locationCard h3')).toHaveText('Ward 101');
+  });
+}
