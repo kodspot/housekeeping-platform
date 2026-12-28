@@ -12,7 +12,7 @@ self.addEventListener('install', (event) => {
         OFFLINE_URL,
         '/css/design-system.css?v=18',
         '/js/modules.js?v=1',
-        '/js/app.js?v=36',
+        '/js/app.js?v=38',
         '/js/report-signatories.js?v=1',
         '/js/qr-card.js?v=19',
         '/site.webmanifest',
