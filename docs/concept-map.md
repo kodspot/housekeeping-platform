@@ -116,6 +116,10 @@ asked again (15 min) and each change kept in AuditLog (`setting_changed`) for hi
 - Tests: test/integration/settings.int.test.js (rules, hospital wall), e2e settings-page.spec.js.
 - New features add their switches here and read getSettings(orgId); older settings still live on
   `Organization` (attendanceMode, weeklyOffDays, allowDuplicateCleaning, ...), not moved.
+- Hospital details (owner 2026-12-28): the same page lets admins change the hospital's logo
+  (POST /locations/org-logo) and contact phone, e-mail, address (PATCH /settings/hospital-details),
+  same password pass, audit `hospital_details_changed` / `organization_logo_updated`. These stay
+  `Organization` columns. Name, slug, type, modules, attendance rules: super admin only.
 
 ## 8. FLOOR ROSTER (code: `DutyRoster` + `DutyRosterWorker`)
 What it is: the workers a supervisor added to one floor for one day. One roster per supervisor,

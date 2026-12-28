@@ -26,6 +26,9 @@
 .st-hist div{display:flex;gap:.5rem;align-items:center;padding:.15rem 0;flex-wrap:wrap}
 .st-modal .modal{max-width:440px}
 .st-change{background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:.6rem .75rem;font-size:.82rem;margin:.5rem 0 .75rem}
+.hd-logo{width:56px;height:56px;border-radius:10px;border:1px solid var(--border);display:inline-flex;align-items:center;justify-content:center;overflow:hidden;font-size:.7rem;color:var(--text-muted)}
+.hd-logo img{width:100%;height:100%;object-fit:contain}
+.hd-fields{display:grid;gap:.5rem;max-width:520px;margin-top:.6rem}
 </style>
 </head>
 <body>
@@ -46,6 +49,28 @@
   <div class="toolbar"><h2 class="toolbar-title">Settings</h2></div>
   <p class="st-intro">How this hospital's app works. Each change asks for your password and is kept in the history, where it can be restored. Only admins can change settings.</p>
   <div id="stError" class="error-msg" style="display:none"></div>
+  <section class="st-group" id="hdGroup" style="display:none">
+    <h3>Hospital details</h3>
+    <div class="st-row"><div class="st-head">
+      <div><div class="st-label">Logo</div><div class="st-help">Shown on room QR cards, printed QR sheets, reports and at the top of every screen. JPEG, PNG, WebP, GIF or SVG.</div></div>
+      <div class="st-control" style="display:flex;gap:.6rem;align-items:center">
+        <span class="hd-logo" id="hdLogo"></span>
+        <input type="file" id="hdLogoFile" accept="image/*,.svg" style="display:none">
+        <button type="button" class="btn btn-outline btn-sm" id="hdLogoBtn">Change logo</button>
+      </div>
+    </div></div>
+    <div class="st-row">
+      <div class="st-label">Contact</div>
+      <div class="st-help">How Kodspot reaches the hospital. The address is printed on the NABH report.</div>
+      <div class="hd-fields">
+        <div><label class="form-label" for="hdPhone">Phone</label><input class="form-input" id="hdPhone" maxlength="20" inputmode="tel"></div>
+        <div><label class="form-label" for="hdEmail">E-mail</label><input class="form-input" id="hdEmail" type="email" maxlength="200"></div>
+        <div><label class="form-label" for="hdAddress">Address</label><textarea class="form-input" id="hdAddress" maxlength="500" rows="2"></textarea></div>
+        <div><button type="button" class="btn btn-primary btn-sm" id="hdSave">Save details</button></div>
+      </div>
+    </div>
+    <div class="st-row st-help">The hospital's name and web address are changed by Kodspot.</div>
+  </section>
   <div id="stGroups"><div class="loading">Loading…</div></div>
 </main>
 
@@ -66,7 +91,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=35"></script>
+<script src="/js/app.js?v=36"></script>
 <script>
 if (!App.initAdmin('settings')) throw '';
 App.initNotifications(App.apiFetch);
@@ -74,7 +99,9 @@ var esc = App.esc, $ = App.$;
 var settings = {};          // key -> setting from GET /settings
 var confirmToken = null;    // password pass, kept only in this page
 var confirmUntil = 0;
-var pending = null;         // { key, value }
+var pending = null;         // { send: function () -> answer, saved: 'toast text' }
+var hospital = {};          // hospital details from GET /settings
+var HD_FIELDS = { phone: ['hdPhone', 'Phone'], email: ['hdEmail', 'E-mail'], address: ['hdAddress', 'Address'] };
 
 function shown(s, v) {
   if (s.type === 'boolean') return v ? 'On' : 'Off';
@@ -90,6 +117,7 @@ async function load() {
   var res = await App.apiFetch('/settings');
   if (!res || !res.ok) { App.showError('stError', 'Could not load settings.'); $('stGroups').innerHTML = ''; return; }
   var data = await res.json();
+  if (data.hospital) showHospital(data.hospital);
   settings = {};
   $('stGroups').innerHTML = data.groups.map(function(g) {
     return '<section class="st-group"><h3>' + esc(g.name) + '</h3>' + g.settings.map(function(s) {
@@ -112,10 +140,26 @@ async function load() {
   }).join('');
 }
 
+function showHospital(h) {
+  hospital = h;
+  $('hdGroup').style.display = '';
+  $('hdLogo').innerHTML = h.logoUrl ? '<img src="' + esc(App.imgUrl(h.logoUrl)) + '" alt="' + esc(h.name) + ' logo">' : 'No logo';
+  Object.keys(HD_FIELDS).forEach(function(k) { $(HD_FIELDS[k][0]).value = h[k] || ''; });
+}
+
 function ask(key, value) {
   var s = settings[key];
-  pending = { key: key, value: value };
-  $('stChange').innerHTML = '<b>' + esc(s.label) + '</b><br>' + esc(shown(s, s.value)) + ' → <b>' + esc(shown(s, value)) + '</b>';
+  confirmChange('<b>' + esc(s.label) + '</b><br>' + esc(shown(s, s.value)) + ' → <b>' + esc(shown(s, value)) + '</b>', 'Setting saved', function() {
+    return App.apiFetch('/settings/' + encodeURIComponent(key), {
+      method: 'PUT', body: JSON.stringify({ value: value }), headers: { 'X-Confirm-Token': confirmToken }
+    });
+  });
+}
+
+// Shows the change (html, already escaped) and asks for the password if needed; Save runs send().
+function confirmChange(html, saved, send) {
+  pending = { send: send, saved: saved };
+  $('stChange').innerHTML = html;
   var needPw = !confirmToken || Date.now() > confirmUntil;
   $('stPwWrap').style.display = needPw ? '' : 'none';
   $('stPassword').value = '';
@@ -131,7 +175,8 @@ function closeModal() {
 }
 
 async function save() {
-  if (!pending) return;
+  var p = pending; // Cancel may clear `pending` while the save is on its way (slow 3G)
+  if (!p) return;
   $('stSave').disabled = true;
   try {
     if (!confirmToken || Date.now() > confirmUntil) {
@@ -144,9 +189,7 @@ async function save() {
       confirmToken = cdata.confirmToken;
       confirmUntil = Date.now() + (cdata.expiresInSec - 30) * 1000;
     }
-    var res = await App.apiFetch('/settings/' + encodeURIComponent(pending.key), {
-      method: 'PUT', body: JSON.stringify({ value: pending.value }), headers: { 'X-Confirm-Token': confirmToken }
-    });
+    var res = await p.send();
     if (!res) { App.showError('stModalError', 'No connection. Try again.'); return; }
     var data = await res.json().catch(function(e) { console.error('settings: bad answer', e); return {}; });
     if (res.status === 403 && data.code === 'CONFIRM_REQUIRED') {
@@ -156,7 +199,7 @@ async function save() {
       return;
     }
     if (!res.ok) { App.showError('stModalError', data.error || 'Could not save.'); return; }
-    App.toast('Setting saved', 'success');
+    App.toast(p.saved, 'success');
     closeModal();
   } finally {
     $('stSave').disabled = false;
@@ -190,6 +233,30 @@ $('stGroups').addEventListener('click', function(e) {
   if (h) { toggleHistory(h); return; }
   var r = e.target.getAttribute('data-restore');
   if (r) ask(r, JSON.parse(e.target.getAttribute('data-value')));
+});
+$('hdSave').onclick = function() {
+  var body = {}, lines = [];
+  Object.keys(HD_FIELDS).forEach(function(k) {
+    var v = $(HD_FIELDS[k][0]).value.trim();
+    if (v === (hospital[k] || '')) return;
+    body[k] = v;
+    lines.push('<b>' + HD_FIELDS[k][1] + '</b>: ' + esc(hospital[k] || '(none)') + ' → <b>' + esc(v || '(none)') + '</b>');
+  });
+  if (!lines.length) { App.toast('Nothing to save: the details are as before.'); return; }
+  confirmChange(lines.join('<br>'), 'Hospital details saved', function() {
+    return App.apiFetch('/settings/hospital-details', { method: 'PATCH', body: JSON.stringify(body), headers: { 'X-Confirm-Token': confirmToken } });
+  });
+};
+$('hdLogoBtn').onclick = function() { $('hdLogoFile').click(); };
+$('hdLogoFile').addEventListener('change', function() {
+  var file = this.files[0];
+  this.value = ''; // the same file can be chosen again
+  if (!file) return;
+  confirmChange('<b>Logo</b><br>New logo: ' + esc(file.name), 'Logo saved', function() {
+    var fd = new FormData();
+    fd.append('file', file);
+    return App.apiFetch('/locations/org-logo', { method: 'POST', body: fd, headers: { 'X-Confirm-Token': confirmToken } });
+  });
 });
 $('stCancel').onclick = closeModal;
 $('stSave').onclick = save;

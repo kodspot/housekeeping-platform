@@ -9,13 +9,22 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
-const { auditCtx, audit } = require('../lib/audit');
+const { auditCtx, audit, auditInTransaction } = require('../lib/audit');
+const { confirmSecret, confirmed, CONFIRM_REQUIRED } = require('../lib/settings-confirm');
 const { SETTINGS, isValid, describeSettings, changeSetting, settingHistory } = require('../services/settings');
 
 const CONFIRM_MINUTES = 15; // as GitHub "sudo mode": one password check covers a short burst of changes
-// Its own signing key, so a password pass can never be used to sign in (and a sign-in token
-// can never pass as a password check).
-const confirmSecret = () => process.env.JWT_SECRET + ':settings-confirm';
+
+// Hospital details its admins keep up to date themselves (owner 2026-12-28), with the limits of
+// the super admin's hospital form. They are Organization columns (read by the NABH report, QR
+// cards and pages), not OrgSetting rows. The name, web address (slug), type, modules and
+// attendance rules stay with the owner. The logo: POST /locations/org-logo.
+const HOSPITAL_DETAILS = { name: true, logoUrl: true, phone: true, email: true, address: true };
+const detailsSchema = z.object({
+  phone: z.string().max(20).optional(),
+  email: z.string().email().max(200).optional().or(z.literal('')),
+  address: z.string().max(500).optional()
+}).strict();
 
 // 5 password checks per 15 minutes per address and account (wrong-password guessing).
 const confirmRateLimit = {
@@ -34,18 +43,6 @@ async function settingsRoutes(fastify) {
     return request.user.orgId;
   }
 
-  // A valid password pass for this user, issued after their last password change.
-  async function confirmed(request) {
-    const token = request.headers['x-confirm-token'];
-    if (!token) return false;
-    let claims;
-    try { claims = jwt.verify(token, confirmSecret()); } catch { return false; } // expired or not ours
-    if (claims.purpose !== 'settings' || claims.userId !== request.user.id) return false;
-    const user = await prisma.user.findUnique({ where: { id: request.user.id }, select: { tokenInvalidBefore: true } });
-    if (user && user.tokenInvalidBefore && claims.iat * 1000 < user.tokenInvalidBefore.getTime()) return false;
-    return true;
-  }
-
   fastify.post('/settings/confirm-password', { preHandler: guard, config: { rateLimit: confirmRateLimit } }, async (request, reply) => {
     const { password } = z.object({ password: z.string().min(1).max(200) }).parse(request.body);
     const user = await prisma.user.findUnique({ where: { id: request.user.id }, select: { passwordHash: true } });
@@ -62,7 +59,30 @@ async function settingsRoutes(fastify) {
   fastify.get('/settings', { preHandler: guard }, async (request, reply) => {
     const orgId = orgOf(request, reply);
     if (!orgId) return;
-    return describeSettings(orgId);
+    const [described, hospital] = await Promise.all([
+      describeSettings(orgId),
+      prisma.organization.findUnique({ where: { id: orgId }, select: HOSPITAL_DETAILS })
+    ]);
+    return { ...described, hospital };
+  });
+
+  fastify.patch('/settings/hospital-details', { preHandler: guard }, async (request, reply) => {
+    const orgId = orgOf(request, reply);
+    if (!orgId) return;
+    if (!(await confirmed(request))) return reply.code(403).send(CONFIRM_REQUIRED);
+    const data = detailsSchema.parse(request.body || {});
+    if (data.email === '') data.email = null;
+    const before = await prisma.organization.findUnique({ where: { id: orgId }, select: HOSPITAL_DETAILS });
+    const changed = Object.keys(data).filter((k) => (data[k] || null) !== (before[k] || null));
+    if (!changed.length) return before;
+    const oldValue = Object.fromEntries(changed.map((k) => [k, before[k]]));
+    const newValue = Object.fromEntries(changed.map((k) => [k, data[k]]));
+    const ctx = auditCtx(request);
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.organization.update({ where: { id: orgId }, data: newValue, select: HOSPITAL_DETAILS });
+      await auditInTransaction(tx, { ...ctx, orgId, action: 'hospital_details_changed', entityType: 'Organization', entityId: orgId, oldValue, newValue });
+      return updated;
+    });
   });
 
   fastify.put('/settings/:key', { preHandler: guard }, async (request, reply) => {
@@ -71,9 +91,7 @@ async function settingsRoutes(fastify) {
     const { key } = request.params;
     const def = Object.prototype.hasOwnProperty.call(SETTINGS, key) ? SETTINGS[key] : null;
     if (!def) return reply.code(404).send({ error: 'No such setting' });
-    if (!(await confirmed(request))) {
-      return reply.code(403).send({ error: 'Enter your password to change settings', code: 'CONFIRM_REQUIRED' });
-    }
+    if (!(await confirmed(request))) return reply.code(403).send(CONFIRM_REQUIRED);
     const body = request.body || {};
     if (!('value' in body) || !isValid(def, body.value)) return reply.code(400).send({ error: 'Not an allowed value for this setting' });
     const ctx = auditCtx(request);

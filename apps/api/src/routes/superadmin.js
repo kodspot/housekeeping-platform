@@ -8,10 +8,11 @@ const { newHospitalSettings } = require('../services/settings');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII, encryptField, decryptField } = require('../lib/crypto');
-const { uploadToR2, deleteFromR2, bulkDeleteByPrefix } = require('../lib/r2');
+const { bulkDeleteByPrefix } = require('../lib/r2');
+const { isUnsafeSvg, UNSAFE_SVG_ERROR, replaceOrgLogo } = require('../lib/org-logo');
 const { APP_URL } = require('../config/env');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
-const { redactAuditValue, safeErrorMessage } = require('../lib/redact');
+const { redactAuditValue } = require('../lib/redact');
 
 // A hospital's address is /<slug>: never one of the app's own top-level paths (M62). The app's
 // routes and public/ folders, plus "images" (stored photo paths start /images/). Kept complete
@@ -201,14 +202,9 @@ async function superadminRoutes(fastify, opts) {
 
     const buffer = await file.toBuffer();
     if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) return reply.code(400).send({ error: 'File too large (' + MAX_IMAGE_UPLOAD_MB + ' MB max)' });
+    if (isUnsafeSvg(file.mimetype, buffer)) return reply.code(400).send({ error: UNSAFE_SVG_ERROR });
 
-    // Delete old logo if exists
-    if (org.logoUrl) {
-      try { await deleteFromR2(org.logoUrl); } catch (e) { fastify.log.warn({ reason: safeErrorMessage(e) }, 'Failed to delete old logo'); }
-    }
-
-    const logoPath = await uploadToR2(buffer, file.mimetype, id);
-    await prisma.organization.update({ where: { id }, data: { logoUrl: logoPath } });
+    const logoPath = await replaceOrgLogo({ orgId: id, oldUrl: org.logoUrl, buffer, mimetype: file.mimetype, log: fastify.log });
 
     await prisma.auditLog.create({
       data: { orgId: id, actorType: 'super_admin', actorId: request.user.id, action: 'organization_logo_updated', entityType: 'Organization', entityId: id }

@@ -6,8 +6,8 @@ const { z } = require('zod');
 const { auditInTransaction, auditCtx } = require('../lib/audit');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
-const { uploadToR2, deleteFromR2 } = require('../lib/r2');
-const { safeErrorMessage } = require('../lib/redact');
+const { isUnsafeSvg, UNSAFE_SVG_ERROR, replaceOrgLogo } = require('../lib/org-logo');
+const { confirmed, CONFIRM_REQUIRED } = require('../lib/settings-confirm');
 const { APP_URL } = require('../config/env');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 
@@ -725,6 +725,8 @@ async function locationRoutes(fastify, opts) {
   fastify.post('/locations/org-logo', {
     preHandler: [requireRole('ADMIN')]
   }, async (request, reply) => {
+    // Changed on the Settings page, so the password is asked again as for every setting.
+    if (!(await confirmed(request))) return reply.code(403).send(CONFIRM_REQUIRED);
     if (!request.isMultipart()) return reply.code(400).send({ error: 'Multipart form data required' });
 
     const file = request.body.file;
@@ -736,24 +738,11 @@ async function locationRoutes(fastify, opts) {
     const buffer = await file.toBuffer();
     if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) return reply.code(400).send({ error: 'File too large (' + MAX_IMAGE_UPLOAD_MB + ' MB max)' });
 
-    // Reject SVG with embedded scripts (XSS prevention)
-    if (file.mimetype === 'image/svg+xml') {
-      const svgStr = buffer.toString('utf8').toLowerCase();
-      if (svgStr.includes('<script') || svgStr.includes('javascript:') || svgStr.includes('onerror') || svgStr.includes('onload')) {
-        return reply.code(400).send({ error: 'SVG files must not contain scripts or event handlers' });
-      }
-    }
+    if (isUnsafeSvg(file.mimetype, buffer)) return reply.code(400).send({ error: UNSAFE_SVG_ERROR });
 
     const orgId = request.user.orgId;
     const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { logoUrl: true } });
-
-    // Delete old logo if exists
-    if (org && org.logoUrl) {
-      try { await deleteFromR2(org.logoUrl); } catch (e) { fastify.log.warn({ reason: safeErrorMessage(e) }, 'Failed to delete old logo'); }
-    }
-
-    const logoPath = await uploadToR2(buffer, file.mimetype, orgId);
-    await prisma.organization.update({ where: { id: orgId }, data: { logoUrl: logoPath } });
+    const logoPath = await replaceOrgLogo({ orgId, oldUrl: org && org.logoUrl, buffer, mimetype: file.mimetype, log: fastify.log });
 
     await prisma.auditLog.create({
       data: { orgId, actorType: 'admin', actorId: request.user.id, action: 'organization_logo_updated', entityType: 'Organization', entityId: orgId }
