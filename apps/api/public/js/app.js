@@ -1349,7 +1349,7 @@ window.App = (function () {
           el.classList.add('read');
         }
         // Navigate to relevant page with ticket ID
-        if (entityId && (type === 'ticket_assigned' || type === 'ticket_resolved' || type === 'public_complaint')) {
+        if (entityId && ['ticket_assigned', 'ticket_resolved', 'public_complaint', 'nursing_complaint', 'ticket_review_rejected'].indexOf(type) !== -1) {
           _notifPanelEl.classList.remove('open');
           var base = _notifPage === 'supervisor' ? orgPath('supervisor-tickets') : orgPath('admin-tickets');
           window.location.href = base + '?ticket=' + entityId;

@@ -371,7 +371,7 @@ async function ticketRoutes(fastify, opts) {
           orgId: request.user.orgId,
           entityId: id,
           isRead: false,
-          type: { in: ['public_complaint', 'ticket_assigned'] },
+          type: { in: ['public_complaint', 'ticket_assigned', 'nursing_complaint'] },
           user: { role: 'SUPERVISOR' }
         },
         data: { isRead: true }
@@ -577,7 +577,7 @@ async function ticketRoutes(fastify, opts) {
         orgId,
         entityId: id,
         isRead: false,
-        type: { in: ['public_complaint', 'ticket_assigned'] },
+        type: { in: ['public_complaint', 'ticket_assigned', 'nursing_complaint'] },
         user: { role: 'SUPERVISOR' }
       },
       data: { isRead: true }
