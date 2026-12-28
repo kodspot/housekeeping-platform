@@ -238,6 +238,25 @@ var todayStr = (function() {
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 })();
 
+// A night supervisor marks attendance before midnight, dated that day; after midnight the
+// phone's date has moved on. Yesterday's own row counts for floor check-in while its work
+// shift crosses midnight and is still running (as checkInEndsAt, services/floor-check-in.js).
+// Which date a night belongs to is not decided here (owner question N6).
+async function _yesterdayNightRunning() {
+  var d = new Date();
+  var y = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+  var pad = function(n) { return n < 10 ? '0' + n : '' + n; };
+  var data = null;
+  try {
+    var res = await App.supFetch('/attendance/my-worker?date=' + y.getFullYear() + '-' + pad(y.getMonth() + 1) + '-' + pad(y.getDate()));
+    data = res && res.ok ? await res.json() : null;
+  } catch (e) { console.warn('floor check-in: yesterday\'s attendance not loaded', e); }
+  var ws = data && data.attendance && data.attendance.status && data.attendance.workShift;
+  if (!ws) return false;
+  var start = ws.startHour * 60 + (ws.startMin || 0), end = ws.endHour * 60 + (ws.endMin || 0);
+  return end <= start && d.getHours() * 60 + d.getMinutes() < end;
+}
+
 function lookupManual() {
   var code = $('manualCode').value.trim();
   if (!code) return;
@@ -438,7 +457,7 @@ async function loadAttendanceContext() {
     myWorker = meData && meData.worker ? meData.worker : null;
     workShifts = (wsData && Array.isArray(wsData.shifts)) ? wsData.shifts : [];
     var alreadyMarked = !!(meData && meData.attendance && meData.attendance.status);
-    _myAttMarked = alreadyMarked;
+    _myAttMarked = alreadyMarked || (!!myWorker && await _yesterdayNightRunning());
     renderAttendanceSection(alreadyMarked, meData && meData.attendance);
     renderCheckIn();
   } catch (e) {
