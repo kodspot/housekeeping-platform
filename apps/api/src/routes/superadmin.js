@@ -462,16 +462,20 @@ async function superadminRoutes(fastify, opts) {
 
   fastify.get('/superadmin/organizations/:orgId/workers', async (request, reply) => {
     const { orgId } = request.params;
-    return prisma.worker.findMany({
+    const rows = await prisma.worker.findMany({
       where: { orgId },
       orderBy: { name: 'asc' },
       select: {
         id: true, employeeId: true, name: true, phone: true, email: true,
         department: true, designation: true, gender: true, dateOfJoin: true,
-        isActive: true, createdAt: true,
-        _count: { select: { cleaningRecords: true } }
+        isActive: true, createdAt: true
       }
     });
+    // Prisma's _count counts every hospital's cleanings on each call (load check): count only these workers.
+    const counts = new Map((await prisma.$queryRaw`
+      SELECT "B" AS id, COUNT(*)::int AS n FROM "_CleaningRecordToWorker"
+      WHERE "B" = ANY(${rows.map(w => w.id)}) GROUP BY "B"`).map(c => [c.id, c.n]));
+    return rows.map(w => ({ ...w, _count: { cleaningRecords: counts.get(w.id) || 0 } }));
   });
 
   fastify.post('/superadmin/organizations/:orgId/workers', async (request, reply) => {

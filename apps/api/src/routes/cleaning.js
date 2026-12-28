@@ -446,7 +446,7 @@ async function cleaningRoutes(fastify, opts) {
     if (sort === 'oldest') orderBy = { cleanedAt: 'asc' };
     if (sort === 'location') orderBy = [{ location: { name: 'asc' } }, { cleanedAt: 'desc' }];
 
-    const [records, total, flaggedCount, lateCount] = await Promise.all([
+    const [rows, total, flaggedCount, lateCount] = await Promise.all([
       prisma.cleaningRecord.findMany({
         where,
         orderBy,
@@ -456,14 +456,15 @@ async function cleaningRoutes(fastify, opts) {
           location: { select: { id: true, name: true, type: true, parent: { select: { name: true } } } },
           supervisor: { select: { id: true, name: true } },
           workers: { select: { id: true, name: true } },
-          images: { select: { id: true, imageUrl: true } },
-          _count: { select: { images: true } }
+          images: { select: { id: true, imageUrl: true } }
         }
       }),
       prisma.cleaningRecord.count({ where }),
       prisma.cleaningRecord.count({ where: { ...where, status: 'FLAGGED' } }),
       prisma.cleaningRecord.count({ where: { ...where, isLate: true } })
     ]);
+    // Every photo is already loaded; Prisma's _count counted every hospital's photos on each call (load check).
+    const records = rows.map(r => ({ ...r, _count: { images: r.images.length } }));
 
     const pages = Math.ceil(total / take);
     return { records, total, page: Math.floor(skip / take) + 1, pages, totalPages: pages, flaggedCount, lateCount };
@@ -741,7 +742,7 @@ async function cleaningRoutes(fastify, opts) {
       ]
     };
 
-    const [cleaningRecords, ticketRecords] = await Promise.all([
+    const [cleaningRows, ticketRecords] = await Promise.all([
       prisma.cleaningRecord.findMany({
         where: cleaningWhere,
         orderBy: { cleanedAt: 'desc' },
@@ -757,8 +758,7 @@ async function cleaningRoutes(fastify, opts) {
           flagReason: true,
           location: { select: { id: true, name: true, type: true, parent: { select: { name: true } } } },
           images: { select: { id: true, imageUrl: true } },
-          workers: { select: { id: true, name: true } },
-          _count: { select: { workers: true, images: true } }
+          workers: { select: { id: true, name: true } }
         }
       }),
       prisma.ticket.findMany({
@@ -780,6 +780,8 @@ async function cleaningRoutes(fastify, opts) {
         }
       })
     ]);
+    // Workers and photos are already loaded; Prisma's _count counted every hospital's rows (load check).
+    const cleaningRecords = cleaningRows.map(r => ({ ...r, _count: { workers: r.workers.length, images: r.images.length } }));
 
     return {
       date: dateStr,
