@@ -167,3 +167,28 @@ test('phone storage full, the server saved it but the answer was lost: Submit ag
   await expect(page.locator('#successView')).toContainText('Cleaning Submitted!', { timeout: 30_000 });
   await waitForRecords(request, s, s.rooms[0], 1);
 });
+
+// M54: a cleaning draft (the form kept on the phone, photos included) is used only on the same
+// India day and for at most 12 hours, but an expired one was never deleted: on a 2 GB phone
+// their photos piled up. Opening a cleaning screen now deletes expired drafts.
+test('expired cleaning drafts and their photos are deleted when a cleaning screen opens', async ({ page, request }, testInfo) => {
+  const s = await setupHospital(request); const files = await photos(testInfo, 1);
+  await signIn(page, s);
+  await page.goto(`/s/${s.rooms[0].qrCode}`);
+  await expect(page.locator('#locName')).toHaveText(s.rooms[0].name, { timeout: 60_000 });
+  const draftKeys = () => page.evaluate(() => Outbox.store('drafts', 'readonly', (st) => st.getAllKeys()));
+  const photo = [...fs.readFileSync(files[0])];
+  await page.evaluate(async (bytes) => {
+    const blob = new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' });
+    const draft = (key, ageMs) => ({ key, shift: 'GENERAL', workerChoices: {}, notes: '', lateReason: '', photos: [blob, blob], savedAt: Date.now() - ageMs });
+    await Outbox.store('drafts', 'readwrite', (st) => {
+      st.put(draft('old-sup:old-room', 13 * 60 * 60 * 1000)); // past the 12 hours
+      st.put(draft('old-sup:week-old-room', 7 * 24 * 60 * 60 * 1000));
+      st.put(draft('other-sup:fresh-room', 60 * 1000)); // still usable: kept
+    });
+  }, photo);
+  expect((await draftKeys()).sort()).toEqual(['old-sup:old-room', 'old-sup:week-old-room', 'other-sup:fresh-room']);
+  await page.goto(`/s/${s.rooms[1].qrCode}`);
+  await expect(page.locator('#locName')).toHaveText(s.rooms[1].name, { timeout: 60_000 });
+  await expect.poll(draftKeys, { timeout: 10_000 }).toEqual(['other-sup:fresh-room']);
+});

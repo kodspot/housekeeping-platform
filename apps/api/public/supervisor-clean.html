@@ -496,12 +496,27 @@ var DRAFT_MAX_MS = 12 * 60 * 60 * 1000;
 var _draftTimer = null;
 function draftKey() { return (App.getSupUser() || {}).id + ':' + locationId; }
 function indiaDay(ms) { return new Date(ms + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10); }
+function draftExpired(d) { return Date.now() - d.savedAt > DRAFT_MAX_MS || indiaDay(d.savedAt) !== indiaDay(Date.now()); }
 function loadDraft() {
   if (!window.Outbox) return Promise.resolve(null);
   return Outbox.store('drafts', 'readonly', function (st) { return st.get(draftKey()); }).then(function (d) {
-    if (!d || Date.now() - d.savedAt > DRAFT_MAX_MS || indiaDay(d.savedAt) !== indiaDay(Date.now())) return null;
+    if (!d || draftExpired(d)) return null;
     return d;
   }).catch(function (e) { console.error('draft: could not read', e); return null; });
+}
+// Expired drafts (any room, any supervisor) are never restored: deleted with their photos so
+// they do not fill a 2 GB phone (M54).
+function deleteExpiredDrafts() {
+  if (!window.Outbox) return;
+  Outbox.store('drafts', 'readwrite', function (st) {
+    var req = st.openCursor();
+    req.onsuccess = function () {
+      var c = req.result;
+      if (!c) return;
+      if (draftExpired(c.value)) c.delete();
+      c.continue();
+    };
+  }).catch(function (e) { console.error('draft: could not delete old drafts', e); });
 }
 function saveDraft() {
   if (!window.Outbox || !locationId) return;
@@ -521,6 +536,7 @@ function clearDraft() {
   Outbox.store('drafts', 'readwrite', function (st) { st.delete(draftKey()); }).catch(function (e) { console.error('draft: could not clear', e); });
 }
 var draftReady = loadDraft();
+deleteExpiredDrafts();
 draftReady.then(function (d) {
   if (!d) return;
   photos = (d.photos || []).slice(0, 5);
