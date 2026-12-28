@@ -624,18 +624,21 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       } catch(e) {
         // Offline retry: save to queue if network error
         if (!navigator.onLine || (e.message && e.message.indexOf('fetch') !== -1)) {
-          saveOfflineNursingReport({
+          if (saveOfflineNursingReport({
             locationId: locSelect.value,
             issueType: selectedNursingIssue,
             nurseName: nurseName,
             nurseEmployeeId: document.getElementById('nurseIdField').value.trim(),
             description: document.getElementById('nursingDesc').value.trim()
-          });
-          errEl.style.color = 'var(--success)';
-          errEl.textContent = 'Saved offline. Will retry when connection is restored.';
-          errEl.style.display = 'block';
-          nursingSubmitBtn.textContent = 'Saved Offline ✓';
-          return;
+          })) {
+            errEl.style.color = 'var(--success)';
+            errEl.textContent = 'Saved offline. Will retry when connection is restored.';
+            errEl.style.display = 'block';
+            nursingSubmitBtn.textContent = 'Saved Offline ✓';
+            return;
+          }
+          // The phone could not keep it (store full): say so (D8).
+          e = new Error('Could not save on this phone. Try again with network.');
         }
         errEl.textContent = e.message || 'Something went wrong.';
         errEl.style.display = 'block';
@@ -651,7 +654,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       var queue = JSON.parse(localStorage.getItem('kodspot_nursing_queue') || '[]');
       queue.push({ data: data, savedAt: Date.now() });
       localStorage.setItem('kodspot_nursing_queue', JSON.stringify(queue));
-    } catch(e) {}
+      return true;
+    } catch(e) {
+      console.error('nursing report: could not save it on the phone', e);
+      return false;
+    }
   }
 
   function retryOfflineNursingReports() {
@@ -670,6 +677,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
           body: JSON.stringify(item.data)
         }).then(function(res) {
           if (res.status >= 500 || res.status === 429) throw new Error('server ' + res.status);
+          // Only the app answers in JSON: a Wi-Fi sign-in page's 200 is not a delivery (D8, as M57).
+          if (!(res.headers.get('content-type') || '').includes('application/json')) throw new Error('not the app ' + res.status);
         }).catch(function(err) {
           console.error('nursing report: retry failed, kept on the phone', err);
           try {
@@ -776,7 +785,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       if (!res.ok) return;
       var data = await res.json();
       renderCb(data.status, data.reviewUrl || null, data.reviewStatus || null);
-    } catch(e) {}
+    } catch(e) { console.error('complaint status: could not load it', e); }
   }
 
   function fmtTime(dateStr) {
@@ -814,7 +823,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       arr.unshift(t);
       if (arr.length > 5) arr = arr.slice(0, 5);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
-    } catch(e) {}
+    } catch(e) { console.error('complaint: could not keep it on the phone for its status page', e); }
   }
 })();
 </script>
