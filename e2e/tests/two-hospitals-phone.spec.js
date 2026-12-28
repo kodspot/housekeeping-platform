@@ -47,3 +47,14 @@ test('a room QR of another hospital, opened with the phone camera, says whose it
   await expect(page).toHaveURL(new RegExp(`/${a.org.slug}/hk/supervisor-clean\\?qr=`));
   await expect(page.locator('#locName')).toHaveText('Ward 101');
 });
+
+test('the in-app Scan names the other hospital, and the hospital wall still holds', async ({ page, request }) => {
+  const { a, b } = await hospitals(request);
+  await signIn(page, a);
+  await page.evaluate((code) => window.lookupCode(code), b.rooms[0].qrCode);
+  await expect(page.locator('.toast', { hasText: `This QR is for ${b.org.name}` }).last()).toBeVisible();
+
+  const supToken = await page.evaluate(() => localStorage.getItem('sup_token'));
+  const other = await request.get(`/api/locations/qr/${b.rooms[0].qrCode}`, { headers: auth(supToken) });
+  expect(other.status()).toBe(404);
+});

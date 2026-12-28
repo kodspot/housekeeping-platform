@@ -282,7 +282,9 @@ async function lookupCode(raw) {
   var res = await App.supFetch('/locations/qr/' + encodeURIComponent(code) + '?_t=' + Date.now(), { cache: 'no-store' });
   if (!res) { $('locationCard').classList.remove('show'); return; }
   if (!res.ok) {
-    App.toast(res.status === 410 ? 'This location has been deactivated' : 'Location not found for: ' + code, 'error');
+    var notFound = 'Location not found for: ' + code;
+    if (res.status === 404) notFound = (await _otherHospital(code)) || notFound;
+    App.toast(res.status === 410 ? 'This location has been deactivated' : notFound, 'error');
     $('locationCard').classList.remove('show');
     return;
   }
@@ -309,6 +311,17 @@ async function lookupCode(raw) {
       App.toast('Failed to look up location', 'error');
     }
   } finally { _lookingUp = false; }
+}
+
+// The room lookup above sees only this hospital's rooms (the hospital wall). For a code it does not
+// know, the public lookup (the one a visitor's scan makes) says whether another hospital has it.
+async function _otherHospital(code) {
+  try {
+    var res = await fetch('/api/public/location/' + encodeURIComponent(code), { cache: 'no-store' });
+    var loc = res.ok ? await res.json() : null;
+    if (loc && loc.orgSlug !== App.getOrgSlug()) return 'This QR is for ' + loc.orgName + ', not this hospital. Sign out to work there.';
+  } catch (e) { console.warn('scan: public lookup failed', e); }
+  return null;
 }
 
 function _cleanHref(loc) {
