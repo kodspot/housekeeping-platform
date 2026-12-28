@@ -1230,29 +1230,35 @@ window.App = (function () {
       var prev = _notifUnread;
       _notifUnread = data.count || 0;
       _updateBadge(_notifUnread);
-      // New notification detected — play chime + show toast + animate bell
-      if (_notifUnread > prev && prev >= 0) {
-        var bell = $('notifBell');
-        if (bell) { bell.classList.add('notif-bell-ring'); setTimeout(function() { bell.classList.remove('notif-bell-ring'); }, 600); }
-        playNotifChime();
-        // Show toast with latest notification preview
-        _fetchLatestNotifForToast();
-      }
+      // More unread than before (or than nothing, on a page's first poll): maybe a new one
+      if (_notifUnread > prev && prev >= 0) _announceNewNotif();
     } catch (e) { /* silent */ }
   }
 
-  async function _fetchLatestNotifForToast() {
+  function _ringBell() {
+    var bell = $('notifBell');
+    if (bell) { bell.classList.add('notif-bell-ring'); setTimeout(function() { bell.classList.remove('notif-bell-ring'); }, 600); }
+    playNotifChime();
+  }
+
+  // Chime + toast only for a notification newer than the last one this browser announced to
+  // this user, so moving between pages does not ring again for the same unread ones (T9).
+  async function _announceNewNotif() {
+    var u = _notifPage === 'supervisor' ? getSupUser() : getUser();
+    var key = 'notifAnnounced:' + (u.id || '');
     try {
       var res = await _notifFetcher('/notifications?limit=1&offset=0');
-      if (!res || !res.ok) return;
+      if (!res || !res.ok) { _ringBell(); return; } // cannot tell: ring, as before
       var data = await res.json();
-      var notifs = data.notifications || [];
-      if (notifs.length === 0) return;
-      var n = notifs[0];
-      if (n.isRead) return; // already seen
+      var n = (data.notifications || [])[0];
+      if (!n || n.isRead) return; // already seen
+      var last = localStorage.getItem(key);
+      if (last && new Date(n.createdAt) <= new Date(last)) return; // announced on an earlier page
+      try { localStorage.setItem(key, n.createdAt); } catch (e) { console.warn('bell: last notification not remembered', e); }
+      _ringBell();
       var icon = n.type === 'public_complaint' ? '🎫' : n.type === 'ticket_assigned' ? '📋' : n.type === 'ticket_resolved' ? '✅' : '🔔';
       toast(icon + ' ' + (n.title || 'New notification'), 'info', 5000);
-    } catch(e) {}
+    } catch (e) { console.warn('bell: new notification not shown', e); }
   }
 
   function _updateBadge(count) {

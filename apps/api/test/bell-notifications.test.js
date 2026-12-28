@@ -3,6 +3,8 @@
 // The bell (public/js/app.js initNotifications) on admin and supervisor pages.
 // Bug T8: tapping a nursing report or a guest-rejection notification did nothing; only
 // complaint, assigned and resolved notifications opened their ticket.
+// Bug T9: the bell chimed and showed a "new" toast on every page load while anything was
+// unread, so a supervisor moving between screens heard it again and again.
 // Runs public/js/app.js in a small fake browser (same idea as frontend-logout.test.js):
 // elements by id, the bell's notification rows read back from the HTML the bell writes.
 
@@ -43,9 +45,10 @@ function element() {
 }
 
 // answers(url) -> JSON body the server sends for that bell request.
-function loadApp({ page = 'admin-dashboard', answers }) {
+// store: this browser's localStorage, shared between page loads.
+function loadApp({ page = 'admin-dashboard', answers, store = new Map() }) {
   const byId = new Map();
-  const store = new Map();
+  const intervals = [];
   const location = { pathname: `/demo/hk/${page}`, href: '', origin: 'http://localhost', search: '', hash: '' };
   const document = {
     getElementById: (id) => { if (!byId.has(id)) byId.set(id, element()); return byId.get(id); },
@@ -54,7 +57,7 @@ function loadApp({ page = 'admin-dashboard', answers }) {
   };
   let chimes = 0;
   const sandbox = {
-    console, setTimeout: (fn) => setTimeout(fn, 0), clearTimeout, setInterval: () => 0, clearInterval() {},
+    console, setTimeout: (fn) => setTimeout(fn, 0), clearTimeout, setInterval: (fn) => intervals.push(fn), clearInterval() {},
     Date, Math, JSON, Promise, Number, String, Array, Object, Error, RegExp, Map, Set, URL, URLSearchParams,
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
@@ -77,7 +80,7 @@ function loadApp({ page = 'admin-dashboard', answers }) {
     const body = answers(url);
     return { ok: body != null, status: body != null ? 200 : 503, json: async () => body };
   };
-  return { App: sandbox.App, $: document.getElementById, location, store, requests, fetcher, chimes: () => chimes };
+  return { App: sandbox.App, $: document.getElementById, location, store, requests, fetcher, chimes: () => chimes, poll: () => intervals[0]() };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -109,3 +112,52 @@ for (const type of ['nursing_complaint', 'ticket_review_rejected', 'public_compl
     assert.equal(b.location.href, '/demo/hk/supervisor-tickets?ticket=ticket-9');
   });
 }
+
+// T9. The server's answers while `unread` notifications wait, the newest made at `newest`.
+const waiting = (unread, newest) => (url) => (url.startsWith('/notifications?')
+  ? { notifications: [notif({ id: 'n-' + newest, createdAt: newest })], total: unread, unread }
+  : { count: unread });
+
+async function openPage(store, answers, page = 'admin-dashboard', context) {
+  const b = loadApp({ page, answers, store });
+  b.App.initNotifications(b.fetcher, context);
+  await settle();
+  return b;
+}
+
+test('T9: the bell chimes once for unread notifications, not again on the next page', async () => {
+  const store = new Map([['user', JSON.stringify({ id: 'admin-1', role: 'ADMIN' })]]);
+  const first = await openPage(store, waiting(2, '2026-12-28T04:00:00.000Z'));
+  assert.equal(first.chimes(), 1, 'first time this browser sees them');
+  const next = await openPage(store, waiting(2, '2026-12-28T04:00:00.000Z'), 'admin-tickets');
+  assert.equal(next.chimes(), 0, 'the same unread notifications on the next page');
+});
+
+test('T9: a notification that came while moving between pages still chimes', async () => {
+  const store = new Map([['sup_user', JSON.stringify({ id: 'sup-1' })]]);
+  await openPage(store, waiting(1, '2026-12-28T04:00:00.000Z'), 'supervisor-my-day', 'supervisor');
+  const next = await openPage(store, waiting(2, '2026-12-28T04:05:00.000Z'), 'supervisor-tickets', 'supervisor');
+  assert.equal(next.chimes(), 1);
+});
+
+test('T9: on an open page a new notification chimes, as before', async () => {
+  const store = new Map([['user', JSON.stringify({ id: 'admin-1', role: 'ADMIN' })]]);
+  let answers = waiting(1, '2026-12-28T04:00:00.000Z');
+  const b = loadApp({ answers: (url) => answers(url), store });
+  b.App.initNotifications(b.fetcher);
+  await settle();
+  assert.equal(b.chimes(), 1);
+  await b.poll(); await settle();
+  assert.equal(b.chimes(), 1, 'nothing new on the next poll');
+  answers = waiting(2, '2026-12-28T04:10:00.000Z');
+  await b.poll(); await settle();
+  assert.equal(b.chimes(), 2, 'a new one');
+});
+
+test('T9: another user on the same browser hears their own unread notifications', async () => {
+  const store = new Map([['user', JSON.stringify({ id: 'admin-1', role: 'ADMIN' })]]);
+  await openPage(store, waiting(1, '2026-12-28T04:00:00.000Z'));
+  store.set('user', JSON.stringify({ id: 'admin-2', role: 'ADMIN' }));
+  const other = await openPage(store, waiting(1, '2026-12-28T03:00:00.000Z'));
+  assert.equal(other.chimes(), 1);
+});
