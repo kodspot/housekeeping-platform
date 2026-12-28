@@ -998,7 +998,14 @@ $('orgForm').addEventListener('submit', async function(e) {
     var fd = new FormData();
     fd.append('file', logoFile);
     var lr = await App.apiFetch('/superadmin/organizations/' + orgId + '/logo', { method: 'POST', body: fd });
-    if (lr && !lr.ok) { App.toast('Org saved but logo upload failed', 'error'); }
+    if (!lr || !lr.ok) {
+      var why = lr ? ((await lr.json().catch(function (err) { console.warn('logo answer is not JSON', err); return {}; })).error || 'error ' + lr.status) : 'no connection';
+      // The hospital is saved: Save again edits it (never a second hospital) and retries the logo.
+      $('orgId').value = orgId;
+      App.showError('orgError', 'Saved, but the logo was not uploaded: ' + why + '. Press Save to try again, or choose another file.');
+      loadOrgs(); loadStats();
+      return;
+    }
   }
   App.closeModal('orgModal'); App.toast(id ? 'Organization updated' : 'Organization created', 'success');
   loadOrgs(); loadStats();
