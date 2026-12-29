@@ -75,7 +75,9 @@ function open(pathname, { local = {}, session = {}, answer = () => ({ status: 20
   const sentTo = (url) => calls.filter((c) => c.url === '/api' + url);
   // What a browser does in every other tab when one tab changes the shared storage.
   const otherTabChanged = () => (listeners.storage || []).forEach((fn) => fn({}));
-  return { App: sandbox.App, store, tab, calls, written, location, sentTo, otherTabChanged };
+  // The browser shows a page again from its page cache (Back).
+  const backFromPageCache = () => (listeners.pageshow || []).forEach((fn) => fn({ persisted: true }));
+  return { App: sandbox.App, store, tab, calls, written, location, sentTo, otherTabChanged, backFromPageCache };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -255,4 +257,29 @@ test('an admin on another hospital\'s address is taken to their own hospital\'s 
   own.App.initAdmin('admin-locations');
   await settle();
   assert.equal(own.location.href, '');
+});
+
+// Found by the review of this change: a page sent to the sign-in page (its account signed out)
+// and later shown again by "Back" stood there dead, sending nothing and saying nothing.
+test('a page that comes back from the page cache after its account signed out says why it has stopped', async () => {
+  const page = open('/city/hk/admin-attendance', { local: signedIn(['token', 'admin-a-token'], ['user', ADMIN_A]) });
+  page.store.delete('token'); page.store.delete('user');
+  page.otherTabChanged(); // signed out elsewhere: sent to the sign-in page
+  assert.match(page.location.href, /admin-login$/);
+  page.store.set('token', 'admin-b-token'); // someone else signs in there, then presses Back
+  page.store.set('user', JSON.stringify(ADMIN_B));
+  page.backFromPageCache();
+  assert.ok(page.written.some((h) => /This page has stopped/.test(h) && /Asha Nair/.test(h)));
+  assert.equal(await page.App.apiFetch('/workers'), null);
+  assert.equal(page.calls.length, 0);
+});
+
+// Also from the review: a supervisor page never acts as the super admin, so a tab's "Enter" mark
+// does not give it the entered hospital's name and logo.
+test('a supervisor page ignores the tab\'s "Enter" mark', async () => {
+  const local = signedIn(['sup_token', 'sup-a-token'], ['sup_user', SUP_A], ['sa_token', 'owner-token'], ['sa_user', OWNER], ['orgSlug', 'city'], ['orgName', 'City Hospital']);
+  const page = open('/supervisor-scan', { local, session: { saOrg: JSON.stringify({ id: 'org-b', name: 'Care Clinic', logoUrl: '', slug: 'care' }) } });
+  assert.equal(page.App.getOrgSlug(), 'city', 'the supervisor\'s own hospital address');
+  await page.App.supFetch('/locations');
+  assert.equal(page.sentTo('/locations')[0].headers['X-Org-Id'], undefined);
 });

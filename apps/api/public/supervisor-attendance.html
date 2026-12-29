@@ -48,7 +48,8 @@
 .att-stats{display:flex;gap:.35rem;margin-bottom:.85rem;flex-wrap:wrap}
 .att-stat{flex:1;text-align:center;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.5rem .25rem;min-width:55px}
 .att-stat-val{font-size:1.15rem;font-weight:700;line-height:1}
-.att-stat-lbl{font-size:.72rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-top:.1rem}
+/* .7rem without letter spacing: five counters share a 360px phone, and "UNMARKED" at .72rem was wider than its box */
+.att-stat-lbl{font-size:.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0;margin-top:.1rem}
 .att-stat.present .att-stat-val{color:var(--success)}
 .att-stat.absent .att-stat-val{color:#ef4444}
 .att-stat.leave .att-stat-val{color:#f59e0b}
@@ -1708,7 +1709,14 @@ function showSupCamProblem(problem) {
   $('supCamVideo').style.display = problem ? 'none' : '';
   $('supCamSnap').style.display = problem ? 'none' : '';
   $('supCamRetry').style.display = problem ? '' : 'none';
-  $('supCamNoPhoto').style.display = problem ? '' : 'none';
+  // A reason stands in for a photo: not offered where the worker already has one.
+  $('supCamNoPhoto').style.display = problem && !hasPhotoAlready(supCamTarget) ? '' : 'none';
+}
+
+function hasPhotoAlready(workerId) {
+  if (workerPhotos[workerId]) return true;
+  var row = getWorkerById(workerId);
+  return !!(row && row.photoUrl);
 }
 
 function supCamRetry() { openSupCamWithCallback(supCamTarget, supCamDone, supCamFacing); }
@@ -2220,6 +2228,13 @@ async function markSelfPresent() {
           delete workerPhotos[myWorker.id];
         }
       }
+    }
+
+    // The selfie clocks the supervisor in (the server does it when the photo arrives). A written
+    // reason has no photo, so the clock-in is made here, as "start your shift" does.
+    if (selfNoPhotoReason) {
+      await loadPunchStateForWorker(myWorker.id);
+      if (!punchStatus[myWorker.id] || punchStatus[myWorker.id].lastPunchType !== 'IN') await punchWorker(myWorker.id, 'IN', { skipConfirm: true });
     }
 
     App.toast('Your attendance marked ✓', 'success');

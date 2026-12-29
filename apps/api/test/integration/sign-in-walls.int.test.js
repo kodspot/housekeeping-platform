@@ -3,8 +3,8 @@
 // Owner review 29 Dec 2026 (BUGS.md Q1, Q3, Q16): what the server does with a sign-in.
 // - A page says which hospital it was opened for (X-Org-Id, the super admin's "Enter"). A request
 //   whose hospital does not match its sign-in is refused.
-// - Sign-out is completed on the server: that sign-in ends, and older ones of the account; a
-//   newer sign-in on another device stays.
+// - The super admin's sign-out is completed on the server: that sign-in ends, and older ones of
+//   the account; a newer sign-in on another device stays.
 // - A super admin sign-in with no hospital chosen is served only on the super admin's own paths.
 //
 // Needs a disposable, migrated PostgreSQL database:
@@ -61,36 +61,39 @@ test('its own hospital\'s header, or none, is served as before', { skip }, async
   }
 });
 
-test('signing out ends that sign-in on the server; a newer sign-in of the account stays', { skip }, async () => {
-  const admin = await prisma.user.findFirst({ where: { orgId: A.orgId, role: 'ADMIN' } });
-  const older = tokenFor(admin, seconds() - 120);
-  const signedOut = tokenFor(admin, seconds() - 60); // the sign-in that signs out
-  const newer = tokenFor(admin, seconds() - 10); // another device, signed in later
-  const me = (token) => inject({ method: 'GET', url: '/api/auth/me', headers: as(token) });
-  assert.equal((await me(signedOut)).statusCode, 200);
+test('the super admin\'s sign-out ends that sign-in on the server; a newer sign-in stays', { skip }, async () => {
+  const older = tokenFor(owner, seconds() - 120);
+  const signedOut = tokenFor(owner, seconds() - 60); // the sign-in that signs out
+  const newer = tokenFor(owner, seconds() - 10); // another device, signed in later
+  const use = (token, extra) => inject({ method: 'GET', url: '/api/superadmin/analytics', headers: as(token, extra) });
+  assert.equal((await use(signedOut)).statusCode, 200);
+  // Its photo pass, asked for later (/auth/me), ends with it.
+  const pass = (await inject({ method: 'GET', url: '/api/auth/me', headers: as(signedOut) })).json().photoToken;
+  const photo = () => inject({ method: 'GET', url: `/api/images/uploads/${A.orgId}/wall.webp?token=${pass}` });
+  assert.notEqual((await photo()).statusCode, 401, 'the photo pass works while signed in');
   const out = await inject({ method: 'POST', url: '/api/auth/logout', headers: as(signedOut) });
   assert.equal(out.statusCode, 200, out.body);
-  assert.equal((await me(signedOut)).statusCode, 401, 'the signed-out sign-in is over');
-  assert.equal((await me(older)).statusCode, 401, 'so is an older one of the same account');
-  assert.equal((await me(newer)).statusCode, 200, 'a newer sign-in stays');
+  assert.equal((await use(signedOut)).statusCode, 401, 'the signed-out sign-in is over');
+  assert.equal((await use(signedOut, { 'x-org-id': A.orgId })).statusCode, 401);
+  assert.equal((await photo()).statusCode, 401, 'and so is its photo pass');
+  assert.equal((await use(older)).statusCode, 401, 'so is an older sign-in of the account');
+  assert.equal((await use(newer)).statusCode, 200, 'a newer sign-in stays');
   // A sign-out that arrives late (slow network) never ends a sign-in made after it.
   await inject({ method: 'POST', url: '/api/auth/logout', headers: as(newer) });
-  const again = tokenFor(admin, seconds());
-  assert.equal((await me(again)).statusCode, 200);
-  // An older sign-out never brings a later one back.
-  const mark = (await prisma.user.findUnique({ where: { id: admin.id } })).tokenInvalidBefore;
-  await inject({ method: 'POST', url: '/api/auth/logout', headers: as(tokenFor(admin, seconds() + 1)) });
-  await prisma.user.update({ where: { id: admin.id }, data: { tokenInvalidBefore: mark } });
-  assert.equal((await inject({ method: 'GET', url: '/api/auth/me', headers: as(B.tokens.ADMIN) })).statusCode, 200, 'another hospital\'s sign-ins are untouched');
+  ownerToken = tokenFor(owner, seconds());
+  assert.equal((await use(ownerToken)).statusCode, 200);
+  assert.equal((await inject({ method: 'GET', url: '/api/auth/me', headers: as(B.tokens.ADMIN) })).statusCode, 200, 'a hospital\'s sign-ins are untouched');
 });
 
-test('the super admin\'s sign-out ends its sign-in on the server too', { skip }, async () => {
-  const signIn = tokenFor(owner, seconds() - 30);
-  assert.equal((await inject({ method: 'GET', url: '/api/superadmin/analytics', headers: as(signIn) })).statusCode, 200);
-  await inject({ method: 'POST', url: '/api/auth/logout', headers: as(signIn) });
-  assert.equal((await inject({ method: 'GET', url: '/api/superadmin/analytics', headers: as(signIn) })).statusCode, 401);
-  assert.equal((await inject({ method: 'GET', url: '/api/superadmin/analytics', headers: as(signIn, { 'x-org-id': A.orgId }) })).statusCode, 401);
-  ownerToken = tokenFor(owner, seconds() + 1);
+// BUGS.md Q17 (the owner decides): one hospital login is often shared by several people.
+test('a hospital login shared by two people: one signing out does not sign the colleague out', { skip }, async () => {
+  const admin = await prisma.user.findFirst({ where: { orgId: A.orgId, role: 'ADMIN' } });
+  const mine = tokenFor(admin, seconds() - 60);
+  const colleague = tokenFor(admin, seconds() - 300); // the same login on another computer
+  const out = await inject({ method: 'POST', url: '/api/auth/logout', headers: as(mine) });
+  assert.equal(out.statusCode, 200, out.body);
+  assert.equal((await inject({ method: 'GET', url: '/api/auth/me', headers: as(colleague) })).statusCode, 200);
+  assert.ok(await prisma.auditLog.findFirst({ where: { orgId: A.orgId, action: 'logout', actorId: admin.id } }), 'the sign-out is in the audit log');
 });
 
 // Every path that needs a sign-in, called as the super admin with no hospital chosen.

@@ -135,7 +135,7 @@ window.App = (function () {
     }
     ['selectedOrgId', 'selectedOrgName', 'selectedOrgLogoUrl'].forEach(function (k) { localStorage.removeItem(k); });
     if (SA_PAGE) sessionStorage.removeItem('saOrg'); // the super admin pages are outside every hospital
-    else _saOrg = _saOrg || JSON.parse(sessionStorage.getItem('saOrg') || 'null');
+    else if (!SUP_PAGE) _saOrg = _saOrg || JSON.parse(sessionStorage.getItem('saOrg') || 'null'); // supervisor pages are never the super admin's
   } catch (e) { console.warn('sign-in storage not readable', e); }
 
   var SA_TAB = SA_PAGE || !!_saOrg;
@@ -147,6 +147,7 @@ window.App = (function () {
   // the other name. Sign-in pages are exempt: they replace the account on purpose.
   var _opened = /-login$/.test(PAGE) ? {} : { admin: _json(localStorage.getItem(USER_KEY)), sup: _json(localStorage.getItem('sup_user')) };
   var _stopped = false;
+  var _stopOverlay = null;
 
   function _otherAccount(kind) {
     var was = _opened[kind];
@@ -176,12 +177,18 @@ window.App = (function () {
       '<div class="modal-actions" style="justify-content:center;border-top:none;padding-top:0">' +
       '<a class="btn btn-primary" href="' + esc(go) + '">Continue as ' + esc(now.name || 'the new account') + '</a></div></div>';
     document.body.appendChild(overlay);
+    _stopOverlay = overlay;
   }
 
   // Another tab signed in or out (storage), or this page came back from the browser's page cache.
   function _recheckAccount() { if (SUP_PAGE) _otherAccount('sup'); else if (ADMIN_PAGE || SA_PAGE) _otherAccount('admin'); }
   window.addEventListener('storage', _recheckAccount);
-  window.addEventListener('pageshow', _recheckAccount);
+  window.addEventListener('pageshow', function (e) {
+    // Back from the page cache after it was sent to the sign-in page: judged afresh, so it says
+    // why it has stopped (or goes to the sign-in page again) instead of standing there dead.
+    if (e && e.persisted && !_stopOverlay) _stopped = false;
+    _recheckAccount();
+  });
 
   function getToken() { return _otherAccount('admin') ? null : localStorage.getItem(TOKEN_KEY); }
   function getSupToken() { return _otherAccount('sup') ? null : localStorage.getItem('sup_token'); }
@@ -597,7 +604,8 @@ window.App = (function () {
   // removed as late, so the links moved on every page (owner review 29 Dec 2026). The server is
   // still asked on every page; the menu is drawn again only when an answer differs.
   function _navMemoryKey() { return 'navExtras:' + (getOrgSlug() || ''); }
-  function _navMemory() { return _json(localStorage.getItem(_navMemoryKey())); }
+  var _navKept = null; // this page's copy: a browser that cannot store still follows the server's answer
+  function _navMemory() { return _navKept || (_navKept = _json(localStorage.getItem(_navMemoryKey()))); }
   function _rememberNav(key, on) {
     var m = _navMemory();
     if (m[key] === on) return false;
@@ -672,6 +680,9 @@ window.App = (function () {
 
     // Build nav: complete at once, from what the hospital had on the last page
     _drawAdminNav(resolvedActivePage);
+    // The admin header's width rules (design-system.css) apply to this top bar only.
+    var bar = document.querySelector('.topbar');
+    if (bar) bar.classList.add('topbar-admin');
 
     // Build user menu
     _buildUserMenu(user, 'admin');

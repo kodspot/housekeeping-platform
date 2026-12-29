@@ -16,9 +16,11 @@ const PHOTO_AUDIENCE = 'images';
 // signInExp: the "exp" (seconds) of the sign-in it comes with. The photo token ends exactly then:
 // a shorter life made photo addresses built when a page opened (a QR card's logo) stop working
 // while the page's sign-in still held (review 28 Dec 2026); a longer one would outlive the login.
-function photoTokenFields(userId, orgId, signInExp) {
+// signInIat: the start ("iat") of that sign-in, which the photo token takes too: a photo token
+// asked for later (/auth/me) would otherwise count as newer than its sign-in and outlive its end.
+function photoTokenFields(userId, orgId, signInExp, signInIat) {
   return {
-    photoToken: jwt.sign({ sub: userId, orgId: orgId || null, exp: signInExp }, process.env.JWT_SECRET, { audience: PHOTO_AUDIENCE }),
+    photoToken: jwt.sign({ sub: userId, orgId: orgId || null, exp: signInExp, ...(signInIat ? { iat: signInIat } : {}) }, process.env.JWT_SECRET, { audience: PHOTO_AUDIENCE }),
     photoTokenExpiresIn: Math.max(0, signInExp - Math.floor(Date.now() / 1000))
   };
 }
