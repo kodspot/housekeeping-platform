@@ -1464,6 +1464,12 @@ tr:hover td { background: rgba(14,165,164,.02); }
     align-items: center;
   }
 }
+/* Wider than a phone: the list opens as a panel under the menu button, not across the whole
+   screen, and the hospital's name has the row to itself. */
+@media (min-width: 601px) and (max-width: 1365px) {
+  .topbar-nav { top: 60px; left: var(--sp-sm); right: auto; width: 264px; border-radius: var(--radius-lg); max-height: calc(100vh - 72px); }
+  .topbar-brand { max-width: 480px; }
+}
 @media (min-width: 1366px) and (max-width: 1599px) {
   .topbar-nav a { padding: .35rem .45rem; font-size: .8rem; }
   .topbar-nav { gap: 1px; }
