@@ -662,6 +662,11 @@ tr:hover td { background: rgba(14,165,164,.02); }
 }
 
 /* === 10. TOAST NOTIFICATIONS === */
+/* The browser's own parts (the list a select box opens, date pickers, scroll bars) follow the
+   chosen theme: on the dark screens they opened plain white. */
+[data-theme="dark"] { color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+
 /* Below the top bar (56px): a message never lies over the menu, bell and profile. */
 .toast-wrap {
   position: fixed;

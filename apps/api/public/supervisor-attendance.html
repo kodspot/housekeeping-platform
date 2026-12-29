@@ -123,6 +123,9 @@
 /* ── Advanced photo capture ── */
 .att-photo-btn{display:none;border:none;background:rgba(14,165,164,.12);color:var(--primary);font-size:.72rem;font-weight:600;padding:.3rem .55rem;border-radius:var(--radius-sm);cursor:pointer;margin-top:.4rem;transition:all .15s}
 .att-photo-btn:active{background:rgba(14,165,164,.2)}
+/* Employee Work Shift box: theme colours (it was white on the dark screen), the whole name, easy to tap */
+.att-ws-label{display:block;margin-top:.45rem;font-size:.75rem;color:var(--text-muted);font-weight:600}
+.att-ws-select{display:block;margin-top:.2rem;width:100%;min-height:42px;padding:.45rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.88rem;background:var(--surface);color:var(--text)}
 .att-photo-btn.has-photo{background:rgba(16,185,129,.12);color:var(--success)}
 .att-photo-preview{display:none;margin-top:.35rem}
 .att-photo-preview img{width:80px;height:60px;object-fit:cover;border-radius:4px;border:1px solid var(--border)}
@@ -482,7 +485,11 @@ function onWorkerWorkShiftChange(workerId, workShiftId) {
 
 function renderPerWorkerWorkShiftOptions(selectedWorkShiftId) {
   var selected = selectedWorkShiftId || '';
-  var html = '<option value="">— Unassigned —</option>';
+  // The empty choice was called "Unassigned", which it never saved: Save sends the work shift
+  // chosen at the top of this page for that worker, and with none chosen the server uses the
+  // worker's own, then the hospital's default. It now says so (owner review 29 Dec 2026).
+  var pageShift = getSelectedWorkShift();
+  var html = '<option value="">' + esc(pageShift ? 'Same as this page: ' + pageShift.name : 'Worker\'s own or the hospital\'s default') + '</option>';
   var found = !selected;
   for (var i = 0; i < workShifts.length; i++) {
     var ws = workShifts[i];
@@ -1067,8 +1074,8 @@ function renderWorkers() {
     html += '<div class="att-worker-name">' + esc(wk.name) + (isPresent ? ' <span class="att-active-badge">● Active</span>' : '') + (myWorker && wk.id === myWorker.id ? ' <span class="att-you-badge">👤 You</span>' : '') + '</div>';
     html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
     var workerWorkShiftVal = getEffectiveWorkShiftIdForWorker(w);
-    html += '<div style="margin-top:.28rem"><label style="font-size:.62rem;color:var(--text-muted);font-weight:600">Employee Work Shift</label>' +
-      '<select id="workShift_' + wId + '" onchange="onWorkerWorkShiftChange(\'' + wId + '\', this.value)" style="display:block;margin-top:.12rem;width:100%;max-width:220px;padding:.2rem .3rem;border:1px solid var(--border);border-radius:6px;font-size:.68rem;background:#fff">' + renderPerWorkerWorkShiftOptions(workerWorkShiftVal) + '</select></div>';
+    html += '<div><label class="att-ws-label" for="workShift_' + wId + '">Employee Work Shift</label>' +
+      '<select id="workShift_' + wId + '" class="att-ws-select" onchange="onWorkerWorkShiftChange(\'' + wId + '\', this.value)">' + renderPerWorkerWorkShiftOptions(workerWorkShiftVal) + '</select></div>';
     html += '</div></div>';
     html += '<div class="att-options">';
     html += radioOpt(wId, 'PRESENT', 'Present', 'present', curStatus);
