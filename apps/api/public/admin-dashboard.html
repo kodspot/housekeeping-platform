@@ -832,7 +832,7 @@ async function loadRoomStatus() {
     gridHtml += '<div class="rs-group-header">' + esc(gName) + '<span class="rs-group-count">' + gRooms.length + '</span></div>';
     for (var j = 0; j < gRooms.length; j++) {
       var r = gRooms[j];
-      var info = r.lastCleanedAt ? new Date(r.lastCleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '';
+      var info = r.lastCleanedAt ? App.fmtWhen(r.lastCleanedAt) : '';
       gridHtml += '<div class="rs-card ' + cls[r.status] + '" onclick="openRoomDetail(\'' + r.id + '\')" title="' + esc(gName + ' — ' + r.name) + (info ? '\nLast: ' + info : '') + '\nClick for history">' +
         '<div class="rs-dot"></div><div class="rs-name">' + esc(r.name) + '</div>' +
         '<div class="rs-meta">' + esc(r.type.replace('_',' ')) + (info ? ' · ' + info : '') + '</div></div>';
@@ -887,7 +887,7 @@ async function openRoomDetail(locationId) {
 
   // Vacant periods (only sent when the room has any in these days)
   if (data.vacancies && data.vacancies.length) {
-    var vWhen = function(d) { return new Date(d).toLocaleString([], {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}); };
+    var vWhen = App.fmtWhen;
     html += '<div class="rd-section"><div class="rd-section-title">Vacant (no patient)</div>';
     for (var v = 0; v < data.vacancies.length; v++) {
       var vac = data.vacancies[v];
@@ -904,7 +904,7 @@ async function openRoomDetail(locationId) {
     var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',EVENING:'shift-evening',NIGHT:'shift-night',GENERAL:'shift-general'};
     for (var j = 0; j < Math.min(data.recentRecords.length, 5); j++) {
       var rec = data.recentRecords[j];
-      var time = new Date(rec.cleanedAt).toLocaleString(undefined, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+      var time = App.fmtWhen(rec.cleanedAt);
       html += '<div class="rd-record">';
       html += '<div class="rd-record-header"><span class="shift-badge ' + (shiftCls[rec.shift] || '') + '">' + rec.shift + '</span>';
       if (rec.status === 'FLAGGED') html += ' <span style="color:#ef4444;font-size:.68rem;font-weight:600">⚑ FLAGGED</span>';
@@ -926,7 +926,7 @@ async function openRoomDetail(locationId) {
     for (var k = 0; k < data.activeTickets.length; k++) {
       var t = data.activeTickets[k];
       html += '<div class="rd-ticket"><b>' + esc(t.title) + '</b> <span class="badge badge-' + esc(t.priority.toLowerCase()) + '" style="font-size:.58rem">' + esc(t.priority) + '</span>';
-      html += '<div style="font-size:.68rem;color:var(--text-muted);margin-top:.1rem">' + esc(t.status.replace('_', ' ')) + ' · ' + new Date(t.createdAt).toLocaleDateString() + '</div></div>';
+      html += '<div style="font-size:.68rem;color:var(--text-muted);margin-top:.1rem">' + esc(t.status.replace('_', ' ')) + ' · ' + App.fmtWhen(t.createdAt) + '</div></div>';
     }
     html += '</div>';
   }
@@ -987,7 +987,7 @@ async function loadOverdue() {
   for (var i = 0; i < shown; i++) {
     var g = grouped[order[i]];
     var parent = g.location.parent ? g.location.parent.name + ' → ' : '';
-    var t = g.lastCleaningAt ? new Date(g.lastCleaningAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '—';
+    var t = App.fmtWhen(g.lastCleaningAt);
     var badges = '<div class="shift-badges">';
     for (var j = 0; j < g.shifts.length; j++) {
       badges += '<span class="shift-badge ' + (shiftCls[g.shifts[j]] || '') + '">' + g.shifts[j] + '</span>';
@@ -1223,7 +1223,7 @@ async function loadImageGallery() {
     var roomDisplay = floorName ? floorName + ' → ' + room : room;
     var sup = rec.supervisor ? rec.supervisor.name : '—';
     var shift = rec.shift || 'GENERAL';
-    var time = new Date(rec.cleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    var time = App.fmtWhen(rec.cleanedAt); // date and time: a night's and an afternoon's photos sit side by side
     var workers = rec.workers ? rec.workers.map(function(w) { return w.name; }).join(', ') : '—';
     var flagged = rec.status === 'FLAGGED';
 

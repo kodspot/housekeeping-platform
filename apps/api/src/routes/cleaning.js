@@ -10,6 +10,7 @@ const { safeErrorMessage } = require('../lib/redact');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { DEFAULT_ROUND_TIMES, orgRoundTimes, roundOccurrence } = require('../services/round-times');
+const { toISTDateKey } = require('../services/attendance-calendar');
 const { heavyGate } = require('../lib/heavy-gate');
 const { Readable } = require('node:stream');
 const { checkInNeeded, roomQrCheckIn } = require('../services/floor-check-in');
@@ -783,8 +784,22 @@ async function cleaningRoutes(fastify, opts) {
         }
       })
     ]);
+    // Which working day or night each record belongs to, for the page's headings ("Night of
+    // 28 Dec"): the rule today's screens use (roundOccurrence: a round over midnight is one night,
+    // so 03:00 belongs to the night that began the evening before). Which records the day lists
+    // is not changed by this (owner review 29 Dec 2026).
+    const times = await orgRoundTimes(prisma, orgId);
+    const overMidnight = (shift) => {
+      const c = shift === 'GENERAL' ? null : times[shift];
+      return !!c && c.endHour * 60 + (c.endMin || 0) < c.startHour * 60 + (c.startMin || 0);
+    };
     // Workers and photos are already loaded; Prisma's _count counted every hospital's rows (load check).
-    const cleaningRecords = cleaningRows.map(r => ({ ...r, _count: { workers: r.workers.length, images: r.images.length } }));
+    const cleaningRecords = cleaningRows.map(r => ({
+      ...r,
+      _count: { workers: r.workers.length, images: r.images.length },
+      nightRound: overMidnight(r.shift),
+      roundDate: toISTDateKey(roundOccurrence(times, r.shift, r.cleanedAt).from)
+    }));
 
     return {
       date: dateStr,

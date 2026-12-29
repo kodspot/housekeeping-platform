@@ -239,7 +239,7 @@ function initials(n){ var p=(n||'').trim().split(/\s+/); return (p.length>1?(p[0
 function stClass(s){ return s? s.toLowerCase(): 'none'; }
 function stLabel(s){ return s? s.replace('_',' '): 'Unmarked'; }
 function shiftLabel(s){ return s? (s.charAt(0)+s.slice(1).toLowerCase()) : '—'; }
-function relTs(ts){ if(!ts) return ''; var d=new Date(ts); return d.toLocaleDateString('en-IN',{day:'2-digit',month:'short'})+' '+d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); }
+function relTs(ts){ return ts ? App.fmtWhen(ts) : ''; }
 function dateLong(dstr){ var d=new Date(dstr+'T00:00:00Z'); return d.toLocaleDateString('en-IN',{weekday:'long',day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}); }
 
 /* ── Hero ── */

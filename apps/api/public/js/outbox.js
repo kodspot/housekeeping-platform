@@ -255,7 +255,7 @@
   async function showList() {
     var items = (await all()).filter(function (i) { return i.supervisorId === me(); });
     var rows = items.map(function (i) {
-      var when = new Date(i.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      var when = App.fmtWhen(i.submittedAt); // with the date: a record can wait here for days
       var what = i.kind === 'checkin' ? 'Floor check-in: ' + (i.locationName || i.qrCode || '')
         : i.kind === 'vacant' ? 'Room empty: ' + (i.locationName || '')
         : i.kind === 'occupied' ? 'Patient is here now: ' + (i.locationName || '')

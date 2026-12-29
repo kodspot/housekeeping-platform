@@ -71,14 +71,29 @@ window.App = (function () {
       .replace(/\r/g, '\\r').replace(/\n/g, '\\n');
   }
 
+  // Dates on screens are India time, whatever the device is set to (the hospitals are in India).
+  var IST = 'Asia/Kolkata';
+
   function fmtDate(s) {
     if (!s) return '—';
-    return new Date(s).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+    return new Date(s).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: IST });
   }
 
   function fmtDateShort(s) {
     if (!s) return '—';
-    return new Date(s).toLocaleDateString();
+    return new Date(s).toLocaleDateString(undefined, { timeZone: IST });
+  }
+
+  // When a record was made, short: "29 Dec, 4:16 am" (with the year when it is not this year).
+  // Every place that shows a record's time uses this, so a time never stands without its date
+  // (owner review 29 Dec 2026: "15:07" and "04:16" of different days looked alike).
+  function fmtWhen(s) {
+    if (!s) return '—';
+    var d = new Date(s);
+    var yearOf = function (x) { return x.toLocaleDateString('en-IN', { year: 'numeric', timeZone: IST }); };
+    var parts = { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: IST };
+    if (yearOf(d) !== yearOf(new Date())) parts.year = 'numeric';
+    return d.toLocaleString('en-IN', parts);
   }
 
   function getImageUploadLimitBytes() {
@@ -1639,7 +1654,7 @@ window.App = (function () {
 
   // ─── Public API ───
   return {
-    $: $, esc: esc, escJs: escJs, fmtDate: fmtDate, fmtDateShort: fmtDateShort,
+    $: $, esc: esc, escJs: escJs, fmtDate: fmtDate, fmtDateShort: fmtDateShort, fmtWhen: fmtWhen,
     getOrgSlug: getOrgSlug, orgPath: orgPath,
     getModule: getModule, modulePath: modulePath,
     getToken: getToken, getSupToken: getSupToken, getUser: getUser, getSupUser: getSupUser, supOrgElsewhere: supOrgElsewhere,

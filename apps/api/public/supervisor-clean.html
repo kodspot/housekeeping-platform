@@ -173,7 +173,7 @@
 <script src="/js/app.js?v=39"></script>
 <script src="/js/custom-select.js"></script>
 <script src="/js/photo-shrink.js?v=2" defer></script>
-<script src="/js/outbox.js?v=9"></script>
+<script src="/js/outbox.js?v=10"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -254,7 +254,7 @@ async function vacantInit() {
     return;
   }
   if (info.vacancy) {
-    var since = new Date(info.vacancy.vacantAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    var since = App.fmtWhen(info.vacancy.vacantAt);
     $('vacantBannerText').textContent = 'Marked empty on ' + since + (info.vacancy.byName ? ' by ' + info.vacancy.byName : '') + '. Is a patient in this room now?';
     $('cleanForm').style.display = 'none';
     $('vacantBanner').style.display = '';

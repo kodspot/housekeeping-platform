@@ -1111,7 +1111,7 @@ async function loadAnImages() {
     var room = rec.location ? rec.location.name : '—';
     var sup = rec.supervisor ? rec.supervisor.name : '—';
     var shift = rec.shift || 'GENERAL';
-    var time = new Date(rec.cleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    var time = App.fmtWhen(rec.cleanedAt); // date and time: the period can be many days
     var workers = rec.workers ? rec.workers.map(function(w) { return w.name; }).join(', ') : '—';
     var flagged = rec.status === 'FLAGGED';
 
