@@ -26,7 +26,7 @@ test('Print QR opens the print page by its plain address, also for a name outsid
   const held = browserStore({ token: 'admin-token', user: JSON.stringify({ id: 'a1', name: 'डॉ. राव', role: 'ADMIN' }), orgName: 'St Mary’s' });
   const { page } = openPrepared('admin-locations.html', (ctx) => {
     ctx.localStorage = held.api;
-    ctx.btoa = (s) => { if (/[^\u0000-\u00ff]/.test(s)) throw new Error('InvalidCharacterError'); return Buffer.from(s, 'latin1').toString('base64'); };
+    ctx.btoa = (s) => { if ([...s].some((c) => c.charCodeAt(0) > 255)) throw new Error('InvalidCharacterError'); return Buffer.from(s, 'latin1').toString('base64'); };
     ctx.App.getOrgModules = async () => [];
     ctx.App.orgPath = (p) => '/city/hk/' + p;
   });
