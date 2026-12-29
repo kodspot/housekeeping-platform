@@ -1433,11 +1433,11 @@ tr:hover td { background: rgba(14,165,164,.02); }
 }
 
 /* ── The admin menu always fits (owner review 29 Dec 2026). Its 13 links, the hospital's name,
-   the bell and the profile need about 1320px in one row; a row that did not fit was cut off at
-   its end (Audit Logs and Settings out of reach on a small laptop). Up to 1365px the menu button
-   opens the links as a list, as it always did on tablets and phones; from 1366px they sit in one
-   row, tighter up to 1599px. ── */
-@media (max-width: 1365px) {
+   the bell and the profile do not fit one roomy row on a laptop; a row that did not fit was cut
+   off at its end (Audit Logs and Settings out of reach). So the row gets tighter as the screen
+   gets narrower, and below 1240px the menu button opens the links as a list (as it always did on
+   tablets and phones). e2e/tests/admin-menu-fits.spec.js measures it at each width. ── */
+@media (max-width: 1239px) {
   .nav-toggle { display: flex; }
   .topbar-nav {
     position: fixed;
@@ -1466,16 +1466,27 @@ tr:hover td { background: rgba(14,165,164,.02); }
 }
 /* Wider than a phone: the list opens as a panel under the menu button, not across the whole
    screen, and the hospital's name has the row to itself. */
-@media (min-width: 601px) and (max-width: 1365px) {
+@media (min-width: 601px) and (max-width: 1239px) {
   .topbar-nav { top: 60px; left: var(--sp-sm); right: auto; width: 264px; border-radius: var(--radius-lg); max-height: calc(100vh - 72px); }
-  .topbar-brand { max-width: 480px; }
+  .topbar-admin .topbar-brand { max-width: 480px; }
+}
+/* .topbar-admin (set by App.initAdmin): these rules are for the admin header only, not the
+   supervisor's or the super admin's top bar. */
+/* Small laptops: the tightest row; the profile shows its picture only. */
+@media (min-width: 1240px) and (max-width: 1365px) {
+  .topbar-nav a { padding: .3rem .4rem; font-size: .78rem; }
+  .topbar-nav { gap: 0; }
+  .topbar-admin .topbar-brand { max-width: 150px; font-size: 1rem; }
+  .topbar-admin .topbar-powered { display: none; }
+  .topbar-admin .user-menu-name { display: none; }
 }
 @media (min-width: 1366px) and (max-width: 1599px) {
-  .topbar-nav a { padding: .35rem .45rem; font-size: .8rem; }
+  .topbar-nav a { padding: .35rem .4rem; font-size: .8rem; }
   .topbar-nav { gap: 1px; }
-  .topbar-brand { max-width: 180px; }
-  .topbar-powered { display: none; }
-  .user-menu-name { font-size: .78rem; max-width: 90px; }
+  .topbar-admin .topbar-brand { max-width: 180px; }
+  .topbar-admin .topbar-powered { display: none; }
+  .topbar-admin .user-menu-name { font-size: .78rem; max-width: 90px; }
+}
 }
 
 /* ── Large desktops (1280px+) ── */

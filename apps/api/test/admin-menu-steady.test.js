@@ -39,7 +39,7 @@ function openAdminPage(answers, kept = {}) {
   const sandbox = {
     console: { ...console, warn() {} }, setTimeout: (fn) => setTimeout(fn, 0), clearTimeout, setInterval: () => 0, clearInterval() {},
     Date, Math, JSON, Promise, Number, String, Array, Object, Error, RegExp, Map, Set, URL, URLSearchParams, FormData, Blob, Headers,
-    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { if (store.has('__refuse__') && k.startsWith('navExtras:')) throw new Error('QuotaExceededError'); store.set(k, String(v)); }, removeItem: (k) => store.delete(k) },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     location: { pathname: '/city/hk/admin-workers', href: '', search: '', hash: '', replace() {} }, navigator: { userAgent: 'node-test', onLine: true },
     document, matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {},
@@ -98,7 +98,16 @@ test('no answer from the server (weak network): the remembered menu stays', asyn
 });
 
 test('the links always fit: below the width that holds them all, the menu button takes over', () => {
-  // Thirteen links, the hospital's name, the bell and the profile need about 1320px.
-  assert.match(CSS, /@media \(max-width: 1365px\) \{\s*\.nav-toggle \{ display: flex; \}/);
+  // The row gets tighter on smaller laptops; the browser test admin-menu-fits.spec.js measures it.
+  assert.match(CSS, /@media \(max-width: 1239px\) \{\s*\.nav-toggle \{ display: flex; \}/);
+  assert.match(CSS, /@media \(min-width: 1240px\) and \(max-width: 1365px\)/);
   assert.match(CSS, /@media \(min-width: 1366px\) and \(max-width: 1599px\)/);
+});
+
+// Found by the review of this change: the menu was drawn again from the browser's storage, so
+// where the browser cannot store (storage full or blocked) an answer from the server changed nothing.
+test('a browser that cannot store still follows the server\'s answer on this page', async () => {
+  const page = openAdminPage({ ai: true, nabh: true }, { '__refuse__': '1' });
+  await page.settle();
+  assert.deepEqual(page.drawn[page.drawn.length - 1], FULL);
 });
