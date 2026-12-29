@@ -72,4 +72,24 @@ test('demo hospitals for the dev server', async ({ page, request }) => {
     expect(out).toContain('Demo Night Hospital: already there; 0 cleaning records');
     expect((await ok(await request.get('/api/cleaning-records', { headers: auth(admin) }))).total).toBe(cleaned);
   });
+
+  await test.step('a new DEMO_PASSWORD becomes the password of the existing demo logins', async () => {
+    const NEW = PASSWORD + '-new';
+    const out = seed({ DEMO_PASSWORD: NEW });
+    expect(out).toContain('admin.night@example.com: password set to DEMO_PASSWORD');
+    expect(out).toContain('supervisor1.night@example.com: password set to DEMO_PASSWORD');
+    expect(out).not.toContain(NEW); // the password itself is never printed
+    for (const email of ['admin.night@example.com', 'supervisor1.night@example.com']) {
+      const res = await ok(await request.post('/api/auth/login', { data: { email, password: NEW } }));
+      expect(res.user.mustChangePassword).toBe(false); // no password-change screen
+      expect((await adminLogin(email)).ok()).toBe(false); // the old one no longer works
+    }
+    // The hospitals' data is untouched.
+    const cityAdmin = (await ok(await request.post('/api/auth/login', { data: { email: 'admin.city@example.com', password: NEW } }))).token;
+    expect((await ok(await request.get('/api/cleaning-records', { headers: auth(cityAdmin) }))).total).toBe(cleaned);
+
+    // Back to the usual password; a run with nothing to change says nothing about passwords.
+    expect(seed()).toContain('admin.night@example.com: password set to DEMO_PASSWORD');
+    expect(seed()).not.toContain('password set');
+  });
 });

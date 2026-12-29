@@ -35,7 +35,9 @@ if (!PASSWORD) {
 }
 
 const { PrismaClient } = require('@prisma/client');
+const bcrypt = require('bcrypt');
 const sharp = require('sharp');
+const { BCRYPT_COST } = require('../src/lib/security');
 const { uploadToR2 } = require('../src/lib/r2');
 
 const prisma = new PrismaClient();
@@ -291,6 +293,26 @@ async function fillDay(ctx, date, adminToken) {
   return added;
 }
 
+// DEV_DEMO_PASSWORD is the password of this demo hospital's logins: a login whose password no
+// longer matches it (secret changed, or changed by hand) gets it back, with no change screen and
+// its old sign-ins ended, as a password change does. Only these listed demo e-mails, in this hospital.
+async function demoPasswords(org, h) {
+  const emails = [adminEmail(h), ...h.supervisors.map((_, i) => supervisorEmail(h, i))];
+  const users = await prisma.user.findMany({ where: { orgId: org.id, email: { in: emails } }, select: { id: true, email: true, role: true, passwordHash: true } });
+  for (const u of users) {
+    if (u.passwordHash && await bcrypt.compare(PASSWORD, u.passwordHash)) continue;
+    await prisma.user.update({
+      where: { id: u.id },
+      data: { passwordHash: await bcrypt.hash(PASSWORD, BCRYPT_COST), mustChangePassword: false, tokenInvalidBefore: new Date() },
+    });
+    await prisma.auditLog.create({ data: {
+      orgId: org.id, actorType: 'system', actorId: null, action: 'password_changed', entityType: 'User', entityId: u.id,
+      newValue: { note: 'Demo login password set from DEV_DEMO_PASSWORD (seed-demo, dev only)' },
+    } });
+    console.log(`${u.email}: password set to DEMO_PASSWORD`);
+  }
+}
+
 async function seedHospital(h, getOwner) {
   let org = await prisma.organization.findUnique({ where: { slug: h.slug } });
   if (org?.deletedAt) return console.log(`${h.name}: deleted on this server, left alone`);
@@ -300,6 +322,7 @@ async function seedHospital(h, getOwner) {
     token = await createHospital(h, await getOwner());
     org = await prisma.organization.findUnique({ where: { slug: h.slug } });
   }
+  if (!created) await demoPasswords(org, h);
   const ctx = await loadHospital(org);
   if (created) await addTickets(ctx);
 
