@@ -664,8 +664,8 @@ the three security items (Q1-Q3) are in the owner's private notes until producti
   request whose hospital does not match its sign-in. Tests: `sign-ins-separate-page.test.js`,
   `sign-in-walls.int.test.js`, `two-accounts-one-browser.spec.js` (the owner's own steps).
 - Q2. Print QR opens the print page like every other menu link (`qr-print-open.test.js`). Also fixes P13.
-- Q3. Sign-out is completed on the server. It ends that sign-in and older ones of the same
-  account; a newer sign-in on another device stays.
+- Q3. The super admin's sign-out is completed on the server. It ends that sign-in and older ones
+  of the account; a newer sign-in on another device stays. Hospital accounts: see Q17.
 - Q4. (issue 9) Attendance photo: "Select Image" is gone, the photo comes from the live camera
   only. A camera that does not start says why, with "Try again" and "No photo: give a reason"; the
   reason is saved in the attendance note and shown in the admin's daily list. A repeated photo is
@@ -678,7 +678,8 @@ the three security items (Q1-Q3) are in the owner's private notes until producti
 - Q8. (issue 6) "Export PDF" asks for the period (today, yesterday, 7 days, 30 days, own dates);
   the full report refuses more than 366 days.
 - Q9. (issue 7, option A) The admin menu is drawn at once from what the hospital had on the last
-  page and no longer moves; it always fits (menu button up to 1365px, one row from 1366px).
+  page and no longer moves; it always fits (one row from 1240px wide, tighter on small laptops;
+  the menu button below that). `admin-menu-fits.spec.js` measures all 13 links at ten widths.
 - Q10. (issue 8) A message closes on a tap, sits below the top bar, and a new-ticket message opens
   the bell list.
 - Q11. (issue 11) The "Employee Work Shift" box follows the theme, is full width and easy to tap.
@@ -692,9 +693,10 @@ the three security items (Q1-Q3) are in the owner's private notes until producti
 - Part of P8: an admin on another hospital's address is taken to their own hospital's address.
 
 **Open: found during the fix, the owner decides**
-- Q17. Sign-out ends the account's older sign-ins on other devices too (Q3 works from the
-  sign-in's own start time). Ending exactly one device would need each sign-in recorded on the
-  server and looked up on every request.
+- Q17. Sign-out of hospital accounts (admin, supervisor) on the server: the way chosen for the
+  super admin (Q3) would also sign out colleagues where one login is shared by several people.
+  Ending exactly one device needs each sign-in recorded on the server and looked up on every
+  request. The owner decides (private notes).
 - Q18. Cleaning, vacant-room and ticket photos ask the phone for its camera (`capture`), which
   Chrome on Android honours; on a laptop a stored file can be chosen. An in-page camera like the
   attendance one would close that, but it uses more memory on old phones than the phone's own camera.
@@ -706,7 +708,8 @@ the three security items (Q1-Q3) are in the owner's private notes until producti
 - Q20. Rest of P8: an admin and a supervisor of two different hospitals signed in on one device
   share the kept hospital name, logo and address, and one kept photo pass.
 - Q21. "Open link in new tab" inside a hospital the super admin entered opens the super admin's
-  dashboard (only the tab where "Enter" was clicked is inside the hospital).
+  dashboard, or, with a hospital admin signed in on the same browser, opens as that admin (only
+  the tab where "Enter" was clicked is inside the hospital; "Duplicate tab" keeps it).
 - Q22. The dashboard's Room Status date box starts on the device's own date, not India's (a device
   set to another time zone, around midnight).
 
