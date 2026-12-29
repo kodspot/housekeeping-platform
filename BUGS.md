@@ -678,8 +678,9 @@ the three security items (Q1-Q3) are in the owner's private notes until producti
 - Q8. (issue 6) "Export PDF" asks for the period (today, yesterday, 7 days, 30 days, own dates);
   the full report refuses more than 366 days.
 - Q9. (issue 7, option A) The admin menu is drawn at once from what the hospital had on the last
-  page and no longer moves; it always fits (one row from 1240px wide, tighter on small laptops;
-  the menu button below that). `admin-menu-fits.spec.js` measures all 13 links at ten widths.
+  page and no longer moves; it always fits: the page measures the row on each computer (fonts
+  differ) and uses a tighter row or the menu button when it does not fit. `admin-menu-fits.spec.js`
+  checks all 13 links at nine widths and with a wider font.
 - Q10. (issue 8) A message closes on a tap, sits below the top bar, and a new-ticket message opens
   the bell list.
 - Q11. (issue 11) The "Employee Work Shift" box follows the theme, is full width and easy to tap.
