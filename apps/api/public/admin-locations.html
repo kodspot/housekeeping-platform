@@ -303,15 +303,9 @@ var ROOM_ICONS = {
 };
 var SHIFT_COLORS = {MORNING:'morning',AFTERNOON:'afternoon',EVENING:'evening',NIGHT:'night',GENERAL:'general'};
 
-// Open QR print page — navigate in same window (stays inside PWA)
+// Open QR print page — navigate in same window (stays inside PWA), like every other menu link.
 function openQRPrint() {
-  var sessionData = {};
-  ['token','user','orgSlug','orgName','activeModule','selectedOrgId','selectedOrgName'].forEach(function(key) {
-    var v = localStorage.getItem(key);
-    if (v) sessionData[key] = v;
-  });
-  var hash = '#s=' + btoa(JSON.stringify(sessionData));
-  location.href = App.orgPath('admin-qr-print') + hash;
+  location.href = App.orgPath('admin-qr-print');
 }
 
 App.showSkeletonRows('treeContainer');

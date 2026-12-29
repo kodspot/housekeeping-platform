@@ -201,18 +201,6 @@
 <script src="/js/app.js?v=39"></script>
 <script src="/js/vendor/jspdf.umd.min.js"></script>
 <script>
-/* ── Hash-based session restore (from admin-locations PWA) ── */
-try {
-  var _h = location.hash;
-  if (_h && _h.indexOf('#s=') === 0) {
-    var _sd = JSON.parse(atob(_h.substring(3)));
-    if (_sd && _sd.token) {
-      for (var _k in _sd) { if (_sd.hasOwnProperty(_k)) localStorage.setItem(_k, _sd[_k]); }
-      history.replaceState(null, '', location.pathname + location.search);
-    }
-  }
-} catch(e) {}
-
 /* ── Auth (same pattern as all other admin pages) ── */
 if (!App.initAdmin('locations')) throw '';
 App.initNotifications(App.apiFetch);
