@@ -57,6 +57,9 @@
 .rs-nosched{background:var(--bg);border-color:var(--border)}.rs-nosched .rs-dot{background:#cbd5e1}
 .rs-upcoming{background:#eff6ff;border-color:#bfdbfe}.rs-upcoming .rs-dot{background:#3b82f6}
 .rs-vacant{background:#f5f3ff;border-color:#ddd6fe}.rs-vacant .rs-dot{background:#8b5cf6}
+.rs-tag{display:inline-block;margin-top:.2rem;font-size:.62rem;font-weight:700;line-height:1.5;padding:0 .4rem;border-radius:8px;background:#7c3aed;color:#fff;white-space:nowrap}
+.rs-key{display:inline-flex;align-items:center;gap:.3rem;cursor:help}
+.rs-key i{width:9px;height:9px;border-radius:50%;flex-shrink:0}
 
 /* ── Trend/Bar Chart ── */
 .trend-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;padding-bottom:.2rem}
@@ -805,14 +808,22 @@ async function loadRoomStatus() {
   for (var i = 0; i < data.length; i++) c[data[i].status] = (c[data[i].status] || 0) + 1;
   var scheduledTotal = data.length - (c.NO_SCHEDULE || 0) - (c.VACANT || 0) - (c.NOT_DUE || 0);
   $('roomBadge').textContent = c.CLEANED + '/' + scheduledTotal + ' cleaned';
+  // The colour key (owner review 29 Dec 2026): each dot is the dot on the room cards below, with
+  // its meaning on hover or tap. "Vacant now" is a mark of its own: the room has no patient at
+  // this moment, whatever its cleaning colour for today.
+  var key = function (colour, n, label, means) {
+    return '<span class="rs-key" title="' + means + '"><i style="background:' + colour + '"></i><b>' + n + '</b> ' + label + '</span>';
+  };
+  var vacantNow = data.filter(function (r) { return r.vacantNow; }).length;
   $('statusSummary').innerHTML =
-    '<span><b style="color:#16a34a">' + c.CLEANED + '</b> Cleaned</span>' +
-    '<span><b style="color:#f59e0b">' + c.PARTIAL + '</b> Partial</span>' +
-    '<span><b style="color:#ef4444">' + c.NOT_CLEANED + '</b> Pending</span>' +
-    (c.UPCOMING > 0 ? '<span><b style="color:#3b82f6">' + c.UPCOMING + '</b> Upcoming</span>' : '') +
-    (c.VACANT > 0 ? '<span><b style="color:#8b5cf6">' + c.VACANT + '</b> Vacant</span>' : '') +
-    (c.NOT_DUE > 0 ? '<span><b style="color:#94a3b8">' + c.NOT_DUE + '</b> Not due (weekly)</span>' : '') +
-    '<span><b style="color:#94a3b8">' + c.NO_SCHEDULE + '</b> No schedule</span>';
+    key('#16a34a', c.CLEANED, 'Cleaned', 'Every round due so far is done') +
+    key('#f59e0b', c.PARTIAL, 'Partial', 'Some rounds are done, one that is due is not') +
+    key('#ef4444', c.NOT_CLEANED, 'Pending', 'A round is due and not done') +
+    (c.UPCOMING > 0 ? key('#3b82f6', c.UPCOMING, 'Upcoming', 'The first round has not started yet') : '') +
+    (c.VACANT > 0 ? key('#8b5cf6', c.VACANT, 'Vacant', 'No round is needed today: the room has no patient') : '') +
+    (c.NOT_DUE > 0 ? key('#cbd5e1', c.NOT_DUE, 'Not due (weekly)', 'A weekly room already cleaned this week') : '') +
+    key('#cbd5e1', c.NO_SCHEDULE, 'No schedule', 'No cleaning rounds are set for this room') +
+    (vacantNow > 0 ? '<span class="rs-key" title="No patient in the room right now. The colour still shows today\'s cleaning."><span class="rs-tag" style="margin-top:0">Vacant now</span><b>' + vacantNow + '</b></span>' : '');
   var cls = {CLEANED:'rs-cleaned', PARTIAL:'rs-partial', NOT_CLEANED:'rs-dirty', UPCOMING:'rs-upcoming', NO_SCHEDULE:'rs-nosched', VACANT:'rs-vacant', NOT_DUE:'rs-nosched'};
 
   // Group rooms by parent (floor)
@@ -833,9 +844,11 @@ async function loadRoomStatus() {
     for (var j = 0; j < gRooms.length; j++) {
       var r = gRooms[j];
       var info = r.lastCleanedAt ? App.fmtWhen(r.lastCleanedAt) : '';
-      gridHtml += '<div class="rs-card ' + cls[r.status] + '" onclick="openRoomDetail(\'' + r.id + '\')" title="' + esc(gName + ' — ' + r.name) + (info ? '\nLast: ' + info : '') + '\nClick for history">' +
+      var since = r.vacantNow && r.vacantSince ? 'Vacant since ' + App.fmtWhen(r.vacantSince) : '';
+      gridHtml += '<div class="rs-card ' + cls[r.status] + '" onclick="openRoomDetail(\'' + r.id + '\')" title="' + esc(gName + ' — ' + r.name) + (info ? '\nLast: ' + info : '') + (since ? '\n' + esc(since) : '') + '\nClick for history">' +
         '<div class="rs-dot"></div><div class="rs-name">' + esc(r.name) + '</div>' +
-        '<div class="rs-meta">' + esc(r.type.replace('_',' ')) + (info ? ' · ' + info : '') + '</div></div>';
+        '<div class="rs-meta">' + esc(r.type.replace('_',' ')) + (info ? ' · ' + info : '') + '</div>' +
+        (r.vacantNow ? '<span class="rs-tag" title="' + esc(since) + '">Vacant now</span>' : '') + '</div>';
     }
   }
   $('roomGrid').innerHTML = gridHtml;

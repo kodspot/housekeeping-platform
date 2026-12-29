@@ -103,6 +103,22 @@ test('dashboard: 10 cleaned of 16 required, 4 vacant -> 63%', { skip }, async ()
   assert.deepEqual(d.shiftProgress.AFTERNOON, { required: 8, done: 3, upcoming: 0, vacant: 2 });
 });
 
+// Owner review 29 Dec 2026, issue 4 (BUGS.md Q5): a room that is empty now looked like any other
+// room on the board (Room 05: morning cleaned, afternoon vacant -> "Cleaned"). Each room now says
+// whether it is vacant now, beside its unchanged cleaning status.
+test('room board: a room that is empty now says so (vacantNow, vacantSince); its cleaning status is unchanged', { skip }, async () => {
+  const rooms = await get('/api/analytics/room-status');
+  const now = (n) => { const r = named(rooms, n); return [r.status, r.vacantNow, r.vacantSince ? new RealDate(r.vacantSince).toISOString() : null]; };
+  assert.deepEqual(now(5), ['CLEANED', true, ist(17, '11:30').toISOString()], 'cleaned this morning, empty since 11:30');
+  assert.deepEqual(now(9), ['VACANT', true, ist(16, '15:00').toISOString()]);
+  assert.deepEqual(now(10), ['NOT_CLEANED', false, null], 'a patient was admitted at 12:55');
+  assert.deepEqual(now(1), ['CLEANED', false, null]);
+  assert.equal(rooms.filter((r) => r.vacantNow).length, (await get('/api/analytics/dashboard')).vacantRoomsNow, 'the same rooms the dashboard counts');
+  // Another day's board is about that day, not about now.
+  const yesterday = await get('/api/analytics/room-status?date=2026-09-16');
+  assert.ok(yesterday.every((r) => !r.vacantNow));
+});
+
 test('overdue list: only the really missed room; a running round is not overdue; vacant rooms are left out', { skip }, async () => {
   const o = await get('/api/analytics/overdue');
   assert.deepEqual(o.overdue.map((x) => [x.location.name, x.missingShift]), [['Room 08', 'MORNING']]);
