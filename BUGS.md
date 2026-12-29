@@ -630,14 +630,14 @@ job on the real screens, after every dev deploy too.
 - P6. A nurse's second report from the same floor is filed as a guest complaint.
 - P7. An alert for a ticket another supervisor picked up opens "Ticket not found"; "guest rejected"
   alerts stay unread after the ticket is fixed again.
-- P8. One device with two roles or hospitals (owner testing, agency supervisors): photos, logo, name,
+- P8. (largely fixed in PR #264, see Q1, Q12; the rest is Q20) One device with two roles or hospitals (owner testing, agency supervisors): photos, logo, name,
   attendance mode and offline choices can follow the other sign-in; one sign-out ends both; an admin
   of A on B's admin address prints A's cards under B's name.
 - P9. Changing a hospital's address code (slug) breaks printed login cards and installed apps, with no warning.
 - P10. The owner's rename or deactivation of a supervisor does not update their attendance record.
-- P11. Entering a suspended or just-restored hospital shows it empty.
+- P11. Entering a suspended or just-restored hospital shows it empty (since PR #264 its screens say "This hospital is not active").
 - P12. The photo gallery stops at 200 cleanings a day; the "vacant now" list at 500; neither says so.
-- P13. "Print QR" does nothing when the hospital or admin name has a character outside Latin-1
+- P13. (fixed in PR #264, see Q2) "Print QR" does nothing when the hospital or admin name has a character outside Latin-1
   (curly apostrophe, Devanagari).
 - P14. A room name containing "%" stops the cleaning screen (the name is decoded twice).
 - P15. Visitor and worker QR pages share a fixed limit of 300 calls a minute per address (one
@@ -653,51 +653,70 @@ job on the real screens, after every dev deploy too.
 The owner tested dev by hand (Demo Night Hospital; laptop Chrome, the installed app, an Android
 phone) and reported 11 issues and one idea. A code read confirmed all of them; production has all
 except Q5 (vacant rooms are new on dev). Looking for the same kinds of problem elsewhere added
-Q12-Q16. Details of the three security items are in the owner's private notes until production is fixed.
+Q12-Q16. All were fixed in one run on dev (PR #264), each with a test that failed first. Details of
+the three security items (Q1-Q3) are in the owner's private notes until production is fixed.
 
-**Reported by the owner**
+**Fixed on dev (PR #264)**
 - Q1. (issues 1-3) Two accounts in one browser (super admin, hospital admin, supervisor, also the
-  installed app next to a browser tab): a page follows the other sign-in, shows the other name, and
-  one sign-out or expired session ends the others. Wanted: every tab stays on its own account, also
-  after a hard refresh; a replaced tab stops and says why.
-- Q2. Print QR: how the print page is opened (private notes).
-- Q3. Sign-out: what the server does at sign-out (private notes).
-- Q4. (issue 9) Attendance photo: "Select Image" lets a supervisor use an old gallery photo instead
-  of a live one; the repeated-photo check looks only at other workers. Wanted: live camera only; a
-  broken camera is saved with a written reason the admin sees; a repeated photo is flagged, not refused.
-- Q5. (issue 4) Room Status: a room that is vacant now looks like any other partly cleaned room
-  (dev only). Wanted: a clear "vacant now" mark and a colour key. Completion counting stays as it is.
-- Q6. (issue 5) Cleaning Images shows the time without the date.
-- Q7. (issue 10) Supervisor "My Work" shows the time without the date; night and afternoon records
-  sit in one list. Wanted: date and time on every record, and "Night of <date>" for night work after
-  midnight. The day a record counts for stays as it is.
-- Q8. (issue 6) Dashboard "Export PDF" sends the last 30 days at once. Wanted: a period choice
-  (today, yesterday, 7 days, 30 days, own dates), the period printed in the PDF, at most 366 days.
-- Q9. (issue 7) The header links move on every page change (NABH and AI Assistant arrive late; the
-  Attendance link leaves late where attendance is off). Wanted: a steady header on laptop and phone.
-- Q10. (issue 8) A message on the phone covers the top bar for 4-5 seconds and cannot be closed.
-- Q11. (issue 11) Supervisor attendance, "Employee Work Shift" box: white on the dark screen, text
-  cut off; "Unassigned" does not mean unassigned (the phone sends the work shift chosen at the top
-  of the page, else the server uses the worker's own, then the hospital's default).
+  installed app next to a browser tab) replaced each other. Now: each has its own sign-in; "Enter"
+  marks one tab; a page keeps the account it was opened with and stops, saying why, when another
+  takes its place; sign-out and an expired sign-in end only themselves; the server refuses a
+  request whose hospital does not match its sign-in. Tests: `sign-ins-separate-page.test.js`,
+  `sign-in-walls.int.test.js`, `two-accounts-one-browser.spec.js` (the owner's own steps).
+- Q2. Print QR opens the print page like every other menu link (`qr-print-open.test.js`). Also fixes P13.
+- Q3. Sign-out is completed on the server. It ends that sign-in and older ones of the same
+  account; a newer sign-in on another device stays.
+- Q4. (issue 9) Attendance photo: "Select Image" is gone, the photo comes from the live camera
+  only. A camera that does not start says why, with "Try again" and "No photo: give a reason"; the
+  reason is saved in the attendance note and shown in the admin's daily list. A repeated photo is
+  flagged (also the same worker's photo of another day), not refused.
+- Q5. (issue 4) Room Status: a room empty now carries a "Vacant now" mark beside its cleaning
+  colour; the line above the board is a colour key. Completion counting is unchanged.
+- Q6, Q7, Q13. (issues 5, 10) Records show date and time in India time everywhere (`App.fmtWhen`).
+  My Work lists records under their working day or night ("Night of 28 Dec"). Found on the way: in
+  My Work's 7 and 30 day views every day heading was one day early.
+- Q8. (issue 6) "Export PDF" asks for the period (today, yesterday, 7 days, 30 days, own dates);
+  the full report refuses more than 366 days.
+- Q9. (issue 7, option A) The admin menu is drawn at once from what the hospital had on the last
+  page and no longer moves; it always fits (menu button up to 1365px, one row from 1366px).
+- Q10. (issue 8) A message closes on a tap, sits below the top bar, and a new-ticket message opens
+  the bell list.
+- Q11. (issue 11) The "Employee Work Shift" box follows the theme, is full width and easy to tap.
+  Its empty choice no longer says "Unassigned" (it never saved that): "Same as this page: <name>".
+- Q12. Each page asks for the hospital's mode and modules, and shows photos, with its own sign-in.
+- Q14. No browser pop-ups are left: the app's own dialog, or a message on the page (guest review).
+- Q15. Phone pages: no text under 0.72rem (68 places); the lists that select boxes open follow the theme.
+- Q16. A super admin sign-in with no hospital chosen is served on its own paths only. Before, of
+  169 signed-in hospital paths 74 answered "Internal server error" and one export crashed while
+  holding the heavy-report gate; none wrote into a hospital. Now all answer "Choose a hospital first".
+- Part of P8: an admin on another hospital's address is taken to their own hospital's address.
 
-**Found while checking**
-- Q12. An admin page asks for the hospital's attendance mode and modules with the supervisor's
-  sign-in when both exist on one device (part of P8).
-- Q13. Time without date in more places: dashboard room cards and "last cleaning", the list of
-  records waiting on the phone.
-- Q14. Browser pop-ups that block the page: holidays (2) and work shifts (2) for the admin, one on
-  the guest review page.
-- Q15. Phone pages: very small text (33 places on supervisor attendance) and plain select boxes on
-  four pages.
-- Q16. Hospital screens called with a super admin sign-in and no hospital chosen: every path to be checked.
+**Open: found during the fix, the owner decides**
+- Q17. Sign-out ends the account's older sign-ins on other devices too (Q3 works from the
+  sign-in's own start time). Ending exactly one device would need each sign-in recorded on the
+  server and looked up on every request.
+- Q18. Cleaning, vacant-room and ticket photos ask the phone for its camera (`capture`), which
+  Chrome on Android honours; on a laptop a stored file can be chosen. An in-page camera like the
+  attendance one would close that, but it uses more memory on old phones than the phone's own camera.
+- Q19. The worker's own QR attendance (`/a/<code>`, live camera only) still compares a photo with
+  other workers' photos only. Left as it is: marks saved offline are sent again later (P1) and
+  would be flagged wrongly.
+
+**Open: listed, not fixed**
+- Q20. Rest of P8: an admin and a supervisor of two different hospitals signed in on one device
+  share the kept hospital name, logo and address, and one kept photo pass.
+- Q21. "Open link in new tab" inside a hospital the super admin entered opens the super admin's
+  dashboard (only the tab where "Enter" was clicked is inside the hospital).
+- Q22. The dashboard's Room Status date box starts on the device's own date, not India's (a device
+  set to another time zone, around midnight).
 
 **Notes from the review (no change needed)**
-- The message in Q10 covers only the top bar (menu, bell, profile), not the whole screen.
-- Long reports already run one at a time per hospital (H40), so exports cannot pile up.
+- The message in Q10 covered only the top bar (menu, bell, profile), not the whole screen.
+- Long reports already run one at a time per hospital (H40), so exports cannot pile up. The other
+  export buttons already send the page's own dates.
 - "Select Image" arrived on 16 Jul 2026 (commit 49fda45) with camera retry code; the commit gives no reason.
-- Cleaning, vacant and ticket photos ask the phone for its camera directly (`capture`). Chrome on
-  Android honours that; to be confirmed on a real phone. A web app cannot prevent a photo of a
-  photo or of a screen, a laptop browser, or a fake-camera app: it can only make it harder and flag repeats.
+- A web app cannot prevent a photo of a photo or of a screen, a laptop browser, or a fake-camera
+  app: it can only make it harder and flag repeats.
 - "Partial" for a room with one vacant round is correct: its other rounds are still required.
 
 ## Not reachable today
