@@ -402,19 +402,29 @@ window.App = (function () {
     }
   }
 
-  function toast(msg, type, duration) {
+  // A tap closes a message at once: it lay over the screen for its 4-5 seconds and could not be
+  // closed (owner review 29 Dec 2026). onTap: what the tap opens besides (a new-ticket message
+  // opens the bell list, where the ticket stays to be found later).
+  function toast(msg, type, duration, onTap) {
     type = type || 'info';
     duration = duration || 4000;
     _ensureToast();
     var el = document.createElement('div');
     el.className = 'toast toast-' + type;
+    el.setAttribute('role', type === 'error' ? 'alert' : 'status');
     var icons = { success: '✓', error: '✕', warning: '⚠', info: 'ℹ' };
-    el.innerHTML = '<span>' + (icons[type] || '') + '</span><span>' + esc(msg) + '</span>';
+    el.innerHTML = '<span>' + (icons[type] || '') + '</span><span class="toast-text">' + esc(msg) + '</span><span class="toast-close" aria-hidden="true">✕</span>';
     toastWrap.appendChild(el);
-    setTimeout(function () {
+    var closing = false;
+    function close() {
+      if (closing) return false;
+      closing = true;
       el.classList.add('removing');
       setTimeout(function () { el.remove(); }, 300);
-    }, duration);
+      return true;
+    }
+    el.addEventListener('click', function () { if (close() && typeof onTap === 'function') onTap(); });
+    setTimeout(close, duration);
   }
 
   // ─── Confirm Dialog ───
@@ -1394,6 +1404,16 @@ window.App = (function () {
     } catch (e) { /* silent */ }
   }
 
+  // After the tap that asked for it has finished: the page's "tap outside closes the list" would
+  // close it again at once.
+  function _openNotifPanel() {
+    setTimeout(function () {
+      if (!_notifPanelEl) return;
+      _notifPanelEl.classList.add('open');
+      _loadNotifications();
+    }, 0);
+  }
+
   function _ringBell() {
     var bell = $('notifBell');
     if (bell) { bell.classList.add('notif-bell-ring'); setTimeout(function() { bell.classList.remove('notif-bell-ring'); }, 600); }
@@ -1419,7 +1439,7 @@ window.App = (function () {
       try { localStorage.setItem(key, n.createdAt); } catch (e) { console.warn('bell: last notification not remembered', e); }
       _ringBell();
       var icon = n.type === 'public_complaint' ? '🎫' : n.type === 'ticket_assigned' ? '📋' : n.type === 'ticket_resolved' ? '✅' : '🔔';
-      toast(icon + ' ' + (n.title || 'New notification'), 'info', 5000);
+      toast(icon + ' ' + (n.title || 'New notification'), 'info', 5000, _openNotifPanel);
     } catch (e) { console.warn('bell: new notification not shown', e); }
   }
 
