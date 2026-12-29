@@ -521,6 +521,7 @@ window.App = (function () {
     wrap.appendChild(powered);
 
     brandEl.appendChild(wrap);
+    if (ADMIN_PAGE) _fitAdminNav(); // the name's width decides how much room the menu row has
   }
 
   // The hospital's current name and logo from an /auth/me answer (a changed logo shows without signing in again).
@@ -631,7 +632,36 @@ window.App = (function () {
       link(n.page, n.label);
     }
     navEl.innerHTML = html;
+    _fitAdminNav();
   }
+
+  // The row is measured, not assumed: the text is drawn in each computer's own font, and a
+  // hospital's name can be long. The roomy row first, then two tighter ones, then the menu
+  // button (design-system.css .nav-tight, .nav-tighter, .nav-menu). Small screens always have
+  // the menu button (the stylesheet's own rule): there is nothing to fit there.
+  var NAV_STEPS = ['nav-tight', 'nav-tighter', 'nav-menu'];
+  function _fitAdminNav() {
+    var bar = document.querySelector('.topbar');
+    var nav = $('topbar-nav');
+    if (!window.getComputedStyle || !bar || !nav || !nav.lastElementChild) return;
+    var right = bar.querySelector('.topbar-right');
+    var use = function (step) {
+      NAV_STEPS.forEach(function (c) { bar.classList.remove(c); });
+      if (step) bar.classList.add(step);
+    };
+    use('');
+    for (var i = 0; i < NAV_STEPS.length; i++) {
+      if (getComputedStyle(nav).flexDirection !== 'row') return;
+      var end = nav.lastElementChild.getBoundingClientRect().right;
+      if (nav.scrollWidth <= nav.clientWidth + 1 && (!right || end <= right.getBoundingClientRect().left - 8)) return;
+      use(NAV_STEPS[i]);
+    }
+  }
+  var _fitTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(_fitTimer);
+    _fitTimer = setTimeout(_fitAdminNav, 120);
+  });
 
   // Asks the server whether the hospital has a module; no answer keeps the menu as drawn.
   function _checkNavModule(path, key, activePage) {
@@ -686,6 +716,7 @@ window.App = (function () {
 
     // Build user menu
     _buildUserMenu(user, 'admin');
+    _fitAdminNav(); // the profile is in place: the row's room is known
 
     // SA Banner
     if (_saOrg) {

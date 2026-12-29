@@ -97,11 +97,12 @@ test('no answer from the server (weak network): the remembered menu stays', asyn
   assert.deepEqual(page.drawn, [FULL]);
 });
 
-test('the links always fit: below the width that holds them all, the menu button takes over', () => {
-  // The row gets tighter on smaller laptops; the browser test admin-menu-fits.spec.js measures it.
-  assert.match(CSS, /@media \(max-width: 1239px\) \{\s*\.nav-toggle \{ display: flex; \}/);
-  assert.match(CSS, /@media \(min-width: 1240px\) and \(max-width: 1365px\)/);
-  assert.match(CSS, /@media \(min-width: 1366px\) and \(max-width: 1599px\)/);
+test('the row is measured on each computer: tighter steps, then the menu button', () => {
+  // Fonts differ between computers, so no fixed width is trusted (the browser test
+  // admin-menu-fits.spec.js measures the result at ten widths).
+  assert.match(SOURCE, /function _fitAdminNav\(\)/);
+  for (const step of ['nav-tight', 'nav-tighter', 'nav-menu']) assert.match(CSS, new RegExp('\\.topbar-admin\\.' + step + ' '), step);
+  assert.match(CSS, /@media \(max-width: 1024px\) \{\s*\.nav-toggle \{ display: flex; \}/, 'phones and tablets: the menu button, as before');
 });
 
 // Found by the review of this change: the menu was drawn again from the browser's storage, so
