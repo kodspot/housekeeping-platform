@@ -60,6 +60,11 @@
 .rs-tag{display:inline-block;margin-top:.2rem;font-size:.62rem;font-weight:700;line-height:1.5;padding:0 .4rem;border-radius:8px;background:#7c3aed;color:#fff;white-space:nowrap}
 .rs-key{display:inline-flex;align-items:center;gap:.3rem;cursor:help}
 .rs-key i{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.exp-periods{display:flex;flex-wrap:wrap;gap:.4rem}
+.exp-periods .btn.active{background:var(--primary);border-color:var(--primary);color:#fff}
+.exp-custom{display:flex;gap:.75rem;flex-wrap:wrap;margin-top:.75rem;font-size:.8rem;color:var(--text-muted)}
+.exp-custom label{display:flex;flex-direction:column;gap:.2rem;flex:1;min-width:130px}
+.exp-period-text{margin-top:.75rem;font-size:.85rem;font-weight:600;color:var(--text);min-height:1.2em}
 
 /* ── Trend/Bar Chart ── */
 .trend-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;padding-bottom:.2rem}
@@ -353,7 +358,7 @@
   <div class="dash-refresh" id="refreshBar">
     <span id="lastRefresh"></span>
     <button onclick="showAdminQR()" title="Share login QR codes">📱 Share QR</button>
-    <button onclick="exportFullReport()" id="exportPdfBtn" title="Download a complete organization PDF report (last 30 days)">📄 Export PDF</button>
+    <button onclick="openExportPeriod()" id="exportPdfBtn" title="Download a complete organization PDF report for a period you choose">📄 Export PDF</button>
     <button onclick="App.reportSignatories && App.reportSignatories.openEditor()" id="signatoriesBtn" title="Manage names/designations/signature labels printed in exported PDFs">🖊 Signatories</button>
     <button onclick="manualRefresh()" id="refreshBtn">↻ Refresh</button>
   </div>
@@ -463,6 +468,30 @@
 </main>
 
 <!-- Room Drill-Down Modal -->
+<!-- Export PDF: the period is chosen first (owner review 29 Dec 2026) -->
+<div class="modal-overlay" id="exportModal">
+  <div class="modal" style="max-width:440px">
+    <h2 class="modal-title">Export PDF report</h2>
+    <p style="font-size:.85rem;color:var(--text-muted);margin-bottom:.75rem">Which period should the report cover?</p>
+    <div class="exp-periods" id="expPeriods">
+      <button type="button" class="btn btn-sm btn-outline" data-period="today" onclick="pickExportPeriod('today')">Today</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="yesterday" onclick="pickExportPeriod('yesterday')">Yesterday</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="7" onclick="pickExportPeriod('7')">Last 7 days</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="30" onclick="pickExportPeriod('30')">Last 30 days</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="custom" onclick="pickExportPeriod('custom')">Own dates</button>
+    </div>
+    <div class="exp-custom" id="expCustom" style="display:none">
+      <label>From <input type="date" class="form-input" id="expFrom" onchange="pickExportPeriod('custom')"></label>
+      <label>To <input type="date" class="form-input" id="expTo" onchange="pickExportPeriod('custom')"></label>
+    </div>
+    <div class="exp-period-text" id="expPeriodText"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" onclick="App.closeModal('exportModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" id="expGo" onclick="exportFullReport()">Download PDF</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="roomDetailModal">
   <div class="modal" style="max-width:560px">
     <h2 class="modal-title" id="rdTitle">Room History</h2>
@@ -1283,14 +1312,52 @@ function manualRefresh() {
 // Triggers server-side PDF generation that aggregates KPIs, cleaning trend,
 // worker/supervisor activity, location summary, tickets and attendance for
 // the last 30 days. Single source of truth — see apps/api/src/routes/reports.js.
+// ── Export PDF: the period is chosen first (it used to send the last 30 days at once) ──
+var _expPeriod = '30';
+// India date key, `back` days before today.
+function expDay(back) { return new Date(Date.now() + 5.5 * 3600000 - back * 86400000).toISOString().slice(0, 10); }
+function expDayLabel(key) { return new Date(key + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); }
+
+// The chosen period as { from, to } (India dates), or { error } with what to correct.
+function exportPeriodDates() {
+  var today = expDay(0);
+  if (_expPeriod === 'today') return { from: today, to: today };
+  if (_expPeriod === 'yesterday') return { from: expDay(1), to: expDay(1) };
+  if (_expPeriod === '7' || _expPeriod === '30') return { from: expDay(parseInt(_expPeriod, 10) - 1), to: today };
+  var from = $('expFrom').value, to = $('expTo').value;
+  if (!from || !to) return { error: 'Choose both dates.' };
+  if (from > to) return { error: 'The first date must be on or before the second.' };
+  if (to > today) return { error: 'The period cannot go beyond today.' };
+  if ((Date.parse(to) - Date.parse(from)) / 86400000 > 365) return { error: 'Choose a period of up to 366 days.' };
+  return { from: from, to: to };
+}
+
+function pickExportPeriod(key) {
+  _expPeriod = key;
+  var buttons = $('expPeriods').querySelectorAll('button');
+  for (var i = 0; i < buttons.length; i++) buttons[i].classList.toggle('active', buttons[i].getAttribute('data-period') === key);
+  $('expCustom').style.display = key === 'custom' ? 'flex' : 'none';
+  var p = exportPeriodDates();
+  $('expPeriodText').textContent = p.error ? p.error : p.from === p.to ? 'Report for ' + expDayLabel(p.from) : 'Report for ' + expDayLabel(p.from) + ' to ' + expDayLabel(p.to);
+}
+
+function openExportPeriod() {
+  $('expFrom').max = $('expTo').max = expDay(0);
+  if (!$('expFrom').value) { $('expFrom').value = expDay(29); $('expTo').value = expDay(0); }
+  pickExportPeriod(_expPeriod);
+  App.openModal('exportModal');
+}
+
 async function exportFullReport() {
-  var btn = $('exportPdfBtn');
+  var btn = $('expGo');
   if (!btn || btn.disabled) return;
+  var period = exportPeriodDates();
+  if (period.error) { App.toast(period.error, 'error'); return; }
   var orig = btn.innerHTML;
   btn.disabled = true;
   btn.innerHTML = 'Generating…';
   try {
-    var res = await App.apiFetch('/reports/full');
+    var res = await App.apiFetch('/reports/full?from=' + period.from + '&to=' + period.to);
     if (!res || !res.ok) {
       var msg = 'Failed to generate report';
       try { var j = await res.json(); if (j && j.message) msg = j.message; } catch(e) {}
@@ -1298,15 +1365,16 @@ async function exportFullReport() {
       return;
     }
     var blob = await res.blob();
-    var today = new Date().toISOString().slice(0, 10);
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'organization-report-' + today + '.pdf';
+    a.download = 'organization-report-' + period.from + '-to-' + period.to + '.pdf';
     document.body.appendChild(a);
     a.click();
     setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+    App.closeModal('exportModal');
     App.toast('Report downloaded', 'success');
   } catch (e) {
+    console.warn('report not downloaded', e);
     App.toast('Failed to download report', 'error');
   } finally {
     btn.disabled = false;
