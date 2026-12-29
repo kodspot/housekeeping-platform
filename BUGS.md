@@ -687,7 +687,10 @@ the three security items (Q1-Q3) are in the owner's private notes until producti
   Its empty choice no longer says "Unassigned" (it never saved that): "Same as this page: <name>".
 - Q12. Each page asks for the hospital's mode and modules, and shows photos, with its own sign-in.
 - Q14. No browser pop-ups are left: the app's own dialog, or a message on the page (guest review).
-- Q15. Phone pages: no text under 0.72rem (68 places); the lists that select boxes open follow the theme.
+- Q15. Phone pages: no text under 0.72rem on the supervisor's attendance (one counter label
+  0.7rem), tickets and My Work pages, the visitor's scan page and the worker's attendance page
+  (63 places); the lists that select boxes open follow the theme. The cleaning page's five small
+  texts are left: see Q23.
 - Q16. A super admin sign-in with no hospital chosen is served on its own paths only. Before, of
   169 signed-in hospital paths 74 answered "Internal server error" and one export crashed while
   holding the heavy-report gate; none wrote into a hospital. Now all answer "Choose a hospital first".
@@ -713,6 +716,11 @@ the three security items (Q1-Q3) are in the owner's private notes until producti
   the tab where "Enter" was clicked is inside the hospital; "Duplicate tab" keeps it).
 - Q22. The dashboard's Room Status date box starts on the device's own date, not India's (a device
   set to another time zone, around midnight).
+- Q23. Cleaning page: five small texts (worker number, worker and photo counts, "Present" and
+  "Rostered" marks, 0.62-0.68rem) are left as they are. Raising them moved the page's height by a
+  few pixels, and the "waiting note never covers Submit" check (U6) depends on that height while
+  the worker list is still loading. To be done with U7 (the Submit bar that does not stay at the
+  bottom), where the note's place is decided.
 
 **Notes from the review (no change needed)**
 - The message in Q10 covered only the top bar (menu, bell, profile), not the whole screen.

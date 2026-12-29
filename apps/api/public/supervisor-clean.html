@@ -33,7 +33,7 @@
 .photo-thumb button{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:18px;height:18px;font-size:10px;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1}
 .add-photo-btn{display:inline-flex;align-items:center;gap:.3rem;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:.45rem .85rem;font-size:.82rem;cursor:pointer;color:var(--text);transition:border-color .15s;min-height:var(--touch-min)}
 .add-photo-btn:hover{border-color:var(--primary)}
-.photo-count{font-size:.72rem;color:var(--text-muted);margin-top:.35rem}
+.photo-count{font-size:.68rem;color:var(--text-muted);margin-top:.35rem}
 
 /* Worker list */
 .worker-list{display:flex;flex-direction:column;gap:.35rem}
@@ -41,8 +41,8 @@
 .worker-item:hover{border-color:var(--border)}
 .worker-item input[type=checkbox]{width:20px;height:20px;accent-color:var(--primary);flex-shrink:0}
 .worker-item-name{flex:1}
-.worker-item-id{font-size:.72rem;color:var(--text-muted)}
-.worker-count{font-size:.72rem;color:var(--text-muted);margin-top:.35rem}
+.worker-item-id{font-size:.68rem;color:var(--text-muted)}
+.worker-count{font-size:.68rem;color:var(--text-muted);margin-top:.35rem}
 .worker-item.worker-present{background:color-mix(in srgb, var(--success) 10%, var(--bg));border-color:color-mix(in srgb, var(--success) 30%, var(--border))}
 
 /* Submit button */
@@ -763,8 +763,8 @@ function renderWorkerItems(workerList) {
     var isPresent = w.isPresent;
     var checked = w.id in workerChoices ? workerChoices[w.id] : isPresent;
     var badge = isPresent
-      ? '<span style="font-size:.72rem;background:var(--success);color:#fff;padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">✓ Present</span>'
-      : (w.tier === 1 ? '<span style="font-size:.72rem;background:var(--bg);color:var(--text-muted);border:1px solid var(--border);padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">Rostered</span>' : '');
+      ? '<span style="font-size:.62rem;background:var(--success);color:#fff;padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">✓ Present</span>'
+      : (w.tier === 1 ? '<span style="font-size:.62rem;background:var(--bg);color:var(--text-muted);border:1px solid var(--border);padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">Rostered</span>' : '');
     return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + esc(w.id) + '"' + (checked ? ' checked' : '') + ' onchange="workerChoices[this.value] = this.checked; updateWorkerCount(); saveDraft()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
   }).join('');
   updateWorkerCount();
