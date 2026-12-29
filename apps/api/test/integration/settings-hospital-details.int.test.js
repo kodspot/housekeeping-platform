@@ -128,15 +128,22 @@ test('supervisors cannot change hospital details', { skip }, async () => {
   assert.deepEqual(await orgRow(orgA.id), before);
 });
 
-test('hospital wall: another hospital\'s admin changes only their own hospital, whatever they send', { skip }, async () => {
+// (owner review 29 Dec 2026: a request naming another hospital is refused, no longer served from the sign-in's own hospital)
+test('hospital wall: another hospital\'s admin naming this hospital is refused; their own hospital stays theirs', { skip }, async () => {
   const a = await orgRow(orgA.id);
+  const b = await orgRow(orgB.id);
   const confirm = await confirmToken('adminB');
   const res = await call('PATCH', '/api/settings/hospital-details', 'adminB', { confirm, orgHeader: orgA.id, body: { phone: '020-4444' } });
-  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(res.statusCode, 403, res.body);
+  assert.deepEqual(await orgRow(orgA.id), a, 'hospital A untouched');
+  assert.deepEqual(await orgRow(orgB.id), b, 'hospital B untouched');
+  const settingsA = await call('GET', '/api/settings', 'adminB', { orgHeader: orgA.id });
+  assert.equal(settingsA.statusCode, 403);
+  assert.ok(!settingsA.body.includes('Details Hospital'), 'no hospital named in the refusal');
+  const own = await call('PATCH', '/api/settings/hospital-details', 'adminB', { confirm: await confirmToken('adminB'), body: { phone: '020-4444' } });
+  assert.equal(own.statusCode, 200, own.body);
   assert.deepEqual(await orgRow(orgA.id), a, 'hospital A untouched');
   assert.equal((await orgRow(orgB.id)).phone, '020-4444');
-  const settingsA = await call('GET', '/api/settings', 'adminB', { orgHeader: orgA.id });
-  assert.equal(settingsA.json().hospital.name, 'Details Hospital B', 'reads only its own hospital');
 });
 
 test('the logo upload also needs the password again; with it the logo changes and is kept in the audit log', { skip }, async () => {

@@ -324,6 +324,14 @@ async function authRoutes(fastify, opts) {
       select: { id: true, name: true, email: true, role: true, orgId: true }
     });
     if (user) {
+      // Sign-out is completed on the server (owner review 29 Dec 2026). Measured from the
+      // sign-in's own start, not from now: a sign-out that arrives late on a slow network never
+      // ends a sign-in made after it. Older sign-ins of the account end too; newer ones (another
+      // device) stay. Never moved back.
+      const endsUpTo = new Date((request.signInIat + 1) * 1000);
+      if (request.signInIat && (!request.user.tokenInvalidBefore || request.user.tokenInvalidBefore < endsUpTo)) {
+        await prisma.user.update({ where: { id: user.id }, data: { tokenInvalidBefore: endsUpTo } });
+      }
       await prisma.auditLog.create({ data: {
         orgId: user.orgId, actorType: user.role.toLowerCase(), actorId: user.id,
         action: 'logout', entityType: 'User', entityId: user.id,

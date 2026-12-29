@@ -53,7 +53,7 @@
   </p>
 </div>
 
-<script src="/js/app.js?v=38"></script>
+<script src="/js/app.js?v=39"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 var $ = App.$;
@@ -134,6 +134,8 @@ $('pwForm').addEventListener('submit', async function(e) {
 });
 
 function keepLogin(data) {
+  // A tab the super admin had "entered" is the admin's from here on.
+  try { sessionStorage.removeItem('saOrg'); } catch (e) { console.warn('tab mark not cleared', e); }
   localStorage.setItem('token', data.token);
   App.keepPhotoToken(data.token, data);
   localStorage.setItem('user', JSON.stringify(data.user));

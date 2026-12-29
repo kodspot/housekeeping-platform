@@ -20,7 +20,7 @@ window.App = (function () {
       var candidate = parts[0];
       if (/^[a-z0-9][a-z0-9-]*$/.test(candidate)) return candidate;
     }
-    var stored = localStorage.getItem('orgSlug');
+    var stored = _saOrg ? _saOrg.slug : localStorage.getItem('orgSlug');
     if (stored && /^[a-z0-9][a-z0-9-]*$/.test(stored)) return stored;
     return null;
   }
@@ -90,27 +90,93 @@ window.App = (function () {
   }
 
   // ─── Token Management ───
-  function getToken() { return localStorage.getItem('token'); }
-  function getSupToken() { return localStorage.getItem('sup_token'); }
+  // Three sign-ins can live in one browser, each in its own keys: the hospital admin (token/user),
+  // the supervisor (sup_token/sup_user) and the super admin (sa_token/sa_user). The super admin
+  // used to share token/user with the admin, so the last to sign in replaced the other in every
+  // open tab (owner review 29 Dec 2026). A tab is the super admin's on the super admin pages and
+  // after "Enter" on a hospital. Enter marks that tab only (sessionStorage saOrg), so two tabs can
+  // be inside two hospitals, and a page left open never sends to a hospital entered elsewhere.
+  var PAGE = location.pathname.split('/').filter(Boolean).pop() || '';
+  var SUP_PAGE = PAGE.indexOf('supervisor-') === 0;
+  var ADMIN_PAGE = PAGE.indexOf('admin-') === 0;
+  var SA_PAGE = PAGE.indexOf('superadmin-') === 0;
+  var _saOrg = null; // { id, name, logoUrl, slug }: the hospital this tab's super admin is inside
 
-  function getUser() {
-    try { return JSON.parse(localStorage.getItem('user') || '{}'); }
-    catch { return {}; }
+  function _json(v) { try { return JSON.parse(v || '{}') || {}; } catch (e) { return {}; } }
+
+  try {
+    // A super admin signed in before this version sits in the admin's keys, and the hospital it
+    // entered in keys the whole browser shared: move both to their own place, once.
+    if (_json(localStorage.getItem('user')).role === 'SUPER_ADMIN') {
+      var oldOrgId = localStorage.getItem('selectedOrgId');
+      var oldSlug = localStorage.getItem('orgSlug');
+      localStorage.setItem('sa_user', localStorage.getItem('user'));
+      if (localStorage.getItem('token')) localStorage.setItem('sa_token', localStorage.getItem('token'));
+      localStorage.removeItem('user'); localStorage.removeItem('token');
+      if (oldOrgId && oldSlug && location.pathname.indexOf('/' + oldSlug + '/') === 0) {
+        _saOrg = { id: oldOrgId, name: localStorage.getItem('selectedOrgName') || '', logoUrl: localStorage.getItem('selectedOrgLogoUrl') || '', slug: oldSlug };
+        sessionStorage.setItem('saOrg', JSON.stringify(_saOrg));
+      }
+    }
+    ['selectedOrgId', 'selectedOrgName', 'selectedOrgLogoUrl'].forEach(function (k) { localStorage.removeItem(k); });
+    if (SA_PAGE) sessionStorage.removeItem('saOrg'); // the super admin pages are outside every hospital
+    else _saOrg = _saOrg || JSON.parse(sessionStorage.getItem('saOrg') || 'null');
+  } catch (e) { console.warn('sign-in storage not readable', e); }
+
+  var SA_TAB = SA_PAGE || !!_saOrg;
+  var TOKEN_KEY = SA_TAB ? 'sa_token' : 'token';
+  var USER_KEY = SA_TAB ? 'sa_user' : 'user';
+
+  // A page keeps the account it was opened with. When another account takes its place on this
+  // device (another tab, the installed app), the page stops: nothing is sent, saved or shown under
+  // the other name. Sign-in pages are exempt: they replace the account on purpose.
+  var _opened = /-login$/.test(PAGE) ? {} : { admin: _json(localStorage.getItem(USER_KEY)), sup: _json(localStorage.getItem('sup_user')) };
+  var _stopped = false;
+
+  function _otherAccount(kind) {
+    var was = _opened[kind];
+    if (!was || !was.id) return false;
+    var now = _json(localStorage.getItem(kind === 'sup' ? 'sup_user' : USER_KEY));
+    if (now.id === was.id) return false;
+    _stopPage(kind, was, now);
+    return true;
   }
 
-  function getSupUser() {
-    try { return JSON.parse(localStorage.getItem('sup_user') || '{}'); }
-    catch { return {}; }
+  function _stopPage(kind, was, now) {
+    if (_stopped) return;
+    _stopped = true;
+    // Signed out in another tab: the sign-in page, as an expired sign-in always did.
+    if (!now.id) { location.href = kind === 'sup' ? orgPath('supervisor-login') : _adminLoginRedirect(); return; }
+    var home = kind === 'sup' ? 'supervisor-scan' : 'admin-dashboard';
+    // The new account's own hospital address: this page's address may be another hospital's.
+    var go = SA_TAB && kind !== 'sup' ? '/superadmin-dashboard' : now.orgSlug ? '/' + now.orgSlug + '/' + getModule() + '/' + home : orgPath(home);
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay show';
+    overlay.style.zIndex = '300';
+    overlay.innerHTML =
+      '<div class="modal" role="alertdialog" style="max-width:400px;text-align:center">' +
+      '<h3 style="margin-bottom:.6rem">This page has stopped</h3>' +
+      '<p style="margin-bottom:1.25rem;font-size:.95rem;line-height:1.5;color:var(--text)">It was opened as <b>' + esc(was.name || 'another account') + '</b>. ' +
+      '<b>' + esc(now.name || 'Another account') + '</b> has signed in on this device since, so this page sends and saves nothing more.</p>' +
+      '<div class="modal-actions" style="justify-content:center;border-top:none;padding-top:0">' +
+      '<a class="btn btn-primary" href="' + esc(go) + '">Continue as ' + esc(now.name || 'the new account') + '</a></div></div>';
+    document.body.appendChild(overlay);
   }
 
-  // The hospital this admin page was opened for (the super admin's Enter), kept by initAdmin: a page
-  // left open never sends to a hospital another tab entered later (review 28 Dec 2026).
-  var _pageOrgId;
+  // Another tab signed in or out (storage), or this page came back from the browser's page cache.
+  function _recheckAccount() { if (SUP_PAGE) _otherAccount('sup'); else if (ADMIN_PAGE || SA_PAGE) _otherAccount('admin'); }
+  window.addEventListener('storage', _recheckAccount);
+  window.addEventListener('pageshow', _recheckAccount);
+
+  function getToken() { return _otherAccount('admin') ? null : localStorage.getItem(TOKEN_KEY); }
+  function getSupToken() { return _otherAccount('sup') ? null : localStorage.getItem('sup_token'); }
+  function getUser() { return _json(localStorage.getItem(USER_KEY)); }
+  function getSupUser() { return _json(localStorage.getItem('sup_user')); }
+
   function adminHeaders(includeJson) {
     const h = { 'Authorization': 'Bearer ' + getToken() };
     if (includeJson !== false) h['Content-Type'] = 'application/json';
-    const oid = _pageOrgId !== undefined ? _pageOrgId : localStorage.getItem('selectedOrgId');
-    if (oid) h['X-Org-Id'] = oid;
+    if (_saOrg) h['X-Org-Id'] = _saOrg.id;
     return h;
   }
 
@@ -120,8 +186,7 @@ window.App = (function () {
 
   // ─── API Fetch with Retry ───
   function _adminLoginRedirect() {
-    try { var u = JSON.parse(localStorage.getItem('user') || '{}'); if (u.role === 'SUPER_ADMIN') return '/superadmin-login'; } catch(e) {}
-    return orgPath('admin-login');
+    return SA_TAB ? '/superadmin-login' : orgPath('admin-login');
   }
 
   var _rateLimitUntilTs = 0;
@@ -161,6 +226,7 @@ window.App = (function () {
 
   async function apiFetch(path, opts) {
     try {
+      if (_otherAccount('admin')) return null;
       opts = opts || {};
       // Only include Content-Type: application/json when there is an actual body.
       // Sending Content-Type: application/json with an empty body causes Fastify to
@@ -170,20 +236,22 @@ window.App = (function () {
       const headers = { ...adminHeaders(hasBody && !(opts.body instanceof FormData)), ...(opts.headers || {}) };
       if (opts.body instanceof FormData) delete headers['Content-Type'];
       const fetchOpts = { ...opts, headers };
-      return await _doFetch(path, fetchOpts, _adminLoginRedirect());
+      return await _doFetch(path, fetchOpts, _adminLoginRedirect(), [TOKEN_KEY, USER_KEY]);
     } catch(e) { return null; }
   }
 
   async function supFetch(path, opts) {
+    if (_otherAccount('sup')) return null;
     opts = opts || {};
     const headers = { ...supHeaders(), ...(opts.headers || {}) };
     if (opts.body instanceof FormData) delete headers['Content-Type'];
     else if (opts.body && typeof opts.body === 'string') headers['Content-Type'] = 'application/json';
     const fetchOpts = { ...opts, headers };
-    return _doFetch(path, fetchOpts, orgPath('supervisor-login'));
+    return _doFetch(path, fetchOpts, orgPath('supervisor-login'), ['sup_token', 'sup_user']);
   }
 
-  async function _doFetch(path, fetchOpts, loginRedirect) {
+  // signInKeys: the sign-in this request was sent with; a refused one ends only that sign-in.
+  async function _doFetch(path, fetchOpts, loginRedirect, signInKeys) {
     var lastErr;
     var method = (fetchOpts.method || 'GET').toUpperCase();
     var isSafeMethod = method === 'GET' || method === 'HEAD';
@@ -198,9 +266,7 @@ window.App = (function () {
         // so the login page shows "choose your own password". Other 403s go to the page.
         var mustChange = res.status === 403 && ((await res.clone().json().catch(function (e) { console.warn('403 answer is not JSON', e); return null; })) || {}).code === 'PASSWORD_CHANGE_REQUIRED';
         if (res.status === 401 || mustChange) {
-          localStorage.removeItem('token'); localStorage.removeItem('user');
-          localStorage.removeItem('sup_token'); localStorage.removeItem('sup_user');
-          localStorage.removeItem('selectedOrgId'); localStorage.removeItem('selectedOrgName');
+          signInKeys.forEach(function (k) { localStorage.removeItem(k); });
           location.href = loginRedirect;
           return null;
         }
@@ -263,23 +329,27 @@ window.App = (function () {
   }
 
   // ─── Logout ───
-  function _clearAuthStorage() {
-    ['token','user','sup_token','sup_user','photoToken','orgSlug','orgName','orgLogoUrl','activeModule','selectedOrgId','selectedOrgName','selectedOrgLogoUrl'].forEach(function(k) { localStorage.removeItem(k); });
+  // Signing out ends one sign-in; the others on this device stay (owner review 29 Dec 2026).
+  function _forget(keys) {
+    keys.concat(['photoToken']).forEach(function(k) { localStorage.removeItem(k); });
   }
 
   function logout() {
+    if (SA_TAB) return logoutSA(); // the super admin inside a hospital
     var slug = getOrgSlug();
     var mod = getModule();
     // Fire-and-forget audit call before clearing token. No JSON content type: the request has no
     // body, and the server refuses an empty JSON body (bug G2: logouts were never recorded).
     fetch(API + '/auth/logout', { method: 'POST', headers: adminHeaders(false) }).catch(function(e){ console.warn('logout not recorded', e); });
-    _clearAuthStorage();
+    // The hospital's address, name and logo also serve a supervisor signed in here: kept while one is.
+    _forget(['token', 'user'].concat(localStorage.getItem('sup_token') ? [] : ['orgSlug', 'orgName', 'orgLogoUrl', 'activeModule']));
     location.href = slug ? '/' + slug + '/' + mod + '/admin-login' : '/admin-login';
   }
 
   function logoutSA() {
-    fetch(API + '/auth/logout', { method: 'POST', headers: adminHeaders(false) }).catch(function(e){ console.warn('logout not recorded', e); });
-    _clearAuthStorage();
+    fetch(API + '/auth/logout', { method: 'POST', headers: { 'Authorization': 'Bearer ' + localStorage.getItem('sa_token') } }).catch(function(e){ console.warn('logout not recorded', e); });
+    _forget(['sa_token', 'sa_user']);
+    try { sessionStorage.removeItem('saOrg'); } catch (e) { console.warn('tab mark not cleared', e); }
     location.href = '/superadmin-login';
   }
 
@@ -378,14 +448,9 @@ window.App = (function () {
 
   // ─── Org Branding in Topbar ───
   function _applyOrgBrand() {
-    var selectedOrgId = localStorage.getItem('selectedOrgId');
-    var orgName = selectedOrgId
-      ? (localStorage.getItem('selectedOrgName') || localStorage.getItem('orgName'))
-      : (localStorage.getItem('orgName') || localStorage.getItem('selectedOrgName'));
+    var orgName = _saOrg ? _saOrg.name : localStorage.getItem('orgName');
     if (!orgName) return;
-    var orgLogo = selectedOrgId
-      ? (localStorage.getItem('selectedOrgLogoUrl') || localStorage.getItem('orgLogoUrl'))
-      : (localStorage.getItem('orgLogoUrl') || localStorage.getItem('selectedOrgLogoUrl'));
+    var orgLogo = _saOrg ? _saOrg.logoUrl : localStorage.getItem('orgLogoUrl');
     var brandEl = document.querySelector('.topbar-brand');
     if (!brandEl) return;
 
@@ -427,20 +492,20 @@ window.App = (function () {
   }
 
   // The hospital's current name and logo from an /auth/me answer (a changed logo shows without signing in again).
-  // The super admin inside a hospital gets it too (also its selected* keys, which its top bar shows),
-  // but only while this browser is still inside that hospital: another tab may have entered another one.
+  // The super admin's tab keeps them for itself (its Enter mark), and only for the hospital it is
+  // inside; the keys the hospital's own admin and supervisor read are theirs alone.
   function _keepOrgBrand(me) {
     if (!me || !me.org) return;
-    var keys = [['orgName', 'orgLogoUrl']];
-    if (me.role === 'SUPER_ADMIN') {
-      if (me.org.id !== localStorage.getItem('selectedOrgId')) return;
-      keys.push(['selectedOrgName', 'selectedOrgLogoUrl']);
+    if (_saOrg) {
+      if (me.org.id !== _saOrg.id) return;
+      if (me.org.name) _saOrg.name = me.org.name;
+      _saOrg.logoUrl = me.org.logoUrl || '';
+      try { sessionStorage.setItem('saOrg', JSON.stringify(_saOrg)); } catch (e) { console.warn('hospital name not remembered', e); }
+    } else {
+      if (me.org.name) localStorage.setItem('orgName', me.org.name);
+      if (me.org.logoUrl) localStorage.setItem('orgLogoUrl', me.org.logoUrl);
+      else localStorage.removeItem('orgLogoUrl');
     }
-    keys.forEach(function (k) {
-      if (me.org.name) localStorage.setItem(k[0], me.org.name);
-      if (me.org.logoUrl) localStorage.setItem(k[1], me.org.logoUrl);
-      else localStorage.removeItem(k[1]);
-    });
     _applyOrgBrand();
   }
 
@@ -557,12 +622,12 @@ window.App = (function () {
   }
 
   function initAdmin(activePage) {
-    if (!getToken()) { location.href = orgPath('admin-login'); return false; }
-    var user = getUser();
-    if (user.role === 'SUPER_ADMIN' && !localStorage.getItem('selectedOrgId')) {
-      location.href = '/superadmin-dashboard'; return false;
+    if (!getToken()) {
+      // No hospital admin is signed in here. A super admin picks the hospital on its dashboard: Enter marks the tab.
+      location.href = !SA_TAB && localStorage.getItem('sa_token') ? '/superadmin-dashboard' : _adminLoginRedirect();
+      return false;
     }
-    _pageOrgId = localStorage.getItem('selectedOrgId');
+    var user = getUser();
 
     // Store active module from URL
     var mod = getModule();
@@ -575,7 +640,20 @@ window.App = (function () {
     _applyOrgBrand();
 
     // Refresh org branding (name/logo) from authoritative org profile.
-    apiFetchJson('/auth/me').then(_keepOrgBrand).catch(function() {});
+    apiFetch('/auth/me').then(function (res) {
+      // Not an answer the phone kept from earlier (module worker, X-Kept-At): its hospital address may be old.
+      if (!res || !res.ok || res.headers.get('X-Kept-At')) return null;
+      return res.json();
+    }).then(function (me) {
+      // On another hospital's address this account's own hospital would show under that address (P8):
+      // go to its own.
+      var here = location.pathname.split('/').filter(Boolean);
+      if (me && me.org && me.org.slug && here.length >= 2 && here[0] === getOrgSlug() && here[0] !== me.org.slug) {
+        location.replace('/' + [me.org.slug].concat(here.slice(1)).join('/') + location.search);
+        return;
+      }
+      _keepOrgBrand(me);
+    }).catch(function (e) { console.warn('hospital name and logo not refreshed', e); });
 
     var resolvedActivePage = _resolveAdminActivePage(activePage);
 
@@ -596,10 +674,10 @@ window.App = (function () {
     _buildUserMenu(user, 'admin');
 
     // SA Banner
-    if (user.role === 'SUPER_ADMIN') {
+    if (_saOrg) {
       var banner = $('sa-banner');
       if (banner) {
-        var orgName = localStorage.getItem('selectedOrgName') || 'Org';
+        var orgName = _saOrg.name || 'Org';
         banner.innerHTML = '<span>Viewing as Super Admin: <b>' + esc(orgName) + '</b></span><a href="/superadmin-dashboard">\u2190 Back to Super Admin</a>';
         banner.style.display = 'flex';
       }
@@ -1134,7 +1212,9 @@ window.App = (function () {
 
   function imgUrl(src) {
     if (!src) return '';
-    var t = getToken() || getSupToken();
+    // The page's own sign-in first: with an admin and a supervisor on one device, each page showed
+    // photos with the admin's (Q12).
+    var t = SUP_PAGE ? (getSupToken() || getToken()) : (getToken() || getSupToken());
     if (!t || !src.startsWith('/images/')) return src;
     // Image proxy lives at /api/images/* but stored URLs omit /api prefix
     return '/api' + src + (src.includes('?') ? '&' : '?') + 'token=' + (_photoToken(t) || t);
@@ -1514,12 +1594,17 @@ window.App = (function () {
   }
 
   // ─── Org Module Cache ───
+  // The page's own sign-in asks: an admin page used the supervisor's whenever one was signed in on
+  // the same device (Q12). Pages of neither kind keep the old rule.
+  function _meFetcher() {
+    return SUP_PAGE ? supFetchJson : (ADMIN_PAGE || SA_PAGE) ? apiFetchJson : getSupToken() ? supFetchJson : apiFetchJson;
+  }
   var _orgModulesCache = null;
   var _orgModulesPromise = null;
   function getOrgModules() {
     if (_orgModulesCache) return Promise.resolve(_orgModulesCache);
     if (_orgModulesPromise) return _orgModulesPromise;
-    var fetcher = getSupToken() ? supFetchJson : apiFetchJson;
+    var fetcher = _meFetcher();
     _orgModulesPromise = fetcher('/auth/me').then(function(me) {
       _orgModulesCache = (me && me.org && me.org.enabledModules) || ['hk'];
       return _orgModulesCache;
@@ -1536,7 +1621,7 @@ window.App = (function () {
   function getAttendanceMode() {
     if (_attModeCache) return Promise.resolve(_attModeCache);
     if (_attModePromise) return _attModePromise;
-    var fetcher = getSupToken() ? supFetchJson : apiFetchJson;
+    var fetcher = _meFetcher();
     // A failed load (dead spot, a deploy's few seconds) used to give "basic" for the whole page,
     // dropping an advanced hospital's selfie-or-reason rule: use the last mode this hospital really
     // had, and ask again next time (master audit M18).

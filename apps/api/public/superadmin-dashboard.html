@@ -739,7 +739,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=38"></script>
+<script src="/js/app.js?v=39"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 var esc = App.esc, $ = App.$, fmtDate = App.fmtDate;
@@ -747,11 +747,11 @@ var esc = App.esc, $ = App.$, fmtDate = App.fmtDate;
 // Auth check
 var token = App.getToken();
 var user = App.getUser();
-if (!token || user.role !== 'SUPER_ADMIN') { App.logoutSA(); throw ''; }
+// Not signed in as the super admin: its sign-in page. Nothing is signed out here: this page used to
+// sign out whoever it found, and a hospital admin's or supervisor's sign-in on this browser is theirs
+// (owner review 29 Dec 2026). app.js ends this tab's "Enter" on the super admin pages.
+if (!token || user.role !== 'SUPER_ADMIN') { location.href = '/superadmin-login'; throw ''; }
 App.buildUserMenu(user, 'superadmin');
-localStorage.removeItem('selectedOrgId');
-localStorage.removeItem('selectedOrgName');
-localStorage.removeItem('selectedOrgLogoUrl');
 
 var allOrgs = [];
 var _orgSearchTimer = null;
@@ -861,14 +861,9 @@ function populateOrgSelects() {
 function enterOrg(orgId, orgName, orgSlug) {
   var org = allOrgs.find(function(o) { return o.id === orgId; });
   var logoUrl = org && org.logoUrl ? org.logoUrl : '';
-  localStorage.setItem('selectedOrgId', orgId);
-  localStorage.setItem('selectedOrgName', orgName);
-  if (logoUrl) localStorage.setItem('selectedOrgLogoUrl', logoUrl);
-  else localStorage.removeItem('selectedOrgLogoUrl');
-  localStorage.setItem('orgName', orgName);
-  if (logoUrl) localStorage.setItem('orgLogoUrl', logoUrl);
-  else localStorage.removeItem('orgLogoUrl');
-  if (orgSlug) localStorage.setItem('orgSlug', orgSlug);
+  // Enter marks this tab only (app.js reads saOrg): other tabs stay where they are, and the
+  // hospital's own admin or supervisor signed in on this browser keep their name, logo and address.
+  sessionStorage.setItem('saOrg', JSON.stringify({ id: orgId, name: orgName, logoUrl: logoUrl, slug: orgSlug || '' }));
   location.href = orgSlug ? '/' + orgSlug + '/admin-dashboard' : '/admin-dashboard';
 }
 

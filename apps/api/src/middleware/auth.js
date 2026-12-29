@@ -8,6 +8,9 @@ const { PHOTO_AUDIENCE } = require('../lib/photo-token');
 // While a password set by someone else is not yet changed (M35), only these stay open.
 const OPEN_BEFORE_PASSWORD_CHANGE = new Set(['GET /api/auth/me', 'PATCH /api/auth/password', 'POST /api/auth/logout']);
 const PASSWORD_CHANGE_REQUIRED = { error: 'Please choose your own password first.', code: 'PASSWORD_CHANGE_REQUIRED' };
+// The super admin's own paths (the last one re-asks the person's password or admin key and reads
+// no hospital). Every other signed-in path works inside one hospital.
+const SUPER_ADMIN_PATHS = /^\/api\/(superadmin\/|auth\/|settings\/confirm-password$)/;
 
 // JWT authentication — verifies token, attaches user to request
 async function authenticateJWT(request, reply) {
@@ -53,9 +56,17 @@ async function authenticateJWT(request, reply) {
       }
     }
 
+    // A page says which hospital it was opened for (X-Org-Id, the super admin's "Enter"). A request
+    // whose hospital does not match its sign-in is refused, so a page never acts in a hospital
+    // other than the one it shows (owner review 29 Dec 2026).
+    const targetOrgId = request.headers['x-org-id'];
+    if (targetOrgId && user.role !== 'SUPER_ADMIN' && targetOrgId !== user.orgId) {
+      return reply.code(403).send({ error: 'This page was opened for another hospital. Reload the page.', code: 'OTHER_HOSPITAL' });
+    }
+
     // SUPER_ADMIN org context: allow operating on any org via X-Org-Id header
     if (user.role === 'SUPER_ADMIN') {
-      const targetOrgId = request.headers['x-org-id'];
+      let noHospital = 'Choose a hospital first';
       if (targetOrgId) {
         const org = await prisma.organization.findUnique({
           where: { id: targetOrgId },
@@ -63,12 +74,19 @@ async function authenticateJWT(request, reply) {
         });
         if (org && org.status === 'ACTIVE') {
           user.orgId = targetOrgId;
+        } else {
+          noHospital = 'This hospital is not active';
         }
+      }
+      // With no hospital, only its own paths: a hospital path would run with no hospital at all.
+      if (!user.orgId && !SUPER_ADMIN_PATHS.test(request.routeOptions.url || '')) {
+        return reply.code(400).send({ error: noHospital });
       }
     }
 
     request.user = user;
     request.signInExp = decoded.exp; // a photo token from /auth/me ends with this sign-in (lib/photo-token.js)
+    request.signInIat = decoded.iat; // sign-out ends the sign-ins made up to this moment (routes/auth.js)
 
     // Throttled lastSeenAt update for LoginSession (once per 60s per user)
     const now = Date.now();
