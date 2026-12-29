@@ -592,58 +592,46 @@ window.App = (function () {
     return _normalizeAdminPage(activePage);
   }
 
-  // AI nav item — injected dynamically when AI is enabled for org
-  function _maybeAddAiNav(activePage) {
-    apiFetch('/ai/status').then(function(res) {
-      if (!res || !res.ok) return;
-      return res.json();
-    }).then(function(data) {
-      if (!data || !data.enabled) return;
-      var navEl = $('topbar-nav');
-      if (!navEl || navEl.querySelector('[data-ai-nav]')) return;
-      var a = document.createElement('a');
-      a.href = orgPath('admin-ai');
-      a.textContent = 'AI Assistant';
-      if (activePage === 'admin-ai') a.className = 'active';
-      a.setAttribute('data-ai-nav', '1');
-      // Deterministic order regardless of which fetch resolves first:
-      // ... Work Shifts, AI Assistant, NABH, Audit Logs
-      // If NABH was inserted first, place AI before it; otherwise before audit-logs.
-      var nabhLink = navEl.querySelector('[data-nabh-nav]');
-      var auditLink = navEl.querySelector('a[href*="admin-audit-logs"]');
-      if (nabhLink) navEl.insertBefore(a, nabhLink);
-      else if (auditLink) navEl.insertBefore(a, auditLink);
-      else navEl.appendChild(a);
-    }).catch(function() { /* AI disabled or error — skip */ });
+  // The menu is drawn at once from what this hospital had on the last page. "AI Assistant" and
+  // "NABH" used to be added a moment later (when the server had answered) and the Attendance link
+  // removed as late, so the links moved on every page (owner review 29 Dec 2026). The server is
+  // still asked on every page; the menu is drawn again only when an answer differs.
+  function _navMemoryKey() { return 'navExtras:' + (getOrgSlug() || ''); }
+  function _navMemory() { return _json(localStorage.getItem(_navMemoryKey())); }
+  function _rememberNav(key, on) {
+    var m = _navMemory();
+    if (m[key] === on) return false;
+    m[key] = on;
+    try { localStorage.setItem(_navMemoryKey(), JSON.stringify(m)); } catch (e) { console.warn('menu not remembered', e); }
+    return true;
   }
 
-  // NABH nav item — injected dynamically when NABH Compliance Reports is enabled for org
-  function _maybeAddNabhNav(activePage) {
-    apiFetch('/nabh/status').then(function(res) {
-      if (!res || !res.ok) return;
-      return res.json();
-    }).then(function(data) {
-      if (!data || !data.enabled) return;
-      var navEl = $('topbar-nav');
-      if (!navEl || navEl.querySelector('[data-nabh-nav]')) return;
-      var a = document.createElement('a');
-      a.href = orgPath('admin-nabh');
-      a.textContent = 'NABH';
-      if (activePage === 'admin-nabh') a.className = 'active';
-      a.setAttribute('data-nabh-nav', '1');
-      // Deterministic order: NABH always sits AFTER AI Assistant (if present) and BEFORE Audit Logs.
-      var aiLink = navEl.querySelector('[data-ai-nav]');
-      var auditLink = navEl.querySelector('a[href*="admin-audit-logs"]');
-      if (aiLink) {
-        // Insert right after AI link
-        if (aiLink.nextSibling) navEl.insertBefore(a, aiLink.nextSibling);
-        else navEl.appendChild(a);
-      } else if (auditLink) {
-        navEl.insertBefore(a, auditLink);
-      } else {
-        navEl.appendChild(a);
+  // Order: ... Work Shifts, AI Assistant, NABH, Audit Logs, Settings.
+  function _drawAdminNav(activePage) {
+    var navEl = $('topbar-nav');
+    if (!navEl) return;
+    var m = _navMemory();
+    var html = '';
+    var link = function (page, label) { html += '<a href="' + orgPath(page) + '"' + (page === activePage ? ' class="active"' : '') + '>' + label + '</a>'; };
+    for (var i = 0; i < NAV_ITEMS.length; i++) {
+      var n = NAV_ITEMS[i];
+      if (n.page === 'admin-attendance' && m.attendanceOff) continue;
+      if (n.page === 'admin-audit-logs') {
+        if (m.ai) link('admin-ai', 'AI Assistant');
+        if (m.nabh) link('admin-nabh', 'NABH');
       }
-    }).catch(function() { /* disabled or error — skip */ });
+      link(n.page, n.label);
+    }
+    navEl.innerHTML = html;
+  }
+
+  // Asks the server whether the hospital has a module; no answer keeps the menu as drawn.
+  function _checkNavModule(path, key, activePage) {
+    apiFetch(path).then(function (res) {
+      return res && res.ok ? res.json() : null;
+    }).then(function (data) {
+      if (data && _rememberNav(key, !!data.enabled)) _drawAdminNav(activePage);
+    }).catch(function (e) { console.warn('menu check failed: ' + path, e); });
   }
 
   function initAdmin(activePage) {
@@ -682,18 +670,8 @@ window.App = (function () {
 
     var resolvedActivePage = _resolveAdminActivePage(activePage);
 
-    // Build nav
-    var navEl = $('topbar-nav');
-    if (navEl) {
-      var html = '';
-      for (var i = 0; i < NAV_ITEMS.length; i++) {
-        var n = NAV_ITEMS[i];
-        var href = orgPath(n.page);
-        var cls = n.page === resolvedActivePage ? ' class="active"' : '';
-        html += '<a href="' + href + '"' + cls + '>' + n.label + '</a>';
-      }
-      navEl.innerHTML = html;
-    }
+    // Build nav: complete at once, from what the hospital had on the last page
+    _drawAdminNav(resolvedActivePage);
 
     // Build user menu
     _buildUserMenu(user, 'admin');
@@ -711,22 +689,13 @@ window.App = (function () {
     // Mobile nav toggle
     _setupMobileNav();
 
-    // Check AI status and add nav item if enabled
-    _maybeAddAiNav(resolvedActivePage);
-
-    // Check NABH status and add nav item if enabled (default ON for new orgs)
-    _maybeAddNabhNav(resolvedActivePage);
-
-    // Hide attendance nav if attendance mode is off
+    // What the menu remembered is checked against the server (the owner may have switched a
+    // module): AI Assistant, NABH (default ON for new orgs), and no Attendance link when attendance is off.
+    _checkNavModule('/ai/status', 'ai', resolvedActivePage);
+    _checkNavModule('/nabh/status', 'nabh', resolvedActivePage);
     getAttendanceMode().then(function(mode) {
-      if (mode === 'off') {
-        var navEl = $('topbar-nav');
-        if (navEl) {
-          var attLink = navEl.querySelector('a[href*="admin-attendance"]');
-          if (attLink) attLink.style.display = 'none';
-        }
-      }
-    }).catch(function() {});
+      if (_rememberNav('attendanceOff', mode === 'off')) _drawAdminNav(resolvedActivePage);
+    }).catch(function(e) { console.warn('menu check failed: attendance mode', e); });
 
     return true;
   }
