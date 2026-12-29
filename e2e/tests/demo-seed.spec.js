@@ -92,4 +92,15 @@ test('demo hospitals for the dev server', async ({ page, request }) => {
     expect(seed()).toContain('admin.night@example.com: password set to DEMO_PASSWORD');
     expect(seed()).not.toContain('password set');
   });
+
+  await test.step('a demo login the owner reset to the same password needs no change screen after the next run', async () => {
+    const email = 'supervisor1.night@example.com';
+    const id = (await ok(await adminLogin(email))).user.id;
+    const owner = (await ok(await request.post('/api/auth/login', { data: { adminKey: appEnv.ADMIN_KEY } }))).token;
+    await ok(await request.patch(`/api/superadmin/users/${id}/password`, { headers: auth(owner), data: { password: PASSWORD } }));
+    expect((await ok(await adminLogin(email))).user.mustChangePassword).toBe(true);
+
+    expect(seed()).toContain(`${email}: password set to DEMO_PASSWORD`);
+    expect((await ok(await adminLogin(email))).user.mustChangePassword).toBe(false);
+  });
 });
