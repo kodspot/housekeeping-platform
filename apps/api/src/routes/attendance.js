@@ -1706,15 +1706,18 @@ async function attendanceRoutes(fastify, opts) {
 
     const photoHash = crypto.createHash('md5').update(buffer).digest('hex');
 
-    // Fraud check: detect same photo used for different workers
+    // Fraud check: the same photo used before, for another worker or for this worker on another
+    // day (only other workers were compared: owner review 29 Dec 2026). A record's own photo sent
+    // again is a retry, not a repeat. Flagged for the admin, never refused (owner's decision).
     const duplicatePhoto = await prisma.attendance.findFirst({
       where: {
         photoHash,
         orgId,
-        workerId: { not: record.workerId },
+        OR: [{ workerId: { not: record.workerId } }, { date: { not: record.date } }],
         date: { gte: new Date(new Date().setDate(new Date().getDate() - 7)) }
       },
-      select: { id: true, worker: { select: { name: true } }, date: true }
+      orderBy: { date: 'asc' },
+      select: { id: true, workerId: true, worker: { select: { name: true } }, date: true }
     });
 
     let photoUrl;
@@ -1792,7 +1795,9 @@ async function attendanceRoutes(fastify, opts) {
     return {
       success: true,
       photoUrl,
-      warning: duplicatePhoto ? 'This photo matches another worker (' + duplicatePhoto.worker.name + ')' : undefined
+      warning: !duplicatePhoto ? undefined
+        : duplicatePhoto.workerId === record.workerId ? 'This photo was already used for ' + duplicatePhoto.worker.name + ' on ' + duplicatePhoto.date.toISOString().slice(0, 10)
+          : 'This photo matches another worker (' + duplicatePhoto.worker.name + ')'
     };
   });
 

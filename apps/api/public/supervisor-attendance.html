@@ -135,7 +135,8 @@
 .att-punch-btn:disabled{opacity:.5;cursor:not-allowed}
 .sup-camera-modal .modal{max-width:400px;padding:0}
 .sup-camera-video{width:100%;display:block;border-radius:var(--radius) var(--radius) 0 0}
-.sup-camera-actions{display:flex;gap:.5rem;padding:.75rem;justify-content:center}
+.sup-camera-actions{display:flex;flex-wrap:wrap;gap:.5rem;padding:.75rem;justify-content:center}
+.sup-camera-help{padding:1.1rem 1rem .25rem;font-size:.88rem;line-height:1.5;color:var(--text)}
 
 /* Self check-in card */
 .self-checkin{background:linear-gradient(135deg,rgba(14,165,164,.08),rgba(14,165,164,.03));border:1.5px solid rgba(14,165,164,.25);border-radius:var(--radius-lg);padding:.75rem .85rem;margin-bottom:.75rem;display:flex;align-items:center;gap:.65rem}
@@ -333,16 +334,19 @@
   </div>
 </div>
 
-<!-- Camera Modal (supervisor photo capture) -->
+<!-- Camera Modal (supervisor photo capture). Live camera only: a stored picture can never be
+     chosen (owner review 29 Dec 2026). When the camera does not start, the supervisor is told why
+     and may give a written reason instead, which the admin reads. -->
 <div class="modal-overlay sup-camera-modal" id="cameraModal">
   <div class="modal" style="max-width:400px;padding:0">
     <video id="supCamVideo" class="sup-camera-video" autoplay playsinline muted></video>
+    <div class="sup-camera-help" id="supCamHelp" style="display:none" role="alert"></div>
     <div class="sup-camera-actions">
       <button class="btn btn-primary" id="supCamSnap" onclick="supCamCapture()">📸 Capture</button>
-      <button class="btn btn-outline" onclick="openSupCamFilePicker()">🖼 Select Image</button>
+      <button class="btn btn-primary" id="supCamRetry" onclick="supCamRetry()" style="display:none">Try again</button>
+      <button class="btn btn-outline" id="supCamNoPhoto" onclick="supCamNoPhoto()" style="display:none">No photo: give a reason</button>
       <button class="btn btn-outline" onclick="supCamClose()">Cancel</button>
     </div>
-    <input type="file" id="supCamFileInput" accept="image/*" style="display:none" onchange="onSupCamFileSelected(event)">
   </div>
 </div>
 
@@ -1089,7 +1093,7 @@ function renderWorkers() {
     html += '</div>';
     if (advancedMode) {
       var hasPhoto = workerPhotos[wId] || (w.photoUrl);
-      html += '<button class="att-photo-btn' + (hasPhoto ? ' has-photo' : '') + '" id="photoBtn_' + wId + '" data-wid="' + wId + '" onclick="openSupCam(\'' + wId + '\')" style="display:inline-flex">' + (hasPhoto ? '✓ Photo taken' : '📷 Take Photo') + '</button>';
+      html += '<button class="att-photo-btn' + (hasPhoto ? ' has-photo' : '') + '" id="photoBtn_' + wId + '" data-wid="' + wId + '" onclick="openSupCam(\'' + wId + '\')" style="display:inline-flex">' + (hasPhoto ? '✓ Photo taken' : noSelfieReasons[wId] ? '✎ No photo: reason given' : '📷 Take Photo') + '</button>';
       if (hasPhoto && workerPhotos[wId]) {
         html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img src="' + URL.createObjectURL(workerPhotos[wId]) + '"></div>';
       } else if (w.photoUrl) {
@@ -1273,6 +1277,7 @@ async function punchWorker(workerId, punchType, opts) {
   _actionLock[lockKey] = true;
   try {
     var body = { workerId: workerId, date: date, shift: shift, punchType: punchType };
+    if (opts.note) note = note ? note + ' | ' + opts.note : opts.note;
     if (note) body.note = note;
     var res = await App.supFetch('/time-punch', {
       method: 'POST',
@@ -1674,13 +1679,50 @@ function tryStartSupCamera(facingMode) {
   });
 }
 
+// What to tell the supervisor when the camera does not start: the browser's error name says why.
+function supCamProblemText(err) {
+  var name = err && err.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'The camera is blocked for this app. Tap the lock icon beside the address at the top (or open the phone\'s Settings, Apps, this app, Permissions), allow Camera, then tap Try again.';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No camera was found on this device.';
+  if (name === 'NotReadableError' || name === 'AbortError') return 'The camera is busy. Close other apps that use the camera, then tap Try again.';
+  return 'The camera could not start. Tap Try again.';
+}
+
+// problem: null while the camera runs, else the text shown in place of the camera picture.
+function showSupCamProblem(problem) {
+  $('supCamHelp').textContent = problem ? problem + ' The photo must be taken now with the camera; a stored picture cannot be used.' : '';
+  $('supCamHelp').style.display = problem ? 'block' : 'none';
+  $('supCamVideo').style.display = problem ? 'none' : '';
+  $('supCamSnap').style.display = problem ? 'none' : '';
+  $('supCamRetry').style.display = problem ? '' : 'none';
+  $('supCamNoPhoto').style.display = problem ? '' : 'none';
+}
+
+function supCamRetry() { openSupCamWithCallback(supCamTarget, supCamDone, supCamFacing); }
+
+// The camera does not work: the supervisor writes why. The reason is saved with the attendance
+// (its note), where the admin reads it.
+async function supCamNoPhoto() {
+  var reason = await App.promptDialog('Why is there no photo?', 'Reason (required)');
+  if (!reason || !reason.trim() || !supCamTarget) return;
+  var targetId = supCamTarget;
+  var done = supCamDone;
+  supCamDone = null;
+  noSelfieReasons[targetId] = 'Camera not working: ' + reason.trim();
+  supCamClose(true);
+  var btn = $('photoBtn_' + targetId);
+  if (btn) btn.textContent = '✎ No photo: reason given';
+  if (done) done(false, null, noSelfieReasons[targetId]);
+}
+
+var supCamFacing = 'environment';
 function openSupCamWithCallback(workerId, doneCb, facingMode) {
   supCamTarget = workerId;
   supCamDone = typeof doneCb === 'function' ? doneCb : null;
+  supCamFacing = facingMode;
   App.openModal('cameraModal');
   var video = $('supCamVideo');
-  var fileInput = $('supCamFileInput');
-  if (fileInput) fileInput.value = '';
+  showSupCamProblem(null);
 
   setSupCamCaptureEnabled(false);
   if (video) video.srcObject = null;
@@ -1695,77 +1737,11 @@ function openSupCamWithCallback(workerId, doneCb, facingMode) {
       if (video) video.srcObject = stream;
       setSupCamCaptureEnabled(true);
     })
-    .catch(function() {
+    .catch(function(err) {
+      console.warn('attendance camera did not start', err);
       setSupCamCaptureEnabled(false);
-      App.toast('Camera unavailable. Use "Select Image".', 'warning');
+      if (supCamTarget === workerId) showSupCamProblem(supCamProblemText(err));
     });
-}
-
-function openSupCamFilePicker() {
-  var input = $('supCamFileInput');
-  if (!input) return;
-  input.value = '';
-  input.click();
-}
-
-function normalizeSelectedImageToBlob(file) {
-  return new Promise(function(resolve, reject) {
-    if (!file || !file.type || file.type.indexOf('image/') !== 0) {
-      reject(new Error('Please select a valid image file'));
-      return;
-    }
-
-    var imageUrl = URL.createObjectURL(file);
-    var img = new Image();
-    img.onload = function() {
-      URL.revokeObjectURL(imageUrl);
-      var bounded = getBoundedCaptureSize(img.naturalWidth || img.width, img.naturalHeight || img.height, SUP_CAPTURE_MAX_DIM);
-      if (!bounded.width || !bounded.height) {
-        reject(new Error('Could not read selected image'));
-        return;
-      }
-
-      var c = document.createElement('canvas');
-      c.width = bounded.width;
-      c.height = bounded.height;
-      var ctx = c.getContext('2d');
-      ctx.drawImage(img, 0, 0, bounded.width, bounded.height);
-      c.toBlob(function(blob) {
-        c.width = 1;
-        c.height = 1;
-        if (!blob) {
-          reject(new Error('Could not process selected image'));
-          return;
-        }
-        resolve(blob);
-      }, 'image/jpeg', 0.85);
-    };
-    img.onerror = function() {
-      URL.revokeObjectURL(imageUrl);
-      reject(new Error('Selected image format is not supported'));
-    };
-    img.src = imageUrl;
-  });
-}
-
-async function onSupCamFileSelected(event) {
-  var input = event && event.target ? event.target : $('supCamFileInput');
-  var file = input && input.files && input.files[0] ? input.files[0] : null;
-  if (!file) return;
-  if (!supCamTarget) {
-    App.toast('Please select a worker first', 'error');
-    if (input) input.value = '';
-    return;
-  }
-
-  try {
-    var blob = await normalizeSelectedImageToBlob(file);
-    applyPhotoBlobForTarget(blob);
-  } catch (err) {
-    App.toast(err && err.message ? err.message : 'Failed to use selected image', 'error');
-  } finally {
-    if (input) input.value = '';
-  }
 }
 
 function supCamCapture() {
@@ -1817,8 +1793,6 @@ function supCamClose(skipDoneCallback) {
   }
   var video = $('supCamVideo');
   if (video) video.srcObject = null;
-  var fileInput = $('supCamFileInput');
-  if (fileInput) fileInput.value = '';
   supCamTarget = null;
   App.closeModal('cameraModal');
 }
@@ -2188,26 +2162,30 @@ async function markSelfPresent() {
   if (!date || !shift) { App.toast('Select date and work shift', 'error'); return; }
   try {
     var selfBlob = null;
+    var selfNoPhotoReason = '';
     if (advancedMode) {
       var selfNow = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date));
       var selfData = selfNow ? await selfNow.json() : null;
       var alreadyPhoto = !!(selfData && selfData.attendance && selfData.attendance.photoUrl);
       if (!alreadyPhoto) {
+        // reason: the camera did not work and the supervisor wrote why (supCamNoPhoto).
         var captured = await new Promise(function(resolve) {
-          openSupCamWithCallback(myWorker.id, function(ok, blob) {
-            resolve(ok ? (blob || workerPhotos[myWorker.id] || null) : null);
+          openSupCamWithCallback(myWorker.id, function(ok, blob, reason) {
+            resolve({ blob: ok ? (blob || workerPhotos[myWorker.id] || null) : null, reason: reason || '' });
           }, 'user');
         });
-        if (!captured) {
+        if (!captured.blob && !captured.reason) {
           App.toast('Selfie is mandatory for supervisor attendance', 'error');
           return;
         }
-        selfBlob = captured;
+        selfBlob = captured.blob;
+        selfNoPhotoReason = captured.reason;
       }
     }
 
     var selfRecord = { workerId: myWorker.id, status: 'PRESENT' };
     if (selectedWorkShiftId) selfRecord.workShiftId = selectedWorkShiftId;
+    if (selfNoPhotoReason) selfRecord.note = 'No-selfie reason: ' + selfNoPhotoReason;
 
     var res = await App.supFetch('/attendance/bulk', {
       method: 'POST',
@@ -2261,21 +2239,25 @@ async function maybeAutoSelfCheckinAndPunch() {
     if (!(await App.confirmDialog(confirmMsg))) return;
 
     var selfieBlob = null;
+    var noSelfieReason = ''; // the camera did not work and the supervisor wrote why (supCamNoPhoto)
     if (!(data.attendance && data.attendance.photoUrl)) {
-      selfieBlob = await new Promise(function(resolve) {
-        openSupCamWithCallback(myWorker.id, function(ok, blob) {
-          resolve(ok ? (blob || workerPhotos[myWorker.id] || null) : null);
+      var selfie = await new Promise(function(resolve) {
+        openSupCamWithCallback(myWorker.id, function(ok, blob, reason) {
+          resolve({ blob: ok ? (blob || workerPhotos[myWorker.id] || null) : null, reason: reason || '' });
         }, 'user');
       });
-      if (!selfieBlob) {
+      if (!selfie.blob && !selfie.reason) {
         App.toast('Selfie is mandatory to start your shift', 'error');
         return;
       }
+      selfieBlob = selfie.blob;
+      noSelfieReason = selfie.reason;
     }
 
     if (!alreadyPresent) {
       var autoSelfRecord = { workerId: myWorker.id, status: 'PRESENT' };
       if (selectedWorkShiftId) autoSelfRecord.workShiftId = selectedWorkShiftId;
+      if (noSelfieReason) autoSelfRecord.note = 'No-selfie reason: ' + noSelfieReason;
       var markRes = await App.supFetch('/attendance/bulk', {
         method: 'POST',
         body: JSON.stringify({ date: date, shift: shift, records: [autoSelfRecord] })
@@ -2303,7 +2285,8 @@ async function maybeAutoSelfCheckinAndPunch() {
 
     await loadPunchStateForWorker(myWorker.id);
     if (!punchStatus[myWorker.id] || punchStatus[myWorker.id].lastPunchType !== 'IN') {
-      await punchWorker(myWorker.id, 'IN', { skipConfirm: true });
+      // Already marked present before (no new attendance note): the reason goes with the clock-in.
+      await punchWorker(myWorker.id, 'IN', { skipConfirm: true, note: alreadyPresent && noSelfieReason ? 'No-selfie reason: ' + noSelfieReason : '' });
     }
     await loadSelfCheckin();
   } catch (e) {

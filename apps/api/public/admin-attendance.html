@@ -90,6 +90,7 @@
 }
 
 /* ── Photo thumbnail + source badge ── */
+.att-no-photo{display:inline-block;max-width:170px;white-space:normal;line-height:1.25}
 .att-photo-thumb{width:36px;height:36px;border-radius:var(--radius-sm);object-fit:cover;cursor:pointer;border:1px solid var(--border);transition:transform .15s}
 .att-photo-thumb:hover{transform:scale(1.1)}
 .att-photo-overlay{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;gap:.8rem}
@@ -847,7 +848,9 @@ async function loadDaily() {
     if (r.photoUrl) {
       html += '<td><img class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src, \'' + esc(App.escJs(r.worker.name)) + '\', \'' + esc(App.escJs(r.worker.employeeId || '')) + '\')"></td>';
     } else {
-      html += '<td style="font-size:.75rem;color:var(--text-muted)">—</td>';
+      // No photo: the supervisor's written reason, when there is one (owner review 29 Dec 2026).
+      var noPhotoWhy = /No-selfie reason: ([^|]+)/.exec(r.note || '');
+      html += '<td style="font-size:.75rem;color:var(--text-muted)">' + (noPhotoWhy ? '<span class="att-no-photo" title="' + esc(noPhotoWhy[1].trim()) + '">No photo: ' + esc(noPhotoWhy[1].trim()) + '</span>' : '—') + '</td>';
     }
     html += '<td><span class="att-status ' + statusCls + '">' + statusTxt + '</span></td>';
     if (allShifts) {
