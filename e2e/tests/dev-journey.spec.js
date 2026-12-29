@@ -208,7 +208,9 @@ test('everyday work on the real screens: logo, QR card, camera scan, round with 
       await p.locator('#photoInput').setInputFiles({ name: 'room.jpg', mimeType: 'image/jpeg', buffer: photoJpg });
       await expect(p.locator('#photoCount')).toHaveText('1');
       const firstWorker = p.locator('#workerList input[name=workers]').first();
-      if (await firstWorker.count()) await firstWorker.check();
+      // The worker list arrives after the page: wait for it, as a person does (first try on 29 Dec ticked nobody).
+      await expect(firstWorker, 'the worker list has loaded').toBeVisible({ timeout: 15_000 });
+      await firstWorker.check();
       await p.locator('#submitBtn').click();
       await expect(p.locator('#formError'), 'no message on the form').toBeHidden();
       await p.locator('#_cfmYes').click();

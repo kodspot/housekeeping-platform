@@ -298,9 +298,10 @@ async function fillDay(ctx, date, adminToken) {
 // its old sign-ins ended, as a password change does. Only these listed demo e-mails, in this hospital.
 async function demoPasswords(org, h) {
   const emails = [adminEmail(h), ...h.supervisors.map((_, i) => supervisorEmail(h, i))];
-  const users = await prisma.user.findMany({ where: { orgId: org.id, email: { in: emails } }, select: { id: true, email: true, role: true, passwordHash: true } });
+  const users = await prisma.user.findMany({ where: { orgId: org.id, email: { in: emails } }, select: { id: true, email: true, role: true, passwordHash: true, mustChangePassword: true } });
   for (const u of users) {
-    if (u.passwordHash && await bcrypt.compare(PASSWORD, u.passwordHash)) continue;
+    // Same password but a change screen pending (the owner reset it): the demo keeps the shared one.
+    if (!u.mustChangePassword && u.passwordHash && await bcrypt.compare(PASSWORD, u.passwordHash)) continue;
     await prisma.user.update({
       where: { id: u.id },
       data: { passwordHash: await bcrypt.hash(PASSWORD, BCRYPT_COST), mustChangePassword: false, tokenInvalidBefore: new Date() },
