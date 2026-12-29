@@ -648,6 +648,58 @@ job on the real screens, after every dev deploy too.
   on a shared CI machine: same code 2.3-2.7 s of 5-6 s in the dev deploys, 3.7-5.4 s of 6-9 s in three runs
   of a docs-only PR on the evening of 28 Dec (slow runners). Not an app change; the check needs a sturdier measure.
 
+## Q. Owner's hands-on review, 29 Dec 2026
+
+The owner tested dev by hand (Demo Night Hospital; laptop Chrome, the installed app, an Android
+phone) and reported 11 issues and one idea. A code read confirmed all of them; production has all
+except Q5 (vacant rooms are new on dev). Looking for the same kinds of problem elsewhere added
+Q12-Q16. Details of the three security items are in the owner's private notes until production is fixed.
+
+**Reported by the owner**
+- Q1. (issues 1-3) Two accounts in one browser (super admin, hospital admin, supervisor, also the
+  installed app next to a browser tab): a page follows the other sign-in, shows the other name, and
+  one sign-out or expired session ends the others. Wanted: every tab stays on its own account, also
+  after a hard refresh; a replaced tab stops and says why.
+- Q2. Print QR: how the print page is opened (private notes).
+- Q3. Sign-out: what the server does at sign-out (private notes).
+- Q4. (issue 9) Attendance photo: "Select Image" lets a supervisor use an old gallery photo instead
+  of a live one; the repeated-photo check looks only at other workers. Wanted: live camera only; a
+  broken camera is saved with a written reason the admin sees; a repeated photo is flagged, not refused.
+- Q5. (issue 4) Room Status: a room that is vacant now looks like any other partly cleaned room
+  (dev only). Wanted: a clear "vacant now" mark and a colour key. Completion counting stays as it is.
+- Q6. (issue 5) Cleaning Images shows the time without the date.
+- Q7. (issue 10) Supervisor "My Work" shows the time without the date; night and afternoon records
+  sit in one list. Wanted: date and time on every record, and "Night of <date>" for night work after
+  midnight. The day a record counts for stays as it is.
+- Q8. (issue 6) Dashboard "Export PDF" sends the last 30 days at once. Wanted: a period choice
+  (today, yesterday, 7 days, 30 days, own dates), the period printed in the PDF, at most 366 days.
+- Q9. (issue 7) The header links move on every page change (NABH and AI Assistant arrive late; the
+  Attendance link leaves late where attendance is off). Wanted: a steady header on laptop and phone.
+- Q10. (issue 8) A message on the phone covers the top bar for 4-5 seconds and cannot be closed.
+- Q11. (issue 11) Supervisor attendance, "Employee Work Shift" box: white on the dark screen, text
+  cut off; "Unassigned" does not mean unassigned (the phone sends the work shift chosen at the top
+  of the page, else the server uses the worker's own, then the hospital's default).
+
+**Found while checking**
+- Q12. An admin page asks for the hospital's attendance mode and modules with the supervisor's
+  sign-in when both exist on one device (part of P8).
+- Q13. Time without date in more places: dashboard room cards and "last cleaning", the list of
+  records waiting on the phone.
+- Q14. Browser pop-ups that block the page: holidays (2) and work shifts (2) for the admin, one on
+  the guest review page.
+- Q15. Phone pages: very small text (33 places on supervisor attendance) and plain select boxes on
+  four pages.
+- Q16. Hospital screens called with a super admin sign-in and no hospital chosen: every path to be checked.
+
+**Notes from the review (no change needed)**
+- The message in Q10 covers only the top bar (menu, bell, profile), not the whole screen.
+- Long reports already run one at a time per hospital (H40), so exports cannot pile up.
+- "Select Image" arrived on 16 Jul 2026 (commit 49fda45) with camera retry code; the commit gives no reason.
+- Cleaning, vacant and ticket photos ask the phone for its camera directly (`capture`). Chrome on
+  Android honours that; to be confirmed on a real phone. A web app cannot prevent a photo of a
+  photo or of a screen, a laptop browser, or a fake-camera app: it can only make it harder and flag repeats.
+- "Partial" for a room with one vacant round is correct: its other rounds are still required.
+
 ## Not reachable today
 
 - **Leave module: no page calls it.** Its code counts Sundays and holidays as leave days, double-deducts overlapping leave, and can accrue twice a month. Fix it before adding a leave page.
