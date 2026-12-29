@@ -136,7 +136,13 @@ test('super admin: an SVG with a script is refused, as on the admin route; logo 
 
 test('hospital wall: an admin cannot change another hospital\'s logo', { skip }, async () => {
   const aBefore = await logoOf(A.orgId);
-  const res = await upload('/api/locations/org-logo', B.token, PNG(), { 'x-org-id': A.orgId });
+  // (owner review 29 Dec 2026: a request naming another hospital is refused, no longer served from the sign-in's own hospital)
+  const bBefore = await logoOf(B.orgId);
+  const named = await upload('/api/locations/org-logo', B.token, PNG(), { 'x-org-id': A.orgId });
+  assert.equal(named.statusCode, 403, named.body);
+  assert.equal(await logoOf(A.orgId), aBefore, 'hospital A untouched');
+  assert.equal(await logoOf(B.orgId), bBefore, 'hospital B untouched');
+  const res = await upload('/api/locations/org-logo', B.token, PNG());
   assert.equal(res.statusCode, 200, res.body);
   assert.equal(await logoOf(A.orgId), aBefore, 'hospital A untouched');
   assert.equal(await logoOf(B.orgId), res.json().logoUrl, 'only its own hospital changed');

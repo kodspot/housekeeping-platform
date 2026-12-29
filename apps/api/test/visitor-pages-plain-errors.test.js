@@ -111,7 +111,9 @@ for (const [what, answer] of NOT_THE_APP) {
 
   test(`review link: ${what} on Confirm shows one plain message`, async () => {
     const page = await confirmReview(answer);
-    assert.deepEqual(page.alerts, ['Something went wrong. Please try again.']);
+    // Owner review 29 Dec 2026 (requirement changed): shown on the page, not in a browser pop-up.
+    assert.equal(page.el('rvSubmitError').textContent, 'Something went wrong. Please try again.');
+    assert.deepEqual(page.alerts, []);
     assert.equal(page.el('btnConfirm').disabled, false, 'the guest can press again');
   });
 }
@@ -139,7 +141,8 @@ test('review link: the app\'s own answers are still shown (unchanged)', async ()
   assert.match(unknown.el('root').innerHTML, /Invalid review link/);
 
   const twice = await confirmReview(() => json(400, { error: 'This resolution has already been reviewed.' }));
-  assert.deepEqual(twice.alerts, ['This resolution has already been reviewed.']);
+  assert.equal(twice.el('rvSubmitError').textContent, 'This resolution has already been reviewed.');
+  assert.deepEqual(twice.alerts, []);
 
   const thanked = await confirmReview(() => json(200, { success: true, message: 'Thank you for confirming the resolution!' }));
   assert.deepEqual(thanked.alerts, []);

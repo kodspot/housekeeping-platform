@@ -136,10 +136,12 @@ test('hospital wall: another hospital neither sees nor changes these settings', 
   await call('PUT', `/api/settings/${KEY}`, 'adminA', { body: { value: true }, confirm: pass });
   assert.equal(setting((await call('GET', '/api/settings', 'adminB')).json()).value, false);
   assert.deepEqual((await call('GET', `/api/settings/${KEY}/history`, 'adminB')).json().history, []);
-  // Admin B's change lands in hospital B only, even when it names hospital A.
+  // Admin B naming hospital A changes neither hospital
+  // (owner review 29 Dec 2026: a request naming another hospital is refused, no longer served from the sign-in's own hospital).
   const passB = await confirmToken('adminB');
-  await call('PUT', `/api/settings/${KEY}`, 'adminB', { body: { value: true }, confirm: passB, orgHeader: orgA.id });
-  await call('PUT', `/api/settings/${KEY}`, 'adminB', { body: { value: false }, confirm: passB, orgHeader: orgA.id });
+  const named = await call('PUT', `/api/settings/${KEY}`, 'adminB', { body: { value: true }, confirm: passB, orgHeader: orgA.id });
+  assert.equal(named.statusCode, 403, named.body);
+  assert.equal(setting((await call('GET', '/api/settings', 'adminB')).json()).value, false);
   assert.equal(setting((await call('GET', '/api/settings', 'adminA')).json()).value, true);
 });
 

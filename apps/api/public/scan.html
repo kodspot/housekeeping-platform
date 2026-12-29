@@ -20,7 +20,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .loc-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1rem 1.15rem;margin-bottom:1.25rem;box-shadow:var(--shadow)}
 .loc-name{font-size:1.05rem;font-weight:700;color:var(--text);line-height:1.3}
 .loc-meta{font-size:.75rem;color:var(--text-muted);margin-top:.1rem}
-.loc-org{display:inline-flex;align-items:center;gap:.3rem;font-size:.68rem;color:var(--text-light);margin-top:.4rem;padding:.15rem .5rem;border-radius:20px;background:rgba(14,165,164,.06);border:1px solid rgba(14,165,164,.1)}
+.loc-org{display:inline-flex;align-items:center;gap:.3rem;font-size:.72rem;color:var(--text-light);margin-top:.4rem;padding:.15rem .5rem;border-radius:20px;background:rgba(14,165,164,.06);border:1px solid rgba(14,165,164,.1)}
 
 /* Form sections */
 .form-section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.15rem;margin-bottom:.85rem;box-shadow:var(--shadow)}
@@ -72,7 +72,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .success-check svg{width:28px;height:28px;stroke:var(--success);stroke-width:2.5;fill:none}
 .status-title{font-size:1.05rem;font-weight:700;color:var(--text)}
 .status-sub{font-size:.82rem;color:var(--text-muted);margin-top:.25rem}
-.status-ref{font-size:.68rem;color:var(--text-light);margin-top:.4rem;font-family:'SF Mono',Monaco,Consolas,monospace;letter-spacing:.03em}
+.status-ref{font-size:.72rem;color:var(--text-light);margin-top:.4rem;font-family:'SF Mono',Monaco,Consolas,monospace;letter-spacing:.03em}
 
 /* Timeline */
 .timeline{text-align:left;margin:1.5rem 0;padding:0 .25rem}
@@ -89,7 +89,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .tl-content{flex:1;padding-top:2px}
 .tl-label{font-size:.82rem;font-weight:600;color:var(--text)}
 .tl-step.inactive .tl-label{color:var(--text-light)}
-.tl-time{font-size:.68rem;color:var(--text-muted);margin-top:.1rem}
+.tl-time{font-size:.72rem;color:var(--text-muted);margin-top:.1rem}
 .tl-action{margin-top:.5rem}
 .tl-action a{display:inline-flex;align-items:center;gap:.3rem;padding:.4rem .75rem;border:1px solid var(--pri);border-radius:var(--radius);font-size:.78rem;font-weight:600;color:var(--pri);text-decoration:none;transition:all .15s}
 .tl-action a:active{background:rgba(14,165,164,.06)}
@@ -109,7 +109,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .mod-desc{font-size:.7rem;color:var(--text-muted);margin-top:.1rem}
 
 /* Footer */
-.footer{margin-top:auto;text-align:center;padding:1rem 0 .25rem;font-size:.62rem;color:var(--text-light);letter-spacing:.02em}
+.footer{margin-top:auto;text-align:center;padding:1rem 0 .25rem;font-size:.72rem;color:var(--text-light);letter-spacing:.02em}
 .footer a{color:var(--text-light);text-decoration:none}
 
 /* Form error */
@@ -337,7 +337,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         '<div class="form-group">' +
           '<label class="form-label">Phone <span class="opt">(optional)</span></label>' +
           '<input type="tel" class="form-input" id="phoneField" placeholder="Phone number" maxlength="20">' +
-          '<div style="font-size:.68rem;color:var(--text-light);margin-top:.15rem">So we can follow up if needed</div>' +
+          '<div style="font-size:.72rem;color:var(--text-light);margin-top:.15rem">So we can follow up if needed</div>' +
         '</div>' +
         '<div class="form-group">' +
           '<label class="consent">' +
@@ -408,7 +408,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         '</div>';
       }).join('') +
       (selectedFiles.length < 5 ? '<label for="photoInput" style="width:52px;height:52px;border:1.5px dashed var(--border);border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:1.2rem;color:var(--text-light)">+</label>' : '') +
-      '<div style="width:100%;font-size:.68rem;color:var(--text-muted);margin-top:.15rem">' + selectedFiles.length + '/5 photos</div>';
+      '<div style="width:100%;font-size:.72rem;color:var(--text-muted);margin-top:.15rem">' + selectedFiles.length + '/5 photos</div>';
     }
 
     photoGrid.addEventListener('click', function(e) {
@@ -611,7 +611,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         '</div>';
       }).join('') +
       (nursingFiles.length < 5 ? '<label for="nursingPhotoInput" style="width:52px;height:52px;border:1.5px dashed var(--border);border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:1.2rem;color:var(--text-light)">+</label>' : '') +
-      '<div style="width:100%;font-size:.68rem;color:var(--text-muted);margin-top:.15rem">' + nursingFiles.length + '/5 photos</div>';
+      '<div style="width:100%;font-size:.72rem;color:var(--text-muted);margin-top:.15rem">' + nursingFiles.length + '/5 photos</div>';
     }
 
     nursingPhotoGrid.addEventListener('click', function(e) {
@@ -845,7 +845,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       if (mins < 60) return mins + ' min ago';
       var hrs = Math.floor(mins / 60);
       if (hrs < 24) return hrs + 'h ago';
-      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
     } catch(e) { return ''; }
   }
 

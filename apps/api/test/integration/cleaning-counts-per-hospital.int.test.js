@@ -196,7 +196,10 @@ for (const label of ['A', 'B']) {
         assert.equal(res.statusCode, 200, res.body);
         const userId = token === h.sup ? h.supId : undefined;
         const old = userId ? await oldMyDay(h.orgId, userId, dayStart, dayEnd) : null;
-        if (old) assert.equal(json(res.json().cleaning.records), json(old), `/my-day?date=${date}&days=${days}`);
+        // Owner review 29 Dec 2026: each record now also says the day or night it belongs to
+        // (roundDate, nightRound; my-work-night-label.int.test.js). Everything else is as before.
+        const asBefore = res.json().cleaning.records.map((r) => { const rest = { ...r }; delete rest.roundDate; delete rest.nightRound; return rest; });
+        if (old) assert.equal(json(asBefore), json(old), `/my-day?date=${date}&days=${days}`);
         if (old && old.some((r) => r._count.images > 0) && old.some((r) => r._count.workers > 1)) photosAndCrew = true;
         if (!old) assert.equal(res.json().cleaning.count, 0); // the admin submitted none
       }

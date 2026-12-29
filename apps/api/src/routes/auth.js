@@ -135,7 +135,7 @@ async function authRoutes(fastify, opts) {
         loginAt: new Date(), lastSeenAt: new Date(),
         ipAddress: _ac1.ipAddress, userAgent: _ac1.userAgent, device: _ac1.deviceType
       } }).catch(() => {});
-      return { token, ...photoTokenFields(superAdmin.id, null, jwt.decode(token).exp), user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
+      return { token, ...photoTokenFields(superAdmin.id, null, jwt.decode(token).exp, jwt.decode(token).iat), user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
     }
 
     // Normal email+password login
@@ -243,7 +243,7 @@ async function authRoutes(fastify, opts) {
 
     return {
       token,
-      ...photoTokenFields(user.id, user.orgId, jwt.decode(token).exp),
+      ...photoTokenFields(user.id, user.orgId, jwt.decode(token).exp, jwt.decode(token).iat),
       user: { id: user.id, name: user.name, email: user.email, role: user.role, orgId: user.orgId, orgSlug: orgSlugValue, orgName: orgNameValue, orgLogoUrl: orgLogoValue, mustChangePassword: user.mustChangePassword }
     };
   });
@@ -267,7 +267,7 @@ async function authRoutes(fastify, opts) {
     if (user.role === 'SUPER_ADMIN' && request.user.orgId) {
       user.org = await prisma.organization.findUnique({ where: { id: request.user.orgId }, select: ME_ORG_FIELDS });
     }
-    return { ...user, ...photoTokenFields(request.user.id, request.user.orgId, request.signInExp) };
+    return { ...user, ...photoTokenFields(request.user.id, request.user.orgId, request.signInExp, request.signInIat) };
   });
 
   // Change own password
@@ -324,6 +324,15 @@ async function authRoutes(fastify, opts) {
       select: { id: true, name: true, email: true, role: true, orgId: true }
     });
     if (user) {
+      // The super admin's sign-out is completed on the server (owner's decision 29 Dec 2026).
+      // Measured from the sign-in's own start, not from now: a sign-out that arrives late on a
+      // slow network never ends a sign-in made after it. Older sign-ins of the account end too;
+      // newer ones (another device) stay. Never moved back. Hospital accounts: BUGS.md Q17 (a
+      // login shared by several people must not sign colleagues out; the owner decides).
+      const endsUpTo = new Date((request.signInIat + 1) * 1000);
+      if (user.role === 'SUPER_ADMIN' && request.signInIat && (!request.user.tokenInvalidBefore || request.user.tokenInvalidBefore < endsUpTo)) {
+        await prisma.user.update({ where: { id: user.id }, data: { tokenInvalidBefore: endsUpTo } });
+      }
       await prisma.auditLog.create({ data: {
         orgId: user.orgId, actorType: user.role.toLowerCase(), actorId: user.id,
         action: 'logout', entityType: 'User', entityId: user.id,

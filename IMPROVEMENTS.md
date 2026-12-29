@@ -350,6 +350,16 @@ Proof (✔ measured):
   - Turn on Dependabot alerts (free).
   - Effort S → M → L.
 
+## Owner ideas, 29 Dec 2026 (not started)
+
+- **N1. Optional profile photo** for admins and supervisors (owner's issue 7b). Needs a new optional
+  field on the user, an upload with the existing image checks, private storage through `/api/images/*`,
+  hospital-wall tests and a keeping rule for a personal photo. Small value today; needs the owner's
+  separate approval before any work.
+- **N2. Grouped header menu** (owner's issue 7, option B): the 12 admin links grouped as Dashboard,
+  Analytics, Cleaning, Tickets, Attendance, People, Setup and Records. A mock-up goes to the owner
+  first; nothing is built before he approves it.
+
 ## What is already good (keep it)
 
 - **Login and sessions:**

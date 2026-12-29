@@ -10,7 +10,7 @@
 <meta name="theme-color" content="#1a7f64">
 <script>document.documentElement.setAttribute('data-theme',localStorage.getItem('ks-theme')||'dark')</script>
 <title>Super Admin Login — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=18">
+<link rel="stylesheet" href="/css/design-system.css?v=19">
 <style>
   .auth-card { border-top: 4px solid #4338CA; }
   .auth-subtitle { color: #4338CA; }
@@ -49,7 +49,7 @@
   </p>
 </div>
 
-<script src="/js/app.js?v=38"></script>
+<script src="/js/app.js?v=39"></script>
 <script>
 var $ = App.$;
 
@@ -65,9 +65,10 @@ $('saLoginForm').addEventListener('submit', async function(e) {
       body: JSON.stringify({ adminKey: $('adminKey').value }) });
     var data = await res.json();
     if (!res.ok) { showErr(data.error || 'Login failed'); return; }
-    localStorage.setItem('token', data.token);
+    // The super admin's own keys: a hospital admin signed in on this browser keeps theirs (app.js).
+    localStorage.setItem('sa_token', data.token);
     App.keepPhotoToken(data.token, data);
-    localStorage.setItem('user', JSON.stringify(data.user));
+    localStorage.setItem('sa_user', JSON.stringify(data.user));
     location.href = '/superadmin-dashboard';
   } catch (err) { showErr('Network error. Please try again.'); }
   finally { btn.disabled = false; btn.textContent = 'Sign In'; }
@@ -87,19 +88,15 @@ $('bForm').addEventListener('submit', async function(e) {
       body: JSON.stringify({ adminKey: $('bKey').value, name: $('bName').value, email: $('bEmail').value, password: $('bPass').value }) });
     var data = await res.json();
     if (!res.ok) { showErr(data.error || 'Bootstrap failed'); return; }
-    localStorage.setItem('token', data.token);
-    localStorage.setItem('user', JSON.stringify(data.user));
+    localStorage.setItem('sa_token', data.token);
+    localStorage.setItem('sa_user', JSON.stringify(data.user));
     location.href = '/superadmin-dashboard';
   } catch (err) { showErr('Network error'); }
   finally { btn.disabled = false; btn.textContent = 'Create Super Admin'; }
 });
 
 // Redirect if already logged in as SA
-if (localStorage.getItem('token')) {
-  var u = {};
-  try { u = JSON.parse(localStorage.getItem('user') || '{}'); } catch(e) { /* corrupted */ }
-  if (u.role === 'SUPER_ADMIN') location.href = '/superadmin-dashboard';
-}
+if (localStorage.getItem('sa_token')) location.href = '/superadmin-dashboard';
 </script>
 <footer style="position:fixed;bottom:0;left:0;right:0;text-align:center;padding:.8rem;font-size:.75rem;color:var(--text-muted)">
   <a href="/privacy" style="color:var(--text-muted);text-decoration:underline">Privacy Policy</a> · <a href="/terms" style="color:var(--text-muted);text-decoration:underline">Terms of Service</a>

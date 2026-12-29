@@ -51,9 +51,11 @@ test('super admin on the dashboard (no hospital entered): org stays null', { ski
   assert.equal(res.json().org, null);
 });
 
-test('hospital wall: an admin asking with another hospital\'s X-Org-Id still gets only its own hospital', { skip }, async () => {
-  const body = (await me(A.tokens.ADMIN, B.orgId)).json();
-  assert.equal(body.org.id, A.orgId);
-  assert.ok(!JSON.stringify(body).includes(B.orgId), 'nothing of hospital B');
-  assert.ok(!JSON.stringify((await me(B.tokens.SUPERVISOR, A.orgId)).json()).includes(A.orgId), 'nothing of hospital A');
+// (owner review 29 Dec 2026: a request naming another hospital is refused, no longer served from the sign-in's own hospital)
+test('hospital wall: an admin asking with another hospital\'s X-Org-Id gets nothing of it', { skip }, async () => {
+  const res = await me(A.tokens.ADMIN, B.orgId);
+  assert.equal(res.statusCode, 403, res.body);
+  assert.ok(!res.body.includes(B.orgId), 'nothing of hospital B');
+  assert.ok(!(await me(B.tokens.SUPERVISOR, A.orgId)).body.includes(A.orgId), 'nothing of hospital A');
+  assert.equal((await me(A.tokens.ADMIN)).json().org.id, A.orgId, 'its own hospital, as before');
 });

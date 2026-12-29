@@ -8,7 +8,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Employee 360 — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=18">
+<link rel="stylesheet" href="/css/design-system.css?v=19">
 <style>
 .e360{max-width:1180px;margin:0 auto;padding:1.1rem 1.25rem}
 .e360-back{display:inline-flex;align-items:center;gap:.35rem;font-size:.8rem;color:var(--text-muted);cursor:pointer;margin-bottom:.6rem}
@@ -164,7 +164,7 @@
   <div id="view"><div class="e360-loading">Loading employee 360…</div></div>
 </main>
 
-<script src="/js/app.js?v=38"></script>
+<script src="/js/app.js?v=39"></script>
 <script>
 if (!App.initAdmin()) throw '';
 var esc = App.esc, $ = App.$;
@@ -239,7 +239,7 @@ function initials(n){ var p=(n||'').trim().split(/\s+/); return (p.length>1?(p[0
 function stClass(s){ return s? s.toLowerCase(): 'none'; }
 function stLabel(s){ return s? s.replace('_',' '): 'Unmarked'; }
 function shiftLabel(s){ return s? (s.charAt(0)+s.slice(1).toLowerCase()) : '—'; }
-function relTs(ts){ if(!ts) return ''; var d=new Date(ts); return d.toLocaleDateString('en-IN',{day:'2-digit',month:'short'})+' '+d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); }
+function relTs(ts){ return ts ? App.fmtWhen(ts) : ''; }
 function dateLong(dstr){ var d=new Date(dstr+'T00:00:00Z'); return d.toLocaleDateString('en-IN',{weekday:'long',day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}); }
 
 /* ── Hero ── */

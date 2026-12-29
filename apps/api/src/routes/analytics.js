@@ -1004,6 +1004,14 @@ async function analyticsRoutes(fastify, opts) {
 
     const vac = await vacantRounds(orgId, dayStart, dayEnd);
     const weekly = await weeklyRounds(orgId, dayStart, dayEnd);
+    // The rooms empty at this moment and since when (today's board only; the rooms the dashboard's
+    // "vacant now" counts). Shown beside the cleaning status, which it does not change: a room
+    // cleaned this morning and empty since noon is "Cleaned" and "vacant now" (owner review 29 Dec 2026).
+    const emptySince = new Map();
+    if (vac.any && isToday) {
+      const open = await prisma.roomVacancy.findMany({ where: { orgId, occupiedAt: null, rejectedAt: null }, select: { locationId: true, vacantAt: true }, orderBy: { vacantAt: 'asc' } });
+      for (const v of open) if (!emptySince.has(v.locationId)) emptySince.set(v.locationId, v.vacantAt);
+    }
 
     return locations.map(loc => {
       loc.cleaningRecords = loc.cleaningRecords.filter(rounds.counts);
@@ -1058,7 +1066,7 @@ async function analyticsRoutes(fastify, opts) {
         requiredShifts,
         dueShifts,
         completedShifts,
-        ...(vac.any ? { vacantShifts } : {}),
+        ...(vac.any ? { vacantShifts, vacantNow: emptySince.has(loc.id), vacantSince: emptySince.get(loc.id) || null } : {}),
         ...(weekly.any ? { notDueShifts } : {}),
         lastCleanedAt: filteredRecords[0]?.cleanedAt || null,
         lastSupervisor: filteredRecords[0]?.supervisor?.name || null

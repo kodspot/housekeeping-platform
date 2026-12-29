@@ -137,10 +137,12 @@ for (const [label, from, to] of ranges) {
   });
 }
 
-test('GET /reports/full renders a PDF over a multi-year range', { skip }, async () => {
+// Owner decision 29 Dec 2026: the longest period is 366 days, as for the other reports (this test
+// asked for 2020 to 2026; full-report-period.int.test.js checks that a longer one is refused).
+test('GET /reports/full renders a PDF over the longest range (366 days)', { skip }, async () => {
   const res = await app.inject({
     method: 'GET',
-    url: '/api/reports/full?from=2020-01-01&to=2026-10-19',
+    url: '/api/reports/full?from=2025-10-19&to=2026-10-19',
     headers: { authorization: `Bearer ${token}` }
   });
   assert.equal(res.statusCode, 200, res.body.slice(0, 200));

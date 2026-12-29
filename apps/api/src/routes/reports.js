@@ -1038,10 +1038,17 @@ async function reportsRoutes(fastify, _opts) {
       if (fromStr > toStr) {
         return reply.code(400).send({ error: 'INVALID_RANGE', message: 'from must be on or before to' });
       }
-      audit({ ...auditCtx(request), action: 'full_report_exported', newValue: { from: fromStr, to: toStr } });
-
       const fromDate = istDayStart(fromStr);
       const toDate = istDayEnd(toStr);
+      if (isNaN(fromDate.getTime()) || isNaN(toDate.getTime())) {
+        return reply.code(400).send({ error: 'INVALID_RANGE', message: 'Choose dates that exist.' });
+      }
+      // The longest period, as for the other reports (it had none; the page now offers the
+      // period: owner review 29 Dec 2026). One report at a time per hospital is heavyGate's job.
+      if ((toDate - fromDate) / 86400000 > 366) { // toDate is the end of its day: 366 days, both ends counted
+        return reply.code(400).send({ error: 'INVALID_RANGE', message: 'Choose a period of up to 366 days.' });
+      }
+      audit({ ...auditCtx(request), action: 'full_report_exported', newValue: { from: fromStr, to: toStr } });
 
       const data = await gatherReportData(orgId, fromDate, toDate, request.log);
       const generatedAt = new Date();

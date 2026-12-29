@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Dashboard — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=18">
+<link rel="stylesheet" href="/css/design-system.css?v=19">
 <script src="/js/modules.js?v=1"></script>
 <style>
 /* ── Dashboard KPI Cards ── */
@@ -57,6 +57,14 @@
 .rs-nosched{background:var(--bg);border-color:var(--border)}.rs-nosched .rs-dot{background:#cbd5e1}
 .rs-upcoming{background:#eff6ff;border-color:#bfdbfe}.rs-upcoming .rs-dot{background:#3b82f6}
 .rs-vacant{background:#f5f3ff;border-color:#ddd6fe}.rs-vacant .rs-dot{background:#8b5cf6}
+.rs-tag{display:inline-block;margin-top:.2rem;font-size:.62rem;font-weight:700;line-height:1.5;padding:0 .4rem;border-radius:8px;background:#7c3aed;color:#fff;white-space:nowrap}
+.rs-key{display:inline-flex;align-items:center;gap:.3rem;cursor:help}
+.rs-key i{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.exp-periods{display:flex;flex-wrap:wrap;gap:.4rem}
+.exp-periods .btn.active{background:var(--primary);border-color:var(--primary);color:#fff}
+.exp-custom{display:flex;gap:.75rem;flex-wrap:wrap;margin-top:.75rem;font-size:.8rem;color:var(--text-muted)}
+.exp-custom label{display:flex;flex-direction:column;gap:.2rem;flex:1;min-width:130px}
+.exp-period-text{margin-top:.75rem;font-size:.85rem;font-weight:600;color:var(--text);min-height:1.2em}
 
 /* ── Trend/Bar Chart ── */
 .trend-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;padding-bottom:.2rem}
@@ -350,7 +358,7 @@
   <div class="dash-refresh" id="refreshBar">
     <span id="lastRefresh"></span>
     <button onclick="showAdminQR()" title="Share login QR codes">📱 Share QR</button>
-    <button onclick="exportFullReport()" id="exportPdfBtn" title="Download a complete organization PDF report (last 30 days)">📄 Export PDF</button>
+    <button onclick="openExportPeriod()" id="exportPdfBtn" title="Download a complete organization PDF report for a period you choose">📄 Export PDF</button>
     <button onclick="App.reportSignatories && App.reportSignatories.openEditor()" id="signatoriesBtn" title="Manage names/designations/signature labels printed in exported PDFs">🖊 Signatories</button>
     <button onclick="manualRefresh()" id="refreshBtn">↻ Refresh</button>
   </div>
@@ -460,6 +468,30 @@
 </main>
 
 <!-- Room Drill-Down Modal -->
+<!-- Export PDF: the period is chosen first (owner review 29 Dec 2026) -->
+<div class="modal-overlay" id="exportModal">
+  <div class="modal" style="max-width:440px">
+    <h2 class="modal-title">Export PDF report</h2>
+    <p style="font-size:.85rem;color:var(--text-muted);margin-bottom:.75rem">Which period should the report cover?</p>
+    <div class="exp-periods" id="expPeriods">
+      <button type="button" class="btn btn-sm btn-outline" data-period="today" onclick="pickExportPeriod('today')">Today</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="yesterday" onclick="pickExportPeriod('yesterday')">Yesterday</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="7" onclick="pickExportPeriod('7')">Last 7 days</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="30" onclick="pickExportPeriod('30')">Last 30 days</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="custom" onclick="pickExportPeriod('custom')">Own dates</button>
+    </div>
+    <div class="exp-custom" id="expCustom" style="display:none">
+      <label>From <input type="date" class="form-input" id="expFrom" onchange="pickExportPeriod('custom')"></label>
+      <label>To <input type="date" class="form-input" id="expTo" onchange="pickExportPeriod('custom')"></label>
+    </div>
+    <div class="exp-period-text" id="expPeriodText"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" onclick="App.closeModal('exportModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" id="expGo" onclick="exportFullReport()">Download PDF</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="roomDetailModal">
   <div class="modal" style="max-width:560px">
     <h2 class="modal-title" id="rdTitle">Room History</h2>
@@ -547,7 +579,7 @@
   <div class="lightbox-info" id="lbInfo"></div>
 </div>
 
-<script src="/js/app.js?v=38"></script>
+<script src="/js/app.js?v=39"></script>
 <script src="/js/report-signatories.js?v=1"></script>
 <script>
 if (!App.initAdmin('dashboard')) throw '';
@@ -805,14 +837,22 @@ async function loadRoomStatus() {
   for (var i = 0; i < data.length; i++) c[data[i].status] = (c[data[i].status] || 0) + 1;
   var scheduledTotal = data.length - (c.NO_SCHEDULE || 0) - (c.VACANT || 0) - (c.NOT_DUE || 0);
   $('roomBadge').textContent = c.CLEANED + '/' + scheduledTotal + ' cleaned';
+  // The colour key (owner review 29 Dec 2026): each dot is the dot on the room cards below, with
+  // its meaning on hover or tap. "Vacant now" is a mark of its own: the room has no patient at
+  // this moment, whatever its cleaning colour for today.
+  var key = function (colour, n, label, means) {
+    return '<span class="rs-key" title="' + means + '"><i style="background:' + colour + '"></i><b>' + n + '</b> ' + label + '</span>';
+  };
+  var vacantNow = data.filter(function (r) { return r.vacantNow; }).length;
   $('statusSummary').innerHTML =
-    '<span><b style="color:#16a34a">' + c.CLEANED + '</b> Cleaned</span>' +
-    '<span><b style="color:#f59e0b">' + c.PARTIAL + '</b> Partial</span>' +
-    '<span><b style="color:#ef4444">' + c.NOT_CLEANED + '</b> Pending</span>' +
-    (c.UPCOMING > 0 ? '<span><b style="color:#3b82f6">' + c.UPCOMING + '</b> Upcoming</span>' : '') +
-    (c.VACANT > 0 ? '<span><b style="color:#8b5cf6">' + c.VACANT + '</b> Vacant</span>' : '') +
-    (c.NOT_DUE > 0 ? '<span><b style="color:#94a3b8">' + c.NOT_DUE + '</b> Not due (weekly)</span>' : '') +
-    '<span><b style="color:#94a3b8">' + c.NO_SCHEDULE + '</b> No schedule</span>';
+    key('#16a34a', c.CLEANED, 'Cleaned', 'Every round due so far is done') +
+    key('#f59e0b', c.PARTIAL, 'Partial', 'Some rounds are done, one that is due is not') +
+    key('#ef4444', c.NOT_CLEANED, 'Pending', 'A round is due and not done') +
+    (c.UPCOMING > 0 ? key('#3b82f6', c.UPCOMING, 'Upcoming', 'The first round has not started yet') : '') +
+    (c.VACANT > 0 ? key('#8b5cf6', c.VACANT, 'Vacant', 'No round is needed today: the room has no patient') : '') +
+    (c.NOT_DUE > 0 ? key('#cbd5e1', c.NOT_DUE, 'Not due (weekly)', 'A weekly room already cleaned this week') : '') +
+    key('#cbd5e1', c.NO_SCHEDULE, 'No schedule', 'No cleaning rounds are set for this room') +
+    (vacantNow > 0 ? '<span class="rs-key" title="No patient in the room right now. The colour still shows today\'s cleaning."><span class="rs-tag" style="margin-top:0">Vacant now</span><b>' + vacantNow + '</b></span>' : '');
   var cls = {CLEANED:'rs-cleaned', PARTIAL:'rs-partial', NOT_CLEANED:'rs-dirty', UPCOMING:'rs-upcoming', NO_SCHEDULE:'rs-nosched', VACANT:'rs-vacant', NOT_DUE:'rs-nosched'};
 
   // Group rooms by parent (floor)
@@ -832,10 +872,12 @@ async function loadRoomStatus() {
     gridHtml += '<div class="rs-group-header">' + esc(gName) + '<span class="rs-group-count">' + gRooms.length + '</span></div>';
     for (var j = 0; j < gRooms.length; j++) {
       var r = gRooms[j];
-      var info = r.lastCleanedAt ? new Date(r.lastCleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '';
-      gridHtml += '<div class="rs-card ' + cls[r.status] + '" onclick="openRoomDetail(\'' + r.id + '\')" title="' + esc(gName + ' — ' + r.name) + (info ? '\nLast: ' + info : '') + '\nClick for history">' +
+      var info = r.lastCleanedAt ? App.fmtWhen(r.lastCleanedAt) : '';
+      var since = r.vacantNow && r.vacantSince ? 'Vacant since ' + App.fmtWhen(r.vacantSince) : '';
+      gridHtml += '<div class="rs-card ' + cls[r.status] + '" onclick="openRoomDetail(\'' + r.id + '\')" title="' + esc(gName + ' — ' + r.name) + (info ? '\nLast: ' + info : '') + (since ? '\n' + esc(since) : '') + '\nClick for history">' +
         '<div class="rs-dot"></div><div class="rs-name">' + esc(r.name) + '</div>' +
-        '<div class="rs-meta">' + esc(r.type.replace('_',' ')) + (info ? ' · ' + info : '') + '</div></div>';
+        '<div class="rs-meta">' + esc(r.type.replace('_',' ')) + (info ? ' · ' + info : '') + '</div>' +
+        (r.vacantNow ? '<span class="rs-tag" title="' + esc(since) + '">Vacant now</span>' : '') + '</div>';
     }
   }
   $('roomGrid').innerHTML = gridHtml;
@@ -887,7 +929,7 @@ async function openRoomDetail(locationId) {
 
   // Vacant periods (only sent when the room has any in these days)
   if (data.vacancies && data.vacancies.length) {
-    var vWhen = function(d) { return new Date(d).toLocaleString([], {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}); };
+    var vWhen = App.fmtWhen;
     html += '<div class="rd-section"><div class="rd-section-title">Vacant (no patient)</div>';
     for (var v = 0; v < data.vacancies.length; v++) {
       var vac = data.vacancies[v];
@@ -904,7 +946,7 @@ async function openRoomDetail(locationId) {
     var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',EVENING:'shift-evening',NIGHT:'shift-night',GENERAL:'shift-general'};
     for (var j = 0; j < Math.min(data.recentRecords.length, 5); j++) {
       var rec = data.recentRecords[j];
-      var time = new Date(rec.cleanedAt).toLocaleString(undefined, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+      var time = App.fmtWhen(rec.cleanedAt);
       html += '<div class="rd-record">';
       html += '<div class="rd-record-header"><span class="shift-badge ' + (shiftCls[rec.shift] || '') + '">' + rec.shift + '</span>';
       if (rec.status === 'FLAGGED') html += ' <span style="color:#ef4444;font-size:.68rem;font-weight:600">⚑ FLAGGED</span>';
@@ -926,7 +968,7 @@ async function openRoomDetail(locationId) {
     for (var k = 0; k < data.activeTickets.length; k++) {
       var t = data.activeTickets[k];
       html += '<div class="rd-ticket"><b>' + esc(t.title) + '</b> <span class="badge badge-' + esc(t.priority.toLowerCase()) + '" style="font-size:.58rem">' + esc(t.priority) + '</span>';
-      html += '<div style="font-size:.68rem;color:var(--text-muted);margin-top:.1rem">' + esc(t.status.replace('_', ' ')) + ' · ' + new Date(t.createdAt).toLocaleDateString() + '</div></div>';
+      html += '<div style="font-size:.68rem;color:var(--text-muted);margin-top:.1rem">' + esc(t.status.replace('_', ' ')) + ' · ' + App.fmtWhen(t.createdAt) + '</div></div>';
     }
     html += '</div>';
   }
@@ -987,7 +1029,7 @@ async function loadOverdue() {
   for (var i = 0; i < shown; i++) {
     var g = grouped[order[i]];
     var parent = g.location.parent ? g.location.parent.name + ' → ' : '';
-    var t = g.lastCleaningAt ? new Date(g.lastCleaningAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '—';
+    var t = App.fmtWhen(g.lastCleaningAt);
     var badges = '<div class="shift-badges">';
     for (var j = 0; j < g.shifts.length; j++) {
       badges += '<span class="shift-badge ' + (shiftCls[g.shifts[j]] || '') + '">' + g.shifts[j] + '</span>';
@@ -1223,7 +1265,7 @@ async function loadImageGallery() {
     var roomDisplay = floorName ? floorName + ' → ' + room : room;
     var sup = rec.supervisor ? rec.supervisor.name : '—';
     var shift = rec.shift || 'GENERAL';
-    var time = new Date(rec.cleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    var time = App.fmtWhen(rec.cleanedAt); // date and time: a night's and an afternoon's photos sit side by side
     var workers = rec.workers ? rec.workers.map(function(w) { return w.name; }).join(', ') : '—';
     var flagged = rec.status === 'FLAGGED';
 
@@ -1270,14 +1312,52 @@ function manualRefresh() {
 // Triggers server-side PDF generation that aggregates KPIs, cleaning trend,
 // worker/supervisor activity, location summary, tickets and attendance for
 // the last 30 days. Single source of truth — see apps/api/src/routes/reports.js.
+// ── Export PDF: the period is chosen first (it used to send the last 30 days at once) ──
+var _expPeriod = '30';
+// India date key, `back` days before today.
+function expDay(back) { return new Date(Date.now() + 5.5 * 3600000 - back * 86400000).toISOString().slice(0, 10); }
+function expDayLabel(key) { return new Date(key + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); }
+
+// The chosen period as { from, to } (India dates), or { error } with what to correct.
+function exportPeriodDates() {
+  var today = expDay(0);
+  if (_expPeriod === 'today') return { from: today, to: today };
+  if (_expPeriod === 'yesterday') return { from: expDay(1), to: expDay(1) };
+  if (_expPeriod === '7' || _expPeriod === '30') return { from: expDay(parseInt(_expPeriod, 10) - 1), to: today };
+  var from = $('expFrom').value, to = $('expTo').value;
+  if (!from || !to) return { error: 'Choose both dates.' };
+  if (from > to) return { error: 'The first date must be on or before the second.' };
+  if (to > today) return { error: 'The period cannot go beyond today.' };
+  if ((Date.parse(to) - Date.parse(from)) / 86400000 > 365) return { error: 'Choose a period of up to 366 days.' };
+  return { from: from, to: to };
+}
+
+function pickExportPeriod(key) {
+  _expPeriod = key;
+  var buttons = $('expPeriods').querySelectorAll('button');
+  for (var i = 0; i < buttons.length; i++) buttons[i].classList.toggle('active', buttons[i].getAttribute('data-period') === key);
+  $('expCustom').style.display = key === 'custom' ? 'flex' : 'none';
+  var p = exportPeriodDates();
+  $('expPeriodText').textContent = p.error ? p.error : p.from === p.to ? 'Report for ' + expDayLabel(p.from) : 'Report for ' + expDayLabel(p.from) + ' to ' + expDayLabel(p.to);
+}
+
+function openExportPeriod() {
+  $('expFrom').max = $('expTo').max = expDay(0);
+  if (!$('expFrom').value) { $('expFrom').value = expDay(29); $('expTo').value = expDay(0); }
+  pickExportPeriod(_expPeriod);
+  App.openModal('exportModal');
+}
+
 async function exportFullReport() {
-  var btn = $('exportPdfBtn');
+  var btn = $('expGo');
   if (!btn || btn.disabled) return;
+  var period = exportPeriodDates();
+  if (period.error) { App.toast(period.error, 'error'); return; }
   var orig = btn.innerHTML;
   btn.disabled = true;
   btn.innerHTML = 'Generating…';
   try {
-    var res = await App.apiFetch('/reports/full');
+    var res = await App.apiFetch('/reports/full?from=' + period.from + '&to=' + period.to);
     if (!res || !res.ok) {
       var msg = 'Failed to generate report';
       try { var j = await res.json(); if (j && j.message) msg = j.message; } catch(e) {}
@@ -1285,15 +1365,16 @@ async function exportFullReport() {
       return;
     }
     var blob = await res.blob();
-    var today = new Date().toISOString().slice(0, 10);
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'organization-report-' + today + '.pdf';
+    a.download = 'organization-report-' + period.from + '-to-' + period.to + '.pdf';
     document.body.appendChild(a);
     a.click();
     setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+    App.closeModal('exportModal');
     App.toast('Report downloaded', 'success');
   } catch (e) {
+    console.warn('report not downloaded', e);
     App.toast('Failed to download report', 'error');
   } finally {
     btn.disabled = false;

@@ -77,15 +77,17 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     for (const w of s.workers) await expect(row(w)).toBeVisible();
   });
 
-  await step('marks them present: camera photo, gallery photo, and a reason for no photo', async () => {
-    await row(asha).getByRole('button', { name: 'Take Photo' }).click();
-    await cameraReady('supCamVideo');
-    await page.locator('#supCamSnap').click();
-    await expect(row(asha).locator('.att-photo-btn')).toHaveText('✓ Photo taken');
-
-    await row(ravi).getByRole('button', { name: 'Take Photo' }).click();
-    await page.locator('#supCamFileInput').setInputFiles(await photo('ravi-selfie', 800, 1000));
-    await expect(row(ravi).locator('.att-photo-btn')).toHaveText('✓ Photo taken');
+  // Owner review 29 Dec 2026 (requirement changed): attendance photos come from the live camera
+  // only. This step used to give the second worker a stored picture through "Select Image".
+  await step('marks them present: two camera photos, and a reason for no photo', async () => {
+    for (const worker of [asha, ravi]) {
+      await row(worker).getByRole('button', { name: 'Take Photo' }).click();
+      await cameraReady('supCamVideo');
+      await expect(page.locator('#cameraModal input[type=file]'), 'no stored picture can be chosen').toHaveCount(0);
+      await expect(page.locator('#cameraModal').getByText('Select Image')).toHaveCount(0);
+      await page.locator('#supCamSnap').click();
+      await expect(row(worker).locator('.att-photo-btn')).toHaveText('✓ Photo taken');
+    }
 
     await page.getByRole('button', { name: 'Save Attendance' }).click();
     await expect(page.getByText(`No selfie captured for ${meena.name}`)).toBeVisible();

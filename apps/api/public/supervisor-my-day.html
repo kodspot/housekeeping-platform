@@ -10,7 +10,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>My Work — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=18">
+<link rel="stylesheet" href="/css/design-system.css?v=19">
 <style>
 .sv-shell{max-width:640px;margin:0 auto;padding:1.1rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -35,7 +35,7 @@
 .entry-parent{font-size:.72rem;color:var(--text-muted);margin-top:.1rem}
 .entry-time{font-size:.7rem;color:var(--text-muted);flex-shrink:0;text-align:right;white-space:nowrap}
 .entry-meta{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:.55rem}
-.entry-badge{font-size:.68rem;padding:2px 7px;border-radius:8px;background:var(--bg);border:1px solid var(--border);color:var(--text-muted);font-weight:600}
+.entry-badge{font-size:.72rem;padding:2px 7px;border-radius:8px;background:var(--bg);border:1px solid var(--border);color:var(--text-muted);font-weight:600}
 .entry-badge.shift{background:color-mix(in srgb,var(--primary) 10%,var(--bg));color:var(--primary);border-color:color-mix(in srgb,var(--primary) 30%,var(--border))}
 .entry-badge.late{background:var(--warning-bg);color:var(--warning-text);border-color:var(--warning)}
 .entry-badge.flag{background:rgba(239,68,68,.1);color:var(--danger);border-color:var(--danger)}
@@ -68,9 +68,9 @@
 /* Date group (used in multi-day range view) */
 .date-group{margin-bottom:1rem}
 .date-group-head{font-size:.78rem;font-weight:700;color:var(--text);margin:.4rem 0 .35rem;padding:.35rem .55rem;background:color-mix(in srgb,var(--primary) 8%,var(--bg));border-radius:var(--radius-sm);display:flex;justify-content:space-between;align-items:center}
-.date-group-head .count{font-size:.66rem;color:var(--text-muted);font-weight:600}
+.date-group-head .count{font-size:.72rem;color:var(--text-muted);font-weight:600}
 .shift-group{margin:.35rem 0 .55rem .25rem;border-left:2px solid color-mix(in srgb,var(--primary) 20%,var(--border));padding-left:.55rem}
-.shift-group-head{font-size:.68rem;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:.04em;margin-bottom:.25rem}
+.shift-group-head{font-size:.72rem;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:.04em;margin-bottom:.25rem}
 </style>
 </head>
 <body>
@@ -133,8 +133,8 @@
 
 <div class="lightbox" id="lightbox" onclick="closeLightbox()"><img id="lightboxImg" alt=""></div>
 
-<script src="/js/app.js?v=38"></script>
-<script src="/js/outbox.js?v=9"></script>
+<script src="/js/app.js?v=39"></script>
+<script src="/js/outbox.js?v=10"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -173,14 +173,6 @@ $('dayPicker').addEventListener('change', function() {
   load(v);
 });
 
-function fmtTime(iso) {
-  if (!iso) return '';
-  var d = new Date(iso);
-  var h = d.getHours(), m = d.getMinutes();
-  var ap = h >= 12 ? 'PM' : 'AM';
-  return (h % 12 || 12) + ':' + String(m).padStart(2,'0') + ' ' + ap;
-}
-
 // Format an IST YYYY-MM-DD string from an ISO timestamp (records are returned
 // in UTC; their cleaning date is the IST calendar day).
 function istDateKey(iso) {
@@ -189,17 +181,33 @@ function istDateKey(iso) {
   return d.getUTCFullYear() + '-' + String(d.getUTCMonth()+1).padStart(2,'0') + '-' + String(d.getUTCDate()).padStart(2,'0');
 }
 
+// "5 Nov" for a date key. The key is read as a UTC date and with UTC getters: an India midnight
+// read with UTC getters is the day before (every heading here used to be one day early).
+var _months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function dayMonth(key) {
+  var d = new Date(key + 'T00:00:00Z');
+  return d.getUTCDate() + ' ' + _months[d.getUTCMonth()];
+}
+
 // Pretty label for a date key — "Today", "Yesterday", or "Mon, 5 Nov".
 function prettyDateLabel(key) {
   if (key === TODAY) return 'Today';
-  var t = new Date(TODAY + 'T00:00:00+05:30');
+  var t = new Date(TODAY + 'T00:00:00Z');
   t.setUTCDate(t.getUTCDate() - 1);
-  var yKey = t.getUTCFullYear() + '-' + String(t.getUTCMonth()+1).padStart(2,'0') + '-' + String(t.getUTCDate()).padStart(2,'0');
-  if (key === yKey) return 'Yesterday';
-  var d = new Date(key + 'T00:00:00+05:30');
-  var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  if (key === t.toISOString().slice(0, 10)) return 'Yesterday';
   var days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-  return days[d.getUTCDay()] + ', ' + d.getUTCDate() + ' ' + months[d.getUTCMonth()];
+  return days[new Date(key + 'T00:00:00Z').getUTCDay()] + ', ' + dayMonth(key);
+}
+
+// The working day or night a record stands under (owner review 29 Dec 2026). A night round's
+// records, also the ones after midnight, belong to the night that began the evening before: the
+// server says which (roundDate, nightRound; the rule today's screens count by). Each record still
+// shows its real date and time. An answer without these fields stands under its calendar day.
+function groupKey(r) {
+  return r.nightRound && r.roundDate ? 'N' + r.roundDate : 'D' + istDateKey(r.cleanedAt);
+}
+function groupLabel(key) {
+  return key.charAt(0) === 'N' ? 'Night of ' + dayMonth(key.slice(1)) : prettyDateLabel(key.slice(1));
 }
 
 var _shiftOrder = { MORNING:1, AFTERNOON:2, EVENING:3, NIGHT:4, GENERAL:5 };
@@ -219,23 +227,22 @@ function thumbsHTML(urls) {
 
 function renderClean(records) {
   if (!records.length) { $('cleanList').innerHTML = '<div class="empty-msg">No cleaning records submitted on this date.</div>'; return; }
-  // Single-day mode → flat list (original behavior).
-  if (_rangeDays === 1) {
-    $('cleanList').innerHTML = records.map(cleanEntryHtml).join('');
-    return;
-  }
-  // Multi-day mode → group by IST date (desc), then within each date by shift order.
-  var groups = {}; // dateKey → shift → records[]
+  // One heading per working day or night (also for a single day: last night's and this afternoon's
+  // records stood in one list), newest first; within each, by round.
+  var groups = {}; // groupKey → shift → records[]
+  var newest = {}; // groupKey → its latest record's time
   for (var i = 0; i < records.length; i++) {
     var r = records[i];
-    var dk = istDateKey(r.cleanedAt);
-    if (!dk) continue;
+    if (!r.cleanedAt) continue;
+    var dk = groupKey(r);
     if (!groups[dk]) groups[dk] = {};
     var sh = r.shift || 'GENERAL';
     if (!groups[dk][sh]) groups[dk][sh] = [];
     groups[dk][sh].push(r);
+    var ms = new Date(r.cleanedAt).getTime();
+    if (!newest[dk] || ms > newest[dk]) newest[dk] = ms;
   }
-  var dateKeys = Object.keys(groups).sort(function(a, b) { return b < a ? -1 : b > a ? 1 : 0; });
+  var dateKeys = Object.keys(groups).sort(function(a, b) { return newest[b] - newest[a]; });
   $('cleanList').innerHTML = dateKeys.map(function(dk) {
     var shiftMap = groups[dk];
     var totalForDate = 0;
@@ -249,7 +256,7 @@ function renderClean(records) {
       '</div>';
     }).join('');
     return '<div class="date-group">' +
-      '<div class="date-group-head"><span>' + esc(prettyDateLabel(dk)) + '</span><span class="count">' + totalForDate + ' record' + (totalForDate > 1 ? 's' : '') + '</span></div>' +
+      '<div class="date-group-head"><span>' + esc(groupLabel(dk)) + '</span><span class="count">' + totalForDate + ' record' + (totalForDate > 1 ? 's' : '') + '</span></div>' +
       inner +
     '</div>';
   }).join('');
@@ -269,7 +276,7 @@ function cleanEntryHtml(r) {
       '<div style="flex:1;min-width:0"><div class="entry-loc">' + esc(loc.name || 'Location') + '</div>' +
       (parent ? '<div class="entry-parent">' + esc(parent) + '</div>' : '') +
       '</div>' +
-      '<div class="entry-time">' + fmtTime(r.cleanedAt) + '</div>' +
+      '<div class="entry-time">' + esc(App.fmtWhen(r.cleanedAt)) + '</div>' +
     '</div>' +
     '<div class="entry-meta">' +
       (shift ? '<span class="entry-badge shift">' + esc(shift) + '</span>' : '') +
@@ -326,7 +333,7 @@ function ticketEntryHtml(t) {
       '<div style="flex:1;min-width:0"><div class="entry-loc">' + esc(t.title || 'Ticket') + '</div>' +
       (loc.name ? '<div class="entry-parent">📍 ' + esc(loc.name) + '</div>' : '') +
       '</div>' +
-      '<div class="entry-time">' + fmtTime(when) + '</div>' +
+      '<div class="entry-time">' + esc(App.fmtWhen(when)) + '</div>' +
     '</div>' +
     '<div class="entry-meta">' +
       '<span class="entry-badge ' + statusCls + '">' + statusLabel + '</span>' +

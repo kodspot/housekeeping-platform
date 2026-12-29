@@ -10,7 +10,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Submit Cleaning — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=18">
+<link rel="stylesheet" href="/css/design-system.css?v=19">
 <style>
 .sv-shell{max-width:540px;margin:0 auto;padding:1.25rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -170,10 +170,10 @@
   <a id="myDayLink" href="/supervisor-my-day" class="btn btn-ghost btn-block" style="text-decoration:none"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg> View Today's Work</a>
 </div>
 
-<script src="/js/app.js?v=38"></script>
+<script src="/js/app.js?v=39"></script>
 <script src="/js/custom-select.js"></script>
 <script src="/js/photo-shrink.js?v=2" defer></script>
-<script src="/js/outbox.js?v=9"></script>
+<script src="/js/outbox.js?v=10"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -254,7 +254,7 @@ async function vacantInit() {
     return;
   }
   if (info.vacancy) {
-    var since = new Date(info.vacancy.vacantAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    var since = App.fmtWhen(info.vacancy.vacantAt);
     $('vacantBannerText').textContent = 'Marked empty on ' + since + (info.vacancy.byName ? ' by ' + info.vacancy.byName : '') + '. Is a patient in this room now?';
     $('cleanForm').style.display = 'none';
     $('vacantBanner').style.display = '';

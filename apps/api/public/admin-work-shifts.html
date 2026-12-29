@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Work Shifts — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=18">
+<link rel="stylesheet" href="/css/design-system.css?v=19">
 <style>
 .ws-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:.75rem;margin-top:.75rem}
 .ws-card{background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius-lg);padding:.85rem 1rem;transition:box-shadow .15s}
@@ -143,7 +143,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=38"></script>
+<script src="/js/app.js?v=39"></script>
 <script>
 if (!App.initAdmin('admin-work-shifts')) throw '';
 App.initNotifications(App.apiFetch);
@@ -340,7 +340,7 @@ $('shiftForm').addEventListener('submit', async function(e) {
 });
 
 async function setDefaultShift(id, name) {
-  if (!confirm('Set shift "' + name + '" as default?')) return;
+  if (!(await App.confirmDialog('Set shift "' + name + '" as default?'))) return;
   var res = await App.apiFetch('/work-shifts/' + id, {
     method: 'PATCH',
     body: JSON.stringify({ isDefault: true })
@@ -356,7 +356,7 @@ async function setDefaultShift(id, name) {
 
 // ── Delete ──
 async function deleteShift(id, name) {
-  if (!confirm('Delete shift "' + name + '"? Workers assigned to this shift will be unassigned.')) return;
+  if (!(await App.confirmDialog('Delete shift "' + name + '"? Workers assigned to this shift will be unassigned.'))) return;
   var res = await App.apiFetch('/work-shifts/' + id, { method: 'DELETE' });
   if (!res || !res.ok) {
     var d = res ? await res.json().catch(function() { return {}; }) : {};

@@ -165,6 +165,10 @@ Hospitals created after the release start with both on. Each change is kept in t
   - `20261228100000_add_ticket_client_ref`: the same empty column + index on tickets.
   - `20261228110000_add_user_must_change_password`: a yes/no column on users, "no" for all.
 - No new line is needed in production's `.env` (see 4i).
+- Repeated on 29 Dec 2026 with pull request #264 (the owner's review of 29 Dec) on top of `dev`:
+  no problems; again 90 answers, 66 identical, 24 differ, the same kinds as above; the old
+  version still answers all 90 screens after a roll-back. #264 changes no database table. What
+  users will notice from #253 to #264 is not yet written into section 1.
 
 ### 3b. Load check (28 Dec 2026, a dev PC)
 At a busy peak, 10 hospitals with 90 days of history gave multi-second answers, memory up to

@@ -71,3 +71,45 @@ for (const [zone, utcNow, indiaDay] of [
     assert.equal(p.$('dateSelect').value, indiaDay);
   });
 }
+
+// Owner review 29 Dec 2026, issue 11 (BUGS.md Q11): the "Employee Work Shift" box on each worker's
+// card was white on the dark screen (background:#fff), 220px wide with very small text, so the
+// shift's name was cut off; and its empty choice said "Unassigned", which it never saved: the
+// page sends the work shift chosen at its top for that worker. The box follows the theme, is full
+// width and easy to tap, and the empty choice says what it does. What is saved is unchanged.
+test('the Employee Work Shift box follows the theme, shows the whole name and names its empty choice truthfully', async () => {
+  const W = 'cccccccc-0000-4000-8000-000000000002';
+  const p = supervisorPage();
+  await p.settle();
+  p.page.workShifts = [
+    { id: 'ws-day', name: 'General Day Shift', startHour: 9, startMin: 0, endHour: 17, endMin: 0, isDefault: true },
+    { id: 'ws-night', name: 'Night Shift', startHour: 21, startMin: 0, endHour: 6, endMin: 0 }
+  ];
+  p.page.selectedTopWorkShiftId = 'ws-night';
+  p.page.workers = [{ worker: { id: W, name: 'Asha', employeeId: 'E1', workShiftId: 'ws-day' }, status: null }];
+  p.page.renderWorkers();
+  const html = p.$('workerList').innerHTML;
+  const box = html.match(new RegExp(`<select id="workShift_${W}"[^>]*>`))[0];
+  assert.match(box, /class="att-ws-select"/);
+  assert.doesNotMatch(box, /#fff|max-width|font-size/, 'no fixed white, width limit or tiny text on the box itself');
+  const css = readPage('supervisor-attendance.html').match(/<style>([\s\S]*?)<\/style>/)[1];
+  const rule = css.match(/\.att-ws-select\{([^}]*)\}/)[1];
+  assert.match(rule, /background:var\(--surface\)/);
+  assert.match(rule, /color:var\(--text\)/);
+  assert.match(rule, /width:100%/);
+  assert.match(rule, /min-height:4[0-9]px/, 'tall enough to tap');
+  assert.ok(parseFloat(rule.match(/font-size:([\d.]+)rem/)[1]) >= 0.85, 'readable text');
+  // The worker's own shift is chosen; the empty choice is the page's work shift, by its name.
+  assert.match(html, /<option value="ws-day" selected>General Day Shift \(9 AM–5 PM\) · default<\/option>/, 'short hours, so the line fits the box');
+  assert.match(html, /<option value="ws-night">Night Shift \(9 PM–6 AM\)<\/option>/);
+  assert.match(html, /<option value="">Same as this page: Night Shift<\/option>/);
+  assert.doesNotMatch(html, /Unassigned/);
+});
+
+test('with no work shift chosen at the top of the page, the empty choice is the hospital\'s default', async () => {
+  const p = supervisorPage();
+  await p.settle();
+  p.page.workShifts = [{ id: 'ws-day', name: 'Day', startHour: 9, startMin: 0, endHour: 17, endMin: 0, isDefault: true }];
+  p.page.selectedTopWorkShiftId = '';
+  assert.match(p.page.renderPerWorkerWorkShiftOptions(''), /<option value="">Worker's own or the hospital's default<\/option>/);
+});

@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Attendance — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=18">
+<link rel="stylesheet" href="/css/design-system.css?v=19">
 <style>
 /* ── Today's Overview ── */
 .att-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.65rem;margin-bottom:1.25rem}
@@ -90,6 +90,7 @@
 }
 
 /* ── Photo thumbnail + source badge ── */
+.att-no-photo{display:inline-block;max-width:170px;white-space:normal;line-height:1.25}
 .att-photo-thumb{width:36px;height:36px;border-radius:var(--radius-sm);object-fit:cover;cursor:pointer;border:1px solid var(--border);transition:transform .15s}
 .att-photo-thumb:hover{transform:scale(1.1)}
 .att-photo-overlay{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;gap:.8rem}
@@ -416,7 +417,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=38"></script>
+<script src="/js/app.js?v=39"></script>
 <script>
 if (!App.initAdmin('admin-attendance')) throw '';
 App.initNotifications(App.apiFetch);
@@ -847,7 +848,9 @@ async function loadDaily() {
     if (r.photoUrl) {
       html += '<td><img class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src, \'' + esc(App.escJs(r.worker.name)) + '\', \'' + esc(App.escJs(r.worker.employeeId || '')) + '\')"></td>';
     } else {
-      html += '<td style="font-size:.75rem;color:var(--text-muted)">—</td>';
+      // No photo: the supervisor's written reason, when there is one (owner review 29 Dec 2026).
+      var noPhotoWhy = /No-selfie reason: ([^|]+)/.exec(r.note || '');
+      html += '<td style="font-size:.75rem;color:var(--text-muted)">' + (noPhotoWhy ? '<span class="att-no-photo" title="' + esc(noPhotoWhy[1].trim()) + '">No photo: ' + esc(noPhotoWhy[1].trim()) + '</span>' : '—') + '</td>';
     }
     html += '<td><span class="att-status ' + statusCls + '">' + statusTxt + '</span></td>';
     if (allShifts) {
@@ -1779,7 +1782,7 @@ async function addHoliday() {
 }
 
 async function deleteHoliday(id) {
-  if (!confirm('Remove this holiday?')) return;
+  if (!(await App.confirmDialog('Remove this holiday?'))) return;
   var res = await App.apiFetch('/holidays/' + id, { method: 'DELETE' });
   if (res && res.ok) { App.toast('Holiday removed'); loadHolidays(); }
   else App.toast('Failed to remove holiday', 'error');
@@ -1798,7 +1801,7 @@ async function addIndiaPreset() {
     { date: y + '-11-01', name: 'Diwali', type: 'full' },
     { date: y + '-12-25', name: 'Christmas', type: 'full' }
   ];
-  if (!confirm('Add ' + holidays.length + ' India public holidays for ' + y + '?\n(Existing duplicates will be skipped)')) return;
+  if (!(await App.confirmDialog('Add ' + holidays.length + ' India public holidays for ' + y + '?\n(Existing duplicates will be skipped)'))) return;
   var res = await App.apiFetch('/holidays/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ holidays: holidays }) });
   if (res && res.ok) {
     var data = await res.json();

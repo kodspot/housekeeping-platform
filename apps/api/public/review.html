@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1a7f64">
 <meta name="referrer" content="no-referrer">
 <title>Review Resolution — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=18">
+<link rel="stylesheet" href="/css/design-system.css?v=19">
 <style>
 body{background:var(--bg);min-height:100dvh}
 .rv-wrap{max-width:480px;margin:0 auto;padding:1.5rem 1rem}
@@ -199,6 +199,7 @@ body{background:var(--bg);min-height:100dvh}
         '<div class="rv-actions">' +
           '<button class="btn-confirm" id="btnConfirm" onclick="submitReview(\'CONFIRM\')">✅ Yes, Looks Good</button>' +
           '<button class="btn-reject" id="btnReject" onclick="showRejectNote()">❌ Not Resolved</button>' +
+          '<div id="rvSubmitError" role="alert" style="display:none;margin-top:.25rem;padding:.6rem .75rem;border:1px solid var(--danger);border-radius:var(--radius);color:var(--danger);font-size:.85rem;font-weight:600"></div>' +
         '</div>' +
       '</div>';
 
@@ -318,7 +319,9 @@ body{background:var(--bg);min-height:100dvh}
     .catch(function(err) {
       if (btnConfirm) { btnConfirm.disabled = false; btnConfirm.style.opacity = '1'; }
       if (btnReject) { btnReject.disabled = false; btnReject.style.opacity = '1'; }
-      alert(err.message || 'Something went wrong. Please try again.');
+      // On the page, under the buttons: a browser pop-up stopped the page until it was answered.
+      var problem = document.getElementById('rvSubmitError');
+      if (problem) { problem.textContent = err.message || 'Something went wrong. Please try again.'; problem.style.display = 'block'; }
     });
   };
 })();
