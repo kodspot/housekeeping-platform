@@ -340,7 +340,7 @@ $('shiftForm').addEventListener('submit', async function(e) {
 });
 
 async function setDefaultShift(id, name) {
-  if (!confirm('Set shift "' + name + '" as default?')) return;
+  if (!(await App.confirmDialog('Set shift "' + name + '" as default?'))) return;
   var res = await App.apiFetch('/work-shifts/' + id, {
     method: 'PATCH',
     body: JSON.stringify({ isDefault: true })
@@ -356,7 +356,7 @@ async function setDefaultShift(id, name) {
 
 // ── Delete ──
 async function deleteShift(id, name) {
-  if (!confirm('Delete shift "' + name + '"? Workers assigned to this shift will be unassigned.')) return;
+  if (!(await App.confirmDialog('Delete shift "' + name + '"? Workers assigned to this shift will be unassigned.'))) return;
   var res = await App.apiFetch('/work-shifts/' + id, { method: 'DELETE' });
   if (!res || !res.ok) {
     var d = res ? await res.json().catch(function() { return {}; }) : {};

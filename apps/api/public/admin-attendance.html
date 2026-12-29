@@ -1782,7 +1782,7 @@ async function addHoliday() {
 }
 
 async function deleteHoliday(id) {
-  if (!confirm('Remove this holiday?')) return;
+  if (!(await App.confirmDialog('Remove this holiday?'))) return;
   var res = await App.apiFetch('/holidays/' + id, { method: 'DELETE' });
   if (res && res.ok) { App.toast('Holiday removed'); loadHolidays(); }
   else App.toast('Failed to remove holiday', 'error');
@@ -1801,7 +1801,7 @@ async function addIndiaPreset() {
     { date: y + '-11-01', name: 'Diwali', type: 'full' },
     { date: y + '-12-25', name: 'Christmas', type: 'full' }
   ];
-  if (!confirm('Add ' + holidays.length + ' India public holidays for ' + y + '?\n(Existing duplicates will be skipped)')) return;
+  if (!(await App.confirmDialog('Add ' + holidays.length + ' India public holidays for ' + y + '?\n(Existing duplicates will be skipped)'))) return;
   var res = await App.apiFetch('/holidays/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ holidays: holidays }) });
   if (res && res.ok) {
     var data = await res.json();
