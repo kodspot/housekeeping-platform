@@ -100,7 +100,8 @@ test('the Employee Work Shift box follows the theme, shows the whole name and na
   assert.match(rule, /min-height:4[0-9]px/, 'tall enough to tap');
   assert.ok(parseFloat(rule.match(/font-size:([\d.]+)rem/)[1]) >= 0.85, 'readable text');
   // The worker's own shift is chosen; the empty choice is the page's work shift, by its name.
-  assert.match(html, /<option value="ws-day" selected>General Day Shift/);
+  assert.match(html, /<option value="ws-day" selected>General Day Shift \(9 AM–5 PM\) · default<\/option>/, 'short hours, so the line fits the box');
+  assert.match(html, /<option value="ws-night">Night Shift \(9 PM–6 AM\)<\/option>/);
   assert.match(html, /<option value="">Same as this page: Night Shift<\/option>/);
   assert.doesNotMatch(html, /Unassigned/);
 });

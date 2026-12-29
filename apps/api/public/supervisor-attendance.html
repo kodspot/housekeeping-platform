@@ -493,8 +493,9 @@ function renderPerWorkerWorkShiftOptions(selectedWorkShiftId) {
   var found = !selected;
   for (var i = 0; i < workShifts.length; i++) {
     var ws = workShifts[i];
-    var label = ws.name + ' (' + fmtTime(ws.startHour, ws.startMin) + ' – ' + fmtTime(ws.endHour, ws.endMin) + ')';
-    if (ws.isDefault) label += ' [Default]';
+    // Short hours ("9 AM–5 PM"): the box is as wide as a phone allows, and a long line was cut off.
+    var label = ws.name + ' (' + fmtHour(ws.startHour, ws.startMin) + '–' + fmtHour(ws.endHour, ws.endMin) + ')';
+    if (ws.isDefault) label += ' · default';
     if (selected === ws.id) found = true;
     html += '<option value="' + esc(ws.id) + '"' + (selected === ws.id ? ' selected' : '') + '>' + esc(label) + '</option>';
   }
@@ -617,6 +618,11 @@ async function loadShifts() {
 function fmtTime(h, m) {
   var ap = h < 12 ? 'AM' : 'PM';
   return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + ' ' + ap;
+}
+
+// "9 AM", "9:30 AM": the minutes only when there are some.
+function fmtHour(h, m) {
+  return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + ' ' + (h < 12 ? 'AM' : 'PM');
 }
 
 function formatShiftLabel(s) {
