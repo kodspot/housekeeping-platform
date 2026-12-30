@@ -900,6 +900,7 @@ async function loadAttendance() {
     var res = await App.supFetch(url);
     if (!res) { renderWorkers(); return; }
     var data = await res.json();
+    dayHoliday = data.holiday || null;
 
     // Backward compatibility: older records may live in a different enum shift bucket.
     // If some roster workers are unmarked in the active bucket, merge missing rows
@@ -1047,10 +1048,14 @@ function getEffectiveStatusForWorker(w) {
   var wId = w.worker.id;
   if (changes[wId]) return changes[wId];
   if (w.status) return w.status;
-  // Off today (their fixed weekly off, or an off noted for the day): nothing is ticked, so a
-  // quick Save does not mark the person Present. A tap on Present marks them as working.
-  return w.offToday ? 'OFF' : 'PRESENT';
+  // Off today (their fixed weekly off, or an off noted for the day), or a full holiday: nothing
+  // is ticked, so a quick Save does not mark the person Present. A tap on Present marks them.
+  return notTicked(w) ? 'OFF' : 'PRESENT';
 }
+// The list's day is a full holiday of the hospital (GET /attendance says so): nobody starts ticked.
+var dayHoliday = null;
+function fullHoliday() { return !!dayHoliday && dayHoliday.type === 'full'; }
+function notTicked(w) { return !!w.offToday || fullHoliday(); }
 
 // ── Weekly offs on the list (owner 2026-12-30). The server sends these only for hospitals with
 // fixed off days or offs on any day; a hospital counting as before sees no change here. ──
@@ -1079,8 +1084,13 @@ function renderOffStrip() {
     if (w.offTomorrow) next.push(w.worker.name);
   }
   var el = $('offStrip');
-  if (!today.length && !next.length) { el.style.display = 'none'; return; }
   var lines = [];
+  if (dayHoliday && workers.length) {
+    lines.push(fullHoliday()
+      ? '<b>Holiday: ' + esc(dayHoliday.name) + '.</b> Nobody is ticked. Tick only the people who are working ' + (date === todayKey() ? 'today' : 'that day') + '.'
+      : '<b>Half-day holiday: ' + esc(dayHoliday.name) + '.</b>');
+  }
+  if (!lines.length && !today.length && !next.length) { el.style.display = 'none'; return; }
   if (today.length) lines.push('<b>Off ' + (date === todayKey() ? 'today' : 'on ' + esc(dayText(date))) + ' (' + today.length + ' of ' + workers.length + '):</b> ' + esc(today.join(', ')));
   if (next.length) lines.push('<b>Off ' + esc(dayText(dayAfter(date, 1))) + ' (' + next.length + ' of ' + workers.length + '):</b> ' + esc(next.join(', ')));
   el.innerHTML = lines.join('<br>');
@@ -1109,7 +1119,7 @@ function pickDayDialog(msg) {
 // Present, so the Save has a mark to carry it (an unticked person is never sent).
 function tickPresentIfOff(workerId) {
   var w = getWorkerById(workerId);
-  if (!w || !w.offToday || w.status || changes[workerId]) return;
+  if (!w || !notTicked(w) || w.status || changes[workerId]) return;
   var r = document.getElementById('att_' + workerId + '_PRESENT');
   if (r) r.checked = true;
   onStatusChange(workerId, 'PRESENT');
@@ -1121,7 +1131,7 @@ var bucketsEmptyFor = '';
 function wantsOtherBuckets(records, contextKey) {
   var unsaved = records.filter(function(r) { return !r.status; });
   if (!unsaved.length) return false;
-  return !(bucketsEmptyFor === contextKey && unsaved.every(function(r) { return r.offToday; }));
+  return !(bucketsEmptyFor === contextKey && unsaved.every(function(r) { return notTicked(r); }));
 }
 function noOtherBuckets(contextKey) { bucketsEmptyFor = contextKey; }
 // "I am taking my off tomorrow": the supervisor may note it. Only a label for the list and
@@ -1719,7 +1729,8 @@ async function markAll(status) {
   var label = status === 'PRESENT' ? 'PRESENT' : status === 'ABSENT' ? 'ABSENT' : status;
   // People who are off today and not marked are left as they are.
   var offs = workers.filter(function(w) { return w.offToday && !w.status && !changes[w.worker.id]; }).length;
-  if (!(await App.confirmDialog('Mark ALL ' + (workers.length - offs) + ' workers as ' + label + '?' + (offs ? ' (' + offs + ' off today ' + (offs === 1 ? 'is' : 'are') + ' left out.)' : '')))) return;
+  var holidayNote = fullHoliday() && status === 'PRESENT' ? 'It is a holiday (' + dayHoliday.name + '): everyone marked Present counts as working on it.\n' : '';
+  if (!(await App.confirmDialog(holidayNote + 'Mark ALL ' + (workers.length - offs) + ' workers as ' + label + '?' + (offs ? ' (' + offs + ' off today ' + (offs === 1 ? 'is' : 'are') + ' left out.)' : '')))) return;
   for (var i = 0; i < workers.length; i++) {
     var wId = workers[i].worker.id;
     if (workers[i].offToday && !workers[i].status && !changes[wId]) continue;
@@ -1736,8 +1747,8 @@ function clearAll() {
     if (workers[i].status) {
       var o = document.getElementById('att_' + wId + '_' + workers[i].status);
       if (o) o.checked = true;
-    } else if (!workers[i].offToday) {
-      // Keep unmarked workers preselected as PRESENT in the form (not those who are off today).
+    } else if (!notTicked(workers[i])) {
+      // Keep unmarked workers preselected as PRESENT in the form (not those who are off today, nor on a holiday).
       var def = document.getElementById('att_' + wId + '_PRESENT');
       if (def) def.checked = true;
     }
@@ -1775,7 +1786,7 @@ function countPendingDefaultPresent() {
     var wId = w.worker.id;
     if (w.status) continue;
     if (changes[wId]) continue;
-    if (w.offToday) continue; // off today: not ticked, so nothing is saved for them
+    if (notTicked(w)) continue; // off today or a holiday: not ticked, so nothing is saved for them
     pending++;
   }
   return pending;
