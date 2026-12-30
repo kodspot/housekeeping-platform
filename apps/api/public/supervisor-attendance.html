@@ -1261,6 +1261,16 @@ function chooseDialog(msg, choices) {
 }
 
 function fmtMins(m) { return Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
+var STATUS_WORDS = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', HALF_DAY: 'Half day' };
+
+// The supervisor marks herself, but the admin has already set her mark for the day: the server
+// keeps the admin's. She is told, and nothing goes on as if she were marked.
+function ownMarkKept(data) {
+  var k = data && data.kept && data.kept[0];
+  if (!k) return false;
+  App.toast('Your attendance was set to ' + (STATUS_WORDS[k.status] || k.status) + ' by the admin. Ask the admin to change it.', 'error');
+  return true;
+}
 
 // A sheet with one time box per person, all filled with the same time; "Set everyone to"
 // changes them together. o: { title, help, list: [{ id, name }], defaultTime: 'HH:MM',
@@ -1360,6 +1370,13 @@ async function enterFinishTimes(list, date, shift, shiftEnd, clockIns) {
     var data = await res.json();
     if (data.error) { App.toast(data.error, 'error'); return done; }
     done += byTime[iso].length;
+    // Present with short hours: the supervisor decides, as after a clock-out pressed on time.
+    var asks = data.markSuggestions || [];
+    for (var a = 0; a < asks.length; a++) {
+      var who = '';
+      for (var n = 0; n < list.length; n++) { if (list[n].id === asks[a].workerId) who = list[n].name; }
+      await askHalfDay(who, asks[a]);
+    }
   }
   return done;
 }
@@ -1487,7 +1504,10 @@ function clockedInWorkers() {
   var list = [];
   for (var i = 0; i < workers.length; i++) {
     var st = punchStatus[workers[i].worker.id];
-    if (st && st.lastPunchType === 'IN') list.push(workers[i].worker);
+    // A mark corrected to Leave or Absent may still carry an old clock-in: such a worker is not
+    // clocked out with the team (the server refuses the whole request for someone on Leave).
+    var atWork = workers[i].status === 'PRESENT' || workers[i].status === 'HALF_DAY';
+    if (atWork && st && st.lastPunchType === 'IN') list.push(workers[i].worker);
   }
   return list;
 }
@@ -1530,20 +1550,24 @@ async function punchOutAll() {
 // Yesterday's workers who were never clocked out (shown on today's list): their day is counted
 // to the end of the work shift until the real finish is entered here, today.
 var openYesterday = []; // [{ id, name, lastPunchTime }]
+var openAskedFor = '', openClockIns = []; // asked once per day and list, not on every load (old phones, slow networks)
 async function loadOpenFinishes(date, shift) {
   openYesterday = [];
   var todayIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
   if (advancedMode && date === todayIST) {
-    try {
-      var y = new Date(new Date(date + 'T00:00:00Z').getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-      var res = await App.supFetch('/time-punch/status?date=' + y + '&shift=' + encodeURIComponent(shift));
-      var data = res && res.ok ? await res.json() : null;
-      var seen = {};
-      for (var i = 0; data && data.workers && i < data.workers.length; i++) {
-        var w = data.workers[i];
-        if (w.status === 'CLOCKED_IN' && !seen[w.id] && getWorkerById(w.id)) { seen[w.id] = 1; openYesterday.push({ id: w.id, name: w.name, lastPunchTime: w.lastPunchTime }); }
-      }
-    } catch (e) { console.warn('Failed to load yesterday\'s clock status:', e); }
+    if (openAskedFor !== date + '|' + shift) {
+      try {
+        var y = new Date(new Date(date + 'T00:00:00Z').getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        var res = await App.supFetch('/time-punch/status?date=' + y + '&shift=' + encodeURIComponent(shift) + '&open=1');
+        var data = res && res.ok ? await res.json() : null;
+        if (data) { openClockIns = data.workers || []; openAskedFor = date + '|' + shift; }
+      } catch (e) { console.warn('Failed to load yesterday\'s clock status:', e); }
+    }
+    var seen = {};
+    for (var i = 0; i < openClockIns.length; i++) {
+      var w = openClockIns[i];
+      if (w.status === 'CLOCKED_IN' && !seen[w.id] && getWorkerById(w.id)) { seen[w.id] = 1; openYesterday.push({ id: w.id, name: w.name, lastPunchTime: w.lastPunchTime }); }
+    }
   }
   var el = $('openFinishes');
   if (!openYesterday.length) { el.style.display = 'none'; return; }
@@ -1563,6 +1587,7 @@ async function enterYesterdayFinishes() {
   for (var i = 0; i < openYesterday.length; i++) clockIns[openYesterday[i].id] = openYesterday[i].lastPunchTime;
   if (await enterFinishTimes(openYesterday, y, shift, shiftEnd, clockIns)) {
     App.toast('Finish times saved', 'success');
+    openAskedFor = ''; // ask again: some are closed now
     await loadOpenFinishes(date, shift);
   }
 }
@@ -1802,6 +1827,10 @@ async function submitAttendance() {
           var hhmm = picked[records[sj].workerId];
           if (!hhmm) continue;
           var startedAt = new Date(date + 'T' + hhmm + ':00+05:30');
+          // A work shift over midnight (22:00-06:00): a time up to its end is the next morning.
+          var typedMins = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+          var startMins = st.startHour * 60 + st.startMin, endMins = st.endHour * 60 + st.endMin;
+          if (endMins <= startMins && typedMins <= endMins) startedAt = new Date(startedAt.getTime() + 24 * 60 * 60 * 1000);
           if (isNaN(startedAt.getTime()) || startedAt.getTime() > Date.now()) { App.toast('A start time cannot be in the future', 'error'); return; }
           records[sj].startTime = startedAt.toISOString();
         }
@@ -1823,7 +1852,6 @@ async function submitAttendance() {
     // Marks the server kept: changed by someone else since this page was loaded, or set by the admin.
     var keptMarks = data.kept || [];
     if (keptMarks.length) {
-      var STATUS_WORDS = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', HALF_DAY: 'Half day' };
       var keptLines = [];
       for (var ki = 0; ki < keptMarks.length; ki++) {
         var kw = getWorkerById(keptMarks[ki].workerId);
@@ -2555,6 +2583,7 @@ async function markSelfPresent() {
     if (!res) return;
     var data = await res.json();
     if (data.error) { App.toast(data.error, 'error'); return; }
+    if (ownMarkKept(data)) return;
 
     if (advancedMode && selfBlob) {
       var myAfter = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date));
@@ -2633,6 +2662,7 @@ async function maybeAutoSelfCheckinAndPunch() {
       if (!markRes) return;
       var markData = await markRes.json();
       if (markData.error) { App.toast(markData.error, 'error'); return; }
+      if (ownMarkKept(markData)) return;
     }
 
     if (selfieBlob) {

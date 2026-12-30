@@ -833,6 +833,15 @@ async function startSelfAttendance() {
       btn.innerHTML = originalLabel;
       return;
     }
+    // The admin has already set this supervisor's mark for the day: the server kept it.
+    var savedMark = null; try { savedMark = await res.clone().json(); } catch (e) { console.warn('self check-in: unreadable answer', e); }
+    if (savedMark && savedMark.kept && savedMark.kept.length) {
+      var keptWords = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', HALF_DAY: 'Half day' };
+      App.toast('Your attendance was set to ' + (keptWords[savedMark.kept[0].status] || savedMark.kept[0].status) + ' by the admin. Ask the admin to change it.', 'error');
+      btn.disabled = false;
+      btn.innerHTML = originalLabel;
+      return;
+    }
 
     // For PRESENT, attach the selfie. For other statuses there's no selfie.
     if (blob) {

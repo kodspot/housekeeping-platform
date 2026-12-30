@@ -67,3 +67,40 @@ test('a hospital that keeps no clock times (basic mode) is not asked', async () 
   assert.equal(r.asked.length, 0);
   assert.deepEqual(r.records, [[RAVI, 'PRESENT', null]]);
 });
+
+// Review finding (30 Dec): on a night work shift (22:00-06:00) a start typed after midnight
+// (00:30) was saved on the attendance day's own morning, about 21 hours before the shift began.
+test('night work shift: a start time after midnight belongs to the next morning', async () => {
+  const p = openPage('supervisor-attendance.html', { answer: (req) => (req.url === '/attendance/bulk' ? { body: { success: true } } : null) });
+  await p.settle();
+  p.page.App.promptDialog = async () => 'x';
+  p.page.App.confirmDialog = async () => true;
+  p.page.startTimesDialog = async () => ({ [RAVI]: '22:10', [NINA]: '00:30' });
+  p.page.document.querySelector = (sel) => (/^input\[name="att_/.test(sel) ? { value: 'PRESENT' } : null);
+  p.$('dateSelect').value = DAY;
+  p.page.advancedMode = true;
+  p.page.workShifts = [{ id: 'ws-night', name: 'Night', startHour: 22, startMin: 0, endHour: 6, endMin: 0, graceMinutes: 10 }];
+  p.page.selectedTopWorkShiftId = 'ws-night';
+  p.page.workers = [fresh(RAVI, 'Ravi'), fresh(NINA, 'Nina')];
+  p.page.workerPhotos = {};
+  p.requests.length = 0;
+  await p.page.submitAttendance();
+  const bulk = p.requests.find((r) => r.url === '/attendance/bulk');
+  assert.deepEqual(Array.from(bulk.body.records, (r) => r.startTime), [ist('22:10'), new Date('2026-09-18T00:30:00+05:30').toISOString()]);
+});
+
+// Review finding (30 Dec): the supervisor's own "mark me present" said "marked" when the
+// server had kept a mark the admin set for her.
+test('the supervisor\'s own mark: when the admin\'s mark was kept, she is told and nothing says "marked"', async () => {
+  const p = openPage('supervisor-attendance.html', {
+    answer: (req) => (req.url === '/attendance/bulk' ? { body: { success: true, kept: [{ workerId: 'sup-own', status: 'ABSENT', by: 'Admin', locked: true }] } } : null)
+  });
+  await p.settle();
+  p.$('dateSelect').value = DAY;
+  p.page.advancedMode = false;
+  p.page.myWorker = { id: 'sup-own', name: 'Meena' };
+  p.toasts.length = 0;
+  await p.page.markSelfPresent();
+  const said = p.toasts.map((t) => t.msg);
+  assert.deepEqual(said, ['Your attendance was set to Absent by the admin. Ask the admin to change it.']);
+});

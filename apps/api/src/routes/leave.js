@@ -449,7 +449,8 @@ async function leaveRoutes(fastify, opts) {
             status: 'LEAVE',
             halfDayType: isHalfDayLeave ? data.halfDayType : null,
             note: data.reason?.trim() || null,
-            markedById: request.user.id
+            markedById: request.user.id,
+            source: request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin' // whose mark it now is (the admin's is locked for supervisors)
           }
         });
         dt.setDate(dt.getDate() + 1);
@@ -653,7 +654,8 @@ async function leaveRoutes(fastify, opts) {
           update: {
             status: 'LEAVE',
             halfDayType: leaveReq.halfDayType || null,
-            markedById: request.user.id
+            markedById: request.user.id,
+            source: 'admin' // an approved leave is the admin's mark (locked for supervisors)
           }
         });
         dt.setDate(dt.getDate() + 1);
