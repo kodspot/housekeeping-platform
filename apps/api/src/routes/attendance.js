@@ -1050,6 +1050,15 @@ async function attendanceRoutes(fastify, opts) {
 
     // Upsert all records in a transaction for atomicity
     const source = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
+    // A mark sent again exactly as it is saved is left alone: who recorded it, its source and
+    // its time of change stay (owner 2026-12-30, bug A9). The page sends only new or changed
+    // marks; an older page kept on a phone still sends every worker on the list.
+    const savedRows = await prisma.attendance.findMany({
+      where: { orgId, date: dateObj, workerId: { in: data.records.map(r => r.workerId) } },
+      select: { id: true, workerId: true, shift: true, status: true, workShiftId: true, halfDayType: true, note: true }
+    });
+    const savedByKey = new Map(savedRows.map(r => [r.workerId + '|' + r.shift, r]));
+    const leftAlone = new Set(); // "workerId|bucket" of marks sent again unchanged
     let results;
     try {
       results = await prisma.$transaction(
@@ -1084,6 +1093,13 @@ async function attendanceRoutes(fastify, opts) {
           };
           if (rosterLocationId) updateData.locationId = rosterLocationId;
 
+          const saved = savedByKey.get(rec.workerId + '|' + recShift);
+          if (saved && saved.status === updateData.status && saved.workShiftId === updateData.workShiftId
+            && saved.halfDayType === updateData.halfDayType && saved.note === updateData.note) {
+            leftAlone.add(rec.workerId + '|' + recShift);
+            return prisma.attendance.findUniqueOrThrow({ where: { id: saved.id } });
+          }
+
           return prisma.attendance.upsert({
           where: {
             workerId_date_shift: {
@@ -1108,7 +1124,9 @@ async function attendanceRoutes(fastify, opts) {
       throw err;
     }
 
-    prisma.auditLog.create({
+    // The history lists the marks this save wrote, not the ones it left alone.
+    const written = data.records.filter(r => !leftAlone.has(r.workerId + '|' + (r.shift || data.shift)));
+    if (written.length) prisma.auditLog.create({
       data: {
         orgId,
         actorType: request.user.role === 'ADMIN' ? 'admin' : 'supervisor',
@@ -1120,8 +1138,8 @@ async function attendanceRoutes(fastify, opts) {
         newValue: {
           date: data.date,
           shift: data.shift,
-          count: data.records.length,
-          records: data.records.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, workShiftId: (r.workShiftId !== undefined && r.workShiftId !== null) ? r.workShiftId : (workerShiftMap[r.workerId] || orgDefaultWorkShiftId || null), status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
+          count: written.length,
+          records: written.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, workShiftId: (r.workShiftId !== undefined && r.workShiftId !== null) ? r.workShiftId : (workerShiftMap[r.workerId] || orgDefaultWorkShiftId || null), status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
         }
       }
     }).catch(() => {});

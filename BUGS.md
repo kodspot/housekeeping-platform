@@ -179,10 +179,12 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A9 Supervisor "Save" re-saves every worker.** It overwrites QR self-marks and admin marks (source, marked-by, notes), so a supervisor can override an admin this way.
   - Where: supervisor-attendance.html:1374-1391; attendance.js:1075-1082.
   - wrong data · Confirmed
+  - **Fixed 2026-12-30 on dev (PR #268), owner decision.** Save sends only new or changed marks; the server leaves a mark alone when it is sent again exactly as saved. Who may correct a mark is unchanged (owner question, section W). Tests: supervisor-save-only-changed.test.js, attendance-save-only-changed.int.test.js.
 - **A10 In semi and advanced modes, every save asks again for a "no selfie" reason for each worker already saved.**
   - Where: supervisor-attendance.html:1408-1431, 1807.
   - blocks work · Confirmed
   - **Built, held for the owner (branch fix/no-selfie-reason-once, 25 Dec).** An unchanged saved Present row with a no-selfie reason on file would not be asked again. Merge or drop on your answer (compliance vs effort).
+  - **Fixed 2026-12-30 on dev (PR #268), owner decision:** a saved reason stays with its mark and is asked once. The held branch is no longer needed.
 - **A11 Half-day (1st/2nd) and leave-type buttons show no selection when tapped.**
   - Where: supervisor-attendance.html:1061-1069, 1162-1196.
   - wrong data · Confirmed
@@ -759,6 +761,8 @@ Owner decisions (recommendations are in the private guide and the 30 Dec answer)
 - **W15 Overtime is every minute worked beyond the work shift's expected minutes, with no approval and no lower limit;** coming early counts. In advanced mode, breaks nobody pressed count as work. No pay amounts exist: days, hours and overtime minutes only.
 - **W16 A clock-out re-judges the day's status from the hours** (75 % Present, 40 % Half day, else Absent) unless an admin set it. A wrong or early clock-out can turn a supervisor's Present into Half day.
 - **W17 "Allow Duplicate Cleaning" is changed outside the Settings page, with no password and no history;** round times can be edited in three places; "Floor check-in before cleaning" and "A room's QR also counts" could be one choice (Off / Floor poster / Any room on the floor); the Settings page does not show the attendance mode that switches four settings off.
+- **W18 With "Auto-deduct breaks" off (semi mode), the break was still taken off the hours target.** A plain 9–5 day with a 30-minute lunch showed 8 h worked against 7 h 30: 30 minutes of overtime, and a late start of 30 minutes showed no shortfall. Proven by test (attendance-calc.test.js, 4 failed). Fix built and held as draft PR #267, because it changes hour figures: owner confirms. Advanced mode keeps the old target (its paid-break rule is undecided).
+- **W19 Editing a work shift's times or breaks does not refigure past days, but any later recalculation of an old day (a punch or admin edit on it) uses the shift as it is now.** The day keeps no copy of the rule it was judged by. Proposal: a used work shift's times and break rule are not edited in place; a change makes a new version from a date (owner).
 - Already listed and still waiting: S2 (the attendance poster in advanced mode), A9 (a supervisor's Save re-saves every worker), A10 (the no-photo reason is asked again; fix held on a branch), G5 (ask for a work shift on the checklist in every attendance mode), N6 (which date a night belongs to), P1, Q19, R7.
 
 ## Not reachable today
