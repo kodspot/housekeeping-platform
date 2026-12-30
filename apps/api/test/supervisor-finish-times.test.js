@@ -98,3 +98,37 @@ test('today\'s list names yesterday\'s workers who were never clocked out', asyn
   await p.page.loadOpenFinishes(DAY, 'GENERAL'); // looking at another day: no notice
   assert.equal(p.$('openFinishes').style.display, 'none');
 });
+
+// ── Review findings (30 Dec), each failing before its fix ──
+
+test('"Clock out all" leaves out a worker whose mark is no longer Present (corrected to Leave or Absent)', async () => {
+  const { p, sent } = await page((req) => (req.url === '/time-punch/bulk' ? { body: { success: true, markSuggestions: [] } } : null));
+  p.page.workers[1].status = 'LEAVE'; // Nina was ticked Present by mistake, then corrected
+  p.requests.length = 0;
+  await p.page.punchOutAll();
+  assert.deepEqual(sent()[0][1].workerIds, [RAVI], 'one worker on Leave must not block the others');
+});
+
+test('a finish time entered later asks "Present or Half day" too, when the hours are short', async () => {
+  const { p, asked } = await page((req) => {
+    if (req.url !== '/time-punch/bulk') return null;
+    return req.body.punchTime
+      ? { body: { success: true, markSuggestions: req.body.workerIds.includes(RAVI) ? [{ workerId: RAVI, attendanceId: 'att-r', status: 'HALF_DAY', halfDayType: 'FIRST_HALF', workedMins: 120, expectedMins: 480 }] : [] } }
+      : { status: 400, body: { error: 'Enter the time they finished.', code: 'FINISH_TIME_NEEDED', shiftEnd: ist(DAY, '17:00') } };
+  });
+  asked.reply = { times: { [RAVI]: '11:00', [NINA]: '17:00' }, reason: 'forgot' };
+  await p.page.punchOutAll();
+  assert.deepEqual(asked.half, [['Ravi', 'HALF_DAY']]);
+});
+
+test('yesterday\'s missing clock-outs are asked for once per day and list, and only the open ones are fetched', async () => {
+  const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+  const { p } = await page((req) => (req.url.indexOf('/time-punch/status') === 0 ? { body: { workers: [{ id: RAVI, name: 'Ravi', status: 'CLOCKED_IN', lastPunchTime: ist(DAY, '09:00') }] } } : null));
+  p.requests.length = 0;
+  await p.page.loadOpenFinishes(today, 'GENERAL');
+  await p.page.loadOpenFinishes(today, 'GENERAL'); // the list is loaded again (pull to refresh, a Save)
+  const asks = p.requests.filter((r) => r.url.indexOf('/time-punch/status') === 0);
+  assert.equal(asks.length, 1, 'not on every load');
+  assert.match(asks[0].url, /&open=1$/);
+  assert.match(p.$('openFinishes').innerHTML, /no clock-out for Ravi/);
+});

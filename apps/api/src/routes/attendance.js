@@ -1187,10 +1187,31 @@ async function attendanceRoutes(fastify, opts) {
         });
       }
     }
+    // A mark corrected from Present to Absent or Leave (review finding, 30 Dec): the clock-in
+    // that a Save or a photo made for it is not work. When it is the day's only clock time it
+    // goes with the correction (the history row says so); real clock times are never touched.
+    const AUTO_CLOCK_IN = ['Clocked in with attendance', 'Start time entered with attendance', 'Auto punch-in from attendance photo'];
+    const undone = corrected.filter(c => c.saved.status === 'PRESENT' && (c.rec.status === 'ABSENT' || c.rec.status === 'LEAVE'));
+    const loneClockIns = new Map(); // "workerId|bucket" -> punch id
+    if (undone.length) {
+      const punches = await prisma.timePunch.findMany({
+        where: { orgId, date: dateObj, workerId: { in: undone.map(c => c.rec.workerId) }, isAutoBreak: false },
+        select: { id: true, workerId: true, shift: true, punchType: true, note: true }
+      });
+      for (const c of undone) {
+        const key = markOf(c.rec).key;
+        const own = punches.filter(p => p.workerId + '|' + p.shift === key);
+        if (own.length === 1 && own[0].punchType === 'IN' && AUTO_CLOCK_IN.includes(own[0].note)) { loneClockIns.set(key, own[0].id); c.clockInRemoved = true; }
+      }
+    }
+    const before = [
+      ...(clockIns.length ? [prisma.timePunch.createMany({ data: clockIns })] : []),
+      ...(loneClockIns.size ? [prisma.timePunch.deleteMany({ where: { orgId, id: { in: [...loneClockIns.values()] } } })] : [])
+    ];
     let results;
     try {
       results = (await prisma.$transaction([
-        ...(clockIns.length ? [prisma.timePunch.createMany({ data: clockIns })] : []),
+        ...before,
         ...data.records.map(rec => {
           const { recShift, fields, key, saved, same } = markOf(rec);
           if (kept.has(key)) return prisma.attendance.findUniqueOrThrow({ where: { id: saved.id } });
@@ -1201,13 +1222,14 @@ async function attendanceRoutes(fastify, opts) {
           // A clock-in shows on the day's attendance at once ("at work since").
           const clockIn = clockIns.find(c => c.workerId === rec.workerId && c.shift === recShift);
           if (clockIn) fields.firstIn = clockIn.punchTime;
+          if (loneClockIns.has(key)) fields.firstIn = null;
           return prisma.attendance.upsert({
             where: { workerId_date_shift: { workerId: rec.workerId, date: dateObj, shift: recShift } },
             create: { orgId, workerId: rec.workerId, date: dateObj, shift: recShift, ...fields },
             update: fields
           });
         })
-      ])).slice(clockIns.length ? 1 : 0);
+      ])).slice(before.length);
     } catch (err) {
       auditFailure(request, 'attendance_mark_failed_system', 'Attendance', {
         reason: 'transaction_failed',
@@ -1240,7 +1262,7 @@ async function attendanceRoutes(fastify, opts) {
         entityType: 'Attendance',
         ipAddress: request.ip || null,
         userAgent: request.headers['user-agent'] || null,
-        ...(corrected.length ? { oldValue: { records: corrected.map(c => ({ workerId: c.rec.workerId, status: c.saved.status, halfDayType: c.saved.halfDayType, note: c.saved.note, markedBy: c.saved.markedBy?.name || null })) } } : {}),
+        ...(corrected.length ? { oldValue: { records: corrected.map(c => ({ workerId: c.rec.workerId, status: c.saved.status, halfDayType: c.saved.halfDayType, note: c.saved.note, markedBy: c.saved.markedBy?.name || null, ...(c.clockInRemoved ? { clockInRemoved: true } : {}) })) } } : {}),
         newValue: {
           date: data.date,
           shift: data.shift,

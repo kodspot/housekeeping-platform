@@ -440,8 +440,27 @@ test('a day keeps the overtime minimum it was first judged by', async () => {
   state.punches = [punch('IN', '09:00'), punch('OUT', '17:30')];
   state.shift = { ...SHIFT_CONFIG, autoDeductBreaks: false };
   state.settings = [{ key: 'attendance.overtimeAfter', value: '0' }]; // the hospital later lowers it
-  state.existingAttendance = markedBySupervisor({ shiftRule: { ...NINE_TO_FIVE_RULE, workShiftId: null, autoDeductBreaks: false, overtimeAfterMins: 60 } });
+  state.existingAttendance = markedBySupervisor({ shiftRule: { ...NINE_TO_FIVE_RULE, workShiftId: null, bucket: SHIFT, autoDeductBreaks: false, overtimeAfterMins: 60 } });
   await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, null);
   assert.equal(state.upsertCalls[0].update.overtimeMins, 0);
   assert.equal(state.upsertCalls[0].update.shiftRule.overtimeAfterMins, 60);
+});
+
+// Review finding (30 Dec): with no work shift at all, the day is judged by its cleaning round's
+// times, and that copy must not be reused when the admin moves the day to another round.
+test('a rule copied from one cleaning round is not reused for a day moved to another round', async () => {
+  const morning = { workShiftId: null, name: null, startHour: 6, startMin: 0, endHour: 14, endMin: 0, graceMinutes: 10, autoDeductBreaks: true, breaks: [], overtimeAfterMins: 60, bucket: 'MORNING' };
+  state.existingAttendance = markedBySupervisor({ shiftRule: morning });
+  state.shift = { ...SHIFT_CONFIG }; // the round the day now belongs to: 9-5
+  await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, 'GENERAL', ACTOR_ID, null);
+  const { update } = state.upsertCalls[0];
+  assert.equal(update.lateByMins, 0, 'judged by the new round (9:00), not three hours late for 06:00');
+  assert.deepEqual([update.shiftRule.startHour, update.shiftRule.bucket], [9, 'GENERAL']);
+
+  // The same round again: the copy is kept (an edit of the round's times does not re-judge it).
+  state.existingAttendance = markedBySupervisor({ shiftRule: update.shiftRule });
+  state.shift = { ...SHIFT_CONFIG, startHour: 10 };
+  state.upsertCalls = [];
+  await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, 'GENERAL', ACTOR_ID, null);
+  assert.equal(state.upsertCalls[0].update.shiftRule.startHour, 9);
 });

@@ -325,11 +325,13 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
 
 // The copy of a work shift's rule that a day is judged by (W19). `breaks` is already in the
 // one list form (getWorkShiftBreaks / getConfiguredBreaks).
-function ruleCopy(src, workShiftId, breaks) {
+function ruleCopy(src, workShiftId, breaks, bucket) {
   return {
     workShiftId: workShiftId || null, name: src.name || null,
     startHour: src.startHour, startMin: src.startMin || 0, endHour: src.endHour, endMin: src.endMin || 0,
-    graceMinutes: src.graceMinutes ?? 10, autoDeductBreaks: src.autoDeductBreaks !== false, breaks
+    graceMinutes: src.graceMinutes ?? 10, autoDeductBreaks: src.autoDeductBreaks !== false, breaks,
+    // No work shift: the times are the cleaning round's, so the copy says which round's.
+    ...(workShiftId ? {} : { bucket })
   };
 }
 
@@ -369,11 +371,11 @@ async function dayRule(orgId, workerId, dateStr, shift, workShiftId) {
   // editing the work shift later does not re-judge old days (W19). Another work shift picked
   // for the day brings its own rule.
   let rule = existingAttendance?.shiftRule;
-  if (!rule || rule.workShiftId !== (workShiftId || null)) {
+  if (!rule || rule.workShiftId !== (workShiftId || null) || (!workShiftId && rule.bucket !== shift)) {
     const src = workShiftId
       ? await prisma.workShift.findUnique({ where: { id: workShiftId } })
       : await prisma.shiftConfig.findFirst({ where: { orgId, shift, isActive: true } });
-    rule = src ? ruleCopy(src, workShiftId, workShiftId ? getWorkShiftBreaks(src) : getConfiguredBreaks(src)) : null;
+    rule = src ? ruleCopy(src, workShiftId, workShiftId ? getWorkShiftBreaks(src) : getConfiguredBreaks(src), shift) : null;
   }
   // The hospital's overtime minimum is part of the day's rule: changing the setting later does
   // not re-judge old days.
@@ -531,11 +533,14 @@ async function closeOpenDays(orgId, workerIds, beforeDateStr, actorId) {
   for (const p of punches) last.set(p.workerId + '|' + p.date.toISOString().slice(0, 10) + '|' + p.shift, p);
   const open = [...last.values()].filter(p => p.punchType === 'IN');
   if (!open.length) return 0;
-  const closed = await prisma.attendance.findMany({
-    where: { orgId, finishAssumed: true, OR: open.map(p => ({ workerId: p.workerId, date: p.date, shift: p.shift })) },
-    select: { workerId: true, date: true, shift: true }
+  // Not again a day already closed; and never a day marked Absent or Leave: a clock-in left on
+  // it (a mark corrected later) is not work, so it gets no hours.
+  const rows = await prisma.attendance.findMany({
+    where: { orgId, OR: open.map(p => ({ workerId: p.workerId, date: p.date, shift: p.shift })) },
+    select: { workerId: true, date: true, shift: true, status: true, finishAssumed: true }
   });
-  const done = new Set(closed.map(a => a.workerId + '|' + a.date.toISOString().slice(0, 10) + '|' + a.shift));
+  const done = new Set(rows.filter(a => a.finishAssumed === true || a.status === 'ABSENT' || a.status === 'LEAVE')
+    .map(a => a.workerId + '|' + a.date.toISOString().slice(0, 10) + '|' + a.shift));
   let n = 0;
   for (const p of open) {
     const dateStr = p.date.toISOString().slice(0, 10);

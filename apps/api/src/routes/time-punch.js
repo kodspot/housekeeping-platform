@@ -378,7 +378,8 @@ async function timePunchRoutes(fastify, opts) {
     const schema = z.object({
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       shift: z.enum(VALID_SHIFTS),
-      rosterId: z.string().uuid().optional()
+      rosterId: z.string().uuid().optional(),
+      open: z.enum(['1']).optional() // only the people still clocked in (a short answer for phones)
     });
 
     const data = schema.parse(request.query);
@@ -431,7 +432,7 @@ async function timePunchRoutes(fastify, opts) {
       date: dateStr,
       shift: data.shift,
       summary: { total: workers.length, clockedIn, clockedOut, notPunched },
-      workers
+      workers: data.open ? workers.filter(w => w.status === 'CLOCKED_IN') : workers
     };
   });
 
