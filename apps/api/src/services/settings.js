@@ -81,6 +81,41 @@ const SETTINGS = Object.freeze({
   }
 });
 
+// The India month 'YYYY-MM' of now, or of `ahead` months later.
+function indiaMonth(ahead = 0) {
+  const d = new Date(Date.now() + INDIA_OFFSET_MS);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + ahead, 1)).toISOString().slice(0, 7);
+}
+
+// A monthly value's history ([{ from: 'YYYY-MM' | null, value }]) with a value that starts in
+// `month`: the months before it keep what they had. oldValue: what applied when no history
+// was kept yet.
+function monthsWith(history, oldValue, month, value) {
+  const earlier = (Array.isArray(history) && history.length ? history : [{ from: null, value: oldValue }])
+    .filter((e) => e.from === null || e.from < month);
+  return [...earlier, { from: month, value }];
+}
+
+// The value a history gives a month: its last entry that started by then.
+function valueInMonth(history, month, fallback) {
+  let value = fallback;
+  for (const e of Array.isArray(history) ? history : []) { if (e.from === null || e.from <= month) value = e.value; }
+  return value;
+}
+
+// Writes the history row '<key>.months' of a monthly value, inside the caller's transaction.
+async function keepMonth(tx, { orgId, key, oldValue, value, month, actorId }) {
+  const monthsKey = key + '.months';
+  const saved = await tx.orgSetting.findUnique({ where: { orgId_key: { orgId, key: monthsKey } } });
+  const months = monthsWith(saved && saved.value, oldValue, month, value);
+  await tx.orgSetting.upsert({
+    where: { orgId_key: { orgId, key: monthsKey } },
+    create: { orgId, key: monthsKey, value: months, updatedById: actorId },
+    update: { value: months, updatedById: actorId }
+  });
+  return months;
+}
+
 function isValid(def, value) {
   if (def.type === 'boolean') return typeof value === 'boolean';
   if (def.type === 'choice') return typeof value === 'string' && Object.prototype.hasOwnProperty.call(def.choices, value);
@@ -133,20 +168,8 @@ async function changeSetting({ orgId, key, value, actor, ctx }) {
       create: { orgId, key, value, updatedById: actor.id },
       update: { value, updatedById: actor.id }
     });
-    if (def.monthly) {
-      // The new value starts with this month (India time); earlier months keep what they had.
-      const monthsKey = key + '.months';
-      const month = new Date(Date.now() + INDIA_OFFSET_MS).toISOString().slice(0, 7);
-      const saved = await tx.orgSetting.findUnique({ where: { orgId_key: { orgId, key: monthsKey } } });
-      const earlier = (saved && Array.isArray(saved.value) ? saved.value : [{ from: null, value: oldValue }])
-        .filter((e) => e.from === null || e.from < month);
-      const months = [...earlier, { from: month, value }];
-      await tx.orgSetting.upsert({
-        where: { orgId_key: { orgId, key: monthsKey } },
-        create: { orgId, key: monthsKey, value: months, updatedById: actor.id },
-        update: { value: months, updatedById: actor.id }
-      });
-    }
+    // The new value starts with this month (India time); earlier months keep what they had.
+    if (def.monthly) await keepMonth(tx, { orgId, key, oldValue, value, month: indiaMonth(), actorId: actor.id });
     await auditInTransaction(tx, {
       orgId, actorType: actor.role.toLowerCase(), actorId: actor.id,
       action: 'setting_changed', entityType: 'OrgSetting', entityId: key,
@@ -183,4 +206,4 @@ function newHospitalSettings() {
     .map(([key, def]) => ({ key, value: def.newHospitalDefault }));
 }
 
-module.exports = { SETTINGS, isValid, getSettings, describeSettings, changeSetting, settingHistory, newHospitalSettings };
+module.exports = { SETTINGS, isValid, getSettings, describeSettings, changeSetting, settingHistory, newHospitalSettings, indiaMonth, monthsWith, valueInMonth, keepMonth };

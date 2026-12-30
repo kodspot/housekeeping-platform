@@ -4,7 +4,9 @@ const bcrypt = require('bcrypt');
 const QRCode = require('qrcode');
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
-const { newHospitalSettings } = require('../services/settings');
+const { newHospitalSettings, indiaMonth } = require('../services/settings');
+const { setHospitalOffDays } = require('../services/weekly-offs');
+const { auditCtx } = require('../lib/audit');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII, encryptField, decryptField } = require('../lib/crypto');
@@ -137,7 +139,13 @@ async function superadminRoutes(fastify, opts) {
       if (slugTaken) return reply.code(409).send({ error: 'Slug "' + data.slug + '" is already taken.' });
     }
 
-    const updated = await prisma.organization.update({ where: { id }, data });
+    // Weekly off days start with this month: the months before keep theirs (services/weekly-offs.js).
+    const updated = await prisma.$transaction(async (tx) => {
+      if (data.weeklyOffDays) {
+        await setHospitalOffDays(tx, { orgId: id, days: data.weeklyOffDays, month: indiaMonth(), actor: request.user, ctx: auditCtx(request) });
+      }
+      return tx.organization.update({ where: { id }, data });
+    });
 
     await prisma.auditLog.create({
       data: {
