@@ -18,6 +18,7 @@ const { recalculateAndPersist, shiftToAbsoluteTimes, closeOpenDays } = require('
 const {
   calculateCalendar,
   summarisePeriod,
+  flexOffDays,
   deriveEffectiveStatus,
   toDateKey,
   getISTDateStr,
@@ -349,7 +350,7 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
       if (d.breakMins) remarkParts.push('break ' + formatWorkMins(d.breakMins));
       const remarks = remarkParts.length ? remarkParts.join(' · ') : '-';
 
-      const statusLabel = (d.status || '-') + (d.halfDayType ? (d.halfDayType === 'FIRST_HALF' ? ' (1st)' : ' (2nd)') : '');
+      const statusLabel = (d.status || (d.isOff ? 'OFF' : '-')) + (d.halfDayType ? (d.halfDayType === 'FIRST_HALF' ? ' (1st)' : ' (2nd)') : '');
       const vals = [
         d.date, d.dow, statusLabel, d.workShift || '-', d.cleaningShift || '-',
         formatClockIST(d.clockIn), formatClockIST(d.clockOut), formatWorkMins(d.workMins || 0),
@@ -452,7 +453,8 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
       (sum.autoAbsent ? (' (incl. ' + sum.autoAbsent + ' unmarked)') : '') +
       '   Leave ' + sum.leave + '   Half ' + sum.halfDay +
       '   Payable ' + num(sum.payableDays) + ' days (of ' + (sum.calendarDays || cal.totalCalendarDays) + ' calendar days)' +
-      (sum.weeklyOffDaysWorked ? ('   Weekly offs worked ' + sum.weeklyOffDaysWorked) : '') +
+      (sum.weeklyOffDaysWorked ? ('   Off days worked ' + sum.weeklyOffDaysWorked) : '') +
+      (sum.holidaysWorked ? ('   Holidays worked ' + sum.holidaysWorked) : '') +
       '   Worked ' + formatWorkMins(report.hours.totalWorkMins) +
       '   Overtime ' + formatWorkMins(report.hours.overtimeMins) +
       '   Late days ' + report.punctuality.lateDays +
@@ -816,7 +818,7 @@ async function attendanceRoutes(fastify, opts) {
     // would cause a supervisor's next save to persist ABSENT for everyone.
     // Read-only consumers (the admin daily grid) use `effectiveStatus` instead.
     const todayISTStr = getISTDateStr();
-    let autoAbsentCount = 0;
+    let autoAbsentCount = 0, offCount = 0, offMarkedAbsent = 0;
     if (date < todayISTStr) {
       const dayCal = await calculateCalendar(orgId, date, date);
       const businessDateSet = new Set(dayCal.businessDates);
@@ -831,6 +833,39 @@ async function attendanceRoutes(fastify, opts) {
         r.effectiveStatus = eff.status;
         r.isAutoAbsent = eff.isAutoAbsent;
         if (eff.isAutoAbsent) autoAbsentCount++;
+      }
+      // Flexible offs (owner 2026-12-30): a day not worked reads "Off" while the person still
+      // has offs left that month, as the monthly report counts it; only later ones are Absent.
+      if (dayCal.days[0] && dayCal.days[0].mode === 'FLEXIBLE' && result.length) {
+        const first = date.slice(0, 8) + '01';
+        const last = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).toISOString().slice(0, 10);
+        const [monthCal, monthRows] = await Promise.all([
+          calculateCalendar(orgId, first, last),
+          prisma.attendance.findMany({
+            where: { orgId, date: { gte: new Date(first + 'T00:00:00Z'), lte: new Date(last + 'T00:00:00Z') }, workerId: { in: result.map(r => r.worker.id) } },
+            select: { workerId: true, date: true, status: true }
+          })
+        ]);
+        const marksByWorker = new Map();
+        for (const m of monthRows) {
+          const marks = marksByWorker.get(m.workerId) || {};
+          const dk = m.date.toISOString().slice(0, 10);
+          if (!marks[dk] || (SHARED_STATUS_PRIO[m.status] || 0) > (SHARED_STATUS_PRIO[marks[dk]] || 0)) marks[dk] = m.status;
+          marksByWorker.set(m.workerId, marks);
+        }
+        for (const r of result) {
+          const marks = marksByWorker.get(r.worker.id) || {};
+          const offs = flexOffDays(monthCal, marks, r.worker.dateOfJoin, todayISTStr, null);
+          if (!offs.has(date)) continue;
+          if (r.isAutoAbsent) autoAbsentCount--;
+          if (r.status === 'ABSENT') offMarkedAbsent++;
+          offCount++;
+          r.isOff = true;
+          r.offNumber = offs.get(date);
+          r.offsAllowed = summarisePeriod(monthCal, marks, r.worker.dateOfJoin, todayISTStr, null).offsAllowed;
+          r.isAutoAbsent = false;
+          r.effectiveStatus = r.status;
+        }
       }
     } else {
       for (const r of result) {
@@ -855,8 +890,9 @@ async function attendanceRoutes(fastify, opts) {
       summary: {
         present, absent, leave, halfDay, unmarked, total: result.length,
         autoAbsent: autoAbsentCount,
-        effectiveAbsent: absent + autoAbsentCount,
-        effectiveUnmarked: unmarked - autoAbsentCount
+        effectiveAbsent: absent + autoAbsentCount - offMarkedAbsent,
+        effectiveUnmarked: unmarked - autoAbsentCount,
+        off: offCount // flexible offs: days not worked that count as the person's offs
       }
     };
   });
@@ -3016,7 +3052,10 @@ async function attendanceRoutes(fastify, opts) {
         overtimeMins: k.overtimeMins,
         shortfallMins: k.shortfallMins,
         avgWorkMins: k.avgWorkMins,
-        daysWithHours: k.daysWithHours
+        daysWithHours: k.daysWithHours,
+        // Clock times this supervisor entered by hand in the period (nobody approves them)
+        startTimesEntered: k.startTimesEntered || 0,
+        finishTimesEntered: k.finishTimesEntered || 0
       },
       punctuality: { lateDays: k.lateDays, earlyOutDays: k.earlyOutDays },
       cleaning: data.cleaning,

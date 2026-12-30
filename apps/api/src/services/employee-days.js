@@ -21,7 +21,7 @@
 
 const { prisma } = require('../lib/prisma');
 const { safeErrorMessage } = require('../lib/redact');
-const { calculateCalendar, toDateKey } = require('./attendance-calendar');
+const { calculateCalendar, toDateKey, flexOffDays } = require('./attendance-calendar');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -195,6 +195,20 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   // Working calendar — single source of truth, shared with the monthly report.
   const calendar = await calculateCalendar(orgId, fromStr, toStr);
 
+  // A supervisor's day (owner 2026-12-30): the floors she checked in on, and how many clock
+  // times she entered by hand in the period (start times given with the Save, finish times
+  // entered later). Nobody approves those; the admin sees how often it happens.
+  const isSup = type === 'supervisor' && !!supervisorUserId;
+  const [floorCheckIns, startTimesEntered, finishTimesEntered] = isSup ? await Promise.all([
+    prisma.floorCheckIn.findMany({
+      where: { orgId, supervisorId: supervisorUserId, date: { gte: fromDate, lte: toDate } },
+      orderBy: { scannedAt: 'asc' },
+      select: { date: true, scannedAt: true, method: true, location: { select: { name: true } } }
+    }).catch(logged('floor check-ins', () => [])),
+    prisma.timePunch.count({ where: { orgId, markedById: supervisorUserId, date: { gte: fromDate, lte: toDate }, note: { startsWith: 'Start time entered' } } }).catch(logged('start times entered', () => 0)),
+    prisma.timePunch.count({ where: { orgId, markedById: supervisorUserId, date: { gte: fromDate, lte: toDate }, note: { startsWith: 'Finish entered later' } } }).catch(logged('finish times entered', () => 0))
+  ]) : [[], 0, 0];
+
   // Only count the full set when the cap was actually hit — no cost otherwise.
   const cleaningTruncated = cleaningWhere ? cleaning.length >= CLEANING_RECORD_LIMIT : false;
   const cleaningTotalCount = cleaningTruncated
@@ -245,6 +259,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   for (const t of tickets) ensure(istDayKeyFromTs(t.updatedAt)).tickets.push(t);
   for (const lx of leaveTx) ensure(lx.date ? lx.date.toISOString().split('T')[0] : istDayKeyFromTs(lx.createdAt)).leave.push(lx);
   for (const au of audit) ensure(istDayKeyFromTs(au.createdAt)).audit.push(au);
+  for (const f of floorCheckIns) { const e = ensure(f.date.toISOString().split('T')[0]); (e.floors = e.floors || []).push({ floor: f.location ? f.location.name : 'Floor', at: f.scannedAt, method: f.method }); }
 
   // ── Auto-absent: ended business days with no attendance row ──
   // Uses the same calendar the monthly report uses, so the two can never drift.
@@ -260,17 +275,27 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       if (!lastSeenKey || dk > lastSeenKey) lastSeenKey = dk;
     }
   }
+  // Flexible offs (owner 2026-12-30): the days not worked that count as this person's offs,
+  // by the same rule as the monthly report. They read "Off", not Absent.
+  const bestMarks = {};
+  for (const a of attendance) {
+    const dk = a.date.toISOString().split('T')[0];
+    if (!bestMarks[dk] || (STATUS_PRIO[a.status] || 0) > (STATUS_PRIO[bestMarks[dk]] || 0)) bestMarks[dk] = a.status;
+  }
+  const offDays = workerId ? flexOffDays(calendar, bestMarks, ctx.worker && ctx.worker.dateOfJoin, todayKey, lastSeenKey) : new Map();
+  for (const dk of offDays.keys()) ensure(dk).isOff = true;
   if (workerId) {
     for (const dk of calendar.businessDates) {
       if (dk >= todayKey) continue;                 // day still open
       if (joinKey && dk < joinKey) continue;        // not employed yet
       if (lastSeenKey && dk > lastSeenKey) continue; // R4
       const entry = ensure(dk);
-      if (!entry.attendanceRows.length) entry.isAutoAbsent = true;
+      if (!entry.attendanceRows.length && !entry.isOff) entry.isAutoAbsent = true;
     }
   }
 
   const days = [];
+  let offDaysCount = 0;
   let present = 0, absent = 0, leaveC = 0, halfDay = 0, totalWorkMins = 0, overtimeMins = 0, shortfallMins = 0, daysWithHours = 0, lateDays = 0, earlyOutDays = 0, autoAbsentDays = 0;
   const monthMap = new Map();
 
@@ -298,7 +323,9 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
     const isAutoAbsent = !best && !!d.isAutoAbsent;
     if (isAutoAbsent) autoAbsentDays++;
     const status = best ? best.status : (isAutoAbsent ? 'ABSENT' : null);
-    if (status === 'PRESENT') present++; else if (status === 'ABSENT') absent++; else if (status === 'LEAVE') leaveC++; else if (status === 'HALF_DAY') halfDay++;
+    const isOff = !!d.isOff; // counted as an off: not an absence, and Leave marked on it is not a paid leave day
+    if (isOff) offDaysCount++;
+    else if (status === 'PRESENT') present++; else if (status === 'ABSENT') absent++; else if (status === 'LEAVE') leaveC++; else if (status === 'HALF_DAY') halfDay++;
     if (hasHours) { totalWorkMins += wm; daysWithHours++; }
     overtimeMins += ot; shortfallMins += sf;
     if (late > 0) lateDays++;
@@ -306,7 +333,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
 
     const mk = dk.slice(0, 7);
     let mm = monthMap.get(mk); if (!mm) { mm = { month: mk, present: 0, absent: 0, leave: 0, halfDay: 0, workMins: 0 }; monthMap.set(mk, mm); }
-    if (status === 'PRESENT') mm.present++; else if (status === 'ABSENT') mm.absent++; else if (status === 'LEAVE') mm.leave++; else if (status === 'HALF_DAY') mm.halfDay++;
+    if (isOff) { /* an off: none of the four */ } else if (status === 'PRESENT') mm.present++; else if (status === 'ABSENT') mm.absent++; else if (status === 'LEAVE') mm.leave++; else if (status === 'HALF_DAY') mm.halfDay++;
     mm.workMins += wm;
 
     const cleaningImages = [];
@@ -322,6 +349,8 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       date: dk, dow: d.dow,
       status, halfDayType: best ? best.halfDayType : null,
       isAutoAbsent,
+      isOff, offNumber: isOff ? offDays.get(dk) : null,
+      floors: d.floors || [], // a supervisor's floor check-ins that day, in time order
       isBusinessDay: calendar.businessDates.includes(dk),
       holiday: calendar.holidayMap[dk] || null,
       location: attLocation || (rooms.length === 1 ? rooms[0] : null),
@@ -367,7 +396,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   const months = [...monthMap.values()].sort((a, b) => a.month.localeCompare(b.month));
 
   return {
-    kpis: { present, absent, leave: leaveC, halfDay, markedDays, attendancePercent, totalWorkMins, overtimeMins, shortfallMins, avgWorkMins, lateDays, earlyOutDays, daysWithHours, autoAbsentDays },
+    kpis: { present, absent, leave: leaveC, halfDay, markedDays, attendancePercent, totalWorkMins, overtimeMins, shortfallMins, avgWorkMins, lateDays, earlyOutDays, daysWithHours, autoAbsentDays, offDays: offDaysCount, startTimesEntered, finishTimesEntered },
     cleaning: {
       total: cleaningTotalCount, flagged: cFlagged, late: cLate, byShift, topLocations,
       totalCount: cleaningTotalCount, truncated: cleaningTruncated, limit: CLEANING_RECORD_LIMIT

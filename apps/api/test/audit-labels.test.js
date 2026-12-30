@@ -32,3 +32,9 @@ test('a supervisor\'s work-shift change has a readable name (A24)', () => {
   assert.ok(written('attendance.js').includes('worker_work_shift_updated_by_supervisor'));
   assert.ok(labelled.has('worker_work_shift_updated_by_supervisor'));
 });
+
+test('adding and removing a holiday has a readable name (it changes payable days)', () => {
+  const actions = [...new Set(written('holidays.js'))];
+  assert.deepEqual(actions.sort(), ['holiday_added', 'holiday_removed', 'holidays_added']);
+  assert.deepEqual(actions.filter((a) => !labelled.has(a)), []);
+});

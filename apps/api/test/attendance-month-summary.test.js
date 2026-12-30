@@ -90,3 +90,21 @@ test('part of a flexible month: the offs of the days shown; a day still open is 
   const open = summarisePeriod(calendar(9, 30, 'FLEXIBLE'), marks(9, except(9, [2, 9])), new Date('2026-01-01T00:00:00Z'), '2026-09-10', null);
   assert.deepEqual([open.present, open.absent, open.unmarked, open.offsTaken], [7, 0, 21, 2]);
 });
+
+// ── Which days read "Off" (flexOffDays): the same rule as the count, day by day ──
+const { flexOffDays } = require('../src/services/attendance-calendar');
+
+test('flexible month, day by day: the first days not worked are the offs, in date order; later ones are absences', () => {
+  // Mohan did not work the 2nd, 3rd, 9th, 16th, 23rd and 24th: the first four are his offs.
+  const offs = flexOffDays(calendar(9, 30, 'FLEXIBLE'), marksOf('Mohan'), new Date('2026-01-01T00:00:00Z'), TODAY, null);
+  assert.deepEqual([...offs.entries()], [['2026-09-02', 1], ['2026-09-03', 2], ['2026-09-09', 3], ['2026-09-16', 4]]);
+  // Days marked Absent count the same; Leave days are used only when offs are left over.
+  const leela = flexOffDays(calendar(9, 30, 'FLEXIBLE'), marksOf('Leela'), new Date('2026-01-01T00:00:00Z'), TODAY, null);
+  assert.deepEqual([...leela.keys()], ['2026-09-02', '2026-09-09', '2026-09-16', '2026-09-23']);
+  // A holiday is never an off; a month counted another way has none.
+  const hari = flexOffDays(calendar(10, 31, 'FLEXIBLE', OCT_HOLIDAYS), marksOf('Hari'), new Date('2026-01-01T00:00:00Z'), TODAY, null);
+  assert.deepEqual([...hari.keys()], ['2026-10-04', '2026-10-11', '2026-10-18']);
+  assert.equal(flexOffDays(calendar(9, 30, 'FIXED'), marksOf('Mohan'), new Date('2026-01-01T00:00:00Z'), TODAY, null).size, 0);
+  // A day still open (today or later) is not an off yet.
+  assert.deepEqual([...flexOffDays(calendar(9, 30, 'FLEXIBLE'), {}, new Date('2026-01-01T00:00:00Z'), '2026-09-03', null).keys()], ['2026-09-01', '2026-09-02']);
+});
