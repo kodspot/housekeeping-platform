@@ -872,8 +872,12 @@ async function attendanceRoutes(fastify, opts) {
         status: z.enum(VALID_STATUSES),
         workShiftId: z.string().uuid().optional().nullable(),
         note: z.string().max(500).optional().nullable(),
-        halfDayType: z.enum(['FIRST_HALF', 'SECOND_HALF']).optional().nullable()
-      })).min(1).max(200)
+        halfDayType: z.enum(['FIRST_HALF', 'SECOND_HALF']).optional().nullable(),
+        // What the page last showed for this worker (null = no mark). A mark changed by someone
+        // else since then is kept, not overwritten. Pages from before this field do not send it.
+        was: z.enum(VALID_STATUSES).nullable().optional()
+      })).min(1).max(200),
+      reason: z.string().max(500).optional() // why saved marks are being changed (a supervisor's correction)
     });
 
     let data;
@@ -1055,62 +1059,70 @@ async function attendanceRoutes(fastify, opts) {
     // marks; an older page kept on a phone still sends every worker on the list.
     const savedRows = await prisma.attendance.findMany({
       where: { orgId, date: dateObj, workerId: { in: data.records.map(r => r.workerId) } },
-      select: { id: true, workerId: true, shift: true, status: true, workShiftId: true, halfDayType: true, note: true }
+      select: {
+        id: true, workerId: true, shift: true, status: true, workShiftId: true, halfDayType: true, note: true,
+        source: true, updatedAt: true, markedBy: { select: { name: true, role: true } }
+      }
     });
     const savedByKey = new Map(savedRows.map(r => [r.workerId + '|' + r.shift, r]));
     const leftAlone = new Set(); // "workerId|bucket" of marks sent again unchanged
+    // Marks this save must not overwrite (owner 2026-12-30): one set by the admin is locked for
+    // supervisors, and one changed by someone else since the page was loaded is the newer one
+    // (an old page still shows the worker unsaved, with the default Present). They are kept
+    // and named in the answer, so the page can tell the supervisor.
+    const isSupervisor = request.user.role === 'SUPERVISOR';
+    const kept = new Map(); // "workerId|bucket" -> { saved, locked }
+    const corrected = []; // saved marks whose status this save changes: the history keeps the old value
+    // What a record writes: its bucket and the row's fields.
+    const markOf = (rec) => {
+      const recShift = rec.shift || data.shift;
+      // Explicit per-record workShiftId wins (e.g. supervisor selects a work shift on QR scan);
+      // otherwise fall back to the worker's default workShiftId, then org default.
+      const recWorkShiftId = (rec.workShiftId !== undefined && rec.workShiftId !== null)
+        ? rec.workShiftId
+        : (workerShiftMap[rec.workerId] || orgDefaultWorkShiftId || null);
+      const fields = {
+        status: rec.status,
+        workShiftId: recWorkShiftId,
+        halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
+        note: rec.note?.trim() || null,
+        markedById: request.user.id,
+        source
+      };
+      if (rosterLocationId) fields.locationId = rosterLocationId;
+      const key = rec.workerId + '|' + recShift;
+      const saved = savedByKey.get(key);
+      const same = !!saved && saved.status === fields.status && saved.workShiftId === fields.workShiftId
+        && saved.halfDayType === fields.halfDayType && saved.note === fields.note;
+      return { recShift, fields, key, saved, same };
+    };
+    for (const rec of data.records) {
+      const { key, saved, same } = markOf(rec);
+      if (!saved || same) continue; // a new mark, or the same mark again (left alone below)
+      const locked = isSupervisor && saved.source === 'admin' && ['ADMIN', 'SUPER_ADMIN'].includes(saved.markedBy?.role);
+      if (locked || (rec.was !== undefined && rec.was !== saved.status)) kept.set(key, { saved, locked });
+      else if (saved.status !== rec.status) corrected.push({ rec, saved });
+    }
+    const correctionReason = data.reason?.trim() || null;
+    if (isSupervisor && !correctionReason && corrected.some(c => c.rec.was !== undefined)) {
+      auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', { reason: 'correction_without_reason', date: data.date, shift: data.shift });
+      return reply.code(400).send({ error: 'A reason is needed to change a saved mark' });
+    }
     let results;
     try {
       results = await prisma.$transaction(
         data.records.map(rec => {
-          const recShift = rec.shift || data.shift;
-          // Explicit per-record workShiftId wins (e.g. supervisor selects a work shift on QR scan);
-          // otherwise fall back to the worker's default workShiftId, then org default.
-          const recWorkShiftId = (rec.workShiftId !== undefined && rec.workShiftId !== null)
-            ? rec.workShiftId
-            : (workerShiftMap[rec.workerId] || orgDefaultWorkShiftId || null);
-          const createData = {
-            orgId,
-            workerId: rec.workerId,
-            markedById: request.user.id,
-            date: dateObj,
-            shift: recShift,
-            status: rec.status,
-            workShiftId: recWorkShiftId,
-            halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
-            note: rec.note?.trim() || null,
-            source
-          };
-          if (rosterLocationId) createData.locationId = rosterLocationId;
-
-          const updateData = {
-            status: rec.status,
-            workShiftId: recWorkShiftId,
-            halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
-            note: rec.note?.trim() || null,
-            markedById: request.user.id,
-            source
-          };
-          if (rosterLocationId) updateData.locationId = rosterLocationId;
-
-          const saved = savedByKey.get(rec.workerId + '|' + recShift);
-          if (saved && saved.status === updateData.status && saved.workShiftId === updateData.workShiftId
-            && saved.halfDayType === updateData.halfDayType && saved.note === updateData.note) {
-            leftAlone.add(rec.workerId + '|' + recShift);
+          const { recShift, fields, key, saved, same } = markOf(rec);
+          if (kept.has(key)) return prisma.attendance.findUniqueOrThrow({ where: { id: saved.id } });
+          if (same) {
+            leftAlone.add(key);
             return prisma.attendance.findUniqueOrThrow({ where: { id: saved.id } });
           }
-
           return prisma.attendance.upsert({
-          where: {
-            workerId_date_shift: {
-              workerId: rec.workerId,
-              date: dateObj,
-              shift: recShift
-            }
-          },
-          create: createData,
-          update: updateData
-        });
+            where: { workerId_date_shift: { workerId: rec.workerId, date: dateObj, shift: recShift } },
+            create: { orgId, workerId: rec.workerId, date: dateObj, shift: recShift, ...fields },
+            update: fields
+          });
         })
       );
     } catch (err) {
@@ -1125,7 +1137,7 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     // The history lists the marks this save wrote, not the ones it left alone.
-    const written = data.records.filter(r => !leftAlone.has(r.workerId + '|' + (r.shift || data.shift)));
+    const written = data.records.filter(r => !leftAlone.has(r.workerId + '|' + (r.shift || data.shift)) && !kept.has(r.workerId + '|' + (r.shift || data.shift)));
     if (written.length) prisma.auditLog.create({
       data: {
         orgId,
@@ -1135,10 +1147,12 @@ async function attendanceRoutes(fastify, opts) {
         entityType: 'Attendance',
         ipAddress: request.ip || null,
         userAgent: request.headers['user-agent'] || null,
+        ...(corrected.length ? { oldValue: { records: corrected.map(c => ({ workerId: c.rec.workerId, status: c.saved.status, halfDayType: c.saved.halfDayType, note: c.saved.note, markedBy: c.saved.markedBy?.name || null })) } } : {}),
         newValue: {
           date: data.date,
           shift: data.shift,
           count: written.length,
+          ...(correctionReason ? { reason: correctionReason } : {}),
           records: written.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, workShiftId: (r.workShiftId !== undefined && r.workShiftId !== null) ? r.workShiftId : (workerShiftMap[r.workerId] || orgDefaultWorkShiftId || null), status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
         }
       }
@@ -1148,12 +1162,18 @@ async function attendanceRoutes(fastify, opts) {
     for (let i = 0; i < data.records.length; i++) {
       const rec = data.records[i];
       const out = results[i];
-      if (rec && rec.workerId && out && out.id) {
+      if (rec && rec.workerId && out && out.id && !kept.has(rec.workerId + '|' + (rec.shift || data.shift))) {
         attendanceIdsByWorker[rec.workerId] = out.id;
       }
     }
 
-    return { success: true, count: results.length, attendanceIdsByWorker };
+    return {
+      success: true, count: results.length, attendanceIdsByWorker,
+      kept: [...kept.values()].map(k => ({
+        workerId: k.saved.workerId, status: k.saved.status, halfDayType: k.saved.halfDayType,
+        by: k.saved.markedBy?.name || null, at: k.saved.updatedAt, locked: k.locked
+      }))
+    };
   });
 
   // ── Update single attendance record ──
@@ -1174,9 +1194,18 @@ async function attendanceRoutes(fastify, opts) {
     const record = await prisma.attendance.findFirst({ where: { id, orgId } });
     if (!record) return reply.code(404).send({ error: 'Attendance record not found' });
 
-    // Supervisors can only edit their own markings
-    if (request.user.role === 'SUPERVISOR' && record.markedById !== request.user.id) {
-      return reply.code(403).send({ error: 'You can only edit attendance you marked' });
+    // Supervisors correct a mark made by a supervisor (their own or another's), for today or
+    // yesterday, as on the Save; a mark set by the admin is locked for them (owner 2026-12-30).
+    if (request.user.role === 'SUPERVISOR') {
+      const marker = await prisma.user.findUnique({ where: { id: record.markedById }, select: { role: true } });
+      if (record.source === 'admin' && ['ADMIN', 'SUPER_ADMIN'].includes(marker?.role)) {
+        return reply.code(403).send({ error: 'This mark was set by the admin. Ask the admin to change it.' });
+      }
+      const yesterday = new Date(getISTDateStr() + 'T00:00:00Z');
+      yesterday.setDate(yesterday.getDate() - 1);
+      if (record.date < yesterday) {
+        return reply.code(400).send({ error: 'Supervisors can only change attendance for today or yesterday' });
+      }
     }
 
     // Resolve the effective status (incoming or unchanged) so we can keep
