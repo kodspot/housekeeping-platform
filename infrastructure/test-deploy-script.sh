@@ -192,25 +192,26 @@ if [ "$(basename "$WORKFLOW")" = deploy-dev.yml ]; then
   check "nightly backup line" bash -c "grep -q 'bash infrastructure/backup-db.sh' '$WORK/cron/calls'"
   check "weekly restore check line" bash -c "grep -q 'bash infrastructure/restore-db.sh check' '$WORK/cron/calls'"
   check "exit 0" [ "$(rc cron)" = 0 ]
-
-  echo "10. a fresh database dump before the migration; no dump, no migration (master plan 2.1)"
-  mkdir -p "$WORK/dump/home/backups/pre-deploy"
-  for i in 1 2 3; do touch -d "$((i + 1)) days ago" "$WORK/dump/home/backups/db-nightly$i.dump"; done
-  for i in 1 2 3 4 5 6 7; do touch -d "$((i + 1)) hours ago" "$WORK/dump/home/backups/pre-deploy/db-old$i.dump"; done
-  run_case dump "$NEW"
-  check "exit 0" [ "$(rc dump)" = 0 ]
-  check "dumps the database before the migration" bash -c "d=\$(grep -n 'exec housekeeping-db pg_dump' '$WORK/dump/calls' | head -n 1 | cut -d: -f1); m=\$(grep -n 'prisma migrate deploy' '$WORK/dump/calls' | head -n 1 | cut -d: -f1); [ -n \"\$d\" ] && [ -n \"\$m\" ] && [ \"\$d\" -lt \"\$m\" ]"
-  check "the dump is kept in the pre-deploy folder" bash -c "ls '$WORK/dump/home/backups/pre-deploy/'db-2*.dump >/dev/null 2>&1"
-  check "only the newest 5 pre-deploy dumps are kept" [ "$(ls -1 "$WORK/dump/home/backups/pre-deploy/"db-*.dump | wc -l)" = 5 ]
-  check "the nightly dumps are not pushed out" [ "$(ls -1 "$WORK/dump/home/backups/"db-*.dump | wc -l)" = 3 ]
-
-  run_case dumpfail "$NEW" DUMP_FAIL=1
-  check "dump fails -> exit non-zero" [ "$(rc dumpfail)" != 0 ]
-  check "no migration is run" bash -c "! grep -q 'prisma migrate deploy' '$WORK/dumpfail/calls'"
-  check "the new image is not started" bash -c "! grep -q 'compose up -d --remove-orphans --force-recreate api' '$WORK/dumpfail/calls'"
-  check ":latest points back at the running image" called dumpfail 'docker tag housekeeping-platform-api:previous housekeeping-platform-api:latest'
-  check "reports failure" out_has dumpfail '^DEPLOY_RESULT=failed sha=abc1234567$'
 fi
+
+# Both deploys: dev since #209, production since the January 2027 release.
+echo "10. a fresh database dump before the migration; no dump, no migration (master plan 2.1)"
+mkdir -p "$WORK/dump/home/backups/pre-deploy"
+for i in 1 2 3; do touch -d "$((i + 1)) days ago" "$WORK/dump/home/backups/db-nightly$i.dump"; done
+for i in 1 2 3 4 5 6 7; do touch -d "$((i + 1)) hours ago" "$WORK/dump/home/backups/pre-deploy/db-old$i.dump"; done
+run_case dump "$NEW"
+check "exit 0" [ "$(rc dump)" = 0 ]
+check "dumps the database before the migration" bash -c "d=\$(grep -n 'exec housekeeping-db pg_dump' '$WORK/dump/calls' | head -n 1 | cut -d: -f1); m=\$(grep -n 'prisma migrate deploy' '$WORK/dump/calls' | head -n 1 | cut -d: -f1); [ -n \"\$d\" ] && [ -n \"\$m\" ] && [ \"\$d\" -lt \"\$m\" ]"
+check "the dump is kept in the pre-deploy folder" bash -c "ls '$WORK/dump/home/backups/pre-deploy/'db-2*.dump >/dev/null 2>&1"
+check "only the newest 5 pre-deploy dumps are kept" [ "$(ls -1 "$WORK/dump/home/backups/pre-deploy/"db-*.dump | wc -l)" = 5 ]
+check "the nightly dumps are not pushed out" [ "$(ls -1 "$WORK/dump/home/backups/"db-*.dump | wc -l)" = 3 ]
+
+run_case dumpfail "$NEW" DUMP_FAIL=1
+check "dump fails -> exit non-zero" [ "$(rc dumpfail)" != 0 ]
+check "no migration is run" bash -c "! grep -q 'prisma migrate deploy' '$WORK/dumpfail/calls'"
+check "the new image is not started" bash -c "! grep -q 'compose up -d --remove-orphans --force-recreate api' '$WORK/dumpfail/calls'"
+check ":latest points back at the running image" called dumpfail 'docker tag housekeeping-platform-api:previous housekeeping-platform-api:latest'
+check "reports failure" out_has dumpfail '^DEPLOY_RESULT=failed sha=abc1234567$'
 
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; exit 1; fi
 echo "all deploy-script checks passed"
