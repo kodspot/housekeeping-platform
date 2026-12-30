@@ -161,6 +161,9 @@ model Worker {
   type         String     @default("WORKER") // "WORKER" or "SUPERVISOR"
   defaultShift Shift? // Cleaning shift assignment (null = flexible/unassigned)
   workShiftId  String? // Work/attendance shift assignment
+  // The person's own weekly off, kept by month: [{ from: 'YYYY-MM' | null, value: { mode: 'FIXED' | 'FLEXIBLE', days: [0..6] } | null }].
+  // Null (or a null value for the month): the hospital's rule. services/weekly-offs.js writes it.
+  weeklyOff    Json?
   workShift    WorkShift? @relation(fields: [workShiftId], references: [id], onDelete: SetNull)
   linkedUserId String?    @unique // FK → User (for supervisor-linked Worker records)
   linkedUser   User?      @relation("LinkedWorkerProfile", fields: [linkedUserId], references: [id], onDelete: SetNull)

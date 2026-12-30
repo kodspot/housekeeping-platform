@@ -18,6 +18,7 @@
  * services/employee-days.js.
  */
 
+const { Prisma } = require('@prisma/client');
 const { prisma } = require('../lib/prisma');
 const { SETTINGS, valueInMonth } = require('./settings');
 
@@ -92,22 +93,25 @@ async function calculateCalendar(orgId, from, to) {
   const fromKey = toISTDateKey(from);
   const toKey = toISTDateKey(to);
   if (!fromKey || !toKey) {
-    return {
+    const empty = {
       totalCalendarDays: 0, sundays: 0, fullHolidays: 0, halfHolidays: 0,
       businessDates: [], totalBusinessDays: 0, effectiveWorkingDays: 0,
       holidayMap: {}, holidayList: [], allDates: [], weeklyOffSet: new Set([0]),
       fromKey: null, toKey: null
     };
+    return hidden(empty, { days: [], businessSet: new Set(), forWorker: () => empty });
   }
   const fromDate = dateKeyToUtcMidnight(fromKey);
   const toDate = dateKeyToUtcMidnight(toKey);
 
-  const [holidays, ruleOf] = await Promise.all([
+  const [holidays, ruleOf, ownRules] = await Promise.all([
     prisma.holiday.findMany({
       where: { orgId, date: { gte: fromDate, lte: toDate } },
       select: { date: true, name: true, type: true }
     }),
-    hospitalOffRuleByMonth(orgId)
+    hospitalOffRuleByMonth(orgId),
+    // The people of this hospital with a weekly off of their own (most hospitals: none).
+    prisma.worker.findMany({ where: { orgId, weeklyOff: { not: Prisma.DbNull } }, select: { id: true, weeklyOff: true } })
   ]);
   const holidayMap = {};
   const holidayList = [];
@@ -116,46 +120,83 @@ async function calculateCalendar(orgId, from, to) {
     holidayMap[dk] = h.type;
     holidayList.push({ date: dk, name: h.name, type: h.type });
   }
-  let weeklyOffs = 0, fullHolidays = 0, halfHolidays = 0, flexibleOffs = 0;
-  const businessDates = [];
   const allDates = [];
-  const days = []; // one entry per day, for summarisePeriod and the per-day rules
-  let dt = new Date(fromDate);
-  while (dt <= toDate) {
-    const dk = dt.toISOString().split('T')[0];
-    const { mode, days: offWeekdays } = ruleOf(dk.slice(0, 7)); // each month by its own rule
-    const offWeekday = offWeekdays.has(dt.getUTCDay());
-    const holiday = holidayMap[dk] === 'full' || holidayMap[dk] === 'half' ? holidayMap[dk] : null;
-    allDates.push(dk);
-    if (mode === 'FLEXIBLE') {
-      // The hospital works every day: an off weekday is a working day and stands for one off
-      // each person may take on any day. A holiday on it is the holiday, not a second off.
-      if (holiday === 'full') fullHolidays++;
-      else {
-        businessDates.push(dk);
-        if (offWeekday) { weeklyOffs++; flexibleOffs++; }
-        if (holiday === 'half') halfHolidays++;
-      }
-    } else if (offWeekday) weeklyOffs++;
-    else if (holiday === 'full') fullHolidays++;
-    else { businessDates.push(dk); if (holiday === 'half') halfHolidays++; }
-    days.push({ key: dk, mode, offWeekday, holiday, entry: holidayMap[dk] || null });
-    dt = new Date(dt.getTime() + 86400000);
-  }
+  for (let dt = new Date(fromDate); dt <= toDate; dt = new Date(dt.getTime() + 86400000)) allDates.push(dt.toISOString().split('T')[0]);
+
+  // The period laid out by one weekly-off rule (month => { mode, days }): the hospital's, or a
+  // person's own. `days` has one entry per day, for summarisePeriod and the per-day rules.
+  const layout = (rule) => {
+    let weeklyOffs = 0, fullHolidays = 0, halfHolidays = 0, flexibleOffs = 0;
+    const businessDates = [];
+    const days = [];
+    for (const dk of allDates) {
+      const { mode, days: offWeekdays } = rule(dk.slice(0, 7)); // each month by its own rule
+      const offWeekday = offWeekdays.has(dateKeyToUtcMidnight(dk).getUTCDay());
+      const holiday = holidayMap[dk] === 'full' || holidayMap[dk] === 'half' ? holidayMap[dk] : null;
+      if (mode === 'FLEXIBLE') {
+        // The person works any day: an off weekday is a working day and stands for one off
+        // taken on any day. A holiday on it is the holiday, not a second off.
+        if (holiday === 'full') fullHolidays++;
+        else {
+          businessDates.push(dk);
+          if (offWeekday) { weeklyOffs++; flexibleOffs++; }
+          if (holiday === 'half') halfHolidays++;
+        }
+      } else if (offWeekday) weeklyOffs++;
+      else if (holiday === 'full') fullHolidays++;
+      else { businessDates.push(dk); if (holiday === 'half') halfHolidays++; }
+      days.push({ key: dk, mode, offWeekday, holiday, entry: holidayMap[dk] || null });
+    }
+    return { weeklyOffs, fullHolidays, halfHolidays, flexibleOffs, businessDates, days };
+  };
+
+  const base = layout(ruleOf);
   // Working days for the headings: in flexible months each person works the days less the offs.
-  const totalBusinessDays = businessDates.length - flexibleOffs;
+  const totalBusinessDays = base.businessDates.length - base.flexibleOffs;
   const calendar = {
-    totalCalendarDays: allDates.length, sundays: weeklyOffs, fullHolidays, halfHolidays,
-    businessDates, totalBusinessDays,
-    effectiveWorkingDays: totalBusinessDays - halfHolidays * 0.5,
+    totalCalendarDays: allDates.length, sundays: base.weeklyOffs, fullHolidays: base.fullHolidays, halfHolidays: base.halfHolidays,
+    businessDates: base.businessDates, totalBusinessDays,
+    effectiveWorkingDays: totalBusinessDays - base.halfHolidays * 0.5,
     holidayMap, holidayList, allDates,
     weeklyOffSet: ruleOf(toKey.slice(0, 7)).days, // the period's last month; day by day: `days`
     fromKey, toKey
   };
+  // A person's own calendar (owner 2026-12-31): the hospital's, or the period laid out by the
+  // person's own weekly off in the months it applies. Counting one person always goes through
+  // forWorker(workerId): { days, businessDates, businessSet }.
+  const ownById = new Map(ownRules.map(w => [w.id, w.weeklyOff]));
+  const views = new Map(); // one layout per different rule, shared by the people who have it
+  const forWorker = (workerId) => {
+    const history = ownById.get(workerId);
+    if (!Array.isArray(history) || !history.length) return calendar;
+    const k = JSON.stringify(history);
+    if (!views.has(k)) {
+      const own = layout((month) => ownOffRule(history, month) || ruleOf(month));
+      views.set(k, hidden({ businessDates: own.businessDates }, { days: own.days, businessSet: new Set(own.businessDates) }));
+    }
+    return views.get(k);
+  };
   // Not enumerable: some answers send the calendar as it is, and the per-day list must not
   // travel to phones.
-  Object.defineProperty(calendar, 'days', { value: days, enumerable: false });
-  return calendar;
+  return hidden(calendar, { days: base.days, businessSet: new Set(base.businessDates), forWorker });
+}
+
+function hidden(obj, props) {
+  for (const [k, value] of Object.entries(props)) Object.defineProperty(obj, k, { value, enumerable: false });
+  return obj;
+}
+
+// A calendar's view of one person; a calendar made by hand (tests) is everyone's.
+const viewOf = (calendar, workerId) => (calendar && calendar.forWorker ? calendar.forWorker(workerId) : calendar);
+const businessSetOf = (view) => view.businessSet || new Set(view.businessDates);
+
+// A person's own weekly off in a month, from Worker.weeklyOff: [{ from: 'YYYY-MM' | null,
+// value: { mode: 'FIXED' | 'FLEXIBLE', days: [0..6] } | null }] (null: the hospital's rule).
+// Gives { mode, days: Set } or null.
+function ownOffRule(history, month) {
+  const v = valueInMonth(history, month, null);
+  if (!v || (v.mode !== 'FIXED' && v.mode !== 'FLEXIBLE')) return null;
+  return { mode: v.mode, days: new Set(offDaysOf(v.days)) };
 }
 
 // The weekly off days of a list as saved: none chosen has always been counted as Sunday.
@@ -361,8 +402,8 @@ function flexOffDays(calendar, marks, dateOfJoin, todayStr, endKey) {
  * a day is an off while the person has offs left THAT MONTH, so the same day reads the same on
  * the daily list, a week's view and a report (review finding, 30 Dec). people:
  * [{ workerId, dateOfJoin, endKey }]. Gives { offs: Map(workerId -> Map(day -> number)),
- * calendar, marks: Map(workerId -> { day: status }) } for the whole months. Reads nothing more
- * than the calendar when no month of the period is flexible.
+ * calendar, marks: Map(workerId -> { day: status }) } for the whole months; `offs` holds only
+ * the people with a flexible month. Reads nothing more than the calendar when nobody has one.
  */
 async function flexOffDaysByWorker(orgId, from, to, people, todayStr) {
   const fromKey = toISTDateKey(from), toKey = toISTDateKey(to);
@@ -371,7 +412,9 @@ async function flexOffDaysByWorker(orgId, from, to, people, todayStr) {
   const first = fromKey.slice(0, 8) + '01';
   const last = new Date(Date.UTC(Number(toKey.slice(0, 4)), Number(toKey.slice(5, 7)), 0)).toISOString().slice(0, 10);
   out.calendar = await calculateCalendar(orgId, first, last);
-  if (!out.calendar.days.some(d => d.mode === 'FLEXIBLE')) return out;
+  // Only the people with a flexible month, by the hospital's rule or their own.
+  people = people.filter(p => out.calendar.forWorker(p.workerId).days.some(d => d.mode === 'FLEXIBLE'));
+  if (!people.length) return out;
   const rows = await prisma.attendance.findMany({
     where: { orgId, workerId: { in: people.map(p => p.workerId) }, date: { gte: dateKeyToUtcMidnight(first), lte: dateKeyToUtcMidnight(last) } },
     select: { workerId: true, date: true, status: true }
@@ -382,7 +425,7 @@ async function flexOffDaysByWorker(orgId, from, to, people, todayStr) {
     marks[dk] = pickBestStatus(marks[dk], r.status);
     out.marks.set(r.workerId, marks);
   }
-  for (const p of people) out.offs.set(p.workerId, flexOffDays(out.calendar, out.marks.get(p.workerId), p.dateOfJoin, todayStr, p.endKey || null));
+  for (const p of people) out.offs.set(p.workerId, flexOffDays(out.calendar.forWorker(p.workerId), out.marks.get(p.workerId), p.dateOfJoin, todayStr, p.endKey || null));
   return out;
 }
 
@@ -503,23 +546,31 @@ async function resolveExpectedPopulation(orgId, opts = {}) {
  * Returns a pure `(workerId, dateKey) => { status, isAutoAbsent }`.
  */
 function buildEffectiveStatusResolver({ calendar, population, markedByWorkerDay, todayStr, lastSeenByWorker, offDaysByWorker }) {
-  const businessDateSet = new Set(calendar.businessDates);
+  // Each person by their own calendar: the hospital's weekly off, or the person's own.
+  const sets = new Map();
+  const businessDay = (workerId, dateKey) => {
+    const view = viewOf(calendar, workerId);
+    if (!sets.has(view)) sets.set(view, businessSetOf(view));
+    return sets.get(view).has(dateKey);
+  };
   const popMap = new Map();
   for (const p of population) popMap.set(p.workerId, p);
 
   // Flexible months: a day that counts as one of the person's offs is not expected (not an
   // absence, also when someone marked it Absent or Leave), exactly as the monthly report counts.
-  const flexDays = (calendar.days || []).filter(d => d.mode === 'FLEXIBLE');
   const offsByWorker = new Map();
   const offDaysOf = (workerId) => {
-    if (!flexDays.length) return null;
     if (offDaysByWorker && offDaysByWorker.has(workerId)) return offDaysByWorker.get(workerId); // judged on whole months
     if (!offsByWorker.has(workerId)) {
       const p = popMap.get(workerId);
-      const marks = {};
-      for (const d of flexDays) { const st = markedByWorkerDay.get(workerId + '|' + d.key); if (st) marks[d.key] = st; }
-      const endKey = p && !p.isActive && lastSeenByWorker ? (lastSeenByWorker.get(workerId) || null) : null;
-      offsByWorker.set(workerId, p ? flexOffDays({ days: flexDays }, marks, p.dateOfJoin, todayStr, endKey) : new Map());
+      const flexDays = p ? (viewOf(calendar, workerId).days || []).filter(d => d.mode === 'FLEXIBLE') : [];
+      if (!flexDays.length) offsByWorker.set(workerId, null);
+      else {
+        const marks = {};
+        for (const d of flexDays) { const st = markedByWorkerDay.get(workerId + '|' + d.key); if (st) marks[d.key] = st; }
+        const endKey = !p.isActive && lastSeenByWorker ? (lastSeenByWorker.get(workerId) || null) : null;
+        offsByWorker.set(workerId, flexOffDays({ days: flexDays }, marks, p.dateOfJoin, todayStr, endKey));
+      }
     }
     return offsByWorker.get(workerId);
   };
@@ -532,7 +583,7 @@ function buildEffectiveStatusResolver({ calendar, population, markedByWorkerDay,
 
     const p = popMap.get(workerId);
     if (!p) return { status: null, isAutoAbsent: false };
-    if (!businessDateSet.has(dateKey)) return { status: null, isAutoAbsent: false };  // R10
+    if (!businessDay(workerId, dateKey)) return { status: null, isAutoAbsent: false };  // R10
     if (dateKey >= todayStr) return { status: null, isAutoAbsent: false };            // R3
     const joinKey = toDateKey(p.dateOfJoin);
     if (joinKey && dateKey < joinKey) return { status: null, isAutoAbsent: false };   // R2
@@ -551,7 +602,7 @@ async function effectiveStatusResolver(orgId, opts) {
     workerId: p.workerId, dateOfJoin: p.dateOfJoin,
     endKey: !p.isActive && opts.lastSeenByWorker ? (opts.lastSeenByWorker.get(p.workerId) || null) : null
   }));
-  const whole = (opts.calendar.days || []).some(d => d.mode === 'FLEXIBLE')
+  const whole = people.some(p => (viewOf(opts.calendar, p.workerId).days || []).some(d => d.mode === 'FLEXIBLE'))
     ? await flexOffDaysByWorker(orgId, opts.calendar.fromKey, opts.calendar.toKey, people, opts.todayStr)
     : null;
   return buildEffectiveStatusResolver({ ...opts, offDaysByWorker: whole ? whole.offs : null });
@@ -636,7 +687,7 @@ async function getEffectiveAttendance(orgId, from, to, opts = {}) {
   for (const p of population) {
     const wb = emptyBucket();
     byWorker.set(p.workerId, wb);
-    for (const dk of calendar.businessDates) {
+    for (const dk of calendar.forWorker(p.workerId).businessDates) { // the person's own working days
       const eff = resolve(p.workerId, dk);
       if (!eff.status) continue;              // not expected (pre-join, post-exit, still open)
       let db = byDay.get(dk);
@@ -663,6 +714,8 @@ module.exports = {
   OFF_DAYS_KEY,
   offDaysOf,
   hospitalOffRuleByMonth,
+  ownOffRule,
+  viewOf,
   offCountingByMonth,
   summarisePeriod,
   flexOffDays,

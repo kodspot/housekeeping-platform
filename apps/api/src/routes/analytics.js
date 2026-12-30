@@ -651,7 +651,7 @@ async function analyticsRoutes(fastify, opts) {
           todayStr: getISTDateStr(), lastSeenByWorker: lastSeen
         });
         for (const wid of linkedWorkerIds) {
-          for (const dk of supCal.businessDates) {
+          for (const dk of supCal.forWorker(wid).businessDates) { // the person's own weekly off
             const eff = resolveSup(wid, dk);
             if (!eff.isAutoAbsent) continue;
             if (!attByWorker[wid]) attByWorker[wid] = { present: 0, absent: 0, leave: 0, halfDay: 0, total: 0 };

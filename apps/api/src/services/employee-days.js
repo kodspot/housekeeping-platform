@@ -279,13 +279,14 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   // by the same rule as the monthly report. They read "Off", not Absent.
   // Judged on whole calendar months, so a day reads the same here as on the daily list, whatever
   // period this view shows (review finding, 30 Dec). Only the period's own days are listed.
-  const whole = workerId && calendar.days.some(d => d.mode === 'FLEXIBLE')
+  const view = workerId ? calendar.forWorker(workerId) : calendar; // the person's own weekly off
+  const whole = workerId && view.days.some(d => d.mode === 'FLEXIBLE')
     ? await flexOffDaysByWorker(orgId, fromStr, toStr, [{ workerId, dateOfJoin: ctx.worker && ctx.worker.dateOfJoin, endKey: lastSeenKey }], todayKey)
     : null;
   const offDays = new Map([...((whole && whole.offs.get(workerId)) || new Map())].filter(([dk]) => dk >= fromStr && dk <= toStr));
   for (const dk of offDays.keys()) ensure(dk).isOff = true;
   if (workerId) {
-    for (const dk of calendar.businessDates) {
+    for (const dk of view.businessDates) {
       if (dk >= todayKey) continue;                 // day still open
       if (joinKey && dk < joinKey) continue;        // not employed yet
       if (lastSeenKey && dk > lastSeenKey) continue; // R4
@@ -351,7 +352,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       isAutoAbsent,
       isOff, offNumber: isOff ? offDays.get(dk) : null,
       floors: d.floors || [], // a supervisor's floor check-ins that day, in time order
-      isBusinessDay: calendar.businessDates.includes(dk),
+      isBusinessDay: view.businessSet.has(dk),
       holiday: calendar.holidayMap[dk] || null,
       location: attLocation || (rooms.length === 1 ? rooms[0] : null),
       rooms,
