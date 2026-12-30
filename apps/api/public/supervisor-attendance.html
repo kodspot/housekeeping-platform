@@ -312,7 +312,11 @@
       <button class="att-quick-btn" onclick="markAll('PRESENT')">✓ All Present</button>
       <button class="att-quick-btn" onclick="markAll('ABSENT')">✗ All Absent</button>
       <button class="att-quick-btn" onclick="clearAll()">↺ Clear</button>
+      <button class="att-quick-btn" id="punchOutAllBtn" style="display:none" onclick="punchOutAll()">⏹ Clock out all</button>
     </div>
+
+    <!-- Yesterday's missing clock-outs -->
+    <div id="openFinishes" style="display:none;margin:.5rem 0;padding:.6rem .75rem;border-radius:var(--radius-sm);background:rgba(245,158,11,.12);font-size:.82rem;line-height:1.4"></div>
 
     <!-- Break Summary Strip -->
     <div class="break-panel" id="breakPanel">
@@ -963,6 +967,7 @@ async function loadAttendance() {
   renderWorkers();
   renderBreakPanel();
   startBreakTimers();
+  loadOpenFinishes(date, shift);
 }
 
 function buildSummaryFromRecords(records) {
@@ -1163,6 +1168,8 @@ function renderWorkers() {
   }
   el.innerHTML = html;
   updateSubmitBar();
+  var outAll = $('punchOutAllBtn');
+  if (outAll) outAll.style.display = advancedMode && clockedInWorkers().length > 1 ? '' : 'none';
 }
 
 function radioOpt(wId, val, label, cls, cur) {
@@ -1255,25 +1262,27 @@ function chooseDialog(msg, choices) {
 
 function fmtMins(m) { return Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
 
-// "When did they start work?" (owner 2026-12-30): the supervisor may arrive after her workers.
-// One time box per worker, all filled with the work shift's start; "Set everyone to" changes
-// them together. Gives { id: 'HH:MM' }, 'NOW' (clock in at this moment), or null when closed.
-function startTimesDialog(list, defaultTime, allowNow) {
+// A sheet with one time box per person, all filled with the same time; "Set everyone to"
+// changes them together. o: { title, help, list: [{ id, name }], defaultTime: 'HH:MM',
+// nowLabel (a button that answers 'NOW'), reason (true: a reason is asked and required) }.
+// Gives { times: { id: 'HH:MM' }, reason }, 'NOW', or null when closed.
+function timesDialog(o) {
   return new Promise(function(resolve) {
     var overlay = document.createElement('div');
     overlay.className = 'modal-overlay show';
     overlay.style.zIndex = '150';
-    var html = '<div class="modal" style="max-width:380px"><p style="margin-bottom:.5rem;font-size:.95rem;font-weight:600;color:var(--text)">When did they start work?</p>'
-      + '<p style="margin-bottom:.75rem;font-size:.8rem;line-height:1.4;color:var(--text-muted)">Enter the real time each person started. It is saved as their clock-in, with your name and the time you entered it.</p>'
-      + '<label style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem;font-size:.85rem;font-weight:600">Set everyone to <input type="time" class="form-input" id="_stAll" value="' + esc(defaultTime) + '" style="width:8.5rem"></label>'
+    var html = '<div class="modal" style="max-width:380px"><p style="margin-bottom:.5rem;font-size:.95rem;font-weight:600;color:var(--text)">' + esc(o.title) + '</p>'
+      + '<p style="margin-bottom:.75rem;font-size:.8rem;line-height:1.4;color:var(--text-muted)">' + esc(o.help) + '</p>'
+      + '<label style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem;font-size:.85rem;font-weight:600">Set everyone to <input type="time" class="form-input" id="_stAll" value="' + esc(o.defaultTime) + '" style="width:8.5rem"></label>'
       + '<div style="max-height:40vh;overflow-y:auto;border-top:1px solid var(--border);padding-top:.4rem">';
-    for (var i = 0; i < list.length; i++) {
-      html += '<label style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.35rem;font-size:.85rem">' + esc(list[i].name)
-        + ' <input type="time" class="form-input" data-w="' + esc(list[i].id) + '" value="' + esc(defaultTime) + '" style="width:8.5rem"></label>';
+    for (var i = 0; i < o.list.length; i++) {
+      html += '<label style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.35rem;font-size:.85rem">' + esc(o.list[i].name)
+        + ' <input type="time" class="form-input" data-w="' + esc(o.list[i].id) + '" value="' + esc(o.defaultTime) + '" style="width:8.5rem"></label>';
     }
-    html += '</div><div style="display:flex;flex-direction:column;gap:.5rem;margin-top:.75rem">'
+    html += '</div>' + (o.reason ? '<input type="text" class="form-input" id="_stWhy" maxlength="200" placeholder="Reason (required)" style="margin-top:.6rem">' : '')
+      + '<div style="display:flex;flex-direction:column;gap:.5rem;margin-top:.75rem">'
       + '<button class="btn btn-primary" data-act="use">Save with these times</button>'
-      + (allowNow ? '<button class="btn btn-outline" data-act="now">They started just now</button>' : '')
+      + (o.nowLabel ? '<button class="btn btn-outline" data-act="now">' + esc(o.nowLabel) + '</button>' : '')
       + '<button class="btn btn-outline" data-act="cancel">Cancel</button></div></div>';
     overlay.innerHTML = html;
     document.body.appendChild(overlay);
@@ -1284,15 +1293,75 @@ function startTimesDialog(list, defaultTime, allowNow) {
     overlay.addEventListener('click', function(e) {
       var btn = e.target.closest ? e.target.closest('button[data-act]') : null;
       if (!btn) return;
-      var act = btn.getAttribute('data-act'), times = {};
+      var act = btn.getAttribute('data-act'), times = {}, why = '';
       if (act === 'use') {
         var boxes = overlay.querySelectorAll('input[data-w]');
         for (var b = 0; b < boxes.length; b++) times[boxes[b].getAttribute('data-w')] = boxes[b].value;
+        if (o.reason) {
+          why = overlay.querySelector('#_stWhy').value.trim();
+          if (!why) { App.toast('Please give a reason', 'error'); return; }
+        }
       }
       overlay.remove();
-      resolve(act === 'use' ? times : act === 'now' ? 'NOW' : null);
+      resolve(act === 'use' ? { times: times, reason: why } : act === 'now' ? 'NOW' : null);
     });
   });
+}
+
+// "When did they start work?" (owner 2026-12-30): the supervisor may arrive after her workers.
+// Gives { id: 'HH:MM' }, 'NOW' (clock in at this moment), or null when closed.
+async function startTimesDialog(list, defaultTime, allowNow) {
+  var r = await timesDialog({
+    title: 'When did they start work?',
+    help: 'Enter the real time each person started. It is saved as their clock-in, with your name and the time you entered it.',
+    list: list, defaultTime: defaultTime, nowLabel: allowNow ? 'They started just now' : ''
+  });
+  return r && r !== 'NOW' ? r.times : r;
+}
+
+// "When did they finish?": asked when a clock-out comes long after the work shift ended (the
+// next morning), where "now" would be a wrong finish. Gives { times, reason } or null.
+function finishTimesDialog(list, defaultTime) {
+  return timesDialog({
+    title: 'When did they finish?',
+    help: 'Their work shift ended more than 6 hours ago. Enter the real time each person finished. It is saved with your name and the time you entered it.',
+    list: list, defaultTime: defaultTime, reason: true
+  });
+}
+
+function istHHMM(d) {
+  var t = new Date(new Date(d).getTime() + 5.5 * 60 * 60 * 1000);
+  return (t.getUTCHours() < 10 ? '0' : '') + t.getUTCHours() + ':' + (t.getUTCMinutes() < 10 ? '0' : '') + t.getUTCMinutes();
+}
+
+// A finish typed as HH:MM on the attendance day; a night shift's finish is on the next morning.
+function finishInstant(date, hhmm, clockedInAt) {
+  var t = new Date(date + 'T' + hhmm + ':00+05:30');
+  if (clockedInAt && t.getTime() <= new Date(clockedInAt).getTime()) t = new Date(t.getTime() + 24 * 60 * 60 * 1000);
+  return t;
+}
+
+// Clocks the listed workers out at finish times the supervisor enters (one request per time).
+// answer: the server's "finish time needed" answer, or { shiftEnd } for yesterday's list.
+// Gives the number clocked out; 0 when she closed the sheet or a time was refused.
+async function enterFinishTimes(list, date, shift, shiftEnd, clockIns) {
+  var entered = await finishTimesDialog(list, istHHMM(shiftEnd));
+  if (!entered) return 0;
+  var byTime = {};
+  for (var i = 0; i < list.length; i++) {
+    var at = finishInstant(date, entered.times[list[i].id], clockIns[list[i].id]);
+    if (isNaN(at.getTime()) || at.getTime() > Date.now()) { App.toast('A finish time cannot be in the future', 'error'); return 0; }
+    (byTime[at.toISOString()] = byTime[at.toISOString()] || []).push(list[i].id);
+  }
+  var done = 0;
+  for (var iso in byTime) {
+    var res = await App.supFetch('/time-punch/bulk', { method: 'POST', body: JSON.stringify({ date: date, shift: shift, punchType: 'OUT', workerIds: byTime[iso], punchTime: iso, note: 'Finish entered later: ' + entered.reason }) });
+    if (!res) return done;
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); return done; }
+    done += byTime[iso].length;
+  }
+  return done;
 }
 
 // A clock-out never changes the day's mark (owner 2026-12-30). When someone marked Present
@@ -1387,6 +1456,16 @@ async function punchWorker(workerId, punchType, opts) {
     });
     if (!res) { return; }
     var data = await res.json();
+    if (data.code === 'FINISH_TIME_NEEDED') {
+      // Long after the work shift ended: "now" is not the finish. She enters the real time.
+      var clockIn = {}; clockIn[workerId] = punchStatus[workerId] && punchStatus[workerId].lastPunchTime;
+      if (await enterFinishTimes([{ id: workerId, name: workerName || 'Worker' }], date, shift, data.shiftEnd, clockIn)) {
+        App.toast('Finish time saved', 'success');
+        await loadAttendance();
+        loadSelfCheckin();
+      }
+      return;
+    }
     if (data.error) { App.toast(data.error, 'error'); return; }
 
     // Update local state
@@ -1400,6 +1479,91 @@ async function punchWorker(workerId, punchType, opts) {
     App.toast('Punch failed', 'error');
   } finally {
     delete _actionLock[lockKey];
+  }
+}
+
+// The workers on this list who are clocked in.
+function clockedInWorkers() {
+  var list = [];
+  for (var i = 0; i < workers.length; i++) {
+    var st = punchStatus[workers[i].worker.id];
+    if (st && st.lastPunchType === 'IN') list.push(workers[i].worker);
+  }
+  return list;
+}
+
+// One tap clocks out everyone still clocked in on this list, at this moment (owner 2026-12-30).
+async function punchOutAll() {
+  if (_actionLock.punchOutAll) return;
+  var date = $('dateSelect').value, shift = getShiftEnum();
+  var list = clockedInWorkers();
+  if (!list.length) { App.toast('Nobody on this list is clocked in', 'error'); return; }
+  if (!(await App.confirmDialog('Punch OUT ' + list.length + ' worker' + (list.length !== 1 ? 's' : '') + ' now?\n\nThis will clock them out for the day.'))) return;
+  _actionLock.punchOutAll = true;
+  try {
+    var ids = [], clockIns = {};
+    for (var i = 0; i < list.length; i++) { ids.push(list[i].id); clockIns[list[i].id] = punchStatus[list[i].id].lastPunchTime; }
+    var res = await App.supFetch('/time-punch/bulk', { method: 'POST', body: JSON.stringify({ date: date, shift: shift, punchType: 'OUT', workerIds: ids }) });
+    if (!res) return;
+    var data = await res.json();
+    if (data.code === 'FINISH_TIME_NEEDED') {
+      if (await enterFinishTimes(list, date, shift, data.shiftEnd, clockIns)) { App.toast('Finish times saved', 'success'); await loadAttendance(); }
+      return;
+    }
+    if (data.error) { App.toast(data.error, 'error'); return; }
+    App.toast('Punched OUT ' + list.length + ' worker' + (list.length !== 1 ? 's' : ''), 'success');
+    await loadAttendance();
+    // Present with short hours: the supervisor decides for each, as after a single clock-out.
+    var asks = data.markSuggestions || [];
+    for (var a = 0; a < asks.length; a++) {
+      var w = getWorkerById(asks[a].workerId);
+      await askHalfDay(w ? w.worker.name : '', asks[a]);
+    }
+  } catch (ex) {
+    console.error('clock out all failed', ex);
+    App.toast('Punch failed', 'error');
+  } finally {
+    delete _actionLock.punchOutAll;
+  }
+}
+
+// Yesterday's workers who were never clocked out (shown on today's list): their day is counted
+// to the end of the work shift until the real finish is entered here, today.
+var openYesterday = []; // [{ id, name, lastPunchTime }]
+async function loadOpenFinishes(date, shift) {
+  openYesterday = [];
+  var todayIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  if (advancedMode && date === todayIST) {
+    try {
+      var y = new Date(new Date(date + 'T00:00:00Z').getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      var res = await App.supFetch('/time-punch/status?date=' + y + '&shift=' + encodeURIComponent(shift));
+      var data = res && res.ok ? await res.json() : null;
+      var seen = {};
+      for (var i = 0; data && data.workers && i < data.workers.length; i++) {
+        var w = data.workers[i];
+        if (w.status === 'CLOCKED_IN' && !seen[w.id] && getWorkerById(w.id)) { seen[w.id] = 1; openYesterday.push({ id: w.id, name: w.name, lastPunchTime: w.lastPunchTime }); }
+      }
+    } catch (e) { console.warn('Failed to load yesterday\'s clock status:', e); }
+  }
+  var el = $('openFinishes');
+  if (!openYesterday.length) { el.style.display = 'none'; return; }
+  var names = [];
+  for (var n = 0; n < openYesterday.length; n++) names.push(openYesterday[n].name);
+  el.innerHTML = '<b>Yesterday: no clock-out for ' + esc(names.join(', ')) + '.</b> Their day is counted to the end of the work shift. '
+    + '<button class="btn btn-sm btn-outline" style="margin-top:.35rem" onclick="enterYesterdayFinishes()">Enter the real finish times</button>';
+  el.style.display = '';
+}
+
+async function enterYesterdayFinishes() {
+  var date = $('dateSelect').value, shift = getShiftEnum(), st = getShiftTiming();
+  if (!openYesterday.length || !st) return;
+  var y = new Date(new Date(date + 'T00:00:00Z').getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  var shiftEnd = new Date(y + 'T' + (st.endHour < 10 ? '0' : '') + st.endHour + ':' + (st.endMin < 10 ? '0' : '') + st.endMin + ':00+05:30');
+  var clockIns = {};
+  for (var i = 0; i < openYesterday.length; i++) clockIns[openYesterday[i].id] = openYesterday[i].lastPunchTime;
+  if (await enterFinishTimes(openYesterday, y, shift, shiftEnd, clockIns)) {
+    App.toast('Finish times saved', 'success');
+    await loadOpenFinishes(date, shift);
   }
 }
 

@@ -19,7 +19,7 @@ const crypto = require('crypto');
 const DB_URL = process.env.INTEGRATION_DATABASE_URL;
 const skip = !DB_URL && 'INTEGRATION_DATABASE_URL not set';
 
-const DAY = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10); // today in India: supervisors mark today
+const DAY = new Date(Date.now() + 5.5 * 3600000 - 86400000).toISOString().slice(0, 10); // yesterday in India: supervisors may still clock it, and no clock time is in the future
 const ist = (hhmm) => new Date(`${DAY}T${hhmm}:00+05:30`).toISOString();
 let prisma, app, h, other;
 

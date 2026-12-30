@@ -89,7 +89,9 @@ test('tickets: admin raises one, supervisor picks it up and resolves it with a p
 
 test('evening: supervisor punches the workers out and the day shows them present', async ({ request }) => {
   const h = { headers: auth(s.sup) };
-  const out = await ok(await request.post('/api/time-punch/bulk', { ...h, data: { date: day, shift: 'GENERAL', punchType: 'OUT', workerIds: s.workers.map((w) => w.id), punchTime: at('23:50') } }));
+  // Clocked out at this moment: a clock time in the future (23:50, as this test sent) is now
+  // refused (owner 2026-12-30: clock times must be real).
+  const out = await ok(await request.post('/api/time-punch/bulk', { ...h, data: { date: day, shift: 'GENERAL', punchType: 'OUT', workerIds: s.workers.map((w) => w.id) } }));
   expect(out.punchCount).toBe(3);
   expect(out.recalculated).toBe(3);
   expect((await ok(await request.get('/api/attendance/today', h))).present).toBe(3);
