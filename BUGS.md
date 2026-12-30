@@ -662,6 +662,7 @@ Fixed on dev:
 
 Open, traced (prove with a test first):
 - **W3 The supervisor's own staff record can be pre-ticked under "Workers Present" on the cleaning form.** The floor's present list has no staff-type filter; a supervisor who marked attendance at the floor's poster is on it. Belongs with R7 (do supervisors clean too?). Where: attendance.js present-workers; supervisor-clean.html loadWorkers.
+  - **Fixed 2026-12-30 on dev (branch fix/supervisor-not-pre-ticked), proven first by clean-page-supervisor-not-ticked.test.js:** the present list says which record is a supervisor's own; the cleaning form lists it with a "Supervisor" badge and does not tick it. A supervisor who did clean can tick herself.
 - **W4 The roster page's own scanner starts a roster on a scanned room, not on its floor.** The cleaning screen reads the floor's rosters, so those workers would not show as "Present" there. Where: supervisor-attendance.html resolveQrAndStart.
 - **W5 The grey "Rostered" badge on the cleaning form asks by cleaning round, while rosters are kept under GENERAL.** With a round chosen the badge would not show. Where: supervisor-clean.html loadWorkers; duty-roster.js floor-workers.
 - **W6 A clock-in with no clock-out leaves the day without hours, and nothing lists who is still clocked in.** A later recalculation of that day stores the work shift's end as the clock-out, with no mark that it was assumed. Where: attendance-calc.js (virtual OUT).
