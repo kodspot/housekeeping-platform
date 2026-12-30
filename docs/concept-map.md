@@ -115,7 +115,7 @@ asked again (15 min) and each change kept in AuditLog (`setting_changed`) for hi
 - Screens: admin-settings (menu: Settings, js/app.js NAV_ITEMS).
 - Tests: test/integration/settings.int.test.js (rules, hospital wall), e2e settings-page.spec.js.
 - New features add their switches here and read getSettings(orgId); older settings still live on
-  `Organization` (attendanceMode, weeklyOffDays, allowDuplicateCleaning, ...), not moved.
+  `Organization` (attendanceMode, allowDuplicateCleaning, ...), not moved. Weekly offs: §10.
 - Hospital details (owner 2026-12-28): the same page lets admins change the hospital's logo
   (POST /locations/org-logo) and contact phone, e-mail, address (PATCH /settings/hospital-details),
   same password pass, audit `hospital_details_changed` / `organization_logo_updated`. These stay
@@ -160,3 +160,36 @@ Asked only when the setting `supervisor.floorCheckInRequired` is on and attendan
   selfie before checking in and sends it to POST /api/floor-check-ins/:id/photo (own check-in,
   once; audit floor_check_in_photo); shown on the admin list. An offline check-in keeps no
   selfie (shortcut, commented in supervisor-scan.html). FIRST_OF_DAY: the attendance selfie.
+
+## 10. WEEKLY OFFS (owner 2026-12-30; hospital rule, a person's own rule, offs noted in advance)
+What it is: which days a person does not work and is still paid. Three records, kept apart:
+- The HOSPITAL'S RULE: how offs are counted (`OrgSetting` 'attendance.offCounting': FIXED the same
+  days for everyone, FLEXIBLE on any day as many as the month has of the chosen weekdays, CLASSIC
+  "as before" for hospitals that existed) and on which weekdays (`Organization.weeklyOffDays` = the
+  days chosen last; none has always meant Sunday). Both keep the month each choice started in
+  (`OrgSetting` rows '<key>.months'): a change starts with this month or the next and never
+  changes earlier months.
+- A PERSON'S OWN RULE: `Worker.weeklyOff` (same history shape; null = the hospital's rule), for
+  people who differ (a fixed other day, or rotating). Work shifts hold only timings.
+- An OFF NOTED IN ADVANCE: `PlannedOff` (person, day, who noted it). Only for people with offs on
+  any day. A label, never a rule: the counting is the same with or without it.
+Never the same as: Leave (`LeaveRequest`, Attendance LEAVE), a holiday (`Holiday`), an absence.
+- Server: services/attendance-calendar.js (hospitalOffRuleByMonth, calculateCalendar and its
+  per-person view `calendar.forWorker(id)`, summarisePeriod, pickOffs, flexOffDays,
+  effectiveStatusResolver), services/weekly-offs.js (every change, the preview, the day's list
+  info), services/settings.js (month history helpers), routes/settings.js (/settings/weekly-offs*),
+  routes/planned-offs.js, routes/superadmin.js (old form field goes through the same history).
+- Readers that must count a person through `forWorker`: routes/attendance.js (daily list, monthly
+  report, CSV, PDF, individual report), services/employee-days.js (employee page), routes/analytics.js,
+  routes/ai.js, and through getEffectiveAttendance: routes/nabh.js, routes/reports.js, routes/ai.js.
+- Screens: admin-weekly-offs (Settings › Weekly offs: rule, people, check before saving, history),
+  admin-settings (link), admin-attendance (OFF / WEEKLY OFF / noted by), admin-employee (badge),
+  supervisor-attendance (off today not ticked, strip, "Note an off"), superadmin-dashboard (field
+  removed, note).
+- Rules for a change here: a hospital on CLASSIC with nobody on an own rule must get the same
+  numbers and the same supervisor list as before; past months never change; who is off is decided
+  per person; every query carries the hospital's id.
+- Tests: test/integration/weekly-offs.int.test.js (hospitals A-D, changes, every screen),
+  weekly-offs-admin.int.test.js, planned-offs.int.test.js, attendance-off-counting.int.test.js,
+  test/attendance-month-summary.test.js, test/admin-weekly-offs-page.test.js,
+  test/supervisor-off-today.test.js, e2e weekly-offs-admin.spec.js and floor-rosters.spec.js.
