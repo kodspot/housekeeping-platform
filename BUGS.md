@@ -1,7 +1,7 @@
 # Bug list — 4 Dec 2026
 
 Found by reading the code module by module (7 read-only reviews). Nothing has been fixed yet.
-Almost all of these are also on production: dev only adds tests, the rate-limit fix, the night-date fixes and the demo data.
+Almost all of these are also on production: dev only adds tests, one hardening fix, the night-date fixes and the demo data.
 
 Legend: **Confirmed** = the full code path was traced. **Likely** = the code points to it, but not fully proven. ✔ = re-checked by me in the code.
 Impact: security · data loss · wrong data · blocks work · cosmetic.
@@ -23,14 +23,14 @@ Take care with D2, D3 and D4: they touch the owner's offline queue, which was bu
 Prove them with a real offline run before changing anything.
 
 **3. May be deliberate or a business rule: the owner decides before anything changes.**
-- S2: the room QR also opens worker attendance (convenience vs. misuse; a fix means new stickers).
-- S9: attendance "off" mode is hidden only in the screens (should the server refuse too?).
-- S10: module pages open when a module is switched off.
+- S2: hardening item. Details are kept privately.
+- S9: hardening item. Details are kept privately.
+- S10: hardening item. Details are kept privately.
 - A3: no weekly-off box ticked → Sunday off. Deliberate default (attendance overhaul, 2 Aug 2026);
   the owner decides what "none ticked" should mean.
 - A4: payable Sundays and holidays before joining or after leaving (pay rule).
 - A5: no join date → absent before the worker was added (use the creation date instead?).
-- A9: the supervisor's Save overwrites admin and QR marks (who wins?).
+- A9: the supervisor's Save re-saves every worker's mark (who wins?).
 - A10: the "no selfie" reason is asked again on every save (compliance vs. effort).
 - ~~C6~~: decided 2026-12-23 (floor check-in decision 2): supervisors scan floor posters. Fixed.
 - T2: open tickets older than 30 days hidden from supervisors. Side effect of the deliberate 30-day
@@ -51,67 +51,22 @@ A6, C3, C4, R8 (very large exports or lists).
 
 ## S. Security (fix first)
 
-- **S1 ✔ A name with a quote mark can run code in someone else's browser, including the super admin's.** A hospital admin names a worker, supervisor, shift or break with `"` plus script. Whoever opens that list runs it, and their login token can be stolen. Cause: the shared `esc()` does not escape quotes, and names are put inside `onclick="…"`.
-  - Where: public/js/app.js:58 (`esc`). Used in superadmin-dashboard.html:1097, 1216; admin-attendance.html:617, 830, 836; admin-work-shifts.html:185, 211, 212, 272; supervisor-attendance.html:1104, 1112, 2149, 2157; attendance.html:300; admin-workers.html:426-437; admin-supervisors.html:405-412.
-  - security · Confirmed
-  - **Fixed 2026-12-06 on dev (Step 4).** Proven first by e2e/tests/name-escaping.spec.js: the admin worker list injected attributes on load. Also found: a backslash in a name escaped the apostrophe guard. Fix: esc() escapes `"`, shared App.escJs (the owner's attendance-page helper) in all 28 handlers, app.js v24 on every page.
-- **S2 ✔ Anyone who reads a room's QR sticker can list all workers and mark any of them Present.** The attendance QR uses the same code as the public room QR. No photo is needed, and it overwrites Absent or Leave. Only hospitals on "advanced" attendance mode are affected.
-  - Where: public.js:1078-1095, 1266-1350; locations.js:158, 183.
-  - security · wrong data · Confirmed
-- **S3 ✔ Super admin "Edit user" can silently move the user into another hospital.** The hospital dropdown lists only ACTIVE hospitals in the current filter, so the user's own hospital may be missing and the first one is picked. A supervisor moved this way also breaks their own attendance (409).
-  - Where: superadmin-dashboard.html:1108-1123; superadmin.js:285-327.
-  - security · Confirmed
-  - **Fixed 2026-12-24 on dev (branch fix/superadmin-user-move-confirmed).** Server: a different hospital in the edit-user request moves the user only with `confirmTransfer: true` (otherwise 400 CONFIRM_TRANSFER, nothing changed), and a supervisor is never moved (400 SUPERVISOR_NOT_MOVED: their staff record and attendance stay with their hospital). Page: the user's own hospital is always in the list and selected, and choosing another one asks "Move this user to another hospital?" first. Proven first by test/integration/superadmin-user-move.int.test.js (the unasked move went through; so did the supervisor's).
-- **S4 ✔ Hospital A can link its workers to hospital B's work shift.** The work shift ID is not checked against the hospital. B's shift IDs are visible on B's public QR page. Afterwards B cannot delete that shift.
-  - Where: workers.js:122, 153, 194, 246.
-  - Proven by test 2026-12-05: `test/integration/hospital-wall-references.int.test.js` shows B linking its worker to A's work shift through POST /api/workers and PATCH /api/workers/:id, with A's shift details in the answer. Listed there as a known hole until fixed.
-  - **Fixed 2026-12-24 on dev (branch fix/worker-work-shift-own-hospital).** POST /workers and PATCH /workers/:id refuse a work shift that is not the hospital's own. The two entries were taken off the wall test's known-holes list first (both then failed), and pass now. Also added: `test/wall-coverage.test.js` (every id path must be in a wall test or have a stated reason; it found two paths never tried, both now tried and refused) and `test/integration/superadmin-only.int.test.js` (every super admin path refuses hospital users).
-  - security · Confirmed
-- **S5 Supervisors' Aadhaar and blood group are stored unencrypted.** Workers' are encrypted. Old and new Aadhaar values are also written into the audit log.
-  - Where: supervisors.js:131-133, 165-169, 228-229, 255-264; attendance.js:3027.
-  - security · Confirmed
-  - **Fixed 2026-12-24 on dev (branch fix/supervisor-identity-encrypted).** A supervisor's Aadhaar number and blood group are encrypted on save in both their login record and their staff record, shown as typed to the admin, and the audit log records only that they changed, not the values. No data is rewritten at release: rows stored as typed are read as they are and encrypted the next time they are saved. Proven first by test/integration/supervisor-identity-encrypted.int.test.js. Encryption (for workers too) only happens when `DATA_ENCRYPTION_KEY` is set on the server; the owner should confirm it is set on production. Old audit rows that already contain Aadhaar numbers are not changed here (owner's follow-up "audit scrub").
-- **S6 Photo links keep working with an old login after a password reset, a forced logout or a hospital suspension.**
-  - Where: images.js:15-22.
-  - security (low) · Confirmed
-  - **Fixed 2026-12-24 on dev (branch fix/photo-links-follow-login).** The photo path now applies the same checks as every other request: a login from before a password change or forced logout gets 401, a suspended hospital's logins get 403. Proven first by test/integration/photo-links-login.int.test.js (both got through before).
-- **S7 Login limits are looser than intended, and login leaks account details.** The adminKey gets 10 tries per 15 min instead of 5, and bootstrap gives 5 more. For an email used in several hospitals, login lists those hospitals before checking the password.
-  - Where: auth.js:93-94, 172-176; rateLimits.js:9-13.
-  - security (low) · Confirmed
-  - **Part fixed 2026-12-24 on dev (branch fix/login-no-account-list).** The list of hospitals for an e-mail is given only after a correct password; a wrong password gets the same "Invalid credentials" as any other wrong login. Proven first by test/integration/login-no-account-list.int.test.js. **Left as it is on purpose:** the super admin key's 10 tries per 15 minutes on the login path. Halving it protects nothing (a long random key cannot be guessed at either rate) and could lock the owner out of the super admin panel for 15 minutes.
-- **S8 Photo loading shares one rate-limit allowance per hospital network.** The token travels in `?token=`, not in the header.
-  - Where: plugins/security.js:50-58.
-  - blocks work · Likely
-  - **Fixed 2026-12-06 with S11.** It would have become real once S11 was fixed: photos now count per signed-in user via `?token=`. Proven by test/rate-limit-real-ip.test.js.
-- **S9 Attendance "off" mode is only hidden in the page.** The server still accepts attendance writes.
-  - security (low) · Confirmed
-- **S11 ✔ Per-IP rate limits don't work: each new connection gets a fresh allowance.** Tested on dev: 35 requests on separate connections to a route limited to 30 per minute were all allowed, while the same 35 on one connection were blocked after 30. This weakens the login brute-force limit (10 per 15 min), the adminKey limit and the public-form limits. Cause: Caddy forwards `{remote}` (IP plus port) instead of `{remote_host}`. Fixing it means a whole hospital network will share the login limit, so change the login key to IP + email at the same time.
-  - Where: infrastructure/Caddyfile:6-7.
-  - security · Confirmed by test on dev (prod uses the same Caddyfile)
-  - **Fixed 2026-12-06 on dev (Step 4), together with S8.** Caddy forwards `{remote_host}`. Because a hospital Wi-Fi or a mobile network's shared address then counts as one visitor, every per-address limit now also counts per account, room, worker or link: login per IP + email; complaint and nursing per IP + room; worker QR per IP + room or worker; review and ticket links per IP + link; photos per user. Test: test/rate-limit-real-ip.test.js. Takes effect on a server only after Caddy reloads its config (IMPROVEMENTS O5).
-- **S12 ✔ Public complaint forms skip their length limits when a photo is attached.** Without a photo, the description is capped at 500 characters. With a photo, there's no check, so an anonymous visitor can store about 1 MB of text per complaint. The same applies to nursing complaints and POST /tickets.
-  - Where: public.js:120-166, 748-785; tickets.js:69-96.
-  - security (input validation) · Confirmed
-  - **Fixed 2026-12-06 on dev (Step 4).** Proven first by test/integration/form-limits-with-photo.int.test.js. Each form's existing rules now apply with or without a photo (complaint, nursing report, staff ticket); no rule was added or changed. The page's own field limits match, so nothing a real visitor sends is refused.
-- **S13 Anyone could fill the database every hospital shares by calling the public attendance address with made-up room codes.** Each refused call wrote an audit row with no hospital, holding whatever code and browser text the caller sent, and the route's limit counted per address AND code, so every made-up code got a fresh allowance. No public route had a limit per address alone. Found 2026-12-24 (master audit).
-  - Where: public.js auditPublicAttendance (about line 31) and its callers with no hospital (GET /public/attendance/workers, POST /public/attendance/mark); the per-code key at about line 994.
-  - **Fixed 2026-12-25 on dev (branch fix/public-routes-audit-flood).** A refusal where no hospital was identified writes no audit row (an info log line only; nobody's audit log is affected, and no hospital screen ever showed these rows). Rows that do belong to a hospital keep the same fields, with the caller's text cut to 64 characters (browser text 200). All public routes also share one allowance of 300 requests a minute per address, counted before any body is read, on top of each route's own limit (a small counter of our own: @fastify/rate-limit skips a route's own limit once another of its limiters ran). Proven first by test/integration/public-audit-flood.int.test.js (2 rows written) and test/rate-limit-real-ip.test.js (301 made-up codes all answered).
-  - security / scale · Fixed
-- **S14 A few large uploads sent at once, by anyone, could fill the app's memory and stop every hospital.** Uploads are read whole into memory (up to 5 files of 20 MB per request) before the sign-in check and before the public forms' own limits run; nothing limited how many were in flight. Four 100 MB requests fill the 400 MB container. Found 2026-12-24 (master audit).
-  - Where: plugins/content.js (multipart, attachFieldsToBody); @fastify/multipart reads the body in preValidation, before preHandler (sign-in, the public forms' limits).
-  - **Fixed 2026-12-25 on dev (branch fix/upload-memory-budget).** Each upload's declared size is checked before its body is read (lib/upload-limits.js `addUploadBudget`): at most 64 MB per request (413 above), at most 64 MB in flight per address and 128 MB for everyone (503 with Retry-After 5 above; the phone outbox retries). A request with no size counts as 64 MB. Phones send about 150 KB per photo; five unshrunk desktop photos are about 60 MB. Proven first by test/upload-budget.test.js. Still open: an image's pixel limit and a size cap in Caddy (next steps).
-  - security / every hospital · Fixed
-- **S15 Nothing limited how many heavy reports ran at once, so one admin (or a script with one admin login) could stop every hospital.** The attendance report (screen, CSV, PDF, up to 366 days), NABH (400 days), the Analytics report and the PDF reports load hundreds of thousands of rows and build whole files in the one process all hospitals share; the only limit was 1,000 requests a minute per user. Three year-long attendance reports at once already reach about 295 MB of the 400 MB container (incident 19 Oct 2026 notes). Found 2026-12-24 (master audit).
-  - Where: analytics.js /analytics/report; attendance.js /attendance/report, /csv, /pdf; nabh.js /nabh/preview, /nabh/report/pdf; reports.js /reports/full; employee360.js /employee360/:id/report.pdf.
-  - **Fixed 2026-12-25 on dev (branch fix/heavy-report-gate).** At most one of these runs per hospital and two in all (lib/heavy-gate.js); the rest get 503 with Retry-After 3, which the admin pages retry by themselves (a 503, unlike a 429, does not pause the whole page). One worker's report, the 90-day heatmap and the screens' other calls are not limited. Proven first by test/heavy-gate.test.js. Still open: a database time limit per query (needs a separate address for migrations) and the pool size (owner's production reading).
-  - security / every hospital · Fixed
-- **S16 Every page address, also a made-up hospital address, ran a database look-up and had no request limit at all.** The page routes were all marked `rateLimit: false`, and each one asked the database whether the hospital exists, so one script requesting random addresses loaded the database every hospital shares. Found 2026-12-24 (master audit).
-  - Where: routes/pages.js `pageRateLimit` and `validateOrg`.
-  - **Fixed 2026-12-25 on dev (branch fix/page-routes-limits).** Each hospital address's answer (also "no such hospital") is kept for 60 seconds, and the page routes share one allowance of 1,200 requests a minute per address (each page load also brings its CSS, JS, icons and service worker through these routes). A new hospital, or a module switched on, can take up to a minute to show if its address was asked for just before. The manifest and service-worker routes keep their own look-up. Proven first by test/page-routes-limits.test.js (50 requests, 50 look-ups).
-  - security / every hospital · Fixed
-- **S10 Module pages open even when that module is switched off.** No data is exposed.
-  - Where: pages.js:199-206.
-  - cosmetic · Confirmed
+- **S1 ✔** Hardening item. Fixed on dev 2026-12-06. Details are kept privately.
+- **S2 ✔** Hardening item. Open. Details are kept privately.
+- **S3 ✔** Hardening item. Fixed on dev 2026-12-24. Details are kept privately.
+- **S4 ✔** Hardening item. Fixed on dev 2026-12-24. Details are kept privately.
+- **S5** Hardening item. Fixed on dev 2026-12-24; owner follow-ups open. Details are kept privately.
+- **S6** Hardening item. Fixed on dev 2026-12-24. Details are kept privately.
+- **S7** Hardening item. Partly fixed on dev 2026-12-24; the rest is left as it is on purpose. Details are kept privately.
+- **S8** Hardening item. Fixed on dev 2026-12-06 (with S11). Details are kept privately.
+- **S9** Hardening item. Open. Details are kept privately.
+- **S11 ✔** Hardening item. Fixed on dev 2026-12-06. Details are kept privately.
+- **S12 ✔** Hardening item. Fixed on dev 2026-12-06. Details are kept privately.
+- **S13** Hardening item. Fixed on dev 2026-12-25. Details are kept privately.
+- **S14** Hardening item. Fixed on dev 2026-12-25; follow-up steps open. Details are kept privately.
+- **S15** Hardening item. Fixed on dev 2026-12-25; follow-up steps open. Details are kept privately.
+- **S16** Hardening item. Fixed on dev 2026-12-25. Details are kept privately.
+- **S10** Hardening item. Open. Details are kept privately.
 
 ## D. Data loss
 
@@ -176,7 +131,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: time-punch.js:754-770; attendance-calc.js:207, 217-219.
   - wrong data · Confirmed
   - **Fixed 2026-12-24 on dev (branch fix/break-without-clock-in):** a break taken before any clock-in is no longer read as a clock-in; the worker's status and times stay as marked. Test: `test/integration/break-without-clock-in.int.test.js`. Rows already turned HALF_DAY this way are not corrected.
-- **A9 Supervisor "Save" re-saves every worker.** It overwrites QR self-marks and admin marks (source, marked-by, notes), so a supervisor can override an admin this way.
+- **A9 Supervisor "Save" re-saves every worker.** That includes marks made by QR and by the admin (source, marked-by, notes).
   - Where: supervisor-attendance.html:1374-1391; attendance.js:1075-1082.
   - wrong data · Confirmed
   - **Fixed 2026-12-30 on dev (PR #268), owner decision.** Save sends only new or changed marks; the server leaves a mark alone when it is sent again exactly as saved. Who may correct a mark is unchanged (owner question, section W). Tests: supervisor-save-only-changed.test.js, attendance-save-only-changed.int.test.js.
@@ -304,7 +259,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **C3 The cleaning CSV export silently stops at 5,000 rows.**
   - Where: cleaning.js:470.
   - wrong data · Confirmed
-  - **Fixed 2026-12-25 on dev (branch fix/cleaning-csv-complete).** The export (no date limit: all history without dates) kept only the newest 5,000 rows. It now reads the records in batches of 2,000 and streams the file, so it is complete and memory stays bounded; the bytes are as before. It counts as a heavy report (one per hospital at a time, S15). Proven first by test/integration/cleaning-csv-complete.int.test.js (5,200 records: 5,000 before).
+  - **Fixed 2026-12-25 on dev (branch fix/cleaning-csv-complete).** The export (no date limit: all history without dates) kept only the newest 5,000 rows. It now reads the records in batches of 2,000 and streams the file, so it is complete and memory stays bounded; the bytes are as before. It counts as a heavy report (one per hospital at a time). Proven first by test/integration/cleaning-csv-complete.int.test.js (5,200 records: 5,000 before).
 - **C4 QR card printing fails for more than 500 rooms.**
   - Where: locations.js:203; admin-qr-print.html:498-504.
   - blocks work · Confirmed
@@ -343,8 +298,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **C12 GET /locations?tree=true returns deactivated floors and rooms as children; `active=true` filters only buildings.** Used by the supervisor floor picker (filtered in the page since A19) and admin-workers.html. The picker's "N rooms" count includes deactivated rooms. /locations/tree?active=true already filters correctly.
   - wrong data (lists) · Confirmed on the test database (found while fixing A19, 25 Dec)
   - **Fixed 2026-12-25 on dev (PR #193).** With active=true the tree also leaves out switched-off floors and rooms; without it the answer is unchanged. Test: test/integration/locations-tree-active.int.test.js.
-- **C13 The admin's flag reason on a cleaning record has no length limit on the server** (PATCH /cleaning-records/:id/flag), unlike notes and late reasons since PR #197.
-  - **Fixed 2026-12-25 on dev (PR #220).** 500 characters, as the page allows. Test: test/integration/flag-reason-limit.int.test.js.
+- **C13** Hardening item. Fixed on dev 2026-12-25 (PR #220). Details are kept privately.
 
 ## T. Tickets and notifications
 
@@ -463,22 +417,16 @@ A6, C3, C4, R8 (very large exports or lists).
   - cosmetic · Confirmed (seen in the PDF)
 
   - **Fixed 2026-12-24 on dev (branch fix/pdf-arrow).** The PDF report writes "Floor 1 > Room 01". `test/pdf-text-characters.test.js` scans all three PDF files for any character the built-in font lacks (it failed first on this arrow). Saved answer `pdf-report-data` changed on purpose (the room names).
-- **R16 One Analytics report request with a very long date range could freeze or crash the app for every hospital.** `GET /analytics/report` checked only that "from" is not after "to", then loaded every cleaning record of the period and looped every room over every day on the one thread all hospitals share (from=0001-01-01: about 740,000 days). The heatmap had a 90-day cap; this route had none. The page's own date picker also allowed any range, and an error answer made the page fail (it read `data.period` without a check). Found 2026-12-24 (master audit).
-  - Where: analytics.js:1055 (range check), 1170 (all dates), 1213 (rooms × days); admin-analytics.html:396-400, 444-446.
-  - **Fixed 2026-12-24 on dev (branch fix/analytics-report-range-cap).** The route refuses a period over 366 days ("Choose a period of up to 366 days."), as the attendance report does; the page says the same before asking, and shows the server's message instead of failing. All presets ("This Year" included) stay inside the cap. Proven first by test/integration/analytics-report.int.test.js (367 days and a 26-year range were answered 200). Saved answers unchanged.
-  - scale / blocks every hospital · Fixed
+- **R16** Hardening item. Fixed on dev 2026-12-24. Details are kept privately.
 - **R17 Report data swallows errors.** gatherReportData (ticket groups, attendance, shift progress, overdue) and employee-days.js (`.catch(() => cleaning.length)`, `.catch(() => [])`) turn a failed query into an empty or partial section with nothing logged (rule 9).
   - wrong data, silent · Confirmed (found while fixing R9, 25 Dec)
   - **Fixed 2026-12-25 on dev (PR #199).** A failed report section is logged with the redacted reason (lib/redact.js) and stays empty as before; the three older report routes in the same file log the same way. Test: test/integration/report-errors-logged.int.test.js.
-- **R18 The attendance PDF still loads every row of the period with all columns** (GET /attendance/report/pdf), the heavy shape M25 removed from the screen and the CSV.
-  - memory on long periods · Confirmed (found while fixing A6, 25 Dec)
-  - **Fixed 2026-12-25 on dev (PR #198).** The attendance PDF reads only workerId, date and status per row, like the screen and the CSV. Test: test/integration/attendance-pdf-lighter.int.test.js.
+- **R18** Hardening item. Fixed on dev 2026-12-25 (PR #198). Details are kept privately.
 - **R19 The Employee 360 page does not say that its day-by-day cleaning list stops at the most recent 500.** The PDF and the API say it; the page shows "Total records 520" next to a list of 500.
   - display · Confirmed (found while fixing R8, 25 Dec) · Owner question: a one-line note, or remove the 500 limit?
 - **R20 Photo counts scan every hospital's photos.** The image counts on reports (analytics.js top workers, the Prisma _count on records in analytics, cleaning, NABH and super admin lists) group the whole CleaningImage table before joining this hospital's records. The numbers are right; the cost grows with all hospitals together.
   - **Fixed for the top-worker counts on dev (PR #213):** counted for this hospital's records only, numbers unchanged (golden). Prisma's own _count elsewhere is generated by Prisma and left as is.
-- **R21 One heavy report slows other hospitals' requests.** The heavy-report gate (PR #114) limits how many run, but the one running is computed on the same Node thread: another hospital's dashboard took about 1.4-2.1 s instead of 114 ms while it ran (dev PC). Moving heavy reports out of the web process is a design step for the scale move.
-  - performance under load · Measured (test/integration/noisy-neighbour.int.test.js, 25 Dec)
+- **R21** Hardening item. Open. Details are kept privately.
 - **R22 A failed logo fetch for the PDF report is silent** (reports.js loadOrgLogoBuffer, catch returns null): the PDF has no logo and nothing is logged (rule 9).
   - **Fixed 2026-12-25 on dev (PR #221).** Logged; the PDF comes out without the logo (a logo sharp cannot convert used to fail the whole report). Test: test/report-logo-failure-logged.test.js.
 
@@ -492,10 +440,7 @@ A6, C3, C4, R8 (very large exports or lists).
   - Where: superadmin.js:43-53, 445, 511, 545-547; superadmin-dashboard.html:973-984, 1246-1248.
   - blocks work · Confirmed
   - **Fixed 2026-12-25 on dev (PRs #135, #136).** The create route takes what the New Organization form sends (an empty e-mail = none; attendance mode, weekly offs, thresholds and NABH stored as chosen). The worker form accepts no e-mail, and an empty employee ID is stored as none, so a second worker without one is no longer "Duplicate". Tests: test/integration/superadmin-create-hospital.int.test.js, superadmin-worker-form.int.test.js.
-- **G2 Admin and super admin logouts are never recorded (400 error).**
-  - Where: public/js/app.js:259, 265.
-  - wrong data · Confirmed
-  - **Fixed 2026-12-25 on dev (branch fix/admin-logout-recorded).** logout() and logoutSA() sent "Content-Type: application/json" with no body, which the server refuses; they now send no content type (as the supervisor logout always did), so the logout is recorded and the sign-in session closed. app.js v26 on every page. Proven first by test/frontend-logout.test.js (runs app.js in a fake browser).
+- **G2** Hardening item. Fixed on dev 2026-12-25. Details are kept privately.
 - **G3 The Admins/Supervisors table always shows "—" for Organization.**
   - Where: superadmin-dashboard.html:1095.
   - cosmetic · Confirmed
@@ -507,8 +452,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **G5 Day-1 gap: with floor check-in on (the new-hospital default), a supervisor cannot do the first floor check-in until a work shift exists.** The check-in waits for the supervisor's own attendance, which needs an active work shift; a new hospital has none and nothing asks for one.
   - blocks day 1 · Found by the onboarding journey test (PR #227) · Owner question: add an "Add a work shift" step to the checklist?
   - **Fixed 2026-12-25 on dev (PR #230):** the checklist shows "Add a work shift" when floor check-in is on, done once the hospital has an active work shift. Owner question: show it in "advanced" attendance mode too (worker QR self-attendance also needs a work shift)?
-- **G6 The owner's actions inside a hospital are written to its audit log as "admin", and entering a hospital leaves no record (master audit M34).**
-  - audit readiness · Owner question: record the entry once per sign-in, or once every N hours (it touches the sign-in check)?
+- **G6** Hardening item. Open (owner question). Details are kept privately.
 
 ## U. Screens (UI)
 
@@ -544,10 +488,7 @@ A6, C3, C4, R8 (very large exports or lists).
 
 ## I. AI assistant
 
-- **I1 "Best Performers" and worker ranking load every cleaning record the hospital has ever had, which can run the server out of memory.**
-  - Where: ai.js:1411-1414.
-  - crash · Likely
-  - **Fixed 2026-12-25 on dev (PR #183).** The ranking is counted in the database in one grouped query, as /analytics/workers does. Test: test/integration/ai-worker-ranking.int.test.js.
+- **I1** Hardening item. Fixed on dev 2026-12-25 (PR #183). Details are kept privately.
 - **I2 Capped numbers are shown as totals.** For example "20 this week", 20 open tickets, 200 cleanings, 30 late.
   - Where: ai.js:744-756, 1118, 1458-1464, 1586-1612, 1755-1822.
   - wrong data · Confirmed
@@ -582,8 +523,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **I10 The AI supervisor-activity data asks Prisma for supervisorId "not null" on a required field**, the same refused query as R9 (ai.js fetchSupervisorsData).
   - wrong answer · Confirmed in the code (schema: CleaningRecord.supervisorId is required)
   - **Fixed 2026-12-25 on dev (PR #200).** The refused filter is removed. Test: test/integration/ai-supervisor-activity.int.test.js.
-- **I11 The AI routes log raw error messages** (ai.js: SQL handler, context build and chat errors log err.message or the error object). A raw message can echo query values; the rest of the app logs the redacted reason (lib/redact.js).
-  - **Fixed 2026-12-25 on dev (PR #218).** Logs and the two error alerts use the redacted reason. Test: test/ai-logs-redacted.test.js. Still open: the prompt-injection and high-token alerts include the first 100 characters of the question (owner question).
+- **I11** Hardening item. Fixed on dev 2026-12-25 (PR #218); one part open (owner question). Details are kept privately.
 
 ## P. Production versus dev review, 28 Dec 2026
 
@@ -608,8 +548,8 @@ job on the real screens, after every dev deploy too.
 - #256: photo addresses last as long as the sign-in (dev's 6-hour photo pass made the QR card's logo
   disappear on a page left open); the Locations card reads the logo when the card is made; a replaced
   logo file is kept (screens holding its address show the old logo, not nothing); the owner inside a
-  hospital gets its attendance mode, modules and logo (QR posters were wrong); an admin page keeps
-  the hospital it was opened for when the owner enters another one in a second tab; the owner's edit
+  hospital gets its attendance mode, modules and logo (QR posters were wrong); one hardening item
+  (details are kept privately); the owner's edit
   form no longer writes back old contact details.
 - #257: Analytics and the NABH screen for 31 days or less are no longer held by the heavy-report
   queue (H40 L4); the dashboard's night tile, the AI and the PDF count a night round like the room
@@ -632,9 +572,7 @@ job on the real screens, after every dev deploy too.
 - P6. A nurse's second report from the same floor is filed as a guest complaint.
 - P7. An alert for a ticket another supervisor picked up opens "Ticket not found"; "guest rejected"
   alerts stay unread after the ticket is fixed again.
-- P8. (largely fixed in PR #264, see Q1, Q12; the rest is Q20) One device with two roles or hospitals (owner testing, agency supervisors): photos, logo, name,
-  attendance mode and offline choices can follow the other sign-in; one sign-out ends both; an admin
-  of A on B's admin address prints A's cards under B's name.
+- P8. Hardening item. Largely fixed on dev (PR #264, see Q1, Q12); the rest is Q20. Details are kept privately.
 - P9. Changing a hospital's address code (slug) breaks printed login cards and installed apps, with no warning.
 - P10. The owner's rename or deactivation of a supervisor does not update their attendance record.
 - P11. Entering a suspended or just-restored hospital shows it empty (since PR #264 its screens say "This hospital is not active").
@@ -642,8 +580,7 @@ job on the real screens, after every dev deploy too.
 - P13. (fixed in PR #264, see Q2) "Print QR" does nothing when the hospital or admin name has a character outside Latin-1
   (curly apostrophe, Devanagari).
 - P14. A room name containing "%" stops the cleaning screen (the name is decoded twice).
-- P15. Visitor and worker QR pages share a fixed limit of 300 calls a minute per address (one
-  hospital Wi-Fi), not settable in .env (dev).
+- P15. Hardening item. Open (dev). Details are kept privately.
 - P16. Locations cards opened in the 24 h before the release keep the old printed address until reloaded.
 - P17. Tests: `first-login-password-change.int.test.js` depends on test order.
 - P18. Tests: old-phone.spec.js "first photo shown well before the last is ready" compares two times measured
@@ -656,29 +593,19 @@ The owner tested dev by hand (Demo Night Hospital; laptop Chrome, the installed 
 phone) and reported 11 issues and one idea. A code read confirmed all of them; production has all
 except Q5 (vacant rooms are new on dev). Looking for the same kinds of problem elsewhere added
 Q12-Q16. All were fixed in one run on dev (PR #264), each with a test that failed first. Details of
-the three security items (Q1-Q3) are in the owner's private notes until production is fixed.
+the hardening items are in the owner's private notes until production is fixed.
 
 **Fixed on dev (PR #264)**
-- Q1. (issues 1-3) Two accounts in one browser (super admin, hospital admin, supervisor, also the
-  installed app next to a browser tab) replaced each other. Now: each has its own sign-in; "Enter"
-  marks one tab; a page keeps the account it was opened with and stops, saying why, when another
-  takes its place; sign-out and an expired sign-in end only themselves; the server refuses a
-  request whose hospital does not match its sign-in. Tests: `sign-ins-separate-page.test.js`,
-  `sign-in-walls.int.test.js`, `two-accounts-one-browser.spec.js` (the owner's own steps).
-- Q2. Print QR opens the print page like every other menu link (`qr-print-open.test.js`). Also fixes P13.
-- Q3. The super admin's sign-out is completed on the server. It ends that sign-in and older ones
-  of the account; a newer sign-in on another device stays. Hospital accounts: see Q17.
-- Q4. (issue 9) Attendance photo: "Select Image" is gone, the photo comes from the live camera
-  only. A camera that does not start says why, with "Try again" and "No photo: give a reason"; the
-  reason is saved in the attendance note and shown in the admin's daily list. A repeated photo is
-  flagged (also the same worker's photo of another day), not refused.
+- Q1. Hardening item. Fixed on dev (PR #264). Details are kept privately.
+- Q2. Hardening item. Fixed on dev (PR #264). Details are kept privately.
+- Q3. Hardening item. Fixed on dev (PR #264). Details are kept privately.
+- Q4. Hardening item. Fixed on dev (PR #264). Details are kept privately.
 - Q5. (issue 4) Room Status: a room empty now carries a "Vacant now" mark beside its cleaning
   colour; the line above the board is a colour key. Completion counting is unchanged.
 - Q6, Q7, Q13. (issues 5, 10) Records show date and time in India time everywhere (`App.fmtWhen`).
   My Work lists records under their working day or night ("Night of 28 Dec"). Found on the way: in
   My Work's 7 and 30 day views every day heading was one day early.
-- Q8. (issue 6) "Export PDF" asks for the period (today, yesterday, 7 days, 30 days, own dates);
-  the full report refuses more than 366 days.
+- Q8. (issue 6) "Export PDF" asks for the period (today, yesterday, 7 days, 30 days, own dates).
 - Q9. (issue 7, option A) The admin menu is drawn at once from what the hospital had on the last
   page and no longer moves; it always fits: the page measures the row on each computer (fonts
   differ) and uses a tighter row or the menu button when it does not fit. `admin-menu-fits.spec.js`
@@ -693,29 +620,17 @@ the three security items (Q1-Q3) are in the owner's private notes until producti
   0.7rem), tickets and My Work pages, the visitor's scan page and the worker's attendance page
   (63 places); the lists that select boxes open follow the theme. The cleaning page's five small
   texts are left: see Q23.
-- Q16. A super admin sign-in with no hospital chosen is served on its own paths only. Before, of
-  169 signed-in hospital paths 74 answered "Internal server error" and one export crashed while
-  holding the heavy-report gate; none wrote into a hospital. Now all answer "Choose a hospital first".
-- Part of P8: an admin on another hospital's address is taken to their own hospital's address.
+- Q16. Hardening item. Fixed on dev (PR #264). Details are kept privately.
+- Part of P8 (details are kept privately).
 
 **Open: found during the fix, the owner decides**
-- Q17. Sign-out of hospital accounts (admin, supervisor) on the server: the way chosen for the
-  super admin (Q3) would also sign out colleagues where one login is shared by several people.
-  Ending exactly one device needs each sign-in recorded on the server and looked up on every
-  request. The owner decides (private notes).
-- Q18. Cleaning, vacant-room and ticket photos ask the phone for its camera (`capture`), which
-  Chrome on Android honours; on a laptop a stored file can be chosen. An in-page camera like the
-  attendance one would close that, but it uses more memory on old phones than the phone's own camera.
-- Q19. The worker's own QR attendance (`/a/<code>`, live camera only) still compares a photo with
-  other workers' photos only. Left as it is: marks saved offline are sent again later (P1) and
-  would be flagged wrongly.
+- Q17. Hardening item. Open (the owner decides). Details are kept privately.
+- Q18. Hardening item. Open (the owner decides). Details are kept privately.
+- Q19. Hardening item. Open (the owner decides). Details are kept privately.
 
 **Open: listed, not fixed**
-- Q20. Rest of P8: an admin and a supervisor of two different hospitals signed in on one device
-  share the kept hospital name, logo and address, and one kept photo pass.
-- Q21. "Open link in new tab" inside a hospital the super admin entered opens the super admin's
-  dashboard, or, with a hospital admin signed in on the same browser, opens as that admin (only
-  the tab where "Enter" was clicked is inside the hospital; "Duplicate tab" keeps it).
+- Q20. Hardening item (rest of P8). Open. Details are kept privately.
+- Q21. Hardening item. Open. Details are kept privately.
 - Q22. The dashboard's Room Status date box starts on the device's own date, not India's (a device
   set to another time zone, around midnight).
 - Q23. Cleaning page: five small texts (worker number, worker and photo counts, "Present" and
@@ -726,11 +641,10 @@ the three security items (Q1-Q3) are in the owner's private notes until producti
 
 **Notes from the review (no change needed)**
 - The message in Q10 covered only the top bar (menu, bell, profile), not the whole screen.
-- Long reports already run one at a time per hospital (H40), so exports cannot pile up. The other
+- Long reports: no change needed (details are kept privately). The other
   export buttons already send the page's own dates.
-- "Select Image" arrived on 16 Jul 2026 (commit 49fda45) with camera retry code; the commit gives no reason.
-- A web app cannot prevent a photo of a photo or of a screen, a laptop browser, or a fake-camera
-  app: it can only make it harder and flag repeats.
+- A note on the history of Q4 is kept privately.
+- A second note on Q4 is kept privately.
 - "Partial" for a room with one vacant round is correct: its other rounds are still required.
 
 ## W. Owner's workflow review, 30 Dec 2026 (one day: owner, admin, supervisor)
@@ -751,7 +665,7 @@ Open, traced (prove with a test first):
 - **W7 A worker marked Present with a written reason in place of a photo gets no clock-in** (the photo upload makes it); the supervisor's own mark does. Where: attendance.js photo route; supervisor-attendance.html.
 - **W8 Grace minutes do not reach the stored late figures:** "late" counts any minute after the work shift's start. Where: attendance-calc.js (isLate is not saved); employee-days.js.
 - **W9 At clock-out a person's hours are judged against their assigned work shift or the hospital's default, not the work shift saved on that day's attendance** (a supervisor picks one on the Scan screen; the linked staff record has none). Where: time-punch.js; attendance-calc.js.
-- **W10 The first floor check-in waits for the supervisor's own attendance on the Scan screen only;** with "a room's QR counts", the check-in made by submitting a room carries no selfie, also under "Every floor". Where: floor-check-ins.js; cleaning.js.
+- **W10** Hardening item. Open. Details are kept privately.
 - **W11 Three routes for corrections have no screen:** wrong worker (correct-worker), a worker's work shift for the day (worker-shift) and PATCH attendance. A supervisor's Save records no old values in the history.
 - **W12 A late cleaning shows "Late" in Cleaning Records but not on the dashboard's photo cards or in Room History; a flag sends the supervisor no notice.**
 - **W13 The AI assistant is given cleaning rounds as "shifts" with no explanation, and no work shifts, clock times or floor check-ins,** so staffing advice can read a round as a staff shift. Where: ai.js prompts.
@@ -760,10 +674,10 @@ Open, traced (prove with a test first):
 Owner decisions (recommendations are in the private guide and the 30 Dec answer):
 - **W15 Overtime is every minute worked beyond the work shift's expected minutes, with no approval and no lower limit;** coming early counts. In advanced mode, breaks nobody pressed count as work. No pay amounts exist: days, hours and overtime minutes only.
 - **W16 A clock-out re-judges the day's status from the hours** (75 % Present, 40 % Half day, else Absent) unless an admin set it. A wrong or early clock-out can turn a supervisor's Present into Half day.
-- **W17 "Allow Duplicate Cleaning" is changed outside the Settings page, with no password and no history;** round times can be edited in three places; "Floor check-in before cleaning" and "A room's QR also counts" could be one choice (Off / Floor poster / Any room on the floor); the Settings page does not show the attendance mode that switches four settings off.
+- **W17 "Allow Duplicate Cleaning" is changed outside the Settings page;** round times can be edited in three places; "Floor check-in before cleaning" and "A room's QR also counts" could be one choice (Off / Floor poster / Any room on the floor); the Settings page does not show the attendance mode that switches four settings off.
 - **W18 With "Auto-deduct breaks" off (semi mode), the break was still taken off the hours target.** A plain 9–5 day with a 30-minute lunch showed 8 h worked against 7 h 30: 30 minutes of overtime, and a late start of 30 minutes showed no shortfall. Proven by test (attendance-calc.test.js, 4 failed). Fix built and held as draft PR #267, because it changes hour figures: owner confirms. Advanced mode keeps the old target (its paid-break rule is undecided).
 - **W19 Editing a work shift's times or breaks does not refigure past days, but any later recalculation of an old day (a punch or admin edit on it) uses the shift as it is now.** The day keeps no copy of the rule it was judged by. Proposal: a used work shift's times and break rule are not edited in place; a change makes a new version from a date (owner).
-- Already listed and still waiting: S2 (the attendance poster in advanced mode), A9 (a supervisor's Save re-saves every worker), A10 (the no-photo reason is asked again; fix held on a branch), G5 (ask for a work shift on the checklist in every attendance mode), N6 (which date a night belongs to), P1, Q19, R7.
+- Already listed and still waiting: S2, A9 (a supervisor's Save re-saves every worker), A10 (the no-photo reason is asked again; fix held on a branch), G5 (ask for a work shift on the checklist in every attendance mode), N6 (which date a night belongs to), P1, Q19, R7.
 
 ## Not reachable today
 
@@ -778,29 +692,29 @@ Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a te
 - **H3 Phone records were judged late by their photo upload time** (the arrival was taken after the whole upload was read). Fixed (PR #129): the arrival is stamped when the request starts, for cleaning records, check-ins and vacancy marks. Test: outbox-arrival-time.int.test.js.
 - **H4 The same cleaning record sent twice at the same moment answered one copy 409 "already cleaned"**, so the phone showed a saved record as not saved. Fixed (PR #130): the clientRef is looked up again before answering 409. Test: cleaning-replay-in-flight.int.test.js.
 - **H5 A saved floor check-in sent again could be refused** (check-in switched off meanwhile, or the scan-time check). Fixed (PR #131): the replay is answered first. Test: checkin-replay-first.int.test.js.
-- **H6 Three analytics routes no page calls loaded every cleaning record only to count it** (/analytics/locations, /supervisors, /worker-performance; the pattern that ran out of memory on 19 Oct). Fixed (PR #134): counted in the database, answers unchanged. Test: analytics-counts-in-db.int.test.js.
-- **H7 The owner's own super admin row could be switched off or tied to a hospital through the user-edit API**, locking the owner out for good. Fixed (PR #137): refused with 400. Test: superadmin-owner-row.int.test.js.
+- **H6** Hardening item. Fixed on dev (PR #134). Details are kept privately.
+- **H7** Hardening item. Fixed on dev (PR #137). Details are kept privately.
 - **H8 "Delete hospital" asked one question that named no hospital, promised a purge that never happens, and could not be undone.** Fixed (PR #138): the page asks for the hospital's typed slug and says what really happens (switched off and hidden, nothing deleted); a deleted hospital can be restored. Test: superadmin-restore-hospital.int.test.js.
 - **H9 A "Reset all data" run that failed part way left the hospital locked** (its users got 503, a new run was refused for 10 minutes); no test called the route. Fixed (PR #139): a failed run unlocks the hospital; the route's first test. Test: superadmin-reset-data.int.test.js. Waiting for the owner: keeping the audit log on reset (branch fix/reset-keeps-audit-log, no PR).
 - **H10 Permanently deleting an inactive worker erased their attendance, time punches and leave rows** (database cascade). Fixed (PR #141): refused with 409 "stays archived" while such history exists, as for supervisors; cleaning records stay deletable-unlinked as before. Listed for the owner's confirmation. Test: worker-delete-keeps-history.int.test.js.
 
 - **H11 The NABH report loaded a nested room and floor for every record it never read.** Fixed (PR #164): only the columns it reads; the answer is byte-identical (golden). Test: nabh-report-lighter.int.test.js.
-- **H12 The attendance report screen loaded every attendance row with all columns.** Fixed (PR #165): rows carry only workerId, date and status; 300 workers x 366 days went from 13.3 s / ~430 MB to 1.4 s / ~71 MB with the same answer bytes. Test: attendance-report-lighter.int.test.js.
+- **H12** Hardening item. Fixed on dev (PR #165). Details are kept privately.
 - **H13 Visitor pages showed a raw "Unexpected token" parser message when a proxy answered** (deploy gap, empty 502, Wi-Fi sign-in page). Fixed (PR #180): the complaint and nursing forms, the QR attendance mark and the review link read the answer only when it is JSON, otherwise the page's own plain message. Test: visitor-pages-plain-errors.test.js.
-- **H14 Visitor complaints were recorded without the sender's address**, so spam could not be traced. Fixed (PR #181): the audit rows keep the address and browser text, as public attendance rows do. Test: complaint-audit-address.int.test.js.
-- **H15 Five visitor pages kept their own esc() without the S1 quote fix.** A worker called Ravi "Raju" came back as "Ravi " on the QR attendance page. Fixed (PR #182): each copy escapes " like App.esc. Test: visitor-pages-escape-quotes.test.js.
+- **H14** Hardening item. Fixed on dev (PR #181). Details are kept privately.
+- **H15** Hardening item. Fixed on dev (PR #182). Details are kept privately.
 
-- **H16 Photo decoding could use most of the app's 400 MB container.** Fixed (PR #189): one decode thread per image and a 50 MP limit for formats other than JPEG (measured: 48 MP PNG 103 -> 46 MB, 256 MP PNG 243 -> 90 MB). Test: image-decode-memory.test.js.
+- **H16** Hardening item. Fixed on dev (PR #189). Details are kept privately.
 - **H17 The audit log's date filter cut days at UTC** (entries from midnight to 05:30 India time showed under the previous day). Fixed (PR #194): India days on the server and on the page's quick buttons. Tests: audit-log-india-days.int.test.js, audit-log-quick-dates.test.js.
 - **H18 The admin vacancy and floor check-in lists ran several queries per row and stopped at 500 rows without saying so.** Fixed (PR #195): a fixed number of queries, and truncated: true when the 500 limit cut the list (pages do not show it yet). Test: admin-lists-batched.int.test.js.
-- **H19 A hospital address could take a word the app uses itself** (api, s, a, review, health, ...). Fixed (PR #196): refused on create and on slug change; existing hospitals untouched. Tests: reserved-slugs.test.js, reserved-hospital-slugs.int.test.js.
-- **H20 Cleaning notes, late reasons and a guest's rejection note had no length limit on the server.** Cleaning notes and late reasons fixed (PR #197): the same 500 characters the page allows (a line break counts once). Test: cleaning-note-limits.int.test.js. The guest's rejection note fixed in PR #208 (test: review-note-limit-with-photo.int.test.js).
-- **H21 A few AI queries filtered by a person's or room's id only.** Fixed (PR #201): every AI query also filters by the hospital (rule 4; the ids came from the hospital's own look-ups, so nothing leaked). Test: ai-hospital-wall.int.test.js.
+- **H19** Hardening item. Fixed on dev (PR #196). Details are kept privately.
+- **H20** Hardening item. Fixed on dev (PRs #197, #208). Details are kept privately.
+- **H21** Hardening item. Fixed on dev (PR #201). Details are kept privately.
 - **H22 The dev deploy migrated the database without a fresh dump.** Fixed (PR #209): it dumps first and stops if the dump fails. Production needs the same lines at the release (owner OK). Test: infrastructure/test-deploy-script.sh case 10.
 - **H23 Only one restore procedure was written.** Done (PR #210): docs/backup-and-restore.md has "restore everything" and "restore one hospital" (SQL checked against the schema in a rolled-back transaction).
-- **H24 Nothing tested that one hospital's report burst leaves another hospital working.** Done (PR #211): test/integration/noisy-neighbour.int.test.js (see R21 for the remaining delay).
-- **H25 The super admin's organization create and edit answers included the stored (encrypted) AI key.** Fixed (PR #222): left out; nothing read it. Test: superadmin-org-answer-no-key.int.test.js.
-- **H26 Exporting personal data left no record.** Fixed (PR #225): attendance CSV/PDF, cleaning CSV, NABH PDF, full report and Employee 360 PDF each write one audit row (who, which export, which period or person); export bytes unchanged.
+- **H24** Hardening item. Done on dev (PR #211). Details are kept privately.
+- **H25** Hardening item. Fixed on dev (PR #222). Details are kept privately.
+- **H26** Hardening item. Fixed on dev (PR #225). Details are kept privately.
 - **H27 A new hospital's admin had no list of what to set up.** Done (PR #226): a checklist on the admin home (rooms, schedules, posters when floor check-in is on, workers, supervisors, first cleaning), counts only, gone once all are done.
 - **H28 Nothing tested setting up a hospital the way the owner does.** Done (PR #227): a browser journey from New Organization through 150 pasted rooms and 40 pasted workers to the first cleaning.
 - **H29 In a dead zone only the oldest waiting room said "No network"; the next room saved showed "Sending to the office..." until the network returned.** Found by the 2 GB Android offline check. Fixed (PR #233): every record still waiting is told when sending stops. Test: e2e/tests/phone-outbox.spec.js "no network, two rooms".
@@ -809,14 +723,14 @@ Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a te
 - **H32 Expired cleaning drafts (and their photos) were hidden but never deleted** (they piled up on 2 GB phones). Fixed (PR #238): deleted when a cleaning screen opens. Test: outbox-robust.spec.js.
 - **H33 A room saved while another was still uploading waited until the next page opened** ("Sending to the office..." meanwhile). Fixed (PR #238); also found by the release review. Test: outbox-robust.spec.js.
 - **H34 A guest complaint or nursing report sent twice (bad network, two taps) made two tickets; a nursing report saved offline was dropped if Chrome closed while sending.** Fixed (PR #237): the phone sends a record id and the server saves it once (new Ticket.clientRef, add-only); the report stays on the phone until its own answer. Tests: complaint-client-ref.int.test.js, nursing-queue-keep-until-sent.test.js, scan-client-ref.test.js.
-- **H35 A password the owner set stayed in use for ever.** Changed (PR #237, #241): an admin or supervisor the super admin creates or resets chooses their own password at first sign-in (new User.mustChangePassword, add-only); pages holding such a login go to the login page. Tests: first-login-password-change.int.test.js, first-login-password-page.test.js, frontend-password-change-required.test.js. Owner questions: may the same password be typed again; should hospital admins' resets force it too?
+- **H35** Hardening item. Fixed on dev (PRs #237, #241); owner questions open. Details are kept privately.
 - **H36 A stored value the encryption key cannot read was shown as empty with no trace.** Fixed (PR #235): a fixed placeholder and one log line per process. Open: while the key is wrong, saving any other change to that worker is refused, and emptying the box replaces the stored value.
-- **H37 Photo addresses carried the full sign-in key.** Fixed (PR #236): they carry a 6-hour photo-only key that no other API accepts; old cached pages keep working.
+- **H37** Hardening item. Fixed on dev (PR #236). Details are kept privately.
 - **H38 A night supervisor could not check in on a new floor after midnight** (floor check-in on): the page asked for attendance on the new date only. Fixed (PR #240): yesterday's row counts while its night work shift is still running; only where floor check-in is on. Which date a night belongs to stays N6. Test: floor-check-in-night-gate-page.test.js.
-- **H39 The super-admin key login limit could be avoided by changing the e-mail field on each try.** Fixed (PR #240): all admin-key tries from one address share one allowance. Test: login-adminkey-limit.test.js.
-- **H40 Load check (new, test/load-check branch): at a busy peak, 10 hospitals with 90 days of history on 2 cores gave multi-second answers, memory up to ~800 MB (limit 400 MB) and a few failed photo submissions (retried by the phone).** Open items: L1 worker/supervisor/room lists counted every hospital's rows (PR #243); L2 the dashboard's worker performance reads the whole history (owner question); L3 memory above 400 MB during report bursts; L4 normal 7/30-day analytics share the 2-at-a-time heavy-report gate with exports; L5 a photo submission waits only 2 s for a database connection under load (500, photo already uploaded); L6 the same whole-table count in GET /cleaning-records and two other places (in progress); L7 /workers sort=cleanings has no tie-break, so pages can repeat or skip a worker.
+- **H39** Hardening item. Fixed on dev (PR #240). Details are kept privately.
+- **H40** Hardening item. Open; some parts fixed (see H42). Details are kept privately.
 - **H41 More found in reviews, open:** "Room empty" / "Patient is here now" sends used when phone storage fails count any 2xx as saved and carry no record id; when two copies of a guest complaint race, the losing copy's photos stay in the bucket unused; a nurse who changes the room after a failed send gets "Invalid clientRef" until the form is reopened.
-- **H42 Load-check items fixed 28 Dec:** L1 (worker, supervisor and room lists counted every hospital's rows) fixed in PR #243; L6 partly fixed in PR #246 (cleaning list, My Day, super admin worker list; analytics report, NABH, duty roster and work shifts remain); L5 fixed in PR #247 (a photo submission now waits up to 10 s for a database connection, and a busy database answers 503 "try again" instead of 500); L7 fixed in PR #248 (equal workers keep one order across pages). Measured after #243: worker list 3,382 -> 25 ms median, photo submission slowest 5% 37.8 -> 7.3 s, failed submissions 10 -> 1 (10 hospitals, 2 cores).
+- **H42** Hardening item. Fixed on dev 28 Dec (PRs #243, #246, #247, #248); one part partly. Details are kept privately.
 - **H43 The room history listed the workers of one cleaning in database order** (a saved answer failed once in CI). Fixed (PR #245): name order. Test: equal-entries-order.int.test.js.
 
 ## K. Code hygiene (nothing visible to users today)
@@ -824,5 +738,4 @@ Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a te
 - **K1 The sign-in check swallowed a failed "last seen" update.** Fixed (PR #219): logged, redacted. Test: test/last-seen-failure-logged.test.js.
 - **K2 chainsFor is copied in room-vacancies.js and floor-check-ins.js** (its home would be services/floor-check-in.js).
 - **K3 Test hygiene: every app start rewrites QR codes containing - or _ across the whole database** (locations.js migrateSpecialCharQrCodes). On a shared test database this changes other tests' codes; tests should use A-Z and 0-9 codes. Production codes are generated in that form, so nothing changes there.
-- **K4 An audit write that fails logs the raw error message** (lib/audit.js), not the redacted reason.
-  - **Fixed 2026-12-25 on dev (PR #231):** the redacted reason is logged.
+- **K4** Hardening item. Fixed on dev 2026-12-25 (PR #231). Details are kept privately.
