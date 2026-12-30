@@ -9,9 +9,13 @@
 // Fields: group (heading on the Settings page), label, help, type ('boolean' | 'choice'),
 // choices ({ VALUE: 'shown text' }) for 'choice', default (what every hospital gets), and
 // newHospitalDefault (a different starting value for hospitals created from now on).
+// monthly: true keeps, in a second row '<key>.months', which value applied from which month
+// ([{ from: 'YYYY-MM' | null, value }]): reports count each month by the value it had.
 
 const { prisma } = require('../lib/prisma');
 const { auditInTransaction } = require('../lib/audit');
+
+const INDIA_OFFSET_MS = 330 * 60 * 1000; // India is 330 minutes ahead of UTC
 
 const SETTINGS = Object.freeze({
   'supervisor.floorCheckInRequired': {
@@ -52,6 +56,20 @@ const SETTINGS = Object.freeze({
     type: 'choice',
     choices: { 0: 'Any time after the shift ends', 15: '15 minutes', 30: '30 minutes', 45: '45 minutes', 60: '1 hour', 90: '1 hour 30 minutes', 120: '2 hours' },
     default: '60'
+  },
+  'attendance.offCounting': {
+    group: 'Attendance',
+    label: 'Weekly offs and holidays are counted',
+    help: 'How the monthly report counts payable days. "Fixed weekly off days": the weekly off days set for the hospital (Sunday unless the platform owner changed them) are off for everyone. "Flexible offs": the hospital works every day, and each person gets as many offs in a month as that month has of those weekdays (4 or 5 Sundays), taken on any day: a day not worked counts as an off first, and as Absent only after the month\'s offs are used. In both, offs and holidays are counted only for the days a person was employed, the same day is never paid twice, and work on an off or on a holiday is shown separately. "As before" keeps the old counting: every weekly-off day and holiday of the period is paid to everyone. A change starts with the month in which you make it; earlier months keep their counting.',
+    type: 'choice',
+    choices: {
+      CLASSIC: 'As before',
+      FIXED: 'Fixed weekly off days',
+      FLEXIBLE: 'Flexible offs: each person takes them on any day'
+    },
+    default: 'CLASSIC', // hospitals already working when this arrived keep their counting
+    newHospitalDefault: 'FIXED',
+    monthly: true // each change is kept with its month, so earlier months keep their counting
   },
   'cleaning.vacantRooms': {
     group: 'Cleaning',
@@ -115,6 +133,20 @@ async function changeSetting({ orgId, key, value, actor, ctx }) {
       create: { orgId, key, value, updatedById: actor.id },
       update: { value, updatedById: actor.id }
     });
+    if (def.monthly) {
+      // The new value starts with this month (India time); earlier months keep what they had.
+      const monthsKey = key + '.months';
+      const month = new Date(Date.now() + INDIA_OFFSET_MS).toISOString().slice(0, 7);
+      const saved = await tx.orgSetting.findUnique({ where: { orgId_key: { orgId, key: monthsKey } } });
+      const earlier = (saved && Array.isArray(saved.value) ? saved.value : [{ from: null, value: oldValue }])
+        .filter((e) => e.from === null || e.from < month);
+      const months = [...earlier, { from: month, value }];
+      await tx.orgSetting.upsert({
+        where: { orgId_key: { orgId, key: monthsKey } },
+        create: { orgId, key: monthsKey, value: months, updatedById: actor.id },
+        update: { value: months, updatedById: actor.id }
+      });
+    }
     await auditInTransaction(tx, {
       orgId, actorType: actor.role.toLowerCase(), actorId: actor.id,
       action: 'setting_changed', entityType: 'OrgSetting', entityId: key,

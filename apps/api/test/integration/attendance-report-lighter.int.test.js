@@ -83,6 +83,8 @@ const report = (query) => app.inject({ method: 'GET', url: '/api/attendance/repo
 const person = (w, isActive) => ({ id: w.id, name: w.name, employeeId: w.employeeId, type: 'WORKER', isActive, dateOfJoin: null });
 const calendar = { calendarDays: 10, workingDays: 9, sundays: 1, paidHolidays: 0, halfHolidays: 0 };
 
+const offs = { offsAllowed: 1, offsTaken: 1, offDaysWorked: 0, holidaysWorked: 0 };
+
 test('the attendance report counts every person, the deactivated one included, as before', { skip }, async () => {
   const res = await report();
   assert.equal(res.statusCode, 200, res.body.slice(0, 200));
@@ -90,10 +92,11 @@ test('the attendance report counts every person, the deactivated one included, a
   assert.deepEqual(body.workers, [
     // 5 present + half day + leave + marked absent; the 10th ended unmarked: absent. (5 + 0.5) / 9 = 61 %.
     // Payable: 5 + 0.5 + 1 leave + 1 Sunday = 7.5.
-    { worker: person(asha, true), present: 5, absent: 2, leave: 1, halfDay: 1, total: 8, ...calendar, autoAbsent: 1, unmarked: 0, attendancePercent: 61, payableDays: 7.5 },
+    // `offs`: fields added on 2026-12-30 (owner: offs and holidays shown for the payment model). The one Sunday was not worked.
+    { worker: person(asha, true), present: 5, absent: 2, leave: 1, halfDay: 1, total: 8, ...calendar, autoAbsent: 1, unmarked: 0, attendancePercent: 61, payableDays: 7.5, ...offs },
     // Deactivated: no automatic absence after the last marked day (bug R4). 2 / 9 = 22 %.
-    { worker: person(ravi, false), present: 2, absent: 0, leave: 0, halfDay: 0, total: 2, ...calendar, autoAbsent: 0, unmarked: 0, attendancePercent: 22, payableDays: 3 },
-    { worker: person(meena, true), present: 0, absent: 9, leave: 0, halfDay: 0, total: 0, ...calendar, autoAbsent: 9, unmarked: 0, attendancePercent: 0, payableDays: 1 }
+    { worker: person(ravi, false), present: 2, absent: 0, leave: 0, halfDay: 0, total: 2, ...calendar, autoAbsent: 0, unmarked: 0, attendancePercent: 22, payableDays: 3, ...offs },
+    { worker: person(meena, true), present: 0, absent: 9, leave: 0, halfDay: 0, total: 0, ...calendar, autoAbsent: 9, unmarked: 0, attendancePercent: 0, payableDays: 1, ...offs }
   ]);
   assert.deepEqual(body.summary, {
     totalWorkingDays: 27, present: 7, absent: 11, leave: 1, halfDay: 1, unmarked: 0, autoAbsent: 10,

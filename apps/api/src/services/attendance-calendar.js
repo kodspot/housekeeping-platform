@@ -19,6 +19,7 @@
  */
 
 const { prisma } = require('../lib/prisma');
+const { SETTINGS } = require('./settings');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -99,7 +100,7 @@ async function calculateCalendar(orgId, from, to) {
   const fromDate = dateKeyToUtcMidnight(fromKey);
   const toDate = dateKeyToUtcMidnight(toKey);
 
-  const [holidays, org] = await Promise.all([
+  const [holidays, org, modeOf] = await Promise.all([
     prisma.holiday.findMany({
       where: { orgId, date: { gte: fromDate, lte: toDate } },
       select: { date: true, name: true, type: true }
@@ -107,7 +108,8 @@ async function calculateCalendar(orgId, from, to) {
     prisma.organization.findUnique({
       where: { id: orgId },
       select: { weeklyOffDays: true }
-    })
+    }),
+    offCountingByMonth(orgId)
   ]);
   const weeklyOffSet = new Set(Array.isArray(org?.weeklyOffDays) && org.weeklyOffDays.length ? org.weeklyOffDays : [0]);
   const holidayMap = {};
@@ -117,25 +119,177 @@ async function calculateCalendar(orgId, from, to) {
     holidayMap[dk] = h.type;
     holidayList.push({ date: dk, name: h.name, type: h.type });
   }
-  let weeklyOffs = 0, fullHolidays = 0, halfHolidays = 0;
+  let weeklyOffs = 0, fullHolidays = 0, halfHolidays = 0, flexibleOffs = 0;
   const businessDates = [];
   const allDates = [];
+  const days = []; // one entry per day, for summarisePeriod and the per-day rules
   let dt = new Date(fromDate);
   while (dt <= toDate) {
     const dk = dt.toISOString().split('T')[0];
+    const mode = modeOf(dk.slice(0, 7));
+    const offWeekday = weeklyOffSet.has(dt.getUTCDay());
+    const holiday = holidayMap[dk] === 'full' || holidayMap[dk] === 'half' ? holidayMap[dk] : null;
     allDates.push(dk);
-    if (weeklyOffSet.has(dt.getUTCDay())) weeklyOffs++;
-    else if (holidayMap[dk] === 'full') fullHolidays++;
-    else { businessDates.push(dk); if (holidayMap[dk] === 'half') halfHolidays++; }
+    if (mode === 'FLEXIBLE') {
+      // The hospital works every day: an off weekday is a working day and stands for one off
+      // each person may take on any day. A holiday on it is the holiday, not a second off.
+      if (holiday === 'full') fullHolidays++;
+      else {
+        businessDates.push(dk);
+        if (offWeekday) { weeklyOffs++; flexibleOffs++; }
+        if (holiday === 'half') halfHolidays++;
+      }
+    } else if (offWeekday) weeklyOffs++;
+    else if (holiday === 'full') fullHolidays++;
+    else { businessDates.push(dk); if (holiday === 'half') halfHolidays++; }
+    days.push({ key: dk, mode, offWeekday, holiday, entry: holidayMap[dk] || null });
     dt = new Date(dt.getTime() + 86400000);
   }
-  return {
+  // Working days for the headings: in flexible months each person works the days less the offs.
+  const totalBusinessDays = businessDates.length - flexibleOffs;
+  const calendar = {
     totalCalendarDays: allDates.length, sundays: weeklyOffs, fullHolidays, halfHolidays,
-    businessDates, totalBusinessDays: businessDates.length,
-    effectiveWorkingDays: businessDates.length - halfHolidays * 0.5,
+    businessDates, totalBusinessDays,
+    effectiveWorkingDays: totalBusinessDays - halfHolidays * 0.5,
     holidayMap, holidayList, allDates, weeklyOffSet,
     fromKey, toKey
   };
+  // Not enumerable: some answers send the calendar as it is, and the per-day list must not
+  // travel to phones.
+  Object.defineProperty(calendar, 'days', { value: days, enumerable: false });
+  return calendar;
+}
+
+// Which counting applies to each month. The setting 'attendance.offCounting' keeps, beside
+// its value, from which month each value applied (services/settings.js, monthly settings):
+// a change starts with the month it is made in, and earlier months never change.
+// Gives month ('YYYY-MM') => mode.
+async function offCountingByMonth(orgId) {
+  const key = 'attendance.offCounting';
+  const def = SETTINGS[key];
+  const rows = await prisma.orgSetting.findMany({ where: { orgId, key: { in: [key, key + '.months'] } }, select: { key: true, value: true } });
+  const known = (v) => (typeof v === 'string' && Object.prototype.hasOwnProperty.call(def.choices, v) ? v : def.default);
+  const now = known((rows.find(r => r.key === key) || {}).value);
+  const months = (rows.find(r => r.key === key + '.months') || {}).value;
+  if (!Array.isArray(months) || !months.length) return () => now;
+  return (month) => {
+    let mode = def.default;
+    for (const e of months) { if (e.from === null || e.from <= month) mode = known(e.value); }
+    return mode;
+  };
+}
+
+/**
+ * One person's attendance over a period, counted by each month's own rule (owner decisions
+ * 2026-12-30). The monthly report, its CSV and PDF and the individual report all use this.
+ *
+ * CLASSIC (as before): every Present, Leave and half day of the period counts, plus every
+ * weekly-off day and holiday of the period, for everyone.
+ * FIXED and FLEXIBLE: only the days the person was employed count; a day is never paid twice
+ * (Leave or Absent marked on an off or a holiday is ignored; a half-day holiday tops the day
+ * up to one day at most); work on an off or a holiday is counted on top and shown separately.
+ * FLEXIBLE: the month's offs (as many as it has off weekdays) are taken on any day. Days not
+ * worked fill them first, unmarked and Absent days before Leave days; only the rest is Absent
+ * or (paid) Leave. Offs not taken are "off days worked".
+ *
+ * marks: { 'YYYY-MM-DD': status } (the best status per day). endKey: the last day to expect
+ * the person (a deactivated worker's last attendance day), or null. Pure: no I/O.
+ */
+function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
+  marks = marks || {};
+  const joinKey = toDateKey(dateOfJoin);
+  const out = {
+    present: 0, absent: 0, autoAbsent: 0, leave: 0, halfDay: 0, unmarked: 0,
+    sundays: 0, paidHolidays: 0, halfHolidays: 0, workingDays: 0, payableDays: 0,
+    offsAllowed: 0, offsTaken: 0, offDaysWorked: 0, holidaysWorked: 0
+  };
+  let i = 0;
+  const all = calendar.days || [];
+  while (i < all.length) {
+    // One calendar month at a time: the offs of a flexible month belong to that month.
+    const month = all[i].key.slice(0, 7), mode = all[i].mode;
+    let j = i;
+    while (j < all.length && all[j].key.slice(0, 7) === month) j++;
+    const seg = all.slice(i, j);
+    i = j;
+
+    if (mode === 'CLASSIC') {
+      for (const d of seg) {
+        const st = marks[d.key];
+        if (st === 'PRESENT') out.present++;
+        else if (st === 'HALF_DAY') out.halfDay++;
+        else if (st === 'LEAVE') out.leave++;
+        else if (st === 'ABSENT') out.absent++;
+        const business = !d.offWeekday && d.holiday !== 'full';
+        if (d.offWeekday) {
+          out.sundays++; out.offsAllowed++; out.payableDays++;
+          if (st !== 'PRESENT' && st !== 'HALF_DAY') out.offsTaken++;
+          else if (!d.entry) out.offDaysWorked++;
+        } else if (d.holiday === 'full') {
+          out.paidHolidays++; out.payableDays++;
+          if (st === 'PRESENT' || st === 'HALF_DAY') out.holidaysWorked++;
+        } else {
+          out.workingDays++;
+          if (d.holiday === 'half') { out.halfHolidays++; out.payableDays += 0.5; }
+        }
+        if (st === 'PRESENT' || st === 'LEAVE') out.payableDays++;
+        else if (st === 'HALF_DAY') out.payableDays += 0.5;
+        if (!st && business && !(joinKey && d.key < joinKey) && !(endKey && d.key > endKey)) {
+          if (d.key < todayStr) { out.absent++; out.autoAbsent++; } else out.unmarked++;
+        }
+      }
+      continue;
+    }
+
+    const flexible = mode === 'FLEXIBLE';
+    let offs = 0, notWorked = 0, notWorkedAuto = 0, leaveDays = 0; // flexible month: its offs and what may fill them
+    for (const d of seg) {
+      if ((joinKey && d.key < joinKey) || (endKey && d.key > endKey)) continue; // not employed that day
+      const st = marks[d.key];
+      const worked = st === 'PRESENT' ? 1 : st === 'HALF_DAY' ? 0.5 : 0;
+      if (st === 'PRESENT') out.present++;
+      else if (st === 'HALF_DAY') out.halfDay++;
+      if (d.holiday === 'full' && (flexible || !d.offWeekday)) {
+        out.paidHolidays++; out.payableDays += 1 + worked;
+        if (worked) out.holidaysWorked++;
+        continue;
+      }
+      if (!flexible && d.offWeekday) {
+        out.sundays++; out.offsAllowed++; out.payableDays += 1 + worked;
+        if (worked) out.offDaysWorked++; else out.offsTaken++;
+        continue;
+      }
+      // A working day.
+      out.workingDays++;
+      if (flexible && d.offWeekday) offs++;
+      let value = worked;
+      if (st === 'LEAVE') { if (flexible) leaveDays++; else { out.leave++; value = 1; } }
+      else if (st === 'ABSENT') { if (flexible) notWorked++; else out.absent++; }
+      else if (!st) {
+        if (d.key >= todayStr) out.unmarked++;
+        else if (flexible) { notWorked++; notWorkedAuto++; }
+        else { out.absent++; out.autoAbsent++; }
+      }
+      if (d.holiday === 'half') { out.halfHolidays++; value = Math.min(1, value + 0.5); }
+      out.payableDays += value;
+    }
+    if (flexible) {
+      const fromNotWorked = Math.min(offs, notWorked);
+      const fromLeave = Math.min(offs - fromNotWorked, leaveDays);
+      const absent = notWorked - fromNotWorked;
+      out.absent += absent;
+      out.autoAbsent += Math.min(absent, notWorkedAuto);
+      out.leave += leaveDays - fromLeave;
+      out.sundays += offs; out.offsAllowed += offs;
+      out.offsTaken += fromNotWorked + fromLeave;
+      out.offDaysWorked += offs - fromNotWorked - fromLeave;
+      out.workingDays -= offs;
+      out.payableDays += offs + (leaveDays - fromLeave);
+    }
+  }
+  const pct = out.workingDays > 0 ? Math.round(((out.present + out.halfDay * 0.5) / out.workingDays) * 100) : 0;
+  out.attendancePercent = Math.min(pct, 100);
+  return out;
 }
 
 /**
@@ -380,6 +534,8 @@ module.exports = {
   toDateKey,
   pickBestStatus,
   calculateCalendar,
+  offCountingByMonth,
+  summarisePeriod,
   splitUnmarkedBusinessDates,
   deriveEffectiveStatus,
   resolveExpectedPopulation,
