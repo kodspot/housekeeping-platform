@@ -33,7 +33,7 @@ const lockOf = async (hospital) => (await prisma.organization.findUnique({ where
 const operational = (orgId) => Promise.all([
   prisma.cleaningRecord.count({ where: { orgId } }), prisma.ticket.count({ where: { orgId } }), prisma.attendance.count({ where: { orgId } }),
   prisma.dutyRoster.count({ where: { orgId } }), prisma.notification.count({ where: { orgId } }), prisma.floorCheckIn.count({ where: { orgId } }),
-  prisma.roomVacancy.count({ where: { orgId } })
+  prisma.roomVacancy.count({ where: { orgId } }), prisma.plannedOff.count({ where: { orgId } })
 ]);
 const configuration = (orgId) => Promise.all([
   prisma.user.count({ where: { orgId } }), prisma.worker.count({ where: { orgId } }), prisma.location.count({ where: { orgId } }), prisma.workShift.count({ where: { orgId } })
@@ -73,7 +73,7 @@ test('a reset deletes the operational data and keeps the configuration; another 
   const res = await reset(A);
   assert.equal(res.statusCode, 200, res.body);
 
-  assert.deepEqual(await operational(A.orgId), [0, 0, 0, 0, 0, 0, 0], 'records, tickets, attendance, rosters, notifications, check-ins, vacancies');
+  assert.deepEqual(await operational(A.orgId), [0, 0, 0, 0, 0, 0, 0, 0], 'records, tickets, attendance, rosters, notifications, check-ins, vacancies, offs noted in advance');
   assert.deepEqual(await configuration(A.orgId), configBefore, 'users, workers, rooms and work shifts stay');
   assert.equal(await prisma.auditLog.count({ where: { orgId: A.orgId, action: 'org_data_reset' } }), 1, 'the reset wrote its own row');
   assert.equal(await lockOf(A), false);
@@ -97,6 +97,6 @@ test('a run that fails part way unlocks the hospital, and running it again finis
 
   const again = await reset(B);
   assert.equal(again.statusCode, 200, again.body);
-  assert.deepEqual(await operational(B.orgId), [0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(await operational(B.orgId), [0, 0, 0, 0, 0, 0, 0, 0]);
   assert.equal(await lockOf(B), false);
 });

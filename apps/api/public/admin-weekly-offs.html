@@ -76,6 +76,7 @@
     <div class="wo-row"><div id="pOwn">Loading…</div></div>
     <div class="wo-row">
       <button type="button" class="btn btn-outline btn-sm" id="pOpen">Give people their own weekly off</button>
+      <div class="wo-help" id="pAsBefore" style="display:none">While the hospital counts "as before", everyone is counted the same way. Choose "the same days for everyone" or "offs on any day" for the hospital first; a person's own weekly off can start in the same month.</div>
       <div id="pForm" style="display:none">
         <div class="wo-label">Who</div>
         <input class="form-input" id="pSearch" placeholder="Search by name or ID" maxlength="60">
@@ -83,6 +84,7 @@
         <div class="wo-label">Their weekly off</div>
         <label class="wo-choice"><input type="radio" name="pMode" value="FIXED" checked>Always the same days</label>
         <label class="wo-choice"><input type="radio" name="pMode" value="FLEXIBLE">Any day <span class="wo-help">(rotating offs)</span></label>
+        <label class="wo-choice"><input type="radio" name="pMode" value="NONE">The hospital's rule <span class="wo-help">(takes their own rule away)</span></label>
         <div class="wo-days" id="pDays"></div>
         <div class="wo-help" id="pDaysHelp"></div>
         <div class="wo-label">Starts</div>
@@ -163,9 +165,13 @@ async function load() {
   var h = data.hospital;
   $('hNow').textContent = 'Now: ' + ruleText(h, 'everyone') + '.';
   $('hWait').innerHTML = h.next ? '<div class="wo-wait">From 1 ' + esc(monthName(h.next.from)) + ': <b>' + esc(ruleText(h.next, 'everyone')) + '</b>. To take this back, save the current rule again from this month.</div>' : '';
-  $('hClassicWrap').style.display = h.mode === 'CLASSIC' ? '' : 'none';
-  document.querySelectorAll('input[name=hMode]').forEach(function(r) { r.checked = r.value === h.mode; });
-  $('hDays').innerHTML = daysHtml('hDay', h.days);
+  // The form starts from the rule chosen last (a change waiting for next month, else this
+  // month's), so changing one part of it does not put the other part back.
+  var f = formRule();
+  // "As before" is offered to a hospital that counts so, or did: a change can be taken back.
+  $('hClassicWrap').style.display = data.hadClassic || h.mode === 'CLASSIC' || f.mode === 'CLASSIC' ? '' : 'none';
+  document.querySelectorAll('input[name=hMode]').forEach(function(r) { r.checked = r.value === f.mode; });
+  $('hDays').innerHTML = daysHtml('hDay', f.days);
   $('hFrom').innerHTML = fromHtml('hFrom', 'next');
   $('pDays').innerHTML = daysHtml('pDay', h.days);
   $('pFrom').innerHTML = fromHtml('pFrom', 'next');
@@ -177,6 +183,11 @@ async function load() {
       (p.own || (p.next && p.next.own) ? '<button type="button" class="btn btn-ghost btn-sm" data-back="' + esc(p.id) + '">Back to the hospital\'s rule</button>' : '') + '</div>';
   }).join('') : 'Nobody: everyone follows the hospital\'s rule.';
   renderPeople();
+  // Own rules rest while the hospital counts "as before" (the server refuses them too).
+  var asBefore = h.mode === 'CLASSIC' && !(h.next && h.next.mode !== 'CLASSIC');
+  $('pOpen').disabled = asBefore;
+  $('pAsBefore').style.display = asBefore ? '' : 'none';
+  if (asBefore) $('pForm').style.display = 'none';
   $('woHist').innerHTML = data.history.length ? data.history.map(function(r) {
     var what = r.what === 'person' ? esc(r.person) + ': ' + esc(ruleText(r.oldValue)) + ' → ' + esc(ruleText(r.newValue))
       : r.what === 'days' ? 'Hospital\'s off days: ' + esc(dayNames(r.oldValue || [])) + ' → ' + esc(dayNames(r.newValue || []))
@@ -184,12 +195,13 @@ async function load() {
     return '<div>' + esc(when(r.at)) + ' · ' + esc(r.by) + ' · ' + what + (r.from ? ' · from ' + esc(monthName(r.from)) : '') + '</div>';
   }).join('') : 'No changes yet.';
 }
+function formRule() { var h = data.hospital; return h.next ? { mode: h.next.mode, days: h.next.days } : { mode: h.mode, days: h.days }; }
 function modeText(m) { return m === 'FLEXIBLE' ? 'offs on any day' : m === 'FIXED' ? 'the same days for everyone' : 'as before'; }
 function hints() {
   var hm = checked('hMode');
   $('hDaysLabel').textContent = hm === 'FLEXIBLE' ? 'As many offs in a month as it has' : 'Off days';
   $('hDaysHelp').textContent = hm === 'CLASSIC' ? 'Every ticked day and every holiday of the period is paid to everyone. Offs on any day are not known to this counting: a weekday not worked is an absence.' : daysHelp(hm);
-  $('pDaysHelp').textContent = daysHelp(checked('pMode'));
+  $('pDaysHelp').textContent = checked('pMode') === 'NONE' ? 'They follow the hospital\'s rule again; the days below are not used.' : daysHelp(checked('pMode'));
 }
 function renderPeople() {
   var q = $('pSearch').value.trim().toLowerCase();
@@ -226,6 +238,8 @@ async function check(url, body, title) {
       }).join('') + '</table>' + (pv.people.length > 30 ? '<div class="wo-help">and ' + (pv.people.length - 30) + ' more.</div>' : '') +
       '<div class="wo-help">To leave this month as it is, choose "Next month".</div>';
   }
+  // Saved for the month this dialog shows, also when it stays open past the end of the month.
+  body.month = pv.month;
   pending = { url: url, body: body };
   $('woChange').innerHTML = html;
   var needPw = !confirmToken || Date.now() > confirmUntil;
@@ -243,6 +257,7 @@ async function save() {
   $('woSave').disabled = true;
   try {
     if (!confirmToken || Date.now() > confirmUntil) {
+      $('woPwWrap').style.display = ''; // also when the 15 minutes ran out while this dialog was open
       var pw = $('woPassword').value;
       if (!pw) { App.showError('woModalError', 'Enter your password.'); return; }
       var cres = await App.apiFetch('/settings/confirm-password', { method: 'POST', body: JSON.stringify({ password: pw }) });
@@ -266,6 +281,7 @@ async function save() {
     closeModal();
     $('pForm').style.display = 'none';
     $('pSearch').value = '';
+    $('pList').innerHTML = ''; // nobody stays ticked for the next change
     load();
   } finally {
     $('woSave').disabled = false;
@@ -274,18 +290,18 @@ async function save() {
 
 $('hSave').onclick = function() {
   var body = { mode: checked('hMode'), days: checkedDays('hDay'), from: checked('hFrom') };
-  if (!body.mode) { App.showError('woError', 'Choose how the offs work.'); return; }
-  if (!body.days.length || body.days.length > 6) { App.showError('woError', 'Tick at least one day, and not all seven.'); return; }
+  if (!body.mode) { App.toast('Choose how the offs work.', 'error'); return; }
+  if (!body.days.length || body.days.length > 6) { App.toast('Tick at least one day, and not all seven.', 'error'); return; }
   check('/settings/weekly-offs', body, 'For the hospital: ' + esc(ruleText(body, 'everyone')));
 };
 $('pOpen').onclick = function() { $('pForm').style.display = $('pForm').style.display === 'none' ? '' : 'none'; };
 $('pSearch').addEventListener('input', renderPeople);
 $('pSave').onclick = function() {
   var ids = Array.prototype.map.call(document.querySelectorAll('input[name=pWho]:checked'), function(cb) { return cb.value; });
-  var rule = { mode: checked('pMode'), days: checkedDays('pDay') };
-  if (!ids.length) { App.showError('woError', 'Tick at least one person.'); return; }
-  if (!rule.days.length || rule.days.length > 6) { App.showError('woError', 'Tick at least one day, and not all seven.'); return; }
-  check('/settings/weekly-offs/people', { workerIds: ids, rule: rule, from: checked('pFrom') }, ids.length + (ids.length === 1 ? ' person: ' : ' people: ') + esc(ruleText(rule)));
+  var rule = checked('pMode') === 'NONE' ? null : { mode: checked('pMode'), days: checkedDays('pDay') };
+  if (!ids.length) { App.toast('Tick at least one person.', 'error'); return; }
+  if (rule && (!rule.days.length || rule.days.length > 6)) { App.toast('Tick at least one day, and not all seven.', 'error'); return; }
+  check('/settings/weekly-offs/people', { workerIds: ids, rule: rule, from: checked('pFrom') }, ids.length + (ids.length === 1 ? ' person: ' : ' people: ') + esc(rule ? ruleText(rule) : 'back to the hospital\'s rule'));
 };
 $('pOwn').addEventListener('click', function(e) {
   var id = e.target.getAttribute('data-back');

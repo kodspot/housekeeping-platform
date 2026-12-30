@@ -186,9 +186,11 @@ Never the same as: Leave (`LeaveRequest`, Attendance LEAVE), a holiday (`Holiday
   admin-settings (link), admin-attendance (OFF / WEEKLY OFF / noted by), admin-employee (badge),
   supervisor-attendance (off today not ticked, strip, "Note an off"), superadmin-dashboard (field
   removed, note).
-- Rules for a change here: a hospital on CLASSIC with nobody on an own rule must get the same
-  numbers and the same supervisor list as before; past months never change; who is off is decided
-  per person; every query carries the hospital's id.
+- Rules for a change here: a month the hospital counts as CLASSIC is counted as before for
+  everyone (own rules rest there and are refused until the hospital's rule changes), with the same
+  supervisor list as before; past months never change; who is off is decided per person; every
+  query carries the hospital's id. One writer for the counting and the days: services/weekly-offs.js
+  (the old PUT /settings/attendance.offCounting and the owner's form go through it).
 - Tests: test/integration/weekly-offs.int.test.js (hospitals A-D, changes, every screen),
   weekly-offs-admin.int.test.js, planned-offs.int.test.js, attendance-off-counting.int.test.js,
   test/attendance-month-summary.test.js, test/admin-weekly-offs-page.test.js,

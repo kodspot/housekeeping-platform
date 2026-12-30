@@ -136,3 +136,40 @@ test('flexible offs: "not marked" absences are counted in date order, like the d
   const s = summarisePeriod(calendar(9, 30, 'FLEXIBLE'), m, new Date('2026-01-01T00:00:00Z'), TODAY, null);
   assert.deepEqual([s.absent, s.autoAbsent], [2, 1]);
 });
+
+// ── Offs noted in advance (owner 2026-12-30): a label, never a rule ──
+const noted = (cal, days) => ({ ...cal, planned: new Set(days.map(n => key(9, n))) });
+const offsOf = (cal, m) => [...flexOffDays(cal, m, '2026-01-01', TODAY, null).keys()].sort().map(k => Number(k.slice(8)));
+
+test('notes decide which days read Off, never how many: every total is the same with and without them', () => {
+  const cal = calendar(9, 30, 'FLEXIBLE');
+  const m = marks(9, except(30, [2, 3, 9, 16, 23, 24])); // 6 days off, 4 offs
+  const plain = summarisePeriod(cal, m, '2026-01-01', TODAY, null);
+  assert.deepEqual([plain.offsAllowed, plain.offsTaken, plain.absent, plain.payableDays], [4, 4, 2, 28]);
+  for (const days of [[23, 24], [24], [2, 3, 9, 16, 23, 24], [10], []]) {
+    assert.deepEqual(summarisePeriod(noted(cal, days), m, '2026-01-01', TODAY, null), plain, 'noted: ' + days.join(','));
+  }
+  assert.deepEqual(offsOf(cal, m), [2, 3, 9, 16], 'no notes: the first four days not worked');
+  assert.deepEqual(offsOf(noted(cal, [23, 24]), m), [2, 3, 23, 24], 'the noted days first, then by date');
+  assert.deepEqual(offsOf(noted(cal, [2, 3, 9, 16, 23, 24]), m), [2, 3, 9, 16], 'more notes than offs: the first four by date');
+  assert.deepEqual(offsOf(noted(cal, [10]), m), [2, 3, 9, 16], 'a note on a day he then worked is nothing');
+});
+
+test('notes never push paid Leave out: days not worked fill the offs before Leave days, noted or not', () => {
+  const cal = calendar(9, 30, 'FLEXIBLE');
+  const m = marks(9, except(30, [2, 9, 16, 23, 24]), { LEAVE: [2, 9, 16, 23], ABSENT: [24] });
+  const plain = summarisePeriod(cal, m, '2026-01-01', TODAY, null);
+  assert.deepEqual([plain.offsTaken, plain.leave, plain.absent, plain.payableDays], [4, 1, 0, 30]);
+  assert.deepEqual(summarisePeriod(noted(cal, [23]), m, '2026-01-01', TODAY, null), plain);
+  assert.deepEqual(offsOf(noted(cal, [23]), m), [2, 9, 23, 24], 'the Absent day, then Leave days: the noted one first');
+});
+
+// Review, 30 Dec: the one figure that can move with a note. Which day is left over as the
+// absence changes, so "of which not marked" follows it; the absences themselves do not.
+test('the "not marked" share of the absences follows the day that reads Absent', () => {
+  const cal = calendar(9, 30, 'FLEXIBLE');
+  const m = marks(9, except(30, [1, 2, 3, 4, 10]), { ABSENT: [10] }); // four days unmarked, one marked Absent
+  const plain = summarisePeriod(cal, m, '2026-01-01', TODAY, null), withNote = summarisePeriod(noted(cal, [10]), m, '2026-01-01', TODAY, null);
+  assert.deepEqual([plain.absent, plain.autoAbsent, withNote.absent, withNote.autoAbsent], [1, 0, 1, 1]);
+  assert.deepEqual({ ...withNote, autoAbsent: 0 }, plain, 'nothing else moves');
+});

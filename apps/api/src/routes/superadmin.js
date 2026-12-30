@@ -6,6 +6,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { newHospitalSettings, indiaMonth } = require('../services/settings');
 const { setHospitalOffDays } = require('../services/weekly-offs');
+const { offDaysOf } = require('../services/attendance-calendar');
 const { auditCtx } = require('../lib/audit');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
@@ -141,7 +142,9 @@ async function superadminRoutes(fastify, opts) {
 
     // Weekly off days start with this month: the months before keep theirs (services/weekly-offs.js).
     const updated = await prisma.$transaction(async (tx) => {
-      if (data.weeklyOffDays) {
+      // Only when the days differ from the ones this form loaded (the hospital record): an old
+      // page sends them with every save, and that must not disturb a change waiting for next month.
+      if (data.weeklyOffDays && offDaysOf(data.weeklyOffDays).join() !== offDaysOf(existing.weeklyOffDays).join()) {
         await setHospitalOffDays(tx, { orgId: id, days: data.weeklyOffDays, month: indiaMonth(), actor: request.user, ctx: auditCtx(request) });
       }
       return tx.organization.update({ where: { id }, data });
@@ -1253,6 +1256,9 @@ async function superadminRoutes(fastify, opts) {
       deleted.floorCheckIns = r6b.count;
       const r6c = await prisma.roomVacancy.deleteMany({ where: { orgId: id } });
       deleted.roomVacancies = r6c.count;
+      // Offs noted in advance go with the attendance they belong to.
+      const r6d = await prisma.plannedOff.deleteMany({ where: { orgId: id } });
+      deleted.plannedOffs = r6d.count;
 
       // 7. Attendance
       const r7 = await prisma.attendance.deleteMany({ where: { orgId: id } });

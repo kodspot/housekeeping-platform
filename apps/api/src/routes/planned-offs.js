@@ -84,6 +84,8 @@ async function plannedOffRoutes(fastify) {
     const orgId = request.user.orgId;
     const row = await prisma.plannedOff.findFirst({ where: { id: request.params.id, orgId }, select: { id: true, workerId: true, date: true } });
     if (!row) return reply.code(404).send({ error: 'Not found' });
+    // A day that is over keeps its note: what was planned then is history, as a past day's mark.
+    if (row.date.toISOString().slice(0, 10) < getISTDateStr()) return reply.code(400).send({ error: 'That day is over: its note stays', code: 'OFF_NOTE_PAST' });
     await prisma.plannedOff.delete({ where: { id: row.id } });
     audit({ ...auditCtx(request), orgId, action: 'off_plan_removed', entityType: 'PlannedOff', entityId: row.id, oldValue: { workerId: row.workerId, date: row.date.toISOString().slice(0, 10) } });
     return { removed: true };
