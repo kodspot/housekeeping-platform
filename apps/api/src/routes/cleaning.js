@@ -200,11 +200,20 @@ async function cleaningRoutes(fastify, opts) {
     });
     if (!location) return reply.code(404).send({ error: 'Location not found or inactive' });
 
+    // A refused attempt is kept for the admin (owner 2026-12-30): who pressed, for which room and
+    // round, when, and why it was refused. Not waited for. One press makes one row: the phone
+    // does not send a refused record again by itself.
+    const noteRefusal = (code, more) => audit({
+      ...auditCtx(request), action: 'cleaning_record_refused', entityType: 'Location', entityId: location.id,
+      newValue: { code, locationName: location.name, shift, clientRef, at: at.toISOString(), ...more }
+    });
+
     // Floor check-in (hospital setting; owner decisions 2026-12-23), judged at press time.
     const needs = await checkInNeeded(orgId, request.user.id, location.id, at);
     if (needs && needs.roomQrChecksIn) {
       await roomQrCheckIn(orgId, request.user.id, needs, at);
     } else if (needs) {
+      noteRefusal('CHECK_IN_REQUIRED', { floorName: needs.floorName });
       return reply.code(409).send({
         error: `Check in on ${needs.floorName} first: scan the floor's check-in poster.`,
         code: 'CHECK_IN_REQUIRED', floorId: needs.floorId, floorName: needs.floorName
@@ -238,6 +247,7 @@ async function cleaningRoutes(fastify, opts) {
     // Block future shifts: cannot submit cleaning for a shift that hasn't started yet
     const shiftConfigs = await orgRoundTimes(prisma, orgId);
     if (!hasShiftStarted(shift, shiftConfigs, at)) {
+      noteRefusal('FUTURE_SHIFT');
       return reply.code(400).send({
         error: 'Cannot submit cleaning for the ' + shift + ' round — it has not started yet.',
         code: 'FUTURE_SHIFT'
@@ -271,6 +281,7 @@ async function cleaningRoutes(fastify, opts) {
         const saved = clientRef && await findByClientRef(orgId, clientRef);
         if (saved) return saved;
         const time = existingRecord.cleanedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+        noteRefusal('DUPLICATE_CLEANING', { existingRecordId: existingRecord.id });
         return reply.code(409).send({
           error: `This location was already cleaned for the ${shift} round today at ${time} by ${existingRecord.supervisor?.name || 'a supervisor'}.`,
           code: 'DUPLICATE_CLEANING',
@@ -286,6 +297,7 @@ async function cleaningRoutes(fastify, opts) {
     // If submitting outside the shift window, lateReason is required. Checked before any photo
     // is stored, so a refused record leaves no photo behind (C1).
     if (isLate && (!lateReason || !lateReason.trim())) {
+      noteRefusal('SHIFT_MISMATCH', { expectedShift });
       return reply.code(400).send({
         error: 'You are submitting for the ' + shift + ' round outside its time window (the ' + expectedShift + ' round is running now). Please provide a reason.',
         code: 'SHIFT_MISMATCH',
@@ -383,6 +395,7 @@ async function cleaningRoutes(fastify, opts) {
         if (saved) { reply.send(saved); return null; }
       }
       if (err.statusCode === 409) {
+        noteRefusal(err.code || 'DUPLICATE_CLEANING', { existingRecordId: err.existingRecordId });
         reply.code(409).send({ error: err.message, code: err.code, existingRecordId: err.existingRecordId });
         return null;
       }
