@@ -103,10 +103,15 @@
           <label class="form-label">Grace Minutes</label>
           <input class="form-input" type="number" id="sGrace" min="0" max="60" value="10">
         </div>
-        <div class="form-group" style="display:flex;align-items:flex-end;padding-bottom:.35rem">
-          <label class="form-check"><input type="checkbox" id="sAutoDeduct" checked> Auto-deduct breaks</label>
+        <div class="form-group">
+          <label class="form-label" for="sBreaks">Tea and lunch breaks are</label>
+          <select class="form-input" id="sBreaks">
+            <option value="paid">Part of the paid day (nothing is cut)</option>
+            <option value="unpaid">Unpaid (cut from the hours)</option>
+          </select>
         </div>
       </div>
+      <p class="form-hint" style="font-size:.72rem;color:var(--text-muted);margin:-.35rem 0 .75rem">Part of the paid day: a 9 to 5 shift counts 8 hours and nobody records breaks. Unpaid: the planned break time is taken off the hours and off the day's target. In Advanced attendance mode breaks are always measured from the Break buttons.</p>
       <div class="form-group">
         <label class="form-label" style="display:flex;justify-content:space-between;align-items:center">
           Breaks
@@ -203,7 +208,7 @@ async function loadShifts() {
       breakHtml +
       '<div class="ws-card-meta"><span><b>' + workerCount + '</b> worker' + (workerCount !== 1 ? 's' : '') + '</span>' +
         (s.graceMinutes ? '<span>Grace: <b>' + s.graceMinutes + '</b> min</span>' : '') +
-        '<span>' + (s.autoDeductBreaks ? 'Auto-deduct' : 'Manual breaks') + '</span>' +
+        '<span>Breaks: ' + (s.autoDeductBreaks ? 'unpaid' : 'part of the paid day') + '</span>' +
       '</div>' +
       '<div class="ws-card-actions">' +
         defaultBtn +
@@ -228,7 +233,7 @@ function openAdd() {
   $('sId').value = '';
   $('sActive').checked = true;
   $('sDefault').checked = !_defaultWorkShiftId;
-  $('sAutoDeduct').checked = true;
+  $('sBreaks').value = 'paid'; // a new work shift starts with breaks as part of the paid day
   $('sGrace').value = 10;
   $('breakRows').innerHTML = '';
   App.hideError('shiftError');
@@ -245,7 +250,7 @@ async function openEdit(id) {
   $('sStart').value = pad2(s.startHour) + ':' + pad2(s.startMin);
   $('sEnd').value = pad2(s.endHour) + ':' + pad2(s.endMin);
   $('sGrace').value = s.graceMinutes != null ? s.graceMinutes : 10;
-  $('sAutoDeduct').checked = s.autoDeductBreaks !== false;
+  $('sBreaks').value = s.autoDeductBreaks !== false ? 'unpaid' : 'paid';
   $('sActive').checked = s.isActive !== false;
   $('sDefault').checked = !!s.isDefault;
 
@@ -308,7 +313,7 @@ $('shiftForm').addEventListener('submit', async function(e) {
     endHour: parseInt(endParts[0]),
     endMin: parseInt(endParts[1] || 0),
     graceMinutes: $('sGrace').value === '' ? 10 : parseInt($('sGrace').value), // 0 = no grace (A16); empty keeps 10
-    autoDeductBreaks: $('sAutoDeduct').checked,
+    autoDeductBreaks: $('sBreaks').value === 'unpaid',
     isActive: $('sActive').checked,
     isDefault: $('sDefault').checked,
     breaks: breaks

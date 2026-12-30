@@ -346,3 +346,37 @@ test('late counts only after the grace time', async () => {
   await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, null);
   assert.equal(state.upsertCalls[1].create.lateByMins, 11, 'past the grace time the full minutes count');
 });
+
+// ── Breaks that are part of the paid day (work shift form: "part of the paid day"; W18) ──
+// A 9-5 work shift whose lunch is part of the paid day: the day is worth 8 hours, so the
+// target it is compared with must be 8 hours too. The break is still planned (so work can be
+// covered); it is only not taken off.
+function semiDay(inAt, outAt, autoDeductBreaks) {
+  state.punches = [punch('IN', inAt), punch('OUT', outAt)];
+  state.shift = { ...SHIFT_CONFIG, autoDeductBreaks };
+  state.upsertCalls = [];
+  return recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, null).then(() => {
+    const m = metrics(state.upsertCalls[0].create);
+    return [m.totalWorkMins, m.expectedWorkMins, m.shortfallMins];
+  });
+}
+
+test('breaks part of the paid day: 9:00-5:00 is 8 hours against an 8-hour target', async () => {
+  assert.deepEqual(await semiDay('09:00', '17:00', false), [480, 480, 0]);
+});
+
+test('breaks part of the paid day: 9:30-5:00 is 30 minutes short, 9:30-5:30 makes it up', async () => {
+  assert.deepEqual(await semiDay('09:30', '17:00', false), [450, 480, 30]);
+  assert.deepEqual(await semiDay('09:30', '17:30', false), [480, 480, 0]);
+});
+
+test('unpaid breaks (unchanged): the same days against a 7½-hour target', async () => {
+  assert.deepEqual(await semiDay('09:00', '17:00', true), [450, 450, 0]);
+  assert.deepEqual(await semiDay('09:30', '17:00', true), [420, 450, 30]);
+  assert.deepEqual(await semiDay('09:30', '17:30', true), [450, 450, 0]);
+});
+
+test('advanced mode (unchanged): breaks are measured from the Break buttons, the target has them taken off', async () => {
+  state.org.attendanceMode = 'advanced';
+  assert.deepEqual(await semiDay('09:00', '17:00', false), [480, 450, 0]);
+});

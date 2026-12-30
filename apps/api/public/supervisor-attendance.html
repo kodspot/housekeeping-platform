@@ -524,6 +524,7 @@ function getSelectedWorkShift() {
 // ── Break Management State ──
 var breakStatus = {}; // workerId → [{ name, startTime, endTime, active, durationMins }]
 var breakConfig = []; // from WorkShift: [{ name, startHour, startMin, durationMins }]
+var breaksPaid = false; // breaks are part of the paid day: no Break buttons (nothing is measured or cut)
 var breakTimerInterval = null;
 var _actionLock = {}; // prevents concurrent actions on same target
 
@@ -946,6 +947,7 @@ async function loadAttendance() {
   // Load break status (semi/advanced mode)
   breakStatus = {};
   breakConfig = [];
+  breaksPaid = false;
   if (advancedMode) {
     try {
       var bRes = await App.supFetch('/time-punch/break-status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id));
@@ -953,6 +955,7 @@ async function loadAttendance() {
         var bData = await bRes.json();
         breakStatus = bData.workers || {};
         breakConfig = bData.breakConfig || [];
+        breaksPaid = !!bData.breaksPaid;
       }
     } catch (e) { console.warn('Failed to load break status:', e); }
   }
@@ -2393,6 +2396,7 @@ var DEFAULT_BREAK_TYPES = [
 ];
 
 function getBreakTypes() {
+  if (breaksPaid) return [];
   // Merge time windows from WorkShift breakConfig into defaults
   if (!breakConfig || !breakConfig.length) return DEFAULT_BREAK_TYPES;
   var types = [];
@@ -2456,6 +2460,7 @@ function renderBreakPanel() {
   }
 
   var types = getBreakTypes();
+  if (!types.length) { panel.classList.remove('visible'); return; }
   panel.classList.add('visible');
   var html = '';
   for (var i = 0; i < types.length; i++) {
