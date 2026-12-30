@@ -584,6 +584,7 @@ model Attendance {
   lateByMins       Int? // Minutes late for first IN
   earlyByMins      Int? // Minutes early on last OUT
   punchCount       Int? // Number of punches for sanity check
+  finishAssumed    Boolean? // True: no clock-out was recorded, hours are counted to the end of the work shift
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

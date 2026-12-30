@@ -12,7 +12,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { audit, auditCtx } = require('../lib/audit');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
-const { recalculateAndPersist, shiftToAbsoluteTimes } = require('../services/attendance-calc');
+const { recalculateAndPersist, shiftToAbsoluteTimes, closeOpenDays } = require('../services/attendance-calc');
 // Calendar + effective-status business rules live in one place so the monthly
 // report, the individual report, the daily grid and Employee 360 can never drift.
 const {
@@ -21,6 +21,7 @@ const {
   deriveEffectiveStatus,
   toDateKey,
   getISTDateStr,
+  IST_OFFSET_MS,
   STATUS_PRIO: SHARED_STATUS_PRIO
 } = require('../services/attendance-calendar');
 // Per-employee day-by-day data, shared with Employee 360.
@@ -726,6 +727,7 @@ async function attendanceRoutes(fastify, opts) {
       }
       if (r.overtimeMins != null) agg.overtimeMins += r.overtimeMins;
       if (r.shortfallMins != null) agg.shortfallMins += r.shortfallMins;
+      if (r.finishAssumed) agg.finishAssumed = true; // no clock-out recorded: counted to the shift's end
 
       workerTimeAgg[r.workerId] = agg;
     }
@@ -752,6 +754,7 @@ async function attendanceRoutes(fastify, opts) {
           totalWorkMins: agg ? (agg.hasTotalWorkMins ? agg.totalWorkMins : null) : (r.totalWorkMins ?? null),
           overtimeMins: agg ? agg.overtimeMins : (r.overtimeMins || 0),
           shortfallMins: agg ? agg.shortfallMins : (r.shortfallMins || 0),
+          finishAssumed: agg ? !!agg.finishAssumed : !!r.finishAssumed,
           createdAt: r.createdAt
         });
       } else {
@@ -799,6 +802,7 @@ async function attendanceRoutes(fastify, opts) {
           totalWorkMins: agg ? (agg.hasTotalWorkMins ? agg.totalWorkMins : null) : (r.totalWorkMins ?? null),
           overtimeMins: agg ? agg.overtimeMins : (r.overtimeMins || 0),
           shortfallMins: agg ? agg.shortfallMins : (r.shortfallMins || 0),
+          finishAssumed: agg ? !!agg.finishAssumed : !!r.finishAssumed,
           createdAt: r.createdAt
         });
       }
@@ -1118,7 +1122,7 @@ async function attendanceRoutes(fastify, opts) {
     // saved with a reason had no clock-in. Who entered a stated time and when stays on the
     // punch (markedById, createdAt next to punchTime). Nobody approves it.
     const now = new Date();
-    const dayStart = new Date(data.date + 'T00:00:00+05:30');
+    const dayStart = new Date(dateObj.getTime() - IST_OFFSET_MS); // midnight in India
     for (const rec of data.records) {
       if (!rec.startTime) continue;
       const t = new Date(rec.startTime);
@@ -1158,6 +1162,9 @@ async function attendanceRoutes(fastify, opts) {
             leftAlone.add(key);
             return prisma.attendance.findUniqueOrThrow({ where: { id: saved.id } });
           }
+          // A clock-in shows on the day's attendance at once ("at work since").
+          const clockIn = clockIns.find(c => c.workerId === rec.workerId && c.shift === recShift);
+          if (clockIn) fields.firstIn = clockIn.punchTime;
           return prisma.attendance.upsert({
             where: { workerId_date_shift: { workerId: rec.workerId, date: dateObj, shift: recShift } },
             create: { orgId, workerId: rec.workerId, date: dateObj, shift: recShift, ...fields },
@@ -1174,6 +1181,16 @@ async function attendanceRoutes(fastify, opts) {
         message: err && err.message ? err.message : 'Unknown error'
       });
       throw err;
+    }
+
+    // Earlier days these workers left without a clock-out are closed as "finish assumed" (W6):
+    // they have started a new day. The Save itself is not failed by it.
+    if (clockIns.length) {
+      try {
+        await closeOpenDays(orgId, clockIns.map(c => c.workerId), data.date, request.user.id);
+      } catch (err) {
+        request.log.error({ err, date: data.date }, 'attendance save: closing earlier days without a clock-out failed');
+      }
     }
 
     // The history lists the marks this save wrote, not the ones it left alone.
@@ -1842,11 +1859,13 @@ async function attendanceRoutes(fastify, opts) {
       });
       if (!lastPunch || lastPunch.punchType === 'OUT') {
         try {
+          const clockedInAt = new Date();
+          await prisma.attendance.updateMany({ where: { id, firstIn: null }, data: { firstIn: clockedInAt } }); // "at work since" shows at once
           await prisma.timePunch.create({
             data: {
               orgId,
               workerId: record.workerId,
-              punchTime: new Date(),
+              punchTime: clockedInAt,
               punchType: 'IN',
               date: record.date,
               shift: record.shift,

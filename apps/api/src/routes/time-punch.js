@@ -3,7 +3,8 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
-const { recalculateAndPersist, resolveWorkerShift, markSuggestion } = require('../services/attendance-calc');
+const { recalculateAndPersist, resolveWorkerShift, markSuggestion, dayShiftEnd, closeOpenDays, LIVE_CLOCK_OUT_HOURS } = require('../services/attendance-calc');
+const { IST_OFFSET_MS } = require('../services/attendance-calendar');
 
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
@@ -27,6 +28,39 @@ async function orgBreakNames(orgId) {
     if (Array.isArray(s.breaks)) for (const b of s.breaks) if (b && typeof b.name === 'string') names.add(b.name);
   }
   return names;
+}
+
+// Clock times must be real (owner 2026-12-30; bug A1). A stated time is not in the future and
+// belongs to the attendance day. A clock-out pressed "now" long after the day's work shift
+// ended is not the finish (the next morning it recorded a 25-hour day): the finish time is
+// asked for. Gives null, or the answer to send. workers: [{ id, workShiftId }].
+async function clockTimeProblem({ orgId, dateStr, shift, punchType, punchTime, workers }) {
+  const now = Date.now();
+  if (punchTime) {
+    const dayStart = new Date(dateStr + 'T00:00:00Z').getTime() - IST_OFFSET_MS; // midnight in India
+    if (punchTime.getTime() > now + 60000) return { error: 'A clock time cannot be in the future' };
+    if (punchTime.getTime() < dayStart || punchTime.getTime() >= dayStart + 48 * 3600000) return { error: 'The clock time must belong to the attendance day' };
+    return null;
+  }
+  if (punchType !== 'OUT') return null;
+  for (const w of workers) {
+    const end = await dayShiftEnd(orgId, w.id, dateStr, shift, w.workShiftId || null);
+    if (end && now > end.getTime() + LIVE_CLOCK_OUT_HOURS * 3600000) {
+      return { error: 'This work shift ended more than ' + LIVE_CLOCK_OUT_HOURS + ' hours ago. Enter the time they finished.', code: 'FINISH_TIME_NEEDED', shiftEnd: end.toISOString() };
+    }
+  }
+  return null;
+}
+
+// A clock-in shows on the day's attendance at once ("at work since"); the hours come with the
+// clock-out. Earlier days this person left without a clock-out are closed as "finish assumed".
+async function afterClockIn(fastify, { orgId, workerIds, dateObj, dateStr, shift, punchTime, actorId }) {
+  try {
+    await prisma.attendance.updateMany({ where: { orgId, workerId: { in: workerIds }, date: dateObj, shift, firstIn: null }, data: { firstIn: punchTime } });
+    await closeOpenDays(orgId, workerIds, dateStr, actorId);
+  } catch (err) {
+    fastify.log.error({ err, workerIds, date: dateStr, shift }, 'after clock-in: first-in or closing earlier days failed');
+  }
 }
 
 async function timePunchRoutes(fastify, opts) {
@@ -107,6 +141,9 @@ async function timePunchRoutes(fastify, opts) {
       });
     }
 
+    const problem = await clockTimeProblem({ orgId, dateStr: data.date, shift: data.shift, punchType: data.punchType, punchTime: data.punchTime ? new Date(data.punchTime) : null, workers });
+    if (problem) return reply.code(400).send(problem);
+
     const punchTime = data.punchTime ? new Date(data.punchTime) : new Date();
     const source = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
 
@@ -128,6 +165,8 @@ async function timePunchRoutes(fastify, opts) {
         return prisma.timePunch.create({ data: punchData });
       })
     );
+
+    if (data.punchType === 'IN') await afterClockIn(fastify, { orgId, workerIds: data.workerIds, dateObj, dateStr: data.date, shift: data.shift, punchTime, actorId: request.user.id });
 
     // Auto-recalculate for OUT punches (summary needs both IN and OUT)
     const recalcResults = [];
@@ -199,6 +238,15 @@ async function timePunchRoutes(fastify, opts) {
       return reply.code(400).send({ error: 'Invalid date' });
     }
 
+    // Only today or yesterday for supervisors, as for several workers at once (bug A1)
+    if (request.user.role !== 'ADMIN') {
+      const yesterday = new Date(getISTDateStr() + 'T00:00:00Z');
+      yesterday.setDate(yesterday.getDate() - 1);
+      if (new Date(dateStr + 'T00:00:00Z') < yesterday) {
+        return reply.code(400).send({ error: 'Supervisors can only punch for today or yesterday' });
+      }
+    }
+
     // Validate worker
     const worker = await prisma.worker.findFirst({
       where: { id: data.workerId, orgId, isActive: true },
@@ -223,6 +271,9 @@ async function timePunchRoutes(fastify, opts) {
     if (leaveRecord) {
       return reply.code(400).send({ error: 'Worker is on leave for this date/shift' });
     }
+
+    const problem = await clockTimeProblem({ orgId, dateStr, shift, punchType: data.punchType, punchTime: data.punchTime ? new Date(data.punchTime) : null, workers: [{ id: data.workerId, workShiftId: workerShiftId }] });
+    if (problem) return reply.code(400).send(problem);
 
     const punchTime = data.punchTime ? new Date(data.punchTime) : new Date();
 
@@ -253,6 +304,7 @@ async function timePunchRoutes(fastify, opts) {
     if (workerShiftId) punchData.workShiftId = workerShiftId;
 
     const punch = await prisma.timePunch.create({ data: punchData });
+    if (data.punchType === 'IN') await afterClockIn(fastify, { orgId, workerIds: [data.workerId], dateObj, dateStr, shift, punchTime, actorId: request.user.id });
 
     // Recalculate on OUT punch
     let recalcResult = null;

@@ -229,14 +229,15 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
     while (i < punches.length && punches[i].punchType === 'IN') i++;
 
     // Match with next OUT, or use shift end as virtual OUT
-    const outTime = (i < punches.length && punches[i].punchType === 'OUT')
-      ? punches[i].punchTime
-      : shiftTimes.end;
-    pairs.push({ inTime, outTime });
-    if (i < punches.length && punches[i].punchType === 'OUT') i++;
+    const realOut = i < punches.length && punches[i].punchType === 'OUT';
+    const outTime = realOut ? punches[i].punchTime : shiftTimes.end;
+    pairs.push({ inTime, outTime, assumed: !realOut });
+    if (realOut) i++;
   }
 
   if (pairs.length === 0) return null;
+  // No clock-out closes the day: its hours are counted to the end of the work shift (W6).
+  const finishAssumed = pairs[pairs.length - 1].assumed;
 
   const firstIn = pairs[0].inTime;
   const lastOut = pairs[pairs.length - 1].outTime;
@@ -317,7 +318,8 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
     earlyByMins,
     punchCount: punches.length,
     autoStatus,
-    isLate: lateByMins > 0
+    isLate: lateByMins > 0,
+    finishAssumed
   };
 }
 
@@ -331,14 +333,9 @@ function ruleCopy(src, workShiftId, breaks) {
   };
 }
 
-/**
- * Recalculates and persists the daily summary for a worker.
- * Creates/updates the Attendance record with computed fields.
- * In semi mode, also generates auto-break TimePunches.
- * When workShiftId is provided, uses WorkShift for break config.
- */
-async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById, workShiftId) {
-  if (!markedById) throw new Error('recalculateAndPersist requires markedById');
+// The day's attendance row and the rule the day is judged by (see recalculateAndPersist).
+// rule is null when there is no work shift and no round times to judge by.
+async function dayRule(orgId, workerId, dateStr, shift, workShiftId) {
   const dateObj = new Date(dateStr + 'T00:00:00Z');
 
   // Preserve explicit manual admin edits: recalc should continue updating
@@ -378,12 +375,38 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
       : await prisma.shiftConfig.findFirst({ where: { orgId, shift, isActive: true } });
     rule = src ? ruleCopy(src, workShiftId, workShiftId ? getWorkShiftBreaks(src) : getConfiguredBreaks(src)) : null;
   }
-  if (!rule) return null; // no work shift and no round times: nothing to judge by
   // The hospital's overtime minimum is part of the day's rule: changing the setting later does
   // not re-judge old days.
-  if (rule.overtimeAfterMins == null) {
+  if (rule && rule.overtimeAfterMins == null) {
     rule = { ...rule, overtimeAfterMins: Number((await getSettings(orgId))['attendance.overtimeAfter']) };
   }
+  return { existingAttendance, workShiftId, rule };
+}
+
+// A clock-out pressed "now" is taken as the real finish only until this long after the day's
+// work shift ended; later the finish time is asked for (a Punch OUT the next morning used to
+// record a 25-hour day, bug A1). A team working late is inside it.
+const LIVE_CLOCK_OUT_HOURS = 6;
+
+// When the day's work shift ends, or null when there is nothing to judge by.
+async function dayShiftEnd(orgId, workerId, dateStr, shift, workShiftId) {
+  const { rule } = await dayRule(orgId, workerId, dateStr, shift, workShiftId);
+  return rule ? shiftToAbsoluteTimes(rule, dateStr).end : null;
+}
+
+/**
+ * Recalculates and persists the daily summary for a worker.
+ * Creates/updates the Attendance record with computed fields.
+ * In semi mode, also generates auto-break TimePunches.
+ * When workShiftId is provided, uses WorkShift for break config.
+ */
+async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById, workShiftId) {
+  if (!markedById) throw new Error('recalculateAndPersist requires markedById');
+  const dateObj = new Date(dateStr + 'T00:00:00Z');
+  const day = await dayRule(orgId, workerId, dateStr, shift, workShiftId);
+  const { existingAttendance, rule } = day;
+  workShiftId = day.workShiftId;
+  if (!rule) return null; // no work shift and no round times: nothing to judge by
 
   const summary = await calculateDailySummary(orgId, workerId, dateStr, shift, workShiftId, rule);
   if (!summary) return null;
@@ -447,6 +470,7 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
     lateByMins: summary.lateByMins,
     earlyByMins: summary.earlyByMins,
     punchCount: summary.punchCount,
+    finishAssumed: summary.finishAssumed,
     shiftRule: rule
   };
 
@@ -481,13 +505,44 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
 // What the supervisor is asked after a clock-out with short hours: keep Present, or Half day?
 // Null when the day is not marked Present or its hours make a full day.
 function markSuggestion(result) {
-  if (!result || result.attendance.status !== 'PRESENT' || result.summary.autoStatus === 'PRESENT') return null;
+  if (!result || result.attendance.status !== 'PRESENT' || result.summary.autoStatus === 'PRESENT' || result.summary.finishAssumed) return null;
   const s = result.summary;
   return {
     attendanceId: result.attendance.id, status: 'HALF_DAY',
     halfDayType: s.lateByMins > s.earlyByMins ? 'SECOND_HALF' : 'FIRST_HALF',
     workedMins: s.totalWorkMins, expectedMins: s.expectedWorkMins
   };
+}
+
+// Days left without a clock-out (W6): when a worker is next clocked in, the earlier days of the
+// last week whose last clock is an IN are refigured, which counts them to the end of their work
+// shift and marks them "finish assumed". The mark and the payable day do not change, and no
+// overtime comes from it. A real finish entered later replaces the assumption. Nothing runs on
+// a timer: a day is closed only once the person has started another one.
+async function closeOpenDays(orgId, workerIds, beforeDateStr, actorId) {
+  if (!workerIds.length) return 0;
+  const before = new Date(beforeDateStr + 'T00:00:00Z');
+  const punches = await prisma.timePunch.findMany({
+    where: { orgId, workerId: { in: workerIds }, isAutoBreak: false, date: { gte: new Date(before.getTime() - 7 * 86400000), lt: before } },
+    orderBy: { punchTime: 'asc' },
+    select: { workerId: true, date: true, shift: true, punchType: true }
+  });
+  const last = new Map(); // "worker|date|bucket" -> its last punch
+  for (const p of punches) last.set(p.workerId + '|' + p.date.toISOString().slice(0, 10) + '|' + p.shift, p);
+  const open = [...last.values()].filter(p => p.punchType === 'IN');
+  if (!open.length) return 0;
+  const closed = await prisma.attendance.findMany({
+    where: { orgId, finishAssumed: true, OR: open.map(p => ({ workerId: p.workerId, date: p.date, shift: p.shift })) },
+    select: { workerId: true, date: true, shift: true }
+  });
+  const done = new Set(closed.map(a => a.workerId + '|' + a.date.toISOString().slice(0, 10) + '|' + a.shift));
+  let n = 0;
+  for (const p of open) {
+    const dateStr = p.date.toISOString().slice(0, 10);
+    if (done.has(p.workerId + '|' + dateStr + '|' + p.shift)) continue;
+    if (await recalculateAndPersist(orgId, p.workerId, dateStr, p.shift, actorId, null)) n++;
+  }
+  return n;
 }
 
 module.exports = {
@@ -498,6 +553,9 @@ module.exports = {
   calculateDailySummary,
   recalculateAndPersist,
   markSuggestion,
+  dayShiftEnd,
+  closeOpenDays,
+  LIVE_CLOCK_OUT_HOURS,
   overlapMinutes,
   shiftToAbsoluteTimes,
   breakToAbsoluteTimes

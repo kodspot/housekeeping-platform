@@ -735,6 +735,22 @@ function fraudFlagLabel(flag) {
 }
 
 // ── Daily View ──
+// The Last Out cell (owner 2026-12-30). A clock-in with no clock-out reads "At work" while the
+// day can still be running and "Not recorded" afterwards. A finish nobody recorded is counted to
+// the end of the work shift and shown as that time with "(assumed)".
+function finishLabel(r, lOut, now) {
+  var HOUR = 60 * 60 * 1000;
+  var atWork = '<span style="color:#10b981">At work</span>';
+  if (r.finishAssumed && r.lastOut) {
+    return now < new Date(r.lastOut).getTime() + 6 * HOUR ? atWork
+      : lOut + ' <span style="color:#f59e0b" title="No clock-out was recorded: the day is counted to the end of the work shift">(assumed)</span>';
+  }
+  if (r.firstIn && !r.lastOut) {
+    return now < new Date(r.firstIn).getTime() + 18 * HOUR ? atWork : '<span style="color:#f59e0b" title="No clock-out was recorded">Not recorded</span>';
+  }
+  return lOut;
+}
+
 async function loadDaily() {
   var date = $('dailyDate').value;
   var shift = $('dailyShift').value;
@@ -866,6 +882,7 @@ async function loadDaily() {
     // Time-tracking columns
     var fIn = r.firstIn ? new Date(r.firstIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
     var lOut = r.lastOut ? new Date(r.lastOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
+    lOut = finishLabel(r, lOut, Date.now());
     var workStr = '—';
     if (r.totalWorkMins != null) {
       var hrs = Math.floor(r.totalWorkMins / 60), mins = r.totalWorkMins % 60;
