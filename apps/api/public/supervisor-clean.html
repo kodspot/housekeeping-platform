@@ -686,7 +686,7 @@ async function loadWorkers() {
     try {
       var pData = await results[0].value.json();
       (pData.workers || []).forEach(function(w) {
-        if (w && w.id) presentMap[w.id] = { id: w.id, name: w.name, employeeId: w.employeeId };
+        if (w && w.id) presentMap[w.id] = { id: w.id, name: w.name, employeeId: w.employeeId, type: w.type };
       });
     } catch(e) {}
   }
@@ -726,6 +726,11 @@ async function loadWorkers() {
   // Upgrade present workers to tier 0 (and mark isPresent)
   Object.keys(presentMap).forEach(function(id) {
     var w = presentMap[id];
+    // A supervisor records the cleaning; her own staff record is listed, never ticked by itself (W3).
+    if (w.type === 'SUPERVISOR') {
+      merged[id] = { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: false, tier: 1, isSupervisor: true };
+      return;
+    }
     if (merged[id]) {
       merged[id].isPresent = true;
       merged[id].tier = 0;
@@ -764,7 +769,7 @@ function renderWorkerItems(workerList) {
     var checked = w.id in workerChoices ? workerChoices[w.id] : isPresent;
     var badge = isPresent
       ? '<span style="font-size:.62rem;background:var(--success);color:#fff;padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">✓ Present</span>'
-      : (w.tier === 1 ? '<span style="font-size:.62rem;background:var(--bg);color:var(--text-muted);border:1px solid var(--border);padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">Rostered</span>' : '');
+      : (w.tier === 1 ? '<span style="font-size:.62rem;background:var(--bg);color:var(--text-muted);border:1px solid var(--border);padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">' + (w.isSupervisor ? 'Supervisor' : 'Rostered') + '</span>' : '');
     return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + esc(w.id) + '"' + (checked ? ' checked' : '') + ' onchange="workerChoices[this.value] = this.checked; updateWorkerCount(); saveDraft()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
   }).join('');
   updateWorkerCount();

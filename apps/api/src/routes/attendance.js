@@ -3837,7 +3837,8 @@ async function attendanceRoutes(fastify, opts) {
     const records = await prisma.attendance.findMany({
       where,
       select: {
-        worker: { select: { id: true, name: true, employeeId: true } }
+        // type: the cleaning form lists a supervisor's own record but does not tick it (W3)
+        worker: { select: { id: true, name: true, employeeId: true, type: true } }
       }
     });
     // Deduplicate by worker ID
