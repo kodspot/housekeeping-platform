@@ -19,6 +19,7 @@ const auditLogRoutes = require('./audit-logs');
 const attendanceRoutes = require('./attendance');
 const dutyRosterRoutes = require('./duty-roster');
 const holidayRoutes = require('./holidays');
+const { countServed } = require('../lib/served');
 const plannedOffRoutes = require('./planned-offs');
 const aiRoutes = require('./ai');
 const timePunchRoutes = require('./time-punch');
@@ -33,6 +34,8 @@ const roomVacancyRoutes = require('./room-vacancies');
 const pageRoutes = require('./pages');
 
 function registerRoutes(fastify) {
+  countServed(fastify); // requests answered and server errors since the start (lib/served.js)
+
   // Health check at root (for Docker healthcheck)
   fastify.register(healthRoutes);
 
