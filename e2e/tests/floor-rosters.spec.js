@@ -172,3 +172,48 @@ test('start times: one time for everyone, another for one worker, kept as their 
   expect(await clockIn(asha)).toEqual(['IN', iso(forAll), 'Start time entered with attendance']);
   expect(await clockIn(ravi)).toEqual(['IN', iso(forRavi), 'Start time entered with attendance']);
 });
+
+// Owner decision 2026-12-30, in a real browser: a supervisor's Attendance page was opened
+// before someone else marked a worker. Her Save must not turn him Present again: the newer
+// mark is kept, the page says so by name, and the list then shows the saved marks.
+test('an old page does not undo a newer mark: the admin\'s Absent is kept and the supervisor is told', async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const s = await setupHospital(request);
+  const [asha, ravi] = s.workers;
+  await signIn(page, s);
+  await page.goto(`/${s.org.slug}/hk/supervisor-attendance`);
+  await page.locator('.setup-loc-item', { hasText: 'Floor 1' }).click();
+  await page.getByRole('button', { name: 'Start Roster' }).click();
+  await skipOwnShiftStart(page);
+  // Her list now shows Asha and Ravi, both unsaved (Present ticked by default).
+  if (!(await page.locator('#wsList').isVisible())) await page.getByTitle('Manage workers').click();
+  for (const w of [asha, ravi]) await page.locator('#wsList label', { hasText: w.name }).locator('input').check();
+  await page.locator('#wsSaveBtn').click();
+  await expect(page.locator('.toast', { hasText: 'Workers updated' }).last()).toBeVisible();
+
+  // Meanwhile the admin marks Ravi Absent (he called in sick).
+  const mark = await request.post('/api/attendance/bulk', { headers: auth(s.admin), data: { date: todayIST(), shift: 'GENERAL', records: [{ workerId: ravi.id, status: 'ABSENT' }] } });
+  expect(mark.ok()).toBeTruthy();
+
+  // She saves without refreshing.
+  await page.getByRole('button', { name: 'Save Attendance' }).click();
+  for (let i = 0; i < 10; i++) {
+    if (await page.locator('#_prmInput').waitFor({ timeout: 1500 }).then(() => true, () => false)) {
+      await page.locator('#_prmInput').fill('no camera in test');
+      await page.locator('#_prmYes').click();
+      continue;
+    }
+    if (await page.locator('#_cfmYes').isVisible()) { await page.locator('#_cfmYes').click(); break; }
+  }
+  const justNow = page.getByRole('button', { name: 'They started just now' });
+  if (await justNow.waitFor({ timeout: 4000 }).then(() => true, () => false)) await justNow.click();
+
+  await expect(page.getByText(`${ravi.name} was marked Absent by`)).toBeVisible();
+  await expect(page.getByText('Only the admin can change it.')).toBeVisible();
+  await page.getByRole('button', { name: 'OK' }).click();
+
+  const daily = await (await request.get(`/api/attendance?date=${todayIST()}`, { headers: auth(s.admin) })).json();
+  const of = (w) => { const r = daily.records.find((x) => x.worker && x.worker.id === w.id); return [r.status, r.source]; };
+  expect(of(ravi)).toEqual(['ABSENT', 'admin']);
+  expect(of(asha)).toEqual(['PRESENT', 'supervisor']);
+});

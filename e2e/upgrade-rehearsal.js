@@ -201,7 +201,9 @@ async function afternoonOnNewVersion() {
   check('new version: cleans room 2 with a photo', r.status < 300, r.status + ' ' + r.text.slice(0, 150));
   r = await sendForm(`/tickets/${d.ticket}/resolve`, d.sup, { note: 'Cleaned and dried' }, true);
   check('new version: resolves the ticket picked up this morning, with a photo', r.status < 300 && r.json().status === 'RESOLVED', r.status + ' ' + r.text.slice(0, 150));
-  r = await api('POST', '/time-punch/bulk', d.sup, { date: today, shift: 'GENERAL', punchType: 'OUT', workerIds: ids, punchTime: new Date(`${today}T23:50:00+05:30`).toISOString() });
+  // Clocked out at this moment: a clock time in the future (23:50, as this step sent) is refused
+  // since the attendance plan of 2026-12-30 (clock times must be real).
+  r = await api('POST', '/time-punch/bulk', d.sup, { date: today, shift: 'GENERAL', punchType: 'OUT', workerIds: ids });
   check('new version: punches out the workers punched in this morning', r.status < 300 && r.json().punchCount === 3, r.status + ' ' + r.text.slice(0, 150));
   r = await api('GET', '/analytics/dashboard', d.admin);
   check('new version: the dashboard counts both of today\'s cleanings', r.status === 200 && r.json().todayRecords === 2, r.text.slice(0, 100));
