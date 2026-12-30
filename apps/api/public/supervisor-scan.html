@@ -241,6 +241,7 @@ var myWorker = null;
 var _checkIn = null;      // floor check-in: { rules, checkIns } from /floor-check-ins/mine
 var _myAttMarked = false; // own attendance marked today (asked before the first check-in)
 var _checkInLoad = null;  // the running /floor-check-ins/mine request of this scan
+var _roomNeeds = null;    // the scanned room's floor is not checked in: the answer of /floor-check-ins/needed
 var workShifts = [];
 // India's date when it is used, not when the page loaded: an installed app or a page kept open
 // past midnight (back/forward cache) otherwise marks and reads yesterday.
@@ -297,6 +298,7 @@ async function lookupCode(raw) {
   }
   var loc = await res.json();
   currentLoc = loc;
+  _roomNeeds = null;
   // Render the location header + a placeholder for the attendance section while we load context.
   renderLocationCard();
   App.toast('Location found!', 'success');
@@ -372,6 +374,29 @@ async function loadCheckIn() {
     if (rules) _checkIn = { rules: rules, checkIns: [], offline: true };
   }
   renderCheckIn();
+  roomCheckInHint();
+}
+
+// A room scanned where only the floor's poster checks in: its card says when that check-in is
+// still missing, before the cleaning record stops the supervisor. One small question, asked
+// only when this phone does not already show a check-in on the room's floor.
+async function roomCheckInHint() {
+  var loc = currentLoc, r = _checkIn && _checkIn.rules;
+  if (!loc || !r || !r.required || r.roomQrChecksIn || _checkIn.offline || loc.type === 'FLOOR') return;
+  var parentId = loc.parent && loc.parent.id;
+  if ((_checkIn.checkIns || []).some(function(c) { return c.active && c.locationId === parentId; })) return;
+  try {
+    if (typeof Outbox !== 'undefined') { // a check-in waiting on this phone counts, as on the cleaning screen
+      var me = (App.getSupUser() || {}).id;
+      var waiting = (await Outbox.all()).filter(function(i) { return i.kind === 'checkin' && i.status === 'waiting' && i.supervisorId === me; });
+      if (waiting.length) return;
+    }
+    var res = await App.supFetch('/floor-check-ins/needed?locationId=' + encodeURIComponent(loc.id));
+    var n = res && res.ok ? await res.json() : null;
+    if (currentLoc !== loc || !n || !n.needed) return;
+    _roomNeeds = n;
+    renderCheckIn();
+  } catch (e) { console.warn('floor check-in: could not check this room', e); }
 }
 
 function _istTime(iso) {
@@ -384,7 +409,15 @@ function renderCheckIn() {
   var r = _checkIn && _checkIn.rules;
   var isFloor = currentLoc.type === 'FLOOR';
   var onFloor = currentLoc.parent && currentLoc.parent.type === 'FLOOR';
-  if (!r || !r.required || !(isFloor || (r.roomQrChecksIn && onFloor))) { box.style.display = 'none'; return; }
+  if (!r || !r.required || !(isFloor || (r.roomQrChecksIn && onFloor))) {
+    if (r && r.required && _roomNeeds) {
+      box.innerHTML = '<div class="att-section-label">Floor Check-in</div>' +
+        '<div style="font-size:.78rem;font-weight:600;text-align:center;padding:.3rem 0">Not checked in on ' + esc(_roomNeeds.floorName) + ' yet. Scan that floor\'s check-in poster first, then scan this room again.</div>';
+      box.style.display = '';
+      return;
+    }
+    box.style.display = 'none'; return;
+  }
   var floorId = isFloor ? currentLoc.id : currentLoc.parent.id;
   var active = (_checkIn.checkIns || []).filter(function(c) { return c.active && c.locationId === floorId; })[0];
   var label = '<div class="att-section-label">Floor Check-in</div>';
