@@ -244,7 +244,8 @@ const nextDay = (key) => new Date(dateKeyToUtcMidnight(key).getTime() + 86400000
 // it: people: [{ workerId, dateOfJoin }]. Gives Map(workerId => info); nobody of a hospital
 // that counts "as before" is in it, so its lists stay as they are.
 //   offRule 'FIXED' | 'FLEXIBLE'; offToday 'weekly' (the person's fixed off day) | 'planned'
-//   (an off noted for the day) | null; offTomorrow; for 'planned': plannedOffId, offNotedBy.
+//   (an off noted for the day; for fixed off days: taken in place of one worked) | null;
+//   offTomorrow; for 'planned': plannedOffId, offNotedBy.
 //   FLEXIBLE also: monthOffsAllowed, monthOffsTaken (the month's offs so far), monthOffsNoted
 //   (noted for today or later, not counted yet).
 async function offInfoForDay(orgId, date, people, todayStr) {
@@ -252,7 +253,7 @@ async function offInfoForDay(orgId, date, people, todayStr) {
   if (!people.length) return out;
   const month = date.slice(0, 7), last = lastDay(month), next = nextDay(date);
   const cal = await calculateCalendar(orgId, month + '-01', next > last ? next : last);
-  const flexible = [];
+  const flexible = [], swapping = []; // swapping: fixed off days, with an off noted for this day in place of one worked
   for (const p of people) {
     const view = cal.forWorker(p.workerId);
     const day = view.days.find((d) => d.key === date), tomorrow = view.days.find((d) => d.key === next);
@@ -260,13 +261,14 @@ async function offInfoForDay(orgId, date, people, todayStr) {
     const info = { offRule: day.mode, offToday: day.mode === 'FIXED' && day.offWeekday ? 'weekly' : null, offTomorrow: !!tomorrow && tomorrow.mode === 'FIXED' && tomorrow.offWeekday };
     out.set(p.workerId, info);
     const note = view.planned && view.planned.get(date), noteTomorrow = view.planned && view.planned.get(next);
-    if (day.mode === 'FLEXIBLE' && note) Object.assign(info, { offToday: 'planned', plannedOffId: note.id, notedById: note.notedById });
-    if (tomorrow && tomorrow.mode === 'FLEXIBLE' && noteTomorrow) Object.assign(info, { offTomorrow: true, plannedOffTomorrowId: noteTomorrow.id });
+    if (note && !info.offToday) Object.assign(info, { offToday: 'planned', plannedOffId: note.id, notedById: note.notedById });
+    if (tomorrow && noteTomorrow && !info.offTomorrow) Object.assign(info, { offTomorrow: true, plannedOffTomorrowId: noteTomorrow.id });
     if (day.mode === 'FLEXIBLE') flexible.push([p, view, info]);
+    else if (info.offToday === 'planned') swapping.push([p, view, info]);
   }
-  if (flexible.length) {
+  if (flexible.length || swapping.length) {
     const rows = await prisma.attendance.findMany({
-      where: { orgId, workerId: { in: flexible.map(([p]) => p.workerId) }, date: { gte: dateKeyToUtcMidnight(month + '-01'), lte: dateKeyToUtcMidnight(last) } },
+      where: { orgId, workerId: { in: [...flexible, ...swapping].map(([p]) => p.workerId) }, date: { gte: dateKeyToUtcMidnight(month + '-01'), lte: dateKeyToUtcMidnight(last) } },
       select: { workerId: true, date: true, status: true }
     });
     const marksOf = new Map();
@@ -276,14 +278,17 @@ async function offInfoForDay(orgId, date, people, todayStr) {
       m[dk] = pickBestStatus(m[dk], r.status);
       marksOf.set(r.workerId, m);
     }
+    // Marked as working on a noted day: he came after all, so the list does not call him off.
+    for (const [p, , info] of [...flexible, ...swapping]) {
+      const st = (marksOf.get(p.workerId) || {})[date];
+      if (info.offToday === 'planned' && (st === 'PRESENT' || st === 'HALF_DAY')) {
+        info.offToday = null; delete info.plannedOffId; delete info.notedById;
+      }
+    }
     for (const [p, view, info] of flexible) {
       const marks = marksOf.get(p.workerId) || {};
       const monthView = { days: view.days.filter((d) => d.key.slice(0, 7) === month), planned: view.planned };
       const taken = flexOffDays(monthView, marks, p.dateOfJoin, todayStr, null);
-      // Marked as working on a noted day: he came after all, so the list does not call him off.
-      if (info.offToday === 'planned' && (marks[date] === 'PRESENT' || marks[date] === 'HALF_DAY')) {
-        info.offToday = null; delete info.plannedOffId; delete info.notedById;
-      }
       info.monthOffsAllowed = summarisePeriod(monthView, marks, p.dateOfJoin, todayStr, null).offsAllowed;
       info.monthOffsTaken = taken.size;
       info.monthOffsNoted = [...(view.planned ? view.planned.keys() : [])]

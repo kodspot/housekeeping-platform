@@ -20,6 +20,7 @@ const {
   summarisePeriod,
   flexOffDays,
   flexOffDaysByWorker,
+  offsByDay,
   deriveEffectiveStatus,
   toDateKey,
   getISTDateStr,
@@ -837,7 +838,7 @@ async function attendanceRoutes(fastify, opts) {
       }
       // Flexible offs (owner 2026-12-30): a day not worked reads "Off" while the person still
       // has offs left that month, as the monthly report counts it; only later ones are Absent.
-      if (result.some(r => dayCal.forWorker(r.worker.id).days[0].mode === 'FLEXIBLE')) {
+      if (result.some(r => offsByDay(dayCal.forWorker(r.worker.id)))) {
         const whole = await flexOffDaysByWorker(orgId, date, date, result.map(r => ({ workerId: r.worker.id, dateOfJoin: r.worker.dateOfJoin })), todayISTStr);
         for (const r of result) {
           const offs = whole.offs.get(r.worker.id);
@@ -846,8 +847,11 @@ async function attendanceRoutes(fastify, opts) {
           if (r.status === 'ABSENT') offMarkedAbsent++;
           offCount++;
           r.isOff = true;
-          r.offNumber = offs.get(date);
-          r.offsAllowed = summarisePeriod(whole.calendar.forWorker(r.worker.id), whole.marks.get(r.worker.id), r.worker.dateOfJoin, todayISTStr, null).offsAllowed;
+          if (offs.get(date) === 'swap') r.offSwapped = true; // fixed off days: taken in place of an off day worked
+          else {
+            r.offNumber = offs.get(date);
+            r.offsAllowed = summarisePeriod(whole.calendar.forWorker(r.worker.id), whole.marks.get(r.worker.id), r.worker.dateOfJoin, todayISTStr, null).offsAllowed;
+          }
           r.isAutoAbsent = false;
           r.effectiveStatus = r.status;
         }
@@ -2603,7 +2607,7 @@ async function attendanceRoutes(fastify, opts) {
       return {
         ...s, lastSeen: rowLastSeen, fixedOffs: pdfFixedOffOf(view), businessSet: view.businessSet,
         // Flexible months: the days that count as this person's offs (shown as O in the day grid)
-        offDays: view.days.some(d => d.mode === 'FLEXIBLE') ? flexOffDays(view, dateStatusMap[s.worker.id], s.worker.dateOfJoin, pdfTodayISTStr, rowLastSeen) : null,
+        offDays: offsByDay(view) ? flexOffDays(view, dateStatusMap[s.worker.id], s.worker.dateOfJoin, pdfTodayISTStr, rowLastSeen) : null,
         ...summarisePeriod(view, dateStatusMap[s.worker.id], s.worker.dateOfJoin, pdfTodayISTStr, rowLastSeen)
       };
     });

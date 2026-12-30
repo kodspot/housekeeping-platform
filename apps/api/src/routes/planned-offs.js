@@ -3,8 +3,9 @@
 // Offs noted in advance (owner 2026-12-30). A worker tells the supervisor "I am taking my off
 // tomorrow": she may note it, so the day's list shows him as off and the admin can tell a
 // planned off from a day nobody knew about. The note is only a label: the counting is the
-// same with or without it (services/attendance-calendar.js pickOffs). Only for people who
-// take their offs on any day; a fixed weekly off needs no note.
+// same with or without it (services/attendance-calendar.js pickOffs, swappedOffs). For people
+// who take their offs on any day; and for people with fixed off days who work one of them and
+// take another day instead (a swapped off).
 // Supervisors and admins of the hospital; every row carries the hospital's id.
 
 const { z } = require('zod');
@@ -50,14 +51,12 @@ async function plannedOffRoutes(fastify) {
 
     const cal = await calculateCalendar(orgId, body.date, body.date);
     const day = cal.forWorker(worker.id).days[0];
-    if (day.mode !== 'FLEXIBLE') {
-      return reply.code(400).send({
-        code: 'OFF_NOT_ON_ANY_DAY',
-        error: day.mode === 'FIXED'
-          ? worker.name + ' has a fixed weekly off, so there is nothing to note. If their offs should be on any day, the admin sets that in Settings > Weekly offs.'
-          : 'This hospital does not count offs on any day yet. The admin sets that in Settings > Weekly offs.'
-      });
+    // Offs on any day: any day can be noted. Fixed off days: a working day can be noted as the
+    // off taken in place of an off day the person works (a swapped off). The old counting knows neither.
+    if (day.mode === 'CLASSIC') {
+      return reply.code(400).send({ code: 'OFF_NOT_ON_ANY_DAY', error: 'This hospital counts weekly offs as before, so an off cannot be noted. The admin chooses the weekly-off rule in Settings > Weekly offs.' });
     }
+    if (day.mode === 'FIXED' && day.offWeekday) return reply.code(400).send({ code: 'OFF_ALREADY', error: 'That day is already ' + worker.name + '\'s weekly off' });
     if (day.holiday === 'full') return reply.code(400).send({ error: 'That day is a holiday: no off is needed', code: 'OFF_ON_HOLIDAY' });
     const date = dateKeyToUtcMidnight(body.date);
     const worked = await prisma.attendance.findFirst({ where: { orgId, workerId: worker.id, date, status: { in: ['PRESENT', 'HALF_DAY'] } }, select: { id: true } });

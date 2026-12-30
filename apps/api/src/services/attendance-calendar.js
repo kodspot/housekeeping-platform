@@ -224,6 +224,10 @@ function hidden(obj, props) {
   return obj;
 }
 
+// Whether a person's view can have days that read "Off" by their attendance: a month of offs on
+// any day, or a note (a swapped off of a person with fixed off days). Else nothing is looked up.
+const offsByDay = (view) => (view.days || []).some(d => d.mode === 'FLEXIBLE') || !!view.planned;
+
 // A calendar's view of one person; a calendar made by hand (tests) is everyone's.
 const viewOf = (calendar, workerId) => (calendar && calendar.forWorker ? calendar.forWorker(workerId) : calendar);
 const businessSetOf = (view) => view.businessSet || new Set(view.businessDates);
@@ -397,6 +401,14 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
       }
       out.payableDays += value;
     }
+    if (!flexible) {
+      // Swapped offs: a noted day not worked stands for an off day that was worked. It reads
+      // Off, not Absent, and the off day worked is an ordinary day worked. The pay is the same.
+      for (const k of swappedOffs(seg, marks, calendar.planned, joinKey, endKey, todayStr)) {
+        out.absent--; if (!marks[k]) out.autoAbsent--;
+        out.offsTaken++; out.offDaysWorked--;
+      }
+    }
     if (flexible) {
       const taken = new Set(pickOffs(offs, notWorked, leaveDays, calendar.planned)); // the same days as flexOffDays
       const absences = notWorked.filter(k => !taken.has(k));
@@ -427,7 +439,26 @@ function pickOffs(offs, notWorked, leave, planned) {
   return [...first(notWorked).slice(0, offs), ...first(leave).slice(0, Math.max(0, offs - notWorked.length))];
 }
 
+// Swapped offs (owner 2026-12-30): a person with fixed off days works one of them and takes
+// another day off instead, which the supervisor notes. Each noted day not worked stands for one
+// off day worked in the same month (as many as there are, by date). seg: one fixed month's
+// days. Gives the noted days that count as offs. Pay never depends on it.
+function swappedOffs(seg, marks, planned, joinKey, endKey, todayStr) {
+  if (!planned) return [];
+  let worked = 0;
+  const noted = [];
+  for (const d of seg) {
+    if ((joinKey && d.key < joinKey) || (endKey && d.key > endKey)) continue;
+    const st = marks[d.key];
+    if (d.offWeekday) { if (st === 'PRESENT' || st === 'HALF_DAY') worked++; continue; }
+    if (d.holiday === 'full') continue;
+    if (planned.has(d.key) && (st === 'ABSENT' || (!st && d.key < todayStr))) noted.push(d.key);
+  }
+  return noted.slice(0, worked);
+}
+
 /**
+ * In a month of fixed off days: the swapped offs (swappedOffs), with the value 'swap'.
  * The days that count as one person's offs in the flexible months of a calendar (see
  * summarisePeriod): the days not worked, in date order, until the month's offs are used;
  * unmarked and Absent days first, then Leave days. Every per-day view uses this, so a day
@@ -440,11 +471,15 @@ function flexOffDays(calendar, marks, dateOfJoin, todayStr, endKey) {
   const out = new Map();
   const byMonth = new Map();
   for (const d of calendar.days || []) {
-    if (d.mode !== 'FLEXIBLE') continue;
+    if (d.mode !== 'FLEXIBLE' && !(d.mode === 'FIXED' && calendar.planned)) continue;
     if (!byMonth.has(d.key.slice(0, 7))) byMonth.set(d.key.slice(0, 7), []);
     byMonth.get(d.key.slice(0, 7)).push(d);
   }
   for (const seg of byMonth.values()) {
+    if (seg[0].mode === 'FIXED') { // fixed off days: only swapped offs, marked 'swap' in place of a number
+      for (const dk of swappedOffs(seg, marks, calendar.planned, joinKey, endKey, todayStr)) out.set(dk, 'swap');
+      continue;
+    }
     let offs = 0;
     const notWorked = [], leave = [];
     for (const d of seg) {
@@ -477,7 +512,7 @@ async function flexOffDaysByWorker(orgId, from, to, people, todayStr) {
   const last = new Date(Date.UTC(Number(toKey.slice(0, 4)), Number(toKey.slice(5, 7)), 0)).toISOString().slice(0, 10);
   out.calendar = await calculateCalendar(orgId, first, last);
   // Only the people with a flexible month, by the hospital's rule or their own.
-  people = people.filter(p => out.calendar.forWorker(p.workerId).days.some(d => d.mode === 'FLEXIBLE'));
+  people = people.filter(p => offsByDay(out.calendar.forWorker(p.workerId)));
   if (!people.length) return out;
   const rows = await prisma.attendance.findMany({
     where: { orgId, workerId: { in: people.map(p => p.workerId) }, date: { gte: dateKeyToUtcMidnight(first), lte: dateKeyToUtcMidnight(last) } },
@@ -627,13 +662,13 @@ function buildEffectiveStatusResolver({ calendar, population, markedByWorkerDay,
     if (offDaysByWorker && offDaysByWorker.has(workerId)) return offDaysByWorker.get(workerId); // judged on whole months
     if (!offsByWorker.has(workerId)) {
       const p = popMap.get(workerId);
-      const flexDays = p ? (viewOf(calendar, workerId).days || []).filter(d => d.mode === 'FLEXIBLE') : [];
-      if (!flexDays.length) offsByWorker.set(workerId, null);
+      const view = p ? viewOf(calendar, workerId) : null;
+      if (!view || !offsByDay(view)) offsByWorker.set(workerId, null);
       else {
         const marks = {};
-        for (const d of flexDays) { const st = markedByWorkerDay.get(workerId + '|' + d.key); if (st) marks[d.key] = st; }
+        for (const d of view.days) { const st = markedByWorkerDay.get(workerId + '|' + d.key); if (st) marks[d.key] = st; }
         const endKey = !p.isActive && lastSeenByWorker ? (lastSeenByWorker.get(workerId) || null) : null;
-        offsByWorker.set(workerId, flexOffDays({ days: flexDays }, marks, p.dateOfJoin, todayStr, endKey));
+        offsByWorker.set(workerId, flexOffDays(view, marks, p.dateOfJoin, todayStr, endKey));
       }
     }
     return offsByWorker.get(workerId);
@@ -666,7 +701,7 @@ async function effectiveStatusResolver(orgId, opts) {
     workerId: p.workerId, dateOfJoin: p.dateOfJoin,
     endKey: !p.isActive && opts.lastSeenByWorker ? (opts.lastSeenByWorker.get(p.workerId) || null) : null
   }));
-  const whole = people.some(p => (viewOf(opts.calendar, p.workerId).days || []).some(d => d.mode === 'FLEXIBLE'))
+  const whole = people.some(p => offsByDay(viewOf(opts.calendar, p.workerId)))
     ? await flexOffDaysByWorker(orgId, opts.calendar.fromKey, opts.calendar.toKey, people, opts.todayStr)
     : null;
   return buildEffectiveStatusResolver({ ...opts, offDaysByWorker: whole ? whole.offs : null });
@@ -780,6 +815,7 @@ module.exports = {
   hospitalOffRuleByMonth,
   ownOffRule,
   viewOf,
+  offsByDay,
   offCountingByMonth,
   summarisePeriod,
   flexOffDays,

@@ -215,3 +215,28 @@ test('the old counting takes no notice of these rules', () => {
   const s = summarisePeriod(classic, person('Ravi'), '2026-01-01', TODAY, null);
   assert.deepEqual([s.present, s.absent, s.autoAbsent, s.leave, s.halfDay, s.payableDays, s.attendancePercent], CLASSIC.Ravi);
 });
+
+// ── Swapped off (owner 2026-12-30): fixed Sunday off, works a Sunday, takes Tuesday instead ──
+test('a noted day off in place of an off day worked reads Off, not Absent; the pay is the same with or without the note', () => {
+  const cal = calendar(9, 30, 'FIXED');
+  const m = marks(9, except(30, [8, 13, 20, 27])); // worked Sunday the 6th, not Tuesday the 8th
+  const plain = summarisePeriod(cal, m, '2026-01-01', TODAY, null);
+  assert.deepEqual(row(plain), [26, 1, 0, 0, 30, 4, 3, 1, 0, 100], 'no note: one absence and one off day worked');
+  const swapped = summarisePeriod(noted(cal, [8]), m, '2026-01-01', TODAY, null);
+  assert.deepEqual(row(swapped), [26, 0, 0, 0, 30, 4, 4, 0, 0, 100], 'noted: his four offs, no absence, the same 30 days');
+  assert.deepEqual([plain.autoAbsent, swapped.autoAbsent], [1, 0]);
+  assert.deepEqual([...flexOffDays(noted(cal, [8]), m, '2026-01-01', TODAY, null)], [[key(9, 8), 'swap']]);
+  assert.equal(flexOffDays(cal, m, '2026-01-01', TODAY, null).size, 0, 'without a note a fixed month has no such days');
+});
+
+test('a swap needs an off day that was worked: a note alone leaves the absence; two notes for one Sunday worked swap the first', () => {
+  const cal = calendar(9, 30, 'FIXED');
+  const noSunday = marks(9, except(30, [6, 8, 13, 20, 27])); // no Sunday worked, Tuesday the 8th not worked
+  assert.deepEqual(row(summarisePeriod(noted(cal, [8]), noSunday, '2026-01-01', TODAY, null)), [25, 1, 0, 0, 29, 4, 4, 0, 0, 96]);
+  const two = marks(9, except(30, [8, 15, 13, 20, 27])); // Sunday the 6th worked; the 8th and the 15th not
+  assert.deepEqual(row(summarisePeriod(noted(cal, [8, 15]), two, '2026-01-01', TODAY, null)), [25, 1, 0, 0, 29, 4, 4, 0, 0, 96], 'one swap, one absence');
+  assert.deepEqual([...flexOffDays(noted(cal, [8, 15]), two, '2026-01-01', TODAY, null).keys()], [key(9, 8)]);
+  // A note on a day he worked, or on Leave, is nothing.
+  const worked = marks(9, except(30, [13, 20, 27]));
+  assert.deepEqual(row(summarisePeriod(noted(cal, [8]), worked, '2026-01-01', TODAY, null)), row(summarisePeriod(cal, worked, '2026-01-01', TODAY, null)));
+});
