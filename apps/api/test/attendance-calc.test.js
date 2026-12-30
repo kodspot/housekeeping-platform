@@ -279,7 +279,8 @@ const NINE_TO_FIVE = { id: 'ws-day', name: 'Day 9-5', ...SHIFT_CONFIG };
 const SIX_TO_TWO = { id: 'ws-early', name: 'Early 6-2', startHour: 6, startMin: 0, endHour: 14, endMin: 0, graceMinutes: 10, breaks: [] };
 const NINE_TO_FIVE_RULE = {
   workShiftId: 'ws-day', name: 'Day 9-5', startHour: 9, startMin: 0, endHour: 17, endMin: 0, graceMinutes: 10,
-  autoDeductBreaks: true, breaks: [{ name: 'Lunch', startHour: 13, startMin: 0, durationMins: 30 }]
+  autoDeductBreaks: true, breaks: [{ name: 'Lunch', startHour: 13, startMin: 0, durationMins: 30 }],
+  overtimeAfterMins: 60 // the hospital's overtime minimum is part of the day's rule (W15)
 };
 const markedBySupervisor = (more) => ({
   id: 'attendance-1', status: 'PRESENT', halfDayType: null, source: 'supervisor', markedBy: { role: 'SUPERVISOR' }, ...more
@@ -379,4 +380,68 @@ test('unpaid breaks (unchanged): the same days against a 7½-hour target', async
 test('advanced mode (unchanged): breaks are measured from the Break buttons, the target has them taken off', async () => {
   state.org.attendanceMode = 'advanced';
   assert.deepEqual(await semiDay('09:00', '17:00', false), [480, 450, 0]);
+});
+
+// ── Overtime (owner decision 2026-12-30, W15) ──
+// Time after the work shift's end that is beyond a full day, counted in full once it reaches
+// the hospital's minimum (setting "Overtime counts after": 1 hour unless the hospital changes
+// it). Coming early, or making up a late start, is not overtime. The real times are always kept.
+// 9-5 work shift, 10 minutes of grace, breaks part of the paid day (an 8-hour day).
+fakePrisma.orgSetting = { findMany: async () => state.settings || [] };
+
+async function workDay(inAt, outAt, { overtimeAfter, unpaidBreaks = false } = {}) {
+  state.punches = [punch('IN', inAt), punch('OUT', outAt)];
+  state.shift = { ...SHIFT_CONFIG, autoDeductBreaks: unpaidBreaks };
+  state.settings = overtimeAfter === undefined ? [] : [{ key: 'attendance.overtimeAfter', value: String(overtimeAfter) }];
+  state.upsertCalls = [];
+  await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, null);
+  const m = state.upsertCalls[0].create;
+  return [m.totalWorkMins, m.lateByMins, m.shortfallMins, m.overtimeMins];
+}
+
+test('overtime needs an hour past the shift\'s end, then all of it counts', async () => {
+  assert.deepEqual(await workDay('09:00', '17:30'), [510, 0, 0, 0], '5:30: none');
+  assert.deepEqual(await workDay('09:00', '18:00'), [540, 0, 0, 60], '6:00: 1 hour');
+  assert.deepEqual(await workDay('09:00', '18:45'), [585, 0, 0, 105], '6:45: 1 hour 45 minutes');
+});
+
+test('coming early is recorded but is not overtime', async () => {
+  assert.deepEqual(await workDay('08:00', '16:00'), [480, 0, 0, 0], '8-4 is a full 8-hour day');
+  assert.deepEqual(await workDay('08:00', '17:00'), [540, 0, 0, 0], '8-5: the early hour is not overtime');
+  assert.deepEqual(await workDay('08:00', '18:00'), [600, 0, 0, 60], '8-6: only the hour after the shift');
+  assert.deepEqual(state.upsertCalls[0].create.firstIn, ist('08:00'), 'the real start is kept');
+});
+
+test('a late start is made up before overtime begins', async () => {
+  assert.deepEqual(await workDay('10:00', '18:00'), [480, 60, 0, 0], '10-6: a full day, no overtime');
+  assert.deepEqual(await workDay('10:00', '19:00'), [540, 60, 0, 60], '10-7: 1 hour');
+  assert.deepEqual(await workDay('09:30', '18:00'), [510, 30, 0, 0], '9:30-6: only 30 minutes beyond a full day');
+  assert.deepEqual(await workDay('09:30', '17:00'), [450, 30, 30, 0], '9:30-5: 30 minutes short');
+});
+
+test('within the grace time is on time: not short, and overtime as if on time', async () => {
+  assert.deepEqual(await workDay('09:05', '17:00'), [475, 0, 0, 0]);
+  assert.deepEqual(await workDay('09:05', '18:00'), [535, 0, 0, 60]);
+});
+
+test('each hospital sets its own minimum', async () => {
+  assert.deepEqual(await workDay('09:00', '17:10', { overtimeAfter: 0 }), [490, 0, 0, 10], 'any time after the shift');
+  assert.deepEqual(await workDay('09:00', '17:20', { overtimeAfter: 30 }), [500, 0, 0, 0]);
+  assert.deepEqual(await workDay('09:00', '17:30', { overtimeAfter: 30 }), [510, 0, 0, 30]);
+  assert.deepEqual(await workDay('09:00', '18:45', { overtimeAfter: 120 }), [585, 0, 0, 0]);
+});
+
+test('unpaid breaks: the cut break is neither work nor overtime', async () => {
+  assert.deepEqual(await workDay('09:00', '18:00', { unpaidBreaks: true }), [510, 0, 0, 60]);
+  assert.deepEqual(await workDay('09:00', '17:00', { unpaidBreaks: true }), [450, 0, 0, 0]);
+});
+
+test('a day keeps the overtime minimum it was first judged by', async () => {
+  state.punches = [punch('IN', '09:00'), punch('OUT', '17:30')];
+  state.shift = { ...SHIFT_CONFIG, autoDeductBreaks: false };
+  state.settings = [{ key: 'attendance.overtimeAfter', value: '0' }]; // the hospital later lowers it
+  state.existingAttendance = markedBySupervisor({ shiftRule: { ...NINE_TO_FIVE_RULE, workShiftId: null, autoDeductBreaks: false, overtimeAfterMins: 60 } });
+  await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, null);
+  assert.equal(state.upsertCalls[0].update.overtimeMins, 0);
+  assert.equal(state.upsertCalls[0].update.shiftRule.overtimeAfterMins, 60);
 });

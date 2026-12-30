@@ -37,6 +37,7 @@ const fakePrisma = {
   organization: { findUnique: async () => state.org },
   workShift: { findUnique: async () => state.shift },
   shiftConfig: { findFirst: async () => state.shift },
+  orgSetting: { findMany: async () => [] }, // hospital settings (overtime minimum): none saved, the default applies
   attendance: {
     findUnique: async () => null,
     upsert: async (args) => ({ id: 'attendance-1', ...args.create })

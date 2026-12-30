@@ -1,6 +1,7 @@
 'use strict';
 
 const { prisma } = require('../lib/prisma');
+const { getSettings } = require('./settings');
 
 /**
  * Resolves which cleaning shift a worker should be on for a given date.
@@ -278,13 +279,19 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
   const breaksArePaid = mode === 'semi' && !shouldAutoDeduct;
   const expectedWorkMins = shiftDurationMins - (breaksArePaid ? 0 : totalConfiguredBreakMins);
 
-  // Overtime and shortfall
-  const overtimeMins = Math.max(0, totalWorkMins - expectedWorkMins);
-  const shortfallMins = Math.max(0, expectedWorkMins - totalWorkMins);
-
   // Late and early calculations. Late counts only after the grace time, then in full (W8).
   const minsAfterStart = Math.max(0, Math.round((firstIn - shiftTimes.start) / 60000));
   const lateByMins = minsAfterStart > graceMinutes ? minsAfterStart : 0;
+
+  // Overtime and shortfall (owner 2026-12-30, W15). A start within the grace time is on time:
+  // those minutes are not short. Overtime is the time after the shift's end that is beyond a
+  // full day, counted in full once it reaches the hospital's minimum; coming early, or making
+  // up a late start, is not overtime.
+  const fullDayMins = totalWorkMins + (lateByMins ? 0 : minsAfterStart);
+  const shortfallMins = Math.max(0, expectedWorkMins - fullDayMins);
+  const afterShiftEndMins = Math.max(0, Math.round((lastOut - shiftTimes.end) / 60000));
+  const extraMins = Math.min(afterShiftEndMins, Math.max(0, fullDayMins - expectedWorkMins));
+  const overtimeMins = extraMins >= (shiftOrWorkShift.overtimeAfterMins ?? 60) ? extraMins : 0;
   const earlyByMins = Math.max(0, Math.round((shiftTimes.end - lastOut) / 60000));
 
   // Auto-status calculation
@@ -372,6 +379,11 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
     rule = src ? ruleCopy(src, workShiftId, workShiftId ? getWorkShiftBreaks(src) : getConfiguredBreaks(src)) : null;
   }
   if (!rule) return null; // no work shift and no round times: nothing to judge by
+  // The hospital's overtime minimum is part of the day's rule: changing the setting later does
+  // not re-judge old days.
+  if (rule.overtimeAfterMins == null) {
+    rule = { ...rule, overtimeAfterMins: Number((await getSettings(orgId))['attendance.overtimeAfter']) };
+  }
 
   const summary = await calculateDailySummary(orgId, workerId, dateStr, shift, workShiftId, rule);
   if (!summary) return null;
