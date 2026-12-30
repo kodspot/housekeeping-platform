@@ -575,12 +575,10 @@ async function timePunchRoutes(fastify, opts) {
     const dateObj = new Date(data.date + 'T00:00:00Z');
 
     if (data.workerId) {
-      // Resolve worker's work shift for recalculation
-      let wsId = null;
-      try {
-        const w = await prisma.worker.findUnique({ where: { id: data.workerId }, select: { workShiftId: true } });
-        wsId = w?.workShiftId || null;
-      } catch { /* migration not applied */ }
+      // The worker's work shift for the recalculation: this hospital's worker.
+      const w = await prisma.worker.findFirst({ where: { id: data.workerId, orgId }, select: { workShiftId: true } });
+      if (!w) return reply.code(404).send({ error: 'Worker not found' });
+      const wsId = w.workShiftId || null;
       const result = await recalculateAndPersist(orgId, data.workerId, data.date, data.shift, request.user.id, wsId);
       return { success: true, recalculated: result ? 1 : 0 };
     }

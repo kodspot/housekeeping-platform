@@ -44,6 +44,7 @@ const ROUTES = [
   ['POST', '/api/attendance/correct-worker', { date: ':today', shift: 'GENERAL', fromWorkerId: ':own.worker', toWorkerId: ':otherWorker', reason: 'wall test' }],
   ['POST', '/api/time-punch', { workerId: ':worker', punchType: 'OUT' }],
   ['POST', '/api/time-punch/bulk', { date: ':today', shift: 'GENERAL', punchType: 'OUT', workerIds: [':worker'] }],
+  ['POST', '/api/time-punch/recalculate', { date: ':today', shift: 'GENERAL', workerId: ':worker' }],
   ['POST', '/api/time-punch/break', { date: ':today', shift: 'GENERAL', breakName: 'Tea Break', action: 'start', workerIds: [':worker'] }],
   ['POST', '/api/leave/apply', { workerId: ':worker', policyId: ':policy', fromDate: ':inTwoWeeks' }],
   ['POST', '/api/leave/adjust', { workerId: ':worker', policyId: ':policy', amount: 1, reason: 'wall test' }],

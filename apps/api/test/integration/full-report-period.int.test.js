@@ -56,7 +56,10 @@ test('no dates: the last 30 days, as before', { skip }, async () => {
 });
 
 test('hospital wall: an export is recorded for the caller\'s hospital only', { skip }, async () => {
-  const logs = await exportsOf(B.orgId);
+  // The history row is written after the answer has gone out, so give it a moment (this check
+  // failed on CI now and then when it looked too early: BUGS.md X9).
+  let logs = [];
+  for (let i = 0; i < 40 && logs.length < 1; i++) { logs = await exportsOf(B.orgId); if (logs.length < 1) await new Promise((r) => setTimeout(r, 50)); }
   assert.equal(logs.length, 1);
   assert.ok((await exportsOf(A.orgId)).every((l) => l.orgId === A.orgId));
   const sup = await inject({ method: 'GET', url: '/api/reports/full', headers: { authorization: `Bearer ${A.tokens.SUPERVISOR}` } });
