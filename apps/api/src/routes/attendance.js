@@ -346,6 +346,8 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
 
       const remarkParts = [];
       if (d.note) remarkParts.push(d.note);
+      // An off of the month, as the page says it: which one, noted in advance, or taken in place of an off day worked.
+      if (d.isOff) remarkParts.push(d.offSwapped ? 'off in place of an off day worked' : 'off ' + d.offNumber + ' of the month' + (d.offPlanned ? ', noted in advance' : ''));
       if (d.isAutoAbsent) remarkParts.push('not marked');
       if (d.holiday) remarkParts.push(d.holiday === 'half' ? 'half holiday' : 'holiday');
       if (d.leave && d.leave.length) remarkParts.push('leave: ' + d.leave.map(l => l.code || l.type).join(','));
@@ -2660,7 +2662,7 @@ async function attendanceRoutes(fastify, opts) {
     doc.moveDown(0.5);
 
     // Calendar breakdown line
-    let calLine = 'Calendar Days: ' + (pdfBusinessDates.length + pdfSundays + pdfFullHolidays) + '   |   Sundays: ' + pdfSundays + '   |   Holidays: ' + pdfFullHolidays;
+    let calLine = 'Calendar Days: ' + (pdfBusinessDates.length + pdfSundays + pdfFullHolidays) + '   |   Weekly offs: ' + pdfSundays + '   |   Holidays: ' + pdfFullHolidays;
     if (pdfHalfHolidays > 0) calLine += '   |   Half Holidays: ' + pdfHalfHolidays;
     calLine += '   |   Business Days: ' + pdfTotalBusinessDays;
     doc.fontSize(8).fillColor('#555555').text(calLine, { align: 'center' });
@@ -2681,7 +2683,7 @@ async function attendanceRoutes(fastify, opts) {
     const row1Y = boxY + 8;
     const calItems = [
       ['Total Days', String(pdfBusinessDates.length + pdfSundays + pdfFullHolidays)],
-      ['Sundays', String(pdfSundays)],
+      ['Weekly Offs', String(pdfSundays)],
       ['Holidays', String(pdfFullHolidays)]
     ];
     if (pdfHalfHolidays > 0) calItems.push(['Half Holidays', String(pdfHalfHolidays)]);

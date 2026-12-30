@@ -212,7 +212,7 @@ async function load() {
 async function loadComing() {
   var today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
   var to = new Date(new Date(today + 'T00:00:00Z').getTime() + 14 * 86400000).toISOString().slice(0, 10);
-  var res = await App.apiFetch('/attendance/planned-offs?from=' + today + '&to=' + to);
+  var res = await App.apiFetch('/attendance/planned-offs?from=' + today + '&to=' + to).catch(function(e) { console.warn('weekly offs: noted offs not loaded', e); return null; });
   if (!res || !res.ok) { $('woComing').textContent = 'Could not load the noted offs.'; return; }
   var rows = (await res.json()).plannedOffs || [], byDay = {}, order = [];
   rows.forEach(function(r) { if (!byDay[r.date]) { byDay[r.date] = []; order.push(r.date); } byDay[r.date].push(r.worker.name); });

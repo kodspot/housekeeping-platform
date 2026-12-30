@@ -288,3 +288,61 @@ test('a worker noted as off today is not saved Present by a quick Save', async (
   expect(of(asha)).toEqual(['PRESENT', null]);
   expect(of(ravi)).toEqual([null, 'planned']);
 });
+
+// Owner 2026-12-30, "weak network and no network during attendance work". Attendance is not
+// kept on the phone for later (only cleaning records are): without network the Save must say
+// so, keep every tick on the screen, save nothing by halves, and work as soon as the network
+// is back. Noting an off without network says the month is counted correctly either way.
+test('no network while saving attendance: she is told, her ticks stay, and the same Save works when the network is back', async ({ page, request, context }) => {
+  test.setTimeout(180_000);
+  const s = await setupHospital(request);
+  const [asha, ravi] = s.workers;
+  const pass = await (await request.post('/api/settings/confirm-password', { headers: auth(s.admin), data: { password: PASSWORD } })).json();
+  await request.put('/api/settings/weekly-offs', { headers: { ...auth(s.admin), 'x-confirm-token': pass.confirmToken }, data: { mode: 'FLEXIBLE', days: [0], from: 'this' } });
+  await signIn(page, s);
+  await page.goto(`/${s.org.slug}/hk/supervisor-attendance`);
+  await page.locator('.setup-loc-item', { hasText: 'Floor 1' }).click();
+  await page.getByRole('button', { name: 'Start Roster' }).click();
+  await skipOwnShiftStart(page);
+  if (!(await page.locator('#wsList').isVisible())) await page.getByTitle('Manage workers').click();
+  for (const w of [asha, ravi]) await page.locator('#wsList label', { hasText: w.name }).locator('input').check();
+  await page.locator('#wsSaveBtn').click();
+  await expect(page.locator(`#att_${ravi.id}_PRESENT`)).toBeChecked();
+  await page.locator(`label[for="att_${ravi.id}_ABSENT"]`).click(); // Ravi did not come
+
+  await context.setOffline(true);
+  // Noting an off needs the network too: she is told it can wait.
+  await page.locator(`#aw-${asha.id}`).getByRole('button', { name: 'Note an off' }).click();
+  await page.getByRole('button', { name: /^Off on / }).first().click();
+  if (await page.locator('#_cfmYes').waitFor({ timeout: 1500 }).then(() => true, () => false)) await page.locator('#_cfmYes').click();
+  await expect(page.locator('.toast', { hasText: 'Note it again later' }).last()).toBeVisible();
+
+  const save = async () => {
+    await page.getByRole('button', { name: 'Save Attendance' }).click();
+    for (let i = 0; i < 10; i++) {
+      if (await page.locator('#_prmInput').waitFor({ timeout: 1500 }).then(() => true, () => false)) {
+        await page.locator('#_prmInput').fill('no camera in test');
+        await page.locator('#_prmYes').click();
+        continue;
+      }
+      if (await page.locator('#_cfmYes').isVisible()) { await page.locator('#_cfmYes').click(); break; }
+    }
+    const justNow = page.getByRole('button', { name: 'They started just now' });
+    if (await justNow.waitFor({ timeout: 6000 }).then(() => true, () => false)) await justNow.click();
+  };
+  await save();
+  await expect(page.locator('.toast', { hasText: /Network error|Failed to save/ }).last()).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('#successView')).toBeHidden();
+  await expect(page.locator(`#att_${ravi.id}_ABSENT`), 'her tick for Ravi is still there').toBeChecked();
+  await expect(page.locator(`#att_${asha.id}_PRESENT`)).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Save Attendance' })).toBeEnabled();
+
+  await context.setOffline(false);
+  const before = await (await request.get(`/api/attendance?date=${todayIST()}`, { headers: auth(s.admin) })).json();
+  expect(before.records.filter((r) => r.status).length, 'nothing was saved while offline').toBe(0);
+  await save();
+  await expect(page.locator('#successView')).toBeVisible({ timeout: 20000 });
+  const daily = await (await request.get(`/api/attendance?date=${todayIST()}`, { headers: auth(s.admin) })).json();
+  const of = (w) => daily.records.find((x) => x.worker && x.worker.id === w.id).status;
+  expect([of(asha), of(ravi)]).toEqual(['PRESENT', 'ABSENT']);
+});

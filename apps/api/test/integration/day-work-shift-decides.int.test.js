@@ -95,7 +95,7 @@ test('another hospital cannot clock this worker or refigure his day', { skip }, 
   assert.equal(punch.statusCode, 404, punch.body);
   const before = await prisma.attendance.findFirst({ where: { orgId: h.orgId, workerId: h.worker.id } });
   const recalc = await post('/time-punch/recalculate', other.token, { date: DAY, shift: 'GENERAL', workerId: h.worker.id });
-  assert.equal(recalc.json().recalculated, 0);
+  assert.equal(recalc.statusCode, 404, 'another hospital\'s worker is refused outright (it used to answer "0 refigured")');
   const after = await prisma.attendance.findFirst({ where: { orgId: h.orgId, workerId: h.worker.id } });
   assert.deepEqual(after, before);
   assert.equal(await prisma.attendance.count({ where: { orgId: other.orgId } }), 0);
