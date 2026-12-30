@@ -19,6 +19,7 @@ const auditLogRoutes = require('./audit-logs');
 const attendanceRoutes = require('./attendance');
 const dutyRosterRoutes = require('./duty-roster');
 const holidayRoutes = require('./holidays');
+const plannedOffRoutes = require('./planned-offs');
 const aiRoutes = require('./ai');
 const timePunchRoutes = require('./time-punch');
 const leaveRoutes = require('./leave');
@@ -63,6 +64,7 @@ function registerRoutes(fastify) {
     api.register(settingsRoutes);
     api.register(floorCheckInRoutes);
     api.register(roomVacancyRoutes);
+    api.register(plannedOffRoutes);
   }, { prefix: '/api' });
 
   // Page-serving routes (org-scoped URLs, short QR, etc.)

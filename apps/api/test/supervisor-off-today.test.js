@@ -1,0 +1,112 @@
+'use strict';
+
+// Supervisor Attendance, weekly offs (owner 2026-12-30): a person who is off today (their fixed
+// weekly off, or an off noted in advance) is not ticked Present, so a quick Save does not
+// mark them; the supervisor sees who is off today and tomorrow and how many offs are left, and
+// may note "off tomorrow". A hospital counting as before sees none of this.
+// Run in node with test/page-sandbox.js.
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { openPage } = require('./page-sandbox');
+
+const RAVI = 'aaaaaaaa-0000-4000-8000-000000000002';
+const NINA = 'aaaaaaaa-0000-4000-8000-000000000003';
+const ASHA = 'aaaaaaaa-0000-4000-8000-000000000004';
+const DAY = '2026-09-17', NEXT = '2026-09-18';
+const row = (id, name, more = {}) => ({ worker: { id, name, employeeId: 'E' }, status: null, note: null, photoUrl: null, ...more });
+
+async function open(rows, { answer = () => null, choose = [] } = {}) {
+  const p = openPage('supervisor-attendance.html', { answer });
+  await p.settle();
+  const asked = [], confirms = [];
+  p.page.App.confirmDialog = async (msg) => { confirms.push(msg); return true; };
+  p.page.chooseDialog = async (msg, choices) => { asked.push({ msg, labels: Array.from(choices, (c) => c.label) }); return choose.shift(); };
+  p.page.todayKey = () => DAY;
+  p.page.loadAttendance = () => { p.reloaded = (p.reloaded || 0) + 1; };
+  p.$('dateSelect').value = DAY;
+  p.page.advancedMode = false;
+  p.page.workers = rows;
+  p.page.workerPhotos = {};
+  p.requests.length = 0;
+  return Object.assign(p, { asked, confirms });
+}
+// The radios the page wrote for a worker: which one is ticked (as a browser would show it).
+const ticked = (p, id) => (new RegExp('name="att_' + id + '" id="att_' + id + '_(\\w+)" value="\\w+" checked').exec(p.$('workerList').innerHTML) || [])[1] || null;
+
+test('a person who is off today is not ticked Present; the others still are, and Save sends only them', async () => {
+  const p = await open([row(NINA, 'Nina', { offRule: 'FIXED', offToday: null }), row(RAVI, 'Ravi', { offRule: 'FIXED', offToday: 'weekly' }),
+    row(ASHA, 'Asha', { offRule: 'FLEXIBLE', offToday: 'planned', offNotedBy: 'Sunita <S>', plannedOffId: 'po1', monthOffsAllowed: 4, monthOffsTaken: 1, monthOffsNoted: 1 })]);
+  p.page.renderWorkers();
+  assert.deepEqual([ticked(p, NINA), ticked(p, RAVI), ticked(p, ASHA)], ['PRESENT', null, null]);
+  assert.equal(p.page.countPendingDefaultPresent(), 1);
+  const html = p.$('workerList').innerHTML;
+  assert.match(html, /<b>Weekly off today<\/b>/);
+  assert.match(html, /<b>Off today<\/b> \(noted by Sunita &lt;S&gt;\) · Offs this month: 1 of 4 taken, 1 more noted/, 'the name of who noted it is escaped');
+  assert.match(p.$('offStrip').innerHTML, /<b>Off today \(2 of 3\):<\/b> Ravi, Asha/);
+
+  // Save: the browser has no radio ticked for the two who are off.
+  p.page.document.querySelector = (sel) => {
+    const m = /^input\[name="att_([^"]+)"\]:checked$/.exec(sel);
+    return m && m[1] === NINA ? { value: 'PRESENT' } : null;
+  };
+  await p.page.submitAttendance();
+  const bulk = p.requests.find((r) => r.url === '/attendance/bulk');
+  assert.deepEqual(Array.from(bulk.body.records, (x) => [x.workerId, x.status]), [[NINA, 'PRESENT']]);
+});
+
+test('"All Present" leaves the people who are off today out, and says so; a tap on Present still marks one of them', async () => {
+  const p = await open([row(NINA, 'Nina'), row(RAVI, 'Ravi', { offRule: 'FIXED', offToday: 'weekly' })]);
+  const tickedNow = [];
+  p.page.document.getElementById = (id) => (/^att_/.test(id) ? { set checked(v) { if (v) tickedNow.push(id); } } : p.$(id));
+  await p.page.markAll('PRESENT');
+  assert.equal(p.confirms[0], 'Mark ALL 1 workers as PRESENT? (1 off today is left out.)');
+  assert.deepEqual(tickedNow, ['att_' + NINA + '_PRESENT']);
+  p.page.onStatusChange(RAVI, 'PRESENT'); // he came to work after all
+  assert.equal(p.page.getEffectiveStatusForWorker(p.page.workers[1]), 'PRESENT');
+  assert.deepEqual(Object.keys(p.page.changes).sort(), [RAVI, NINA].sort(), 'both are now marks to save');
+});
+
+test('a hospital counting as before: nobody is off on the list, everyone is ticked Present as always', async () => {
+  const p = await open([row(NINA, 'Nina'), row(RAVI, 'Ravi')]);
+  p.page.renderWorkers();
+  assert.deepEqual([ticked(p, NINA), ticked(p, RAVI)], ['PRESENT', 'PRESENT']);
+  assert.doesNotMatch(p.$('workerList').innerHTML, /att-off-line|Note an off/);
+  assert.equal(p.$('offStrip').style.display, 'none');
+});
+
+test('"Note an off": tomorrow is noted, and she is told who else is off that day', async () => {
+  const p = await open([row(RAVI, 'Ravi', { offRule: 'FLEXIBLE', offToday: null, monthOffsAllowed: 4, monthOffsTaken: 2, monthOffsNoted: 0 })], {
+    answer: (req) => (req.url === '/attendance/planned-offs' ? { status: 201, body: { id: 'po9', date: NEXT, alreadyNoted: false, othersOff: ['Asha', 'Mohan'] } } : null),
+    choose: [NEXT, 'ok']
+  });
+  p.page.renderWorkers();
+  assert.match(p.$('workerList').innerHTML, /Offs this month: 2 of 4 taken · <button type="button" class="att-off-btn" onclick="planOff\('aaaaaaaa-0000-4000-8000-000000000002'\)">Note an off<\/button>/);
+  await p.page.planOff(RAVI);
+  assert.equal(p.asked[0].msg, 'Ravi\nOffs this month: 2 of 4 taken.');
+  assert.deepEqual(p.asked[0].labels, ['Off on Thu, 17 Sept', 'Off on Fri, 18 Sept', 'Another day', 'Cancel'].map((l) => l.replace('Sept', new Date(DAY + 'T00:00:00Z').toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' }))));
+  assert.deepEqual([p.requests[0].method, p.requests[0].url, p.requests[0].body], ['POST', '/attendance/planned-offs', { workerId: RAVI, date: NEXT }]);
+  assert.match(p.asked[1].msg, /^Ravi is off on Fri, 18 \w+\.\nAlso off that day \(2\): Asha, Mohan\.$/);
+  assert.equal(p.reloaded, 1, 'the list is read again');
+});
+
+test('no offs left this month: she is asked first; a note is taken back with "Not off ... after all"', async () => {
+  const p = await open([row(RAVI, 'Ravi', { offRule: 'FLEXIBLE', offToday: 'planned', plannedOffId: 'po1', monthOffsAllowed: 4, monthOffsTaken: 3, monthOffsNoted: 1 })], {
+    answer: (req) => (req.method === 'DELETE' ? { body: { removed: true } } : { status: 201, body: { id: 'po2', alreadyNoted: false, othersOff: [] } }),
+    choose: [NEXT, 'undo:po1']
+  });
+  await p.page.planOff(RAVI);
+  assert.deepEqual(p.asked[0].labels.slice(0, 2).map((l) => l.replace(/ \d.*$/, '')), ['Not off on Thu,', 'Off on Fri,']);
+  assert.equal(p.confirms[0], 'Ravi has no offs left this month (4 of 4). A day off now counts as an absence. Note it anyway?');
+  assert.equal(p.requests[0].method, 'POST');
+  await p.page.planOff(RAVI);
+  assert.deepEqual([p.requests[1].method, p.requests[1].url], ['DELETE', '/attendance/planned-offs/po1']);
+  assert.equal(p.toasts.at(-1).msg, 'Note taken back');
+});
+
+test('no connection: she is told the count is right either way, and nothing is ticked off', async () => {
+  const p = await open([row(RAVI, 'Ravi', { offRule: 'FLEXIBLE', monthOffsAllowed: 4, monthOffsTaken: 0, monthOffsNoted: 0 })], { choose: [DAY] });
+  await p.page.planOff(RAVI);
+  assert.equal(p.toasts.at(-1).msg, 'No connection. Note it again later: the month is counted correctly either way.');
+  assert.equal(p.reloaded, undefined);
+});

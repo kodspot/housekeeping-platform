@@ -1,6 +1,6 @@
 'use strict';
 
-// The admin's "Weekly offs" page (owner 2026-12-31): the hospital's rule and the people who
+// The admin's "Weekly offs" page (owner 2026-12-30): the hospital's rule and the people who
 // differ, in plain words; a change is checked first ("what it means for the staff") and saved
 // with the password pass. Runs admin-weekly-offs.html's own script in the page sandbox.
 

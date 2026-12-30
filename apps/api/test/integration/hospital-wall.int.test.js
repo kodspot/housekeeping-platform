@@ -69,6 +69,7 @@ const ROUTES = [
   ['DELETE', '/api/time-punch/:punch'],
   ['DELETE', '/api/duty-roster/:roster'],
   ['DELETE', '/api/holidays/:holiday'],
+  ['DELETE', '/api/attendance/planned-offs/:plannedOff'],
   ['DELETE', '/api/leave/requests/:leaveRequest'],
   ['DELETE', '/api/leave/policies/:policy'],
   ['DELETE', '/api/work-shifts/:workShift'],

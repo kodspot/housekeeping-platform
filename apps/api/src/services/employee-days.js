@@ -351,6 +351,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       status, halfDayType: best ? best.halfDayType : null,
       isAutoAbsent,
       isOff, offNumber: isOff ? offDays.get(dk) : null,
+      ...(isOff && view.planned && view.planned.has(dk) ? { offPlanned: true } : {}), // noted in advance by a supervisor
       floors: d.floors || [], // a supervisor's floor check-ins that day, in time order
       isBusinessDay: view.businessSet.has(dk),
       holiday: calendar.holidayMap[dk] || null,

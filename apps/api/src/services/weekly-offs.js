@@ -12,7 +12,7 @@ const { prisma } = require('../lib/prisma');
 const { auditInTransaction } = require('../lib/audit');
 const { SETTINGS, isValid, indiaMonth, monthsWith, keepMonth, valueInMonth } = require('./settings');
 const {
-  OFF_DAYS_KEY, offDaysOf, hospitalOffRuleByMonth, ownOffRule, calculateCalendar, summarisePeriod,
+  OFF_DAYS_KEY, offDaysOf, hospitalOffRuleByMonth, ownOffRule, calculateCalendar, summarisePeriod, flexOffDays,
   pickBestStatus, getISTDateStr, dateKeyToUtcMidnight
 } = require('./attendance-calendar');
 
@@ -211,4 +211,62 @@ async function previewChange(orgId, change, month) {
   };
 }
 
-module.exports = { startMonth, setHospitalOffDays, setHospitalRule, setPeopleRule, describeWeeklyOffs, previewChange };
+const nextDay = (key) => new Date(dateKeyToUtcMidnight(key).getTime() + 86400000).toISOString().slice(0, 10);
+
+// What a day's attendance list shows about weekly offs (owner 2026-12-30), for the people on
+// it: people: [{ workerId, dateOfJoin }]. Gives Map(workerId => info); nobody of a hospital
+// that counts "as before" is in it, so its lists stay as they are.
+//   offRule 'FIXED' | 'FLEXIBLE'; offToday 'weekly' (the person's fixed off day) | 'planned'
+//   (an off noted for the day) | null; offTomorrow; for 'planned': plannedOffId, offNotedBy.
+//   FLEXIBLE also: monthOffsAllowed, monthOffsTaken (the month's offs so far), monthOffsNoted
+//   (noted for today or later, not counted yet).
+async function offInfoForDay(orgId, date, people, todayStr) {
+  const out = new Map();
+  if (!people.length) return out;
+  const month = date.slice(0, 7), last = lastDay(month), next = nextDay(date);
+  const cal = await calculateCalendar(orgId, month + '-01', next > last ? next : last);
+  const flexible = [];
+  for (const p of people) {
+    const view = cal.forWorker(p.workerId);
+    const day = view.days.find((d) => d.key === date), tomorrow = view.days.find((d) => d.key === next);
+    if (!day || day.mode === 'CLASSIC') continue;
+    const info = { offRule: day.mode, offToday: day.mode === 'FIXED' && day.offWeekday ? 'weekly' : null, offTomorrow: !!tomorrow && tomorrow.mode === 'FIXED' && tomorrow.offWeekday };
+    out.set(p.workerId, info);
+    const note = view.planned && view.planned.get(date), noteTomorrow = view.planned && view.planned.get(next);
+    if (day.mode === 'FLEXIBLE' && note) Object.assign(info, { offToday: 'planned', plannedOffId: note.id, notedById: note.notedById });
+    if (tomorrow && tomorrow.mode === 'FLEXIBLE' && noteTomorrow) Object.assign(info, { offTomorrow: true, plannedOffTomorrowId: noteTomorrow.id });
+    if (day.mode === 'FLEXIBLE') flexible.push([p, view, info]);
+  }
+  if (flexible.length) {
+    const rows = await prisma.attendance.findMany({
+      where: { orgId, workerId: { in: flexible.map(([p]) => p.workerId) }, date: { gte: dateKeyToUtcMidnight(month + '-01'), lte: dateKeyToUtcMidnight(last) } },
+      select: { workerId: true, date: true, status: true }
+    });
+    const marksOf = new Map();
+    for (const r of rows) {
+      const m = marksOf.get(r.workerId) || {};
+      const dk = r.date.toISOString().split('T')[0];
+      m[dk] = pickBestStatus(m[dk], r.status);
+      marksOf.set(r.workerId, m);
+    }
+    for (const [p, view, info] of flexible) {
+      const marks = marksOf.get(p.workerId) || {};
+      const monthView = { days: view.days.filter((d) => d.key.slice(0, 7) === month), planned: view.planned };
+      const taken = flexOffDays(monthView, marks, p.dateOfJoin, todayStr, null);
+      info.monthOffsAllowed = summarisePeriod(monthView, marks, p.dateOfJoin, todayStr, null).offsAllowed;
+      info.monthOffsTaken = taken.size;
+      info.monthOffsNoted = [...(view.planned ? view.planned.keys() : [])]
+        .filter((k) => k.slice(0, 7) === month && k >= todayStr && !taken.has(k) && marks[k] !== 'PRESENT' && marks[k] !== 'HALF_DAY').length;
+    }
+  }
+  const userIds = [...new Set([...out.values()].map((i) => i.notedById).filter(Boolean))];
+  const users = userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [];
+  const names = new Map(users.map((u) => [u.id, u.name]));
+  for (const info of out.values()) {
+    if (info.notedById) info.offNotedBy = names.get(info.notedById) || null;
+    delete info.notedById;
+  }
+  return out;
+}
+
+module.exports = { startMonth, setHospitalOffDays, setHospitalRule, setPeopleRule, describeWeeklyOffs, previewChange, offInfoForDay, nextDay };

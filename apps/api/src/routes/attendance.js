@@ -26,6 +26,7 @@ const {
   IST_OFFSET_MS,
   STATUS_PRIO: SHARED_STATUS_PRIO
 } = require('../services/attendance-calendar');
+const { offInfoForDay } = require('../services/weekly-offs');
 // Per-employee day-by-day data, shared with Employee 360.
 const {
   resolveEmployee,
@@ -857,6 +858,12 @@ async function attendanceRoutes(fastify, opts) {
         r.isAutoAbsent = false;
       }
     }
+
+    // Weekly offs on the list (owner 2026-12-30): who is off today (a fixed off day, or an off
+    // noted in advance) and, for offs on any day, how many the person has left this month.
+    // Nothing is added in a hospital that counts as before.
+    const offInfo = await offInfoForDay(orgId, date, result.filter(r => r.worker).map(r => ({ workerId: r.worker.id, dateOfJoin: r.worker.dateOfJoin })), todayISTStr);
+    for (const r of result) { if (r.worker && offInfo.has(r.worker.id)) Object.assign(r, offInfo.get(r.worker.id)); }
 
     // Summary stats. Existing fields keep their exact meaning (the supervisor
     // screen reads `unmarked` as its work queue); effective* are additive.
@@ -3067,6 +3074,7 @@ async function attendanceRoutes(fastify, opts) {
         attendancePercent,
         offsAllowed: c.offsAllowed,
         offsTaken: c.offsTaken,
+        offsPlanned: data.days.filter(d => d.offPlanned).length, // of the offs, how many a supervisor noted in advance
         offDaysWorked: c.offDaysWorked,
         holidaysWorked: c.holidaysWorked
       },
