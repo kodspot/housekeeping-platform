@@ -17,7 +17,7 @@ const SETTINGS = Object.freeze({
   'supervisor.floorCheckInRequired': {
     group: 'Supervisors & floors',
     label: 'Floor check-in before cleaning',
-    help: 'A supervisor must scan the floor\'s attendance QR before submitting cleaning for rooms on that floor. It lasts as set below; a supervisor can check in on any number of floors, and several supervisors can work the same floor.',
+    help: 'A supervisor must scan the floor\'s check-in poster (printed from Locations for places of type Floor) before submitting cleaning for rooms on that floor. Until then the supervisor\'s phone shows "Floor check-in needed" in place of the cleaning form. Their own attendance for the day comes first. It lasts as set below; a supervisor can check in on any number of floors, and several supervisors can work the same floor. Rooms with no Floor above them need none. Not asked while attendance is switched off for the hospital.',
     type: 'boolean',
     default: false, // hospitals already working when this arrived keep working as before
     newHospitalDefault: true
@@ -25,7 +25,7 @@ const SETTINGS = Object.freeze({
   'supervisor.floorCheckInSelfie': {
     group: 'Supervisors & floors',
     label: 'Selfie when checking in on a floor',
-    help: 'The supervisor\'s own photo. "First of the day" means only the first check-in (their attendance) asks for it.',
+    help: 'The supervisor\'s own photo. "First check-in of the day only": the selfie taken with their own attendance is enough, and each floor needs only the scan. "Every floor": a new selfie with every floor check-in made on the Scan screen.',
     type: 'choice',
     choices: { FIRST_OF_DAY: 'First check-in of the day only', EVERY_FLOOR: 'Every floor' },
     default: 'FIRST_OF_DAY'
@@ -33,14 +33,14 @@ const SETTINGS = Object.freeze({
   'supervisor.roomQrChecksIn': {
     group: 'Supervisors & floors',
     label: 'A room\'s QR also counts as the floor check-in',
-    help: 'For buildings where the floor QR is far away or missing: scanning any room on the floor checks the supervisor in on that floor.',
+    help: 'For buildings where the floor poster is far away or missing: a room\'s own QR is enough. The supervisor\'s phone offers "Check in on this room\'s floor" on the room, and submitting the room\'s cleaning record checks them in. Has no effect while "Floor check-in before cleaning" is off.',
     type: 'boolean',
     default: false
   },
   'supervisor.floorCheckInLasts': {
     group: 'Supervisors & floors',
     label: 'A floor check-in lasts until',
-    help: 'After this the supervisor scans the floor QR again.',
+    help: 'After this the supervisor scans the floor\'s check-in poster again.',
     type: 'choice',
     choices: { WORK_SHIFT_END: 'The end of the supervisor\'s work shift', DAY_END: 'The end of the day (midnight, India time)' },
     default: 'WORK_SHIFT_END'
