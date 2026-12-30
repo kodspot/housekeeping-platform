@@ -2471,7 +2471,7 @@ async function attendanceRoutes(fastify, opts) {
     const pdfSundays = pdfCal.sundays, pdfFullHolidays = pdfCal.fullHolidays, pdfHalfHolidays = pdfCal.halfHolidays;
     const pdfBusinessDates = pdfCal.businessDates;
     const pdfTotalBusinessDays = pdfCal.totalBusinessDays;
-    const pdfWeeklyOffSet = pdfCal.weeklyOffSet || new Set([0]);
+    const pdfOffWeekday = new Set(pdfCal.days.filter(d => d.offWeekday).map(d => d.key)); // each month by its own weekly off days
 
     // ── Date-wise grid ──
     const dateStatusMap = {}; // workerId -> dateKey -> status
@@ -2843,7 +2843,7 @@ async function attendanceRoutes(fastify, opts) {
             const day = String(dd.getUTCDate());
             const mon = dd.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }).substring(0, 3);
             // Highlight weekly offs and holidays
-            const isWeeklyOff = pdfWeeklyOffSet.has(dd.getUTCDay());
+            const isWeeklyOff = pdfOffWeekday.has(chunkDates[i]);
             const isHol = pdfHolidayMap[chunkDates[i]];
             if (isWeeklyOff || isHol) {
               doc.save();
@@ -2875,8 +2875,7 @@ async function attendanceRoutes(fastify, opts) {
           for (let i = 0; i < chunkDates.length; i++) {
             const x = 40 + fixedW + i * dateColW;
             const dk = chunkDates[i];
-            const dd = new Date(dk + 'T00:00:00Z');
-            const isWeeklyOff = pdfWeeklyOffSet.has(dd.getUTCDay()) && !pdfFlexDay.has(dk); // flexible: a working day
+            const isWeeklyOff = pdfOffWeekday.has(dk) && !pdfFlexDay.has(dk); // flexible: a working day
             const isHol = pdfHolidayMap[dk] === 'full';
             const isOff = !!(row.offDays && row.offDays.has(dk));
             // Grey background for weekly offs / holidays

@@ -19,7 +19,9 @@
  */
 
 const { prisma } = require('../lib/prisma');
-const { SETTINGS } = require('./settings');
+const { SETTINGS, valueInMonth } = require('./settings');
+
+const OFF_DAYS_KEY = 'attendance.weeklyOffDays'; // history row: OFF_DAYS_KEY + '.months'
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -100,18 +102,13 @@ async function calculateCalendar(orgId, from, to) {
   const fromDate = dateKeyToUtcMidnight(fromKey);
   const toDate = dateKeyToUtcMidnight(toKey);
 
-  const [holidays, org, modeOf] = await Promise.all([
+  const [holidays, ruleOf] = await Promise.all([
     prisma.holiday.findMany({
       where: { orgId, date: { gte: fromDate, lte: toDate } },
       select: { date: true, name: true, type: true }
     }),
-    prisma.organization.findUnique({
-      where: { id: orgId },
-      select: { weeklyOffDays: true }
-    }),
-    offCountingByMonth(orgId)
+    hospitalOffRuleByMonth(orgId)
   ]);
-  const weeklyOffSet = new Set(Array.isArray(org?.weeklyOffDays) && org.weeklyOffDays.length ? org.weeklyOffDays : [0]);
   const holidayMap = {};
   const holidayList = [];
   for (const h of holidays) {
@@ -126,8 +123,8 @@ async function calculateCalendar(orgId, from, to) {
   let dt = new Date(fromDate);
   while (dt <= toDate) {
     const dk = dt.toISOString().split('T')[0];
-    const mode = modeOf(dk.slice(0, 7));
-    const offWeekday = weeklyOffSet.has(dt.getUTCDay());
+    const { mode, days: offWeekdays } = ruleOf(dk.slice(0, 7)); // each month by its own rule
+    const offWeekday = offWeekdays.has(dt.getUTCDay());
     const holiday = holidayMap[dk] === 'full' || holidayMap[dk] === 'half' ? holidayMap[dk] : null;
     allDates.push(dk);
     if (mode === 'FLEXIBLE') {
@@ -151,7 +148,8 @@ async function calculateCalendar(orgId, from, to) {
     totalCalendarDays: allDates.length, sundays: weeklyOffs, fullHolidays, halfHolidays,
     businessDates, totalBusinessDays,
     effectiveWorkingDays: totalBusinessDays - halfHolidays * 0.5,
-    holidayMap, holidayList, allDates, weeklyOffSet,
+    holidayMap, holidayList, allDates,
+    weeklyOffSet: ruleOf(toKey.slice(0, 7)).days, // the period's last month; day by day: `days`
     fromKey, toKey
   };
   // Not enumerable: some answers send the calendar as it is, and the per-day list must not
@@ -160,23 +158,44 @@ async function calculateCalendar(orgId, from, to) {
   return calendar;
 }
 
-// Which counting applies to each month. The setting 'attendance.offCounting' keeps, beside
-// its value, from which month each value applied (services/settings.js, monthly settings):
-// a change starts with the month it is made in, and earlier months never change.
-// Gives month ('YYYY-MM') => mode.
-async function offCountingByMonth(orgId) {
+// The weekly off days of a list as saved: none chosen has always been counted as Sunday.
+const offDaysOf = (v) => {
+  const days = Array.isArray(v) ? v.filter(n => Number.isInteger(n) && n >= 0 && n <= 6) : [];
+  return days.length ? [...new Set(days)].sort() : [0];
+};
+
+// The hospital's weekly-off rule of each month: how offs are counted (the setting
+// 'attendance.offCounting') and on which days of the week (Organization.weeklyOffDays). Both
+// keep, beside the value, from which month each value applied (OrgSetting rows '<key>.months',
+// services/settings.js): a change starts with a month, and the months before it never change.
+// Gives month ('YYYY-MM') => { mode, days: Set of 0 (Sunday) .. 6 }.
+async function hospitalOffRuleByMonth(orgId) {
   const key = 'attendance.offCounting';
   const def = SETTINGS[key];
-  const rows = await prisma.orgSetting.findMany({ where: { orgId, key: { in: [key, key + '.months'] } }, select: { key: true, value: true } });
+  const [rows, org] = await Promise.all([
+    prisma.orgSetting.findMany({ where: { orgId, key: { in: [key, key + '.months', OFF_DAYS_KEY + '.months'] } }, select: { key: true, value: true } }),
+    prisma.organization.findUnique({ where: { id: orgId }, select: { weeklyOffDays: true } })
+  ]);
+  const saved = (k) => (rows.find(r => r.key === k) || {}).value;
   const known = (v) => (typeof v === 'string' && Object.prototype.hasOwnProperty.call(def.choices, v) ? v : def.default);
-  const now = known((rows.find(r => r.key === key) || {}).value);
-  const months = (rows.find(r => r.key === key + '.months') || {}).value;
-  if (!Array.isArray(months) || !months.length) return () => now;
+  const modeMonths = saved(key + '.months'), dayMonths = saved(OFF_DAYS_KEY + '.months');
+  const modeNow = known(saved(key));
+  const byMonth = new Map();
   return (month) => {
-    let mode = def.default;
-    for (const e of months) { if (e.from === null || e.from <= month) mode = known(e.value); }
-    return mode;
+    if (!byMonth.has(month)) {
+      byMonth.set(month, {
+        mode: Array.isArray(modeMonths) && modeMonths.length ? known(valueInMonth(modeMonths, month, def.default)) : modeNow,
+        days: new Set(offDaysOf(Array.isArray(dayMonths) && dayMonths.length ? valueInMonth(dayMonths, month, [0]) : org && org.weeklyOffDays))
+      });
+    }
+    return byMonth.get(month);
   };
+}
+
+// Which counting applies to each month: month => mode (see hospitalOffRuleByMonth).
+async function offCountingByMonth(orgId) {
+  const ruleOf = await hospitalOffRuleByMonth(orgId);
+  return (month) => ruleOf(month).mode;
 }
 
 /**
@@ -641,6 +660,9 @@ module.exports = {
   toDateKey,
   pickBestStatus,
   calculateCalendar,
+  OFF_DAYS_KEY,
+  offDaysOf,
+  hospitalOffRuleByMonth,
   offCountingByMonth,
   summarisePeriod,
   flexOffDays,
