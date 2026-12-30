@@ -1000,7 +1000,7 @@ function showSavedOnPhone(payload, ref) {
 function showSubmitError(err) {
   var data = err && err.data ? err.data : {};
   if (data.code === 'DUPLICATE_CLEANING') {
-    App.showError('formError', '⚠️ ' + data.error + ' If you need to re-clean, ask your admin to enable duplicate cleaning in Settings.');
+    App.showError('formError', '⚠️ ' + data.error + ' If you need to re-clean, ask your admin to switch on "Allow Duplicate Cleaning" (Cleaning Settings on the admin Cleaning page).');
     return;
   }
   if (data.code === 'UPLOAD_FAILED') {
@@ -1031,7 +1031,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
   var isShiftMismatch = $('shiftWarning').style.display !== 'none';
   var lateVal = $('lateReason').value.trim();
   if (isShiftMismatch && !lateVal) {
-    App.showError('formError', 'Please provide a reason for cross-shift submission.');
+    App.showError('formError', 'Please provide a reason for cross-round submission.');
     $('lateReason').focus();
     return;
   }
