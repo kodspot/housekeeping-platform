@@ -21,7 +21,7 @@
 
 const { prisma } = require('../lib/prisma');
 const { safeErrorMessage } = require('../lib/redact');
-const { calculateCalendar, toDateKey, flexOffDays } = require('./attendance-calendar');
+const { calculateCalendar, toDateKey, flexOffDaysByWorker } = require('./attendance-calendar');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -277,12 +277,12 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   }
   // Flexible offs (owner 2026-12-30): the days not worked that count as this person's offs,
   // by the same rule as the monthly report. They read "Off", not Absent.
-  const bestMarks = {};
-  for (const a of attendance) {
-    const dk = a.date.toISOString().split('T')[0];
-    if (!bestMarks[dk] || (STATUS_PRIO[a.status] || 0) > (STATUS_PRIO[bestMarks[dk]] || 0)) bestMarks[dk] = a.status;
-  }
-  const offDays = workerId ? flexOffDays(calendar, bestMarks, ctx.worker && ctx.worker.dateOfJoin, todayKey, lastSeenKey) : new Map();
+  // Judged on whole calendar months, so a day reads the same here as on the daily list, whatever
+  // period this view shows (review finding, 30 Dec). Only the period's own days are listed.
+  const whole = workerId && calendar.days.some(d => d.mode === 'FLEXIBLE')
+    ? await flexOffDaysByWorker(orgId, fromStr, toStr, [{ workerId, dateOfJoin: ctx.worker && ctx.worker.dateOfJoin, endKey: lastSeenKey }], todayKey)
+    : null;
+  const offDays = new Map([...((whole && whole.offs.get(workerId)) || new Map())].filter(([dk]) => dk >= fromStr && dk <= toStr));
   for (const dk of offDays.keys()) ensure(dk).isOff = true;
   if (workerId) {
     for (const dk of calendar.businessDates) {

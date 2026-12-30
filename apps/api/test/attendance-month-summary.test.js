@@ -108,3 +108,31 @@ test('flexible month, day by day: the first days not worked are the offs, in dat
   // A day still open (today or later) is not an off yet.
   assert.deepEqual([...flexOffDays(calendar(9, 30, 'FLEXIBLE'), {}, new Date('2026-01-01T00:00:00Z'), '2026-09-03', null).keys()], ['2026-09-01', '2026-09-02']);
 });
+
+// ── Review findings (30 Dec), each failing before its fix ──
+
+test('flexible offs: Leave on a half-day holiday is one day at most, as in a fixed hospital', () => {
+  // Works every Mon-Sat except the holiday (20th); the 3 Sundays not worked are the offs; Leave on the half-day holiday (30th).
+  const m = marks(10, except(31, [4, 11, 18, 25, 20, 30]), { LEAVE: [30] });
+  const flex = summarisePeriod(calendar(10, 31, 'FLEXIBLE', OCT_HOLIDAYS), m, new Date('2026-01-01T00:00:00Z'), TODAY, null);
+  const fixed = summarisePeriod(calendar(10, 31, 'FIXED', OCT_HOLIDAYS), m, new Date('2026-01-01T00:00:00Z'), TODAY, null);
+  assert.equal(fixed.payableDays, 31);
+  assert.equal(flex.payableDays, 31, 'not 31.5');
+});
+
+test('new counting: a day worked before the recorded joining date still counts as worked', () => {
+  // Joining date entered as the 16th, but she was marked Present on the 14th and 15th too.
+  const m = marks(9, except(30, [6, 13, 20, 27]).filter(n => n >= 14));
+  for (const mode of ['FIXED', 'FLEXIBLE']) {
+    const s = summarisePeriod(calendar(9, 30, mode), m, new Date('2026-09-16T00:00:00Z'), TODAY, null);
+    assert.deepEqual([s.present, s.payableDays, s.offsAllowed], [15, 17, 2], mode + ': 15 days worked + the 2 Sundays since she joined');
+  }
+});
+
+test('flexible offs: "not marked" absences are counted in date order, like the day list', () => {
+  // Not worked: 2 (marked Absent), 3, 9, 16 (not marked), 23 (marked Absent), 24 (not marked).
+  // The first four are the offs; the 23rd (marked) and the 24th (not marked) are the absences.
+  const m = marks(9, except(30, [2, 3, 9, 16, 23, 24]), { ABSENT: [2, 23] });
+  const s = summarisePeriod(calendar(9, 30, 'FLEXIBLE'), m, new Date('2026-01-01T00:00:00Z'), TODAY, null);
+  assert.deepEqual([s.absent, s.autoAbsent], [2, 1]);
+});

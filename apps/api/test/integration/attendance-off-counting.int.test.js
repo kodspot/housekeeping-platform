@@ -177,6 +177,56 @@ test('the employee page\'s day list and the shared reading for analytics, NABH a
   assert.deepEqual([absent(fix, fixed, 'Ravi'), absent(fix, fixed, 'Sunita')], [4, 0]);
 });
 
+// Review finding (30 Dec): a view of part of a month judged the offs on the days it showed, so
+// the same day read Off on the daily list and Absent in a week's view. Offs are per whole month.
+test('a week\'s view reads each day as the daily list does: offs are judged on the whole month', { skip }, async () => {
+  const week = 'from=2026-09-21&to=2026-09-26'; // Monday to Saturday: no Sunday in the period
+  const daysOf = async (name) => {
+    const res = await get(flexible, `report/individual?id=${flexible.ids[name]}&type=worker&${week}`);
+    assert.equal(res.statusCode, 200, res.body.slice(0, 200));
+    return Object.fromEntries(res.json().days.map(d => [d.date, d.isOff ? 'off ' + d.offNumber : d.isAutoAbsent ? 'absent' : d.status]));
+  };
+  // Ravi's 4th off of September is the 23rd; Mohan used his 4 offs before the 23rd.
+  assert.equal((await daysOf('Ravi'))['2026-09-23'], 'off 4');
+  const mohan = await daysOf('Mohan');
+  assert.deepEqual([mohan['2026-09-23'], mohan['2026-09-24']], ['absent', 'absent']);
+
+  const { getEffectiveAttendance } = require('../../src/services/attendance-calendar');
+  const eff = await getEffectiveAttendance(flexible.orgId, '2026-09-21', '2026-09-26');
+  assert.deepEqual([eff.byWorker.get(flexible.ids.Ravi).absent, eff.byWorker.get(flexible.ids.Mohan).absent], [0, 2]);
+});
+
+// Review findings (30 Dec): the individual report of a hospital that keeps the old counting
+// must give its old numbers in two edge cases too.
+test('old counting, individual report: a supervisor with no staff record has no absences; open days are counted as before', { skip }, async () => {
+  const h = await hospital('Offs classic', []);
+  const sup = await prisma.user.create({ data: { orgId: h.orgId, name: 'Lone Supervisor', role: 'SUPERVISOR', email: `lone-${crypto.randomUUID().slice(0, 8)}@example.invalid`, passwordHash: 'x' } });
+  const res = await get(h, `report/individual?id=${sup.id}&type=supervisor&${RANGE[9]}`);
+  assert.equal(res.statusCode, 200, res.body.slice(0, 200));
+  const s = res.json().summary;
+  assert.deepEqual([s.present, s.absent, s.autoAbsent, s.unmarked, s.payableDays], [0, 0, 0, 0, 4], 'nobody to expect: only the 4 Sundays, as before');
+
+  // A deactivated worker, looked at over a period that runs into next week: the days still open
+  // are counted as unmarked, as this report always did (no "last seen" bound on them).
+  const today = new Date(Date.now() + 5.5 * 3600000);
+  const key = (d) => d.toISOString().slice(0, 10);
+  const from = key(new Date(today.getTime() - 3 * 86400000)), to = key(new Date(today.getTime() + 6 * 86400000));
+  const gone = await prisma.worker.create({ data: { orgId: h.orgId, name: 'Gone', isActive: false, dateOfJoin: new Date('2026-01-01T00:00:00Z') } });
+  await prisma.attendance.create({ data: { orgId: h.orgId, workerId: gone.id, markedById: h.admin.id, date: new Date(from + 'T00:00:00Z'), shift: 'GENERAL', status: 'PRESENT', source: 'supervisor' } });
+  let open = 0;
+  for (let t = new Date(key(today) + 'T00:00:00Z').getTime(); t <= new Date(to + 'T00:00:00Z').getTime(); t += 86400000) if (new Date(t).getUTCDay() !== 0) open++;
+  const r2 = await get(h, `report/individual?id=${gone.id}&type=worker&from=${from}&to=${to}`);
+  assert.equal(r2.statusCode, 200, r2.body.slice(0, 200));
+  assert.deepEqual([r2.json().summary.unmarked, r2.json().summary.autoAbsent], [open, 0]);
+});
+
+test('the monthly PDF is produced for a flexible month (its day grid marks the offs)', { skip }, async () => {
+  const res = await get(flexible, 'report/pdf?' + RANGE[9]);
+  assert.equal(res.statusCode, 200, res.body.slice(0, 200));
+  assert.match(res.headers['content-type'], /pdf/);
+  assert.ok(res.rawPayload.length > 2000, 'a real document');
+});
+
 test('one hospital\'s choice does not reach another, and another hospital sees none of these people', { skip }, async () => {
   const mine = await screen(fixed, 9);
   assert.equal(mine.Ravi.absent, 4, 'the fixed hospital is not counted the flexible way');

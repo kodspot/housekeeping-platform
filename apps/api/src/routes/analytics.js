@@ -12,7 +12,7 @@ const { checkInRules } = require('../services/floor-check-in');
 const {
   calculateCalendar,
   resolveExpectedPopulation,
-  buildEffectiveStatusResolver,
+  effectiveStatusResolver,
   pickBestStatus,
   getISTDateStr,
   toISTDateKey,
@@ -144,7 +144,7 @@ async function buildFloorCoverageSummary(orgId, fromDate, toDate) {
   for (const row of attendanceRows) noteRow(row, attendanceByKey);
   for (const row of supervisorAttendanceRows) noteRow(row, supervisorAttendanceByKey);
 
-  const resolveEffective = buildEffectiveStatusResolver({
+  const resolveEffective = await effectiveStatusResolver(orgId, {
     calendar: coverageCalendar,
     population: coveragePopulation,
     markedByWorkerDay: bestByWorkerDay,
@@ -646,7 +646,7 @@ async function analyticsRoutes(fastify, opts) {
           const prev = lastSeen.get(r.workerId);
           if (!prev || dk > prev) lastSeen.set(r.workerId, dk);
         }
-        const resolveSup = buildEffectiveStatusResolver({
+        const resolveSup = await effectiveStatusResolver(orgId, {
           calendar: supCal, population: supPop, markedByWorkerDay: bestMap,
           todayStr: getISTDateStr(), lastSeenByWorker: lastSeen
         });
