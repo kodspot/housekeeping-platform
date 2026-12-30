@@ -95,6 +95,11 @@
   </section>
 
   <section class="wo-card">
+    <h3>Offs noted for the coming days</h3>
+    <div class="wo-row wo-hist" id="woComing">Loading…</div>
+  </section>
+
+  <section class="wo-card">
     <h3>Other rules of the paid days</h3>
     <div class="wo-row">A holiday that falls on a Sunday, offs that were not taken by the end of the month, and whether weekly offs are paid days at all: each hospital chooses these on <a id="woSettings">Settings › Attendance</a>. Left alone, they count as they always have.</div>
   </section>
@@ -200,6 +205,21 @@ async function load() {
       : 'Hospital\'s counting: ' + esc(modeText(r.oldValue)) + ' → ' + esc(modeText(r.newValue));
     return '<div>' + esc(when(r.at)) + ' · ' + esc(r.by) + ' · ' + what + (r.from ? ' · from ' + esc(monthName(r.from)) : '') + '</div>';
   }).join('') : 'No changes yet.';
+}
+// Offs the supervisors noted for today and the next two weeks, day by day with the count, so
+// a day with too many people off is seen before it comes. Nothing is limited: the staffing is
+// the supervisors' and the admin's call.
+async function loadComing() {
+  var today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  var to = new Date(new Date(today + 'T00:00:00Z').getTime() + 14 * 86400000).toISOString().slice(0, 10);
+  var res = await App.apiFetch('/attendance/planned-offs?from=' + today + '&to=' + to);
+  if (!res || !res.ok) { $('woComing').textContent = 'Could not load the noted offs.'; return; }
+  var rows = (await res.json()).plannedOffs || [], byDay = {}, order = [];
+  rows.forEach(function(r) { if (!byDay[r.date]) { byDay[r.date] = []; order.push(r.date); } byDay[r.date].push(r.worker.name); });
+  $('woComing').innerHTML = order.length ? order.map(function(d) {
+    var day = new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    return '<div><b>' + esc(day) + (d === today ? ' (today)' : '') + ' · ' + byDay[d].length + ' off:</b> ' + esc(byDay[d].join(', ')) + '</div>';
+  }).join('') : 'None noted for the next two weeks. Supervisors note an off on their Attendance screen ("Note an off" or "Swapped off").';
 }
 function formRule() { var h = data.hospital; return h.next ? { mode: h.next.mode, days: h.next.days } : { mode: h.mode, days: h.days }; }
 function modeText(m) { return m === 'FLEXIBLE' ? 'offs on any day' : m === 'FIXED' ? 'the same days for everyone' : 'as before'; }
@@ -321,6 +341,7 @@ $('woCancel').onclick = closeModal;
 $('woSave').onclick = save;
 $('woPassword').addEventListener('keydown', function(e) { if (e.key === 'Enter') save(); });
 load();
+loadComing();
 </script>
 </body>
 </html>
