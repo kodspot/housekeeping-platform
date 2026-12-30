@@ -561,6 +561,7 @@ model Attendance {
   // Work shift reference (null = basic mode / legacy)
   workShiftId String?
   workShift   WorkShift? @relation(fields: [workShiftId], references: [id], onDelete: SetNull)
+  shiftRule   Json? // Copy of the work shift's rule this day was judged by (times, grace, breaks); null = not judged yet
 
   halfDayType String? // "FIRST_HALF" or "SECOND_HALF" — only when status is HALF_DAY
   note        String?
