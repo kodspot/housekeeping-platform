@@ -248,15 +248,22 @@ async function workerRoutes(fastify, opts) {
   // Update worker
   // People with no joining date are counted from the 1st of every month. The admin's one step
   // for them (owner 2026-12-30): each gets the day their record was made (India date). Only
-  // this hospital's people without a date; nobody who has one is touched. Kept in the history.
+  // this hospital's active people without a date (the ones the list counted); nobody who has
+  // one is touched. One update per day of joining, not per person. Kept in the history.
   fastify.post('/workers/join-dates', {
     preHandler: [requireRole('ADMIN')]
   }, async (request) => {
     const orgId = request.user.orgId;
     const updated = await prisma.$transaction(async (tx) => {
-      const people = await tx.worker.findMany({ where: { orgId, dateOfJoin: null }, select: { id: true, createdAt: true } });
+      const people = await tx.worker.findMany({ where: { orgId, isActive: true, dateOfJoin: null }, select: { id: true, createdAt: true } });
+      const byDay = new Map();
       for (const p of people) {
-        await tx.worker.update({ where: { id: p.id }, data: { dateOfJoin: dateKeyToUtcMidnight(toISTDateKey(p.createdAt)) } });
+        const day = toISTDateKey(p.createdAt);
+        if (!byDay.has(day)) byDay.set(day, []);
+        byDay.get(day).push(p.id);
+      }
+      for (const [day, ids] of byDay) {
+        await tx.worker.updateMany({ where: { orgId, id: { in: ids }, dateOfJoin: null }, data: { dateOfJoin: dateKeyToUtcMidnight(day) } });
       }
       if (people.length) {
         await auditInTransaction(tx, {

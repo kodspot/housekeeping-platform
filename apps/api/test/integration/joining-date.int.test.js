@@ -81,14 +81,33 @@ test('people who already have no joining date: the list says how many, and one s
   assert.equal(await joined(old.id), null);
 
   const res = await call(A.tokens.admin, 'POST', 'workers/join-dates', {});
-  assert.deepEqual([res.statusCode, res.json()], [200, { updated: 3 }]);
-  for (const w of [old, supStaff, gone]) assert.equal(await joined(w.id), '2026-11-10T00:00:00.000Z', 'the India day the record was made');
+  assert.deepEqual([res.statusCode, res.json()], [200, { updated: 2 }], 'the people the list counted');
+  for (const w of [old, supStaff]) assert.equal(await joined(w.id), '2026-11-10T00:00:00.000Z', 'the India day the record was made');
+  assert.equal(await joined(gone.id), null, 'a person who has left is not touched');
   assert.equal(await joined(kept.id), '2026-03-15T00:00:00.000Z', 'a date already entered is never changed');
   assert.equal(await joined(theirs.id), null, 'another hospital\'s people are not touched');
   assert.equal((await call(A.tokens.admin, 'GET', 'workers?limit=5')).json().withoutJoinDate, 0);
   const log = await prisma.auditLog.findFirst({ where: { orgId: A.orgId, action: 'join_dates_filled' } });
-  assert.deepEqual([log.actorId, log.newValue.count], [A.admin.id, 3]);
+  assert.deepEqual([log.actorId, log.newValue.count], [A.admin.id, 2]);
   assert.equal((await call(A.tokens.admin, 'POST', 'workers/join-dates', {})).json().updated, 0, 'nothing left to do: nothing recorded');
   assert.equal(await prisma.auditLog.count({ where: { orgId: A.orgId, action: 'join_dates_filled' } }), 1);
   assert.equal((await call(B.tokens.admin, 'GET', 'workers?limit=5')).json().withoutJoinDate, 1);
+});
+
+// Review, 30 Dec.
+test('review: a supervisor added without a date joins today on both records; an edit with the date left empty does not erase it', { skip }, async () => {
+  const made = await call(A.tokens.admin, 'POST', 'supervisors', { name: 'Meena Sup', email: `meena-${crypto.randomUUID().slice(0, 8)}@example.invalid`, password: 'Str0ng!Passw0rd#27' });
+  assert.ok(made.statusCode < 300, made.body);
+  const id = made.json().id;
+  const staff = () => prisma.worker.findFirst({ where: { linkedUserId: id }, select: { id: true, dateOfJoin: true, phone: true } });
+  const login = () => prisma.user.findUnique({ where: { id }, select: { dateOfJoin: true } });
+  assert.deepEqual([(await login()).dateOfJoin.toISOString(), (await staff()).dateOfJoin.toISOString()], [today() + 'T00:00:00.000Z', today() + 'T00:00:00.000Z']);
+  // A login that never had a date (made before this change): its form sends the date empty.
+  await prisma.user.update({ where: { id }, data: { dateOfJoin: null } });
+  const edit = await call(A.tokens.admin, 'PATCH', 'supervisors/' + id, { phone: '9000000001', dateOfJoin: '' });
+  assert.ok(edit.statusCode < 300, edit.body);
+  assert.deepEqual([(await staff()).phone, (await staff()).dateOfJoin.toISOString()], ['9000000001', today() + 'T00:00:00.000Z']);
+  // A date that is entered is taken on both.
+  await call(A.tokens.admin, 'PATCH', 'supervisors/' + id, { dateOfJoin: '2026-02-01' });
+  assert.deepEqual([(await login()).dateOfJoin.toISOString(), (await staff()).dateOfJoin.toISOString()], ['2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z']);
 });

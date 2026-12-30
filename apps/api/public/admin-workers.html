@@ -511,7 +511,7 @@ $('bulkToggle').addEventListener('click', function(e) { e.preventDefault(); setB
 
 // The admin's one step for people with no joining date: each gets the day their record was made.
 async function fillJoinDates(n) {
-  if (!(await App.confirmDialog('Give ' + n + (n === 1 ? ' person' : ' people') + ' the day they were added as their joining date?\nDays before it will no longer count as absences. A date you entered yourself is never changed, and you can correct any of them afterwards.'))) return;
+  if (!(await App.confirmDialog('Give ' + n + (n === 1 ? ' person' : ' people') + ' the day they were added as their joining date?\nIn the month each was added, the days before that day are then left out of the count: they are no longer absences and, in months counted the new way, no longer paid offs or holidays either. A date you entered yourself is never changed, and you can correct any of them afterwards.'))) return;
   var res = await App.apiFetch('/workers/join-dates', { method: 'POST', body: '{}' });
   if (!res || !res.ok) { App.toast(res ? 'Could not set the dates' : 'No connection. Try again.', 'error'); return; }
   var out = await res.json();

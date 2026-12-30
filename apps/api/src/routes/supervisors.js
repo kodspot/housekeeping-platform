@@ -145,7 +145,7 @@ async function supervisorRoutes(fastify, opts) {
         gender: data.gender || null,
         bloodGroup: encryptField(data.bloodGroup) || null,
         dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
-        dateOfJoin: data.dateOfJoin ? new Date(data.dateOfJoin) : null,
+        dateOfJoin: joinDate(data.dateOfJoin), // none given means today, as on the staff record below
         address: data.address || null,
         aadharNo: encryptField(data.aadharNo) || null,
         notes: data.notes || null,
@@ -277,7 +277,9 @@ async function supervisorRoutes(fastify, opts) {
       if (data.gender !== undefined) syncFields.gender = data.gender;
       if (data.bloodGroup !== undefined) syncFields.bloodGroup = stored.bloodGroup;
       if (data.dateOfBirth !== undefined) syncFields.dateOfBirth = data.dateOfBirth;
-      if (data.dateOfJoin !== undefined) syncFields.dateOfJoin = data.dateOfJoin;
+      // Only a date that is given: the form sends an empty one for a login that never had a
+      // date, and that must not erase the staff record's joining date (review, 30 Dec).
+      if (data.dateOfJoin) syncFields.dateOfJoin = data.dateOfJoin;
       if (data.address !== undefined) syncFields.address = data.address;
       if (data.aadharNo !== undefined) syncFields.aadharNo = stored.aadharNo;
       if (data.notes !== undefined) syncFields.notes = data.notes;
