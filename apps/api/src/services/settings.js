@@ -45,6 +45,14 @@ const SETTINGS = Object.freeze({
     choices: { WORK_SHIFT_END: 'The end of the supervisor\'s work shift', DAY_END: 'The end of the day (midnight, India time)' },
     default: 'WORK_SHIFT_END'
   },
+  'attendance.overtimeAfter': {
+    group: 'Attendance',
+    label: 'Overtime counts after',
+    help: 'How long a person must stay past the end of their work shift before it counts as overtime. From then on all the time after the shift\'s end counts. With "1 hour" and a shift ending at 5:00: leaving at 5:30 is no overtime, 6:00 is 1 hour, 6:45 is 1 hour 45 minutes. Time that only makes up a late start is not overtime, and coming early is recorded but is not overtime. The real clock-in and clock-out times are always kept. Applies to days judged from now on; used only where the hospital records clock-in and clock-out.',
+    type: 'choice',
+    choices: { 0: 'Any time after the shift ends', 15: '15 minutes', 30: '30 minutes', 45: '45 minutes', 60: '1 hour', 90: '1 hour 30 minutes', 120: '2 hours' },
+    default: '60'
+  },
   'cleaning.vacantRooms': {
     group: 'Cleaning',
     label: 'Vacant rooms',
