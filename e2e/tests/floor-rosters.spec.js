@@ -26,7 +26,9 @@ async function skipOwnShiftStart(page) {
 }
 
 // Adds the workers to the open floor's roster and saves them present (no selfie: a reason).
-async function addAndSave(page, workers) {
+// startTimes: what to do on "When did they start work?" (asked when the Save comes after the
+// work shift began; the test shift starts at midnight). Default: "They started just now".
+async function addAndSave(page, workers, startTimes) {
   if (!(await page.locator('#wsList').isVisible())) await page.getByTitle('Manage workers').click();
   for (const w of workers) await page.locator('#wsList label', { hasText: w.name }).locator('input').check();
   await page.locator('#wsSaveBtn').click();
@@ -40,6 +42,10 @@ async function addAndSave(page, workers) {
       continue;
     }
     if (await page.locator('#_cfmYes').isVisible()) { await page.locator('#_cfmYes').click(); break; }
+  }
+  const justNow = page.getByRole('button', { name: 'They started just now' });
+  if (await justNow.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
+    if (startTimes) await startTimes(); else await justNow.click();
   }
   await expect(page.locator('#successView')).toBeVisible();
   await expect(page.locator('#successView')).toContainText('Attendance Saved');
@@ -127,4 +133,42 @@ test('the Attendance screen opened again shows the floor the supervisor was last
   await page.goto(`/${s.org.slug}/hk/supervisor-scan`);
   await page.goto(`/${s.org.slug}/hk/supervisor-attendance`); // from the menu
   await expect(page.locator('#rosterLoc')).toContainText('Floor 1', { timeout: 30_000 });
+});
+
+// Owner decision 2026-12-30: the supervisor may arrive after her workers. Saving them after the
+// work shift began asks "When did they start work?"; she sets everyone to one time and one
+// worker to another. The stated times become the clock-ins, with who entered them.
+test('start times: one time for everyone, another for one worker, kept as their clock-ins', async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const s = await setupHospital(request);
+  const [asha, ravi] = s.workers;
+  // Two times that have passed today in India, whatever the hour (just after midnight: 00:00 for both).
+  const nowIST = new Date(Date.now() + 5.5 * 3600000);
+  const mins = nowIST.getUTCHours() * 60 + nowIST.getUTCMinutes();
+  const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  const forAll = hhmm(Math.max(0, mins - 40)), forRavi = hhmm(Math.max(0, mins - 15));
+
+  await signIn(page, s);
+  await page.goto(`/${s.org.slug}/hk/supervisor-attendance`);
+  await page.locator('.setup-loc-item', { hasText: 'Floor 1' }).click();
+  await page.getByRole('button', { name: 'Start Roster' }).click();
+  await skipOwnShiftStart(page);
+  await addAndSave(page, [asha, ravi], async () => {
+    await expect(page.getByText('When did they start work?')).toBeVisible();
+    await page.locator('#_stAll').fill(forAll);
+    await page.locator('#_stAll').dispatchEvent('change');
+    await page.locator(`input[data-w="${ravi.id}"]`).fill(forRavi);
+    await page.getByRole('button', { name: 'Save with these times' }).click();
+  });
+
+  const clockIn = async (w) => {
+    const res = await request.get(`/api/time-punch?date=${todayIST()}&workerId=${w.id}`, { headers: auth(s.admin) });
+    const body = await res.json();
+    const list = Array.isArray(body) ? body : (body.punches || []);
+    expect(list.length, `${w.name} has one clock-in`).toBe(1);
+    return [list[0].punchType, new Date(list[0].punchTime).toISOString(), list[0].note];
+  };
+  const iso = (t) => new Date(`${todayIST()}T${t}:00+05:30`).toISOString();
+  expect(await clockIn(asha)).toEqual(['IN', iso(forAll), 'Start time entered with attendance']);
+  expect(await clockIn(ravi)).toEqual(['IN', iso(forRavi), 'Start time entered with attendance']);
 });

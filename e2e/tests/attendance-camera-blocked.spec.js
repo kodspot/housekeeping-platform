@@ -55,6 +55,11 @@ test('camera blocked: no stored picture, a written reason instead, shown to the 
 
   await page.getByRole('button', { name: 'Save Attendance' }).click();
   await page.locator('#_cfmYes').click();
+  // Saved after the work shift began (the test shift starts at midnight): "When did they start
+  // work?" is asked (owner 2026-12-30). Not shown in the first minutes after midnight.
+  const justNow = page.getByRole('button', { name: 'They started just now' });
+  if (await justNow.waitFor({ timeout: 4000 }).then(() => true, () => false)) await justNow.click();
+  await expect(page.locator('#successView')).toBeVisible(); // the Save has answered
   await expect(page.locator('#successView')).toContainText('Attendance Saved');
 
   // The admin's daily list shows the reason where the photo would be.
