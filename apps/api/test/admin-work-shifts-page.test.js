@@ -138,3 +138,28 @@ test('Assign Workers: ticks left in one shift\'s dialog never reach another shif
   await p.page.saveAssignments();
   assert.deepEqual(posted(p), []);
 });
+
+// W18 (owner 2026-12-30): the form asks one plain question, "Tea and lunch breaks are: part of
+// the paid day / unpaid", in place of the "Auto-deduct breaks" tick and the "Manual breaks" label.
+// The stored field is the same (autoDeductBreaks: true = unpaid).
+test('a new work shift starts with breaks as part of the paid day; "unpaid" is saved when chosen', async () => {
+  const p = await addForm('10');
+  assert.equal(p.$('sBreaks').value, 'paid');
+  assert.equal((await pressSave(p)).body.autoDeductBreaks, false);
+
+  const q = await addForm('10');
+  q.$('sBreaks').value = 'unpaid';
+  assert.equal((await pressSave(q)).body.autoDeductBreaks, true);
+});
+
+test('editing keeps the work shift\'s own break choice', async () => {
+  for (const [stored, shown] of [[true, 'unpaid'], [false, 'paid']]) {
+    const p = workShiftsPage({
+      [`GET /work-shifts/${SHIFT}`]: { body: { id: SHIFT, name: 'Day 9-5', startHour: 9, startMin: 0, endHour: 17, endMin: 0, graceMinutes: 10, breaks: [], autoDeductBreaks: stored, isActive: true } }
+    });
+    await p.settle();
+    await p.page.openEdit(SHIFT);
+    assert.equal(p.$('sBreaks').value, shown);
+    assert.equal((await pressSave(p)).body.autoDeductBreaks, stored);
+  }
+});

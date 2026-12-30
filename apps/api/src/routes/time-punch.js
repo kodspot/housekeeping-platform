@@ -653,18 +653,26 @@ async function timePunchRoutes(fastify, opts) {
 
     // Get break configuration from WorkShift — find the most common one among org workers
     let breakConfig = [];
+    // Breaks that are part of the paid day need no Break buttons: nothing is measured or cut.
+    // shortcut: like breakConfig, this follows the hospital's most used work shift, not each
+    // worker's own; read it per worker when a hospital mixes paid and unpaid breaks.
+    let breaksPaid = false;
     try {
-      const topShift = await prisma.workShift.findFirst({
-        where: { orgId, isActive: true },
-        orderBy: { workers: { _count: 'desc' } },
-        select: { breaks: true }
-      });
+      const [topShift, org] = await Promise.all([
+        prisma.workShift.findFirst({
+          where: { orgId, isActive: true },
+          orderBy: { workers: { _count: 'desc' } },
+          select: { breaks: true, autoDeductBreaks: true }
+        }),
+        prisma.organization.findUnique({ where: { id: orgId }, select: { attendanceMode: true } })
+      ]);
       if (topShift && topShift.breaks && Array.isArray(topShift.breaks)) {
         breakConfig = topShift.breaks;
       }
+      breaksPaid = !!topShift && topShift.autoDeductBreaks === false && org?.attendanceMode === 'semi';
     } catch { /* WorkShift migration not applied */ }
 
-    return { date, shift, workers, breakConfig };
+    return { date, shift, workers, breakConfig, breaksPaid };
   });
 
   // ── Batch start/end break for multiple workers ──
