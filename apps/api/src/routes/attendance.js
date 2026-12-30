@@ -17,7 +17,7 @@ const { recalculateAndPersist, shiftToAbsoluteTimes, closeOpenDays } = require('
 // report, the individual report, the daily grid and Employee 360 can never drift.
 const {
   calculateCalendar,
-  splitUnmarkedBusinessDates,
+  summarisePeriod,
   deriveEffectiveStatus,
   toDateKey,
   getISTDateStr,
@@ -2026,7 +2026,8 @@ async function attendanceRoutes(fastify, opts) {
     const selectedWorkShiftId = ws.id;
 
     // ── Calculate business days from calendar ──
-    const { totalCalendarDays, sundays, fullHolidays, halfHolidays, businessDates, totalBusinessDays, effectiveWorkingDays, holidayList } = await calculateCalendar(orgId, from, to);
+    const reportCal = await calculateCalendar(orgId, from, to);
+    const { totalCalendarDays, sundays, fullHolidays, halfHolidays, totalBusinessDays, effectiveWorkingDays, holidayList } = reportCal;
 
     const { workerIdFilter, normalizedType } = await resolveReportWorkerIds(orgId, fromDate, toDate, {
       workerId,
@@ -2152,25 +2153,13 @@ async function attendanceRoutes(fastify, opts) {
     // Ended business days with no attendance row are reported as ABSENT.
     // payableDays and attendancePercent are unaffected by this (neither formula
     // references absent/unmarked) — only the absent/unmarked split changes.
+    // One shared counting for this screen, its CSV, its PDF and the individual report, by each
+    // month's own rule (services/attendance-calendar.js summarisePeriod; owner 2026-12-30).
     const todayISTStr = getISTDateStr();
-    const workerSummaries = Object.values(workerStats).map(s => {
-      const wd = s.workingDays;
-      const { pastUnmarked, openUnmarked } = splitUnmarkedBusinessDates(
-        businessDates, workerDayBest[s.worker.id], s.worker.dateOfJoin, todayISTStr,
-        lastSeenKey(s.worker, workerDayBest[s.worker.id])
-      );
-      const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
-      // Payable = present + half*0.5 + leave (paid) + sundays + paid holidays + half holidays*0.5
-      const payableDays = s.present + (s.halfDay * 0.5) + s.leave + s.sundays + s.paidHolidays + (s.halfHolidays * 0.5);
-      return {
-        ...s,
-        absent: s.absent + pastUnmarked,
-        autoAbsent: pastUnmarked,
-        unmarked: openUnmarked,
-        attendancePercent: Math.min(pct, 100),
-        payableDays
-      };
-    });
+    const workerSummaries = Object.values(workerStats).map(s => ({
+      ...s,
+      ...summarisePeriod(reportCal, workerDayBest[s.worker.id], s.worker.dateOfJoin, todayISTStr, lastSeenKey(s.worker, workerDayBest[s.worker.id]))
+    }));
     workerSummaries.sort(supervisorFirstSort);
 
     let totP = 0, totA = 0, totL = 0, totH = 0, totWD = 0, totU = 0, totPay = 0, totAutoA = 0;
@@ -2261,8 +2250,9 @@ async function attendanceRoutes(fastify, opts) {
 
     // ── Calendar calculations ──
     const csvCal = await calculateCalendar(orgId, from, to);
-    const csvSundays = csvCal.sundays, csvFullHolidays = csvCal.fullHolidays, csvHalfHolidays = csvCal.halfHolidays;
-    const csvCalendarDays = csvCal.totalCalendarDays, csvTotalBusinessDays = csvCal.totalBusinessDays;
+    const csvCalendarDays = csvCal.totalCalendarDays;
+    // New columns go at the end, so a hospital's own sheet that reads the first columns keeps working.
+    const CSV_HEADER = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %,Offs Allowed,Offs Taken,Off Days Worked,Holidays Worked,Overtime Minutes,Assumed Finishes';
 
     // ── Attendance + roster filtering ──
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
@@ -2270,7 +2260,7 @@ async function attendanceRoutes(fastify, opts) {
     applyAttendanceWorkShiftFilter(where, selectedWorkShiftId);
     if (workerIdFilter !== null) {
       if (!workerIdFilter.length) {
-        const csv = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %';
+        const csv = CSV_HEADER;
         return reply
           .header('content-type', 'text/csv; charset=utf-8')
           .header('content-disposition', `attachment; filename="attendance-${from}-to-${to}.csv"`)
@@ -2283,7 +2273,7 @@ async function attendanceRoutes(fastify, opts) {
     // later days into Absent (bug A6). Lean rows keep a year of 300 people at ~37 MB.
     const records = await prisma.attendance.findMany({
       where,
-      select: REPORT_ROW_SELECT,
+      select: { ...REPORT_ROW_SELECT, overtimeMins: true, finishAssumed: true },
       orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }]
     });
 
@@ -2326,6 +2316,11 @@ async function attendanceRoutes(fastify, opts) {
         };
       }
     }
+    for (const r of records) { // for the payment model: overtime and finishes nobody recorded
+      const s = csvWorkerStats[r.workerId];
+      if (r.overtimeMins) s.overtimeMins = (s.overtimeMins || 0) + r.overtimeMins;
+      if (r.finishAssumed) s.assumedFinishes = (s.assumedFinishes || 0) + 1;
+    }
     for (const [wid, days] of Object.entries(dayBest)) {
       if (!csvWorkerStats[wid]) continue;
       const s = csvWorkerStats[wid];
@@ -2339,24 +2334,11 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     // Ended business days with no attendance row are reported as ABSENT (see
-    // splitUnmarkedBusinessDates). Payable days and attendance % are unchanged.
+    // summarisePeriod, services/attendance-calendar.js).
     const csvTodayISTStr = getISTDateStr();
     const csvRows = Object.values(csvWorkerStats).map(s => {
-      const wd = csvTotalBusinessDays;
-      const { pastUnmarked, openUnmarked } = splitUnmarkedBusinessDates(
-        csvCal.businessDates, dayBest[s.worker.id], s.worker.dateOfJoin, csvTodayISTStr,
-        lastSeenKey(s.worker, dayBest[s.worker.id])
-      );
-      const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
-      const payable = s.present + (s.halfDay * 0.5) + s.leave + csvSundays + csvFullHolidays + (csvHalfHolidays * 0.5);
-      const paidOffs = csvSundays + csvFullHolidays;
-      return {
-        ...s, workingDays: wd,
-        absent: s.absent + pastUnmarked,
-        autoAbsent: pastUnmarked,
-        unmarked: openUnmarked,
-        attendancePercent: Math.min(pct, 100), payableDays: payable, paidOffs
-      };
+      const c = summarisePeriod(csvCal, dayBest[s.worker.id], s.worker.dateOfJoin, csvTodayISTStr, lastSeenKey(s.worker, dayBest[s.worker.id]));
+      return { ...s, ...c, paidOffs: c.sundays + c.paidHolidays };
     });
     csvRows.sort(supervisorFirstSort);
 
@@ -2367,7 +2349,7 @@ async function attendanceRoutes(fastify, opts) {
       return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
 
-    const header = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %';
+    const header = CSV_HEADER;
     const lines = csvRows.map(r => [
       esc(r.worker.name),
       esc(r.worker.employeeId),
@@ -2381,7 +2363,9 @@ async function attendanceRoutes(fastify, opts) {
       r.halfDay,
       r.unmarked,
       r.payableDays % 1 === 0 ? r.payableDays : r.payableDays.toFixed(1),
-      r.attendancePercent + '%'
+      r.attendancePercent + '%',
+      r.offsAllowed, r.offsTaken, r.offDaysWorked, r.holidaysWorked,
+      r.overtimeMins || 0, r.assumedFinishes || 0
     ].join(','));
 
     const csv = [header, ...lines].join('\n');
@@ -2549,25 +2533,14 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     // Ended business days with no attendance row are reported as ABSENT (see
-    // splitUnmarkedBusinessDates). Payable days and attendance % are unchanged.
+    // summarisePeriod, services/attendance-calendar.js).
     const pdfTodayISTStr = getISTDateStr();
     const pdfBusinessSet = new Set(pdfBusinessDates);
     const rows = Object.values(workerStats).map(s => {
-      const wd = s.workingDays;
       const rowLastSeen = lastSeenKey(s.worker, dateStatusMap[s.worker.id]);
-      const { pastUnmarked, openUnmarked } = splitUnmarkedBusinessDates(
-        pdfBusinessDates, dateStatusMap[s.worker.id], s.worker.dateOfJoin, pdfTodayISTStr,
-        rowLastSeen
-      );
-      const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
-      const payableDays = s.present + (s.halfDay * 0.5) + s.leave + s.sundays + s.paidHolidays + (s.halfHolidays * 0.5);
       return {
-        ...s, workingDays: wd, lastSeen: rowLastSeen,
-        absent: s.absent + pastUnmarked,
-        autoAbsent: pastUnmarked,
-        unmarked: openUnmarked,
-        attendancePercent: Math.min(pct, 100),
-        payableDays
+        ...s, lastSeen: rowLastSeen,
+        ...summarisePeriod(pdfCal, dateStatusMap[s.worker.id], s.worker.dateOfJoin, pdfTodayISTStr, rowLastSeen)
       };
     });
     rows.sort(supervisorFirstSort);
@@ -2984,18 +2957,13 @@ async function attendanceRoutes(fastify, opts) {
 
     // Payroll framing — identical formulas to /attendance/report.
     const markedDays = {};
-    for (const d of data.days) if (d.status) markedDays[d.date] = d.status;
+    for (const d of data.days) if (d.status && !d.isAutoAbsent) markedDays[d.date] = d.status;
     const todayISTStr = getISTDateStr();
-    const { openUnmarked } = splitUnmarkedBusinessDates(
-      calendar.businessDates, markedDays, ctx.worker && ctx.worker.dateOfJoin, todayISTStr
-    );
-
-    const workingDays = calendar.totalBusinessDays;
-    const payableDays = k.present + (k.halfDay * 0.5) + k.leave
-      + calendar.sundays + calendar.fullHolidays + (calendar.halfHolidays * 0.5);
-    const attendancePercent = workingDays > 0
-      ? Math.min(Math.round(((k.present + k.halfDay * 0.5) / workingDays) * 100), 100)
-      : 0;
+    // The same counting as /attendance/report (summarisePeriod), so the two always agree.
+    const c = summarisePeriod(calendar, markedDays, ctx.worker && ctx.worker.dateOfJoin, todayISTStr, lastSeenKey(ctx.worker, markedDays));
+    const workingDays = c.workingDays;
+    const payableDays = c.payableDays;
+    const attendancePercent = c.attendancePercent;
 
     // Informational only — attendancePercent intentionally keeps the same
     // denominator as /attendance/report so the two reports always agree.
@@ -3010,14 +2978,7 @@ async function attendanceRoutes(fastify, opts) {
     // holidays are added, and a day worked ON a weekly off is counted as both.
     // Surfacing that count makes the payable figure self-explanatory and
     // pre-empts payroll queries. Purely informational — no formula change.
-    const businessDateSet = new Set(calendar.businessDates);
-    let weeklyOffDaysWorked = 0;
-    for (const d of data.days) {
-      if (d.status !== 'PRESENT' && d.status !== 'HALF_DAY') continue;
-      if (businessDateSet.has(d.date)) continue;              // ordinary business day
-      if (calendar.holidayMap && calendar.holidayMap[d.date]) continue; // holiday, not weekly off
-      weeklyOffDaysWorked++;
-    }
+    const weeklyOffDaysWorked = c.offDaysWorked;
 
     return {
       employee: ctx.employee,
@@ -3037,14 +2998,18 @@ async function attendanceRoutes(fastify, opts) {
         businessDaysInService,
         weeklyOffDaysWorked,
         calendarDays: calendar.totalCalendarDays,
-        present: k.present,
-        absent: k.absent,
-        leave: k.leave,
-        halfDay: k.halfDay,
-        autoAbsent: k.autoAbsentDays,
-        unmarked: openUnmarked,
+        present: c.present,
+        absent: c.absent,
+        leave: c.leave,
+        halfDay: c.halfDay,
+        autoAbsent: c.autoAbsent,
+        unmarked: c.unmarked,
         payableDays,
-        attendancePercent
+        attendancePercent,
+        offsAllowed: c.offsAllowed,
+        offsTaken: c.offsTaken,
+        offDaysWorked: c.offDaysWorked,
+        holidaysWorked: c.holidaysWorked
       },
       hours: {
         totalWorkMins: k.totalWorkMins,

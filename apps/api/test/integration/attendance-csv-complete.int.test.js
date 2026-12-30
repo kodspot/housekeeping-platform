@@ -98,7 +98,9 @@ test('the CSV of a year counts every marked day, the same as the report screen',
   // Every active worker: present all 313 working days, never absent.
   assert.deepEqual(csv.get('W-40'), {
     'Worker Name': 'Worker 40', 'Employee ID': 'W-40', Type: 'Worker', 'Total Days': '365', 'Working Days': '313',
-    'Sundays+Holidays': '52', Present: '313', Absent: '0', Leave: '0', 'Half Day': '0', Unmarked: '0', 'Payable Days': '365', 'Attendance %': '100%'
+    'Sundays+Holidays': '52', Present: '313', Absent: '0', Leave: '0', 'Half Day': '0', Unmarked: '0', 'Payable Days': '365', 'Attendance %': '100%',
+    // Columns added at the end on 2026-12-30 (owner: offs, holidays, overtime and assumed finishes for the payment model)
+    'Offs Allowed': '52', 'Offs Taken': '52', 'Off Days Worked': '0', 'Holidays Worked': '0', 'Overtime Minutes': '0', 'Assumed Finishes': '0'
   });
   // The one who left: 25 days, no absences after leaving.
   assert.equal(csv.get('W-41').Present, '25');

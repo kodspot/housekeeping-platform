@@ -1,0 +1,92 @@
+'use strict';
+
+// How one person's month is counted (services/attendance-calendar.js summarisePeriod), in the
+// three ways a hospital can choose (setting "Weekly offs and holidays are counted"):
+//   CLASSIC   as before: must give exactly the numbers pinned in
+//             test/integration/attendance-month-examples.int.test.js;
+//   FIXED     fixed weekly off days, counted only for the days a person was employed, and a
+//             day never paid twice;
+//   FLEXIBLE  the hospital works every day; each person takes the month's offs on any day.
+// September 2026 (30 days, Sundays 6, 13, 20, 27) and October 2026 (31 days, Sundays 4, 11, 18,
+// 25; a full holiday on Tue 20, a half-day holiday on Fri 30, a holiday on Sunday 25).
+// The same people as the database test. No database: Prisma is not touched.
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const Module = require('node:module');
+
+const prismaPath = require.resolve('../src/lib/prisma');
+const stub = new Module(prismaPath, module);
+stub.filename = prismaPath; stub.loaded = true; stub.exports = { prisma: {} };
+require.cache[prismaPath] = stub;
+const { summarisePeriod } = require('../src/services/attendance-calendar');
+
+const TODAY = '2026-12-30';
+const key = (month, n) => `2026-${String(month).padStart(2, '0')}-${String(n).padStart(2, '0')}`;
+function calendar(month, last, mode, holidays = {}) {
+  const days = [];
+  for (let n = 1; n <= last; n++) {
+    const entry = holidays[n] || null;
+    days.push({ key: key(month, n), mode, offWeekday: new Date(key(month, n) + 'T00:00:00Z').getUTCDay() === 0, holiday: entry === 'full' || entry === 'half' ? entry : null, entry });
+  }
+  return { days };
+}
+const { PEOPLE, OCT_HOLIDAYS, FIXED, FLEXIBLE, CLASSIC, row, except } = require('./month-examples');
+const marks = (month, present, other = {}) => {
+  const m = {};
+  for (const n of present) m[key(month, n)] = 'PRESENT';
+  for (const [status, days] of Object.entries(other)) for (const n of days) m[key(month, n)] = status;
+  return m;
+};
+const marksOf = (name) => marks(PEOPLE[name].month, PEOPLE[name].present, PEOPLE[name].other);
+const count = (name, mode) => {
+  const p = PEOPLE[name];
+  return summarisePeriod(calendar(p.month, p.last, mode, p.month === 10 ? OCT_HOLIDAYS : {}), marksOf(name), new Date(p.join + 'T00:00:00Z'), TODAY, null);
+};
+
+test('CLASSIC: exactly the numbers the reports gave before (the database test pins the same)', () => {
+  const expected = CLASSIC;
+  for (const [name, want] of Object.entries(expected)) {
+    const s = count(name, 'CLASSIC');
+    assert.deepEqual([s.present, s.absent, s.autoAbsent, s.leave, s.halfDay, s.payableDays, s.attendancePercent], want, name);
+  }
+  assert.deepEqual([count('Ravi', 'CLASSIC').offDaysWorked, count('Nina', 'CLASSIC').offDaysWorked, count('Hitesh', 'CLASSIC').offDaysWorked], [4, 2, 0], 'the individual report\'s "weekly offs worked"');
+});
+
+test('FIXED weekly off: the same totals for a full month; offs and holidays only for the days employed, and paid once', () => {
+  for (const [name, want] of Object.entries(FIXED)) assert.deepEqual(row(count(name, 'FIXED')), want, name);
+});
+
+test('FLEXIBLE offs: a day not worked is one of the month\'s offs first, Absent only after they are used; holidays are apart', () => {
+  for (const [name, want] of Object.entries(FLEXIBLE)) assert.deepEqual(row(count(name, 'FLEXIBLE')), want, name);
+  // October: 3 offs + 2 holidays = the 5 paid days the old counting gave (4 Sundays + 1 holiday):
+  // a holiday on a Sunday is not also an off.
+});
+
+test('FLEXIBLE offs: Leave is paid only beyond the offs; unmarked days use the offs before Leave does', () => {
+  // 24 worked, 4 days simply not worked, 2 days of Leave: the 4 are his offs, the Leave is paid.
+  const s = summarisePeriod(calendar(9, 30, 'FLEXIBLE'), marks(9, except(30, [2, 3, 9, 16, 23, 24]), { LEAVE: [23, 24] }), new Date('2026-01-01T00:00:00Z'), TODAY, null);
+  assert.deepEqual(row(s), [24, 0, 2, 0, 30, 4, 4, 0, 0, 92]);
+  // 25 worked, 1 day not worked, 4 days of Leave: 1 + 3 are his offs, 1 Leave is paid.
+  const t = summarisePeriod(calendar(9, 30, 'FLEXIBLE'), marks(9, except(30, [2, 3, 9, 16, 23]), { LEAVE: [3, 9, 16, 23] }), new Date('2026-01-01T00:00:00Z'), TODAY, null);
+  assert.deepEqual(row(t), [25, 0, 1, 0, 30, 4, 4, 0, 0, 96]);
+});
+
+test('two months in one report: each month keeps its own offs and its own counting', () => {
+  const sep = calendar(9, 30, 'CLASSIC'), oct = calendar(10, 31, 'FLEXIBLE', OCT_HOLIDAYS);
+  const both = { days: [...sep.days, ...oct.days] };
+  const m = { ...marksOf('Ravi'), ...marksOf('Hari') };
+  const s = summarisePeriod(both, m, new Date('2026-01-01T00:00:00Z'), TODAY, null);
+  assert.equal(s.payableDays, 30 + 31, 'September as before, October flexible');
+  assert.equal(s.absent, 4, 'September\'s weekday offs still read Absent: that month keeps the old counting');
+});
+
+test('part of a flexible month: the offs of the days shown; a day still open is neither off nor Absent', () => {
+  // 1-15 September: Sundays 6 and 13, so 2 offs. He did not work the 2nd, the 9th and the 10th.
+  const half = { days: calendar(9, 30, 'FLEXIBLE').days.slice(0, 15) };
+  const s = summarisePeriod(half, marks(9, except(15, [2, 9, 10])), new Date('2026-01-01T00:00:00Z'), TODAY, null);
+  assert.deepEqual(row(s), [12, 1, 0, 0, 14, 2, 2, 0, 0, 92]);
+  // Looked at on 10 September: the 10th and later are still open.
+  const open = summarisePeriod(calendar(9, 30, 'FLEXIBLE'), marks(9, except(9, [2, 9])), new Date('2026-01-01T00:00:00Z'), '2026-09-10', null);
+  assert.deepEqual([open.present, open.absent, open.unmarked, open.offsTaken], [7, 0, 21, 2]);
+});
