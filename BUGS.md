@@ -106,6 +106,7 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A1 Punching out a forgotten worker the next morning records about 25 hours worked and 17 hours overtime.** A single punch also has no date limit for supervisors.
   - Where: time-punch.js:182-213 (also :777; attendance.js:1745).
   - wrong data · Confirmed
+  - **Fixed 2026-12-30 on dev (PR #277), owner decision.** A clock-out pressed "now" counts as the finish only until 6 hours after the day's work shift ended; later the finish time is asked for. Clock times are never in the future and belong to the attendance day; supervisors clock today or yesterday on the single route too. Tests: finish-times.int.test.js, supervisor-finish-times.test.js.
 - **A2 Clock-in hours ignore the hospital's default work shift.** It hits every supervisor's own punches: their linked worker never has a work shift, so the result is wrong late/overtime figures or no hours at all.
   - Where: time-punch.js:195-199, 64-78, 513-515, 691-694, 806.
   - wrong data · Confirmed
@@ -113,9 +114,11 @@ A6, C3, C4, R8 (very large exports or lists).
 - **A3 ✔ "No fixed weekly off" is treated as "Sunday off".** Each worker gets 4-5 extra payable days a month. You can see it on dev: Demo City Hospital is open every day.
   - Where: services/attendance-calendar.js:112.
   - wrong data · Confirmed
+  - **Not a defect for the live hospital (owner 2026-12-30):** its staff take their offs on any day and get as many as the month has Sundays, so "days worked + every Sunday" is its pay rule. Kept exactly under the setting choice "As before"; the explicit choice "Flexible offs" shows the offs as offs (PR #278 and the screens PR). Pinned by attendance-month-examples.int.test.js.
 - **A4 Payable days include Sundays and holidays from before a worker joined or after they left.** Please confirm this is not an intended pay rule.
   - Where: attendance.js:2021, 2205, 2415, 2846.
   - wrong data · Confirmed in code
+  - **Fixed 2026-12-30 on dev for the new counting (PR #278), owner decision:** under "Fixed weekly off days" and "Flexible offs", offs and holidays count only for the days a person was employed. "As before" keeps the old numbers, so no earlier month changes.
 - **A5 A worker with no join date shows Absent for every day before they were added.** You can see it on dev: the monthly report shows the demo staff absent before the two weeks of history.
   - Where: services/attendance-calendar.js:159-162.
   - wrong data · Confirmed
@@ -662,22 +665,46 @@ Open, traced (prove with a test first):
 - **W4 The roster page's own scanner starts a roster on a scanned room, not on its floor.** The cleaning screen reads the floor's rosters, so those workers would not show as "Present" there. Where: supervisor-attendance.html resolveQrAndStart.
 - **W5 The grey "Rostered" badge on the cleaning form asks by cleaning round, while rosters are kept under GENERAL.** With a round chosen the badge would not show. Where: supervisor-clean.html loadWorkers; duty-roster.js floor-workers.
 - **W6 A clock-in with no clock-out leaves the day without hours, and nothing lists who is still clocked in.** A later recalculation of that day stores the work shift's end as the clock-out, with no mark that it was assumed. Where: attendance-calc.js (virtual OUT).
+  - **Fixed 2026-12-30 on dev (PR #277).** A day nobody clocked out is counted to the end of its work shift and marked "finish assumed" when the worker is next clocked in; the admin's daily table reads "At work", "Not recorded" or "(assumed)"; the supervisor's list names yesterday's missing clock-outs and takes the real times.
 - **W7 A worker marked Present with a written reason in place of a photo gets no clock-in** (the photo upload makes it); the supervisor's own mark does. Where: attendance.js photo route; supervisor-attendance.html.
+  - **Fixed 2026-12-30 on dev (PR #276).** The Save clocks in every worker newly marked Present, at the start time the supervisor states or at the moment of saving.
 - **W8 Grace minutes do not reach the stored late figures:** "late" counts any minute after the work shift's start. Where: attendance-calc.js (isLate is not saved); employee-days.js.
+  - **Fixed 2026-12-30 on dev (PR #270).** Late minutes are 0 within the grace time and the full minutes after it; a start within grace is not short either (PR #274).
 - **W9 At clock-out a person's hours are judged against their assigned work shift or the hospital's default, not the work shift saved on that day's attendance** (a supervisor picks one on the Scan screen; the linked staff record has none). Where: time-punch.js; attendance-calc.js.
+  - **Fixed 2026-12-30 on dev (PR #270).** The work shift saved on the day's attendance decides, and stays.
 - **W10** Hardening item. Open. Details are kept privately.
 - **W11 Three routes for corrections have no screen:** wrong worker (correct-worker), a worker's work shift for the day (worker-shift) and PATCH attendance. A supervisor's Save records no old values in the history.
+  - **Partly done 2026-12-30 on dev (PR #275):** a supervisor's change of a saved mark asks a reason and the history keeps the old value; the single-mark route follows the same rule as the Save. The two other routes still have no screen.
 - **W12 A late cleaning shows "Late" in Cleaning Records but not on the dashboard's photo cards or in Room History; a flag sends the supervisor no notice.**
 - **W13 The AI assistant is given cleaning rounds as "shifts" with no explanation, and no work shifts, clock times or floor check-ins,** so staffing advice can read a round as a staff shift. Where: ai.js prompts.
 - **W14 Columns named "Round" / "Cleaning Round" on the attendance and employee screens show the attendance bucket** (usually GENERAL), not a cleaning round. Where: employee-days.js cleaningShift; admin-attendance.html; admin-employee.html. The cleaning CSV's "Shift" column is the round (renaming a CSV column may break a hospital's own sheet: owner).
 
 Owner decisions (recommendations are in the private guide and the 30 Dec answer):
 - **W15 Overtime is every minute worked beyond the work shift's expected minutes, with no approval and no lower limit;** coming early counts. In advanced mode, breaks nobody pressed count as work. No pay amounts exist: days, hours and overtime minutes only.
+  - **Decided and built 2026-12-30 on dev (PR #274):** overtime is the time after the work shift's end beyond a full day, from the hospital's minimum (setting "Overtime counts after", 1 hour unless changed); coming early is not overtime. Advanced mode's unpressed breaks are unchanged.
 - **W16 A clock-out re-judges the day's status from the hours** (75 % Present, 40 % Half day, else Absent) unless an admin set it. A wrong or early clock-out can turn a supervisor's Present into Half day.
+  - **Decided and built 2026-12-30 on dev (PR #271):** a clock-out no longer changes the mark; the supervisor is asked "Present or Half day" when the hours are short.
 - **W17 "Allow Duplicate Cleaning" is changed outside the Settings page;** round times can be edited in three places; "Floor check-in before cleaning" and "A room's QR also counts" could be one choice (Off / Floor poster / Any room on the floor); the Settings page does not show the attendance mode that switches four settings off.
 - **W18 With "Auto-deduct breaks" off (semi mode), the break was still taken off the hours target.** A plain 9–5 day with a 30-minute lunch showed 8 h worked against 7 h 30: 30 minutes of overtime, and a late start of 30 minutes showed no shortfall. Proven by test (attendance-calc.test.js, 4 failed). Fix built and held as draft PR #267, because it changes hour figures: owner confirms. Advanced mode keeps the old target (its paid-break rule is undecided).
+  - **Built 2026-12-30 on dev (PR #273, replaces #267):** the work shift form asks "breaks are part of the paid day / unpaid"; the target keeps the break when it is part of the paid day (semi mode).
 - **W19 Editing a work shift's times or breaks does not refigure past days, but any later recalculation of an old day (a punch or admin edit on it) uses the shift as it is now.** The day keeps no copy of the rule it was judged by. Proposal: a used work shift's times and break rule are not edited in place; a change makes a new version from a date (owner).
+  - **Fixed 2026-12-30 on dev (PR #270), another way than proposed:** each day keeps a copy of the rule it was first judged by (work shift times, grace, breaks, overtime minimum), so editing a work shift or the overtime setting never re-judges old days. No shift versions were needed.
 - Already listed and still waiting: S2, A9 (a supervisor's Save re-saves every worker), A10 (the no-photo reason is asked again; fix held on a branch), G5 (ask for a work shift on the checklist in every attendance mode), N6 (which date a night belongs to), P1, Q19, R7.
+
+## X. Attendance plan, built 30 Dec 2026 (owner-approved, one run on dev)
+
+Built as PRs #269-#278 and the screens PR; each has its tests and impact list. Besides the entries marked above (A1, A3, A4, W6-W9, W11, W15, W16, W18, W19):
+- **X1 Saving from a page opened earlier could replace a mark someone else had made since.** Fixed (PR #275): each mark says what the page showed; the newer mark is kept and named to the supervisor. Marks set by the admin are not changed by supervisors.
+- **X2 The four reports each had their own copy of the payable-days formula.** One shared counting now (PR #278), by the hospital's choice of the setting "Weekly offs and holidays are counted": As before / Fixed weekly off days / Flexible offs. A change starts with the month it is made in; earlier months never change.
+- **X3 Old counting, kept under "As before" and not changed:** Present on a half-day holiday counts 1.5 days; Leave or Present on a weekly off or a full holiday is counted on top of that day's credit; offs and holidays are credited for days before a person joined (A4). The new counting pays a day once and only for the days employed.
+- **X4 Holiday changes left no history row.** Fixed (screens PR): adding, bulk adding and removing are kept, and the page warns when the date has passed.
+- **X5 Holiday "same date every year" (isRecurring) is stored and never used; "Optional" holidays are listed and never counted.** Open, owner: keep, use or remove. A closed-and-unpaid day cannot be recorded yet.
+- **X6 In semi mode the Break buttons never changed the hours** (only the planned break was cut). They are hidden when the hospital's breaks are part of the paid day (PR #273). Open: they still show for unpaid breaks, where they also change nothing.
+- **X7 In advanced mode the work shift's break choice has no effect** (breaks are measured from the buttons; unpressed breaks count as work, W15). The form says so. Open until a hospital in that mode asks.
+- **X8 The worker's own QR mark (advanced mode) does not write the first clock-in to the day or close earlier open days.** Open (the Save and Punch IN do).
+- **X9 A test can fail by timing: full-report-period.int.test.js "an export is recorded for the caller's hospital only"** counts a history row written after the answer. Failed once in CI on 30 Dec, passed on re-run. Open: wait for the row in the test.
+- **X10 "Regular Leave" and "Paid Leave" both count as a payable day.** Owner is asking the hospital; unchanged. In flexible months Leave is paid only beyond the month's offs, so a day is not paid twice meanwhile.
+- **X11 A holiday that falls on an off weekday** is one paid day in every counting (in flexible months it is the holiday, not also an off). Owner to confirm with the hospital whether flexible staff should get both.
 
 ## Not reachable today
 

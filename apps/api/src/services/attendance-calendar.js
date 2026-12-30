@@ -293,6 +293,39 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
 }
 
 /**
+ * The days that count as one person's offs in the flexible months of a calendar (see
+ * summarisePeriod): the days not worked, in date order, until the month's offs are used;
+ * unmarked and Absent days first, then Leave days. Every per-day view uses this, so a day
+ * reads "Off" where the monthly report counted it as one. Pure: no I/O. Gives a Map of
+ * day key -> its number among that month's offs (1, 2, ...).
+ */
+function flexOffDays(calendar, marks, dateOfJoin, todayStr, endKey) {
+  marks = marks || {};
+  const joinKey = toDateKey(dateOfJoin);
+  const out = new Map();
+  const byMonth = new Map();
+  for (const d of calendar.days || []) {
+    if (d.mode !== 'FLEXIBLE') continue;
+    if (!byMonth.has(d.key.slice(0, 7))) byMonth.set(d.key.slice(0, 7), []);
+    byMonth.get(d.key.slice(0, 7)).push(d);
+  }
+  for (const seg of byMonth.values()) {
+    let offs = 0;
+    const notWorked = [], leave = [];
+    for (const d of seg) {
+      if ((joinKey && d.key < joinKey) || (endKey && d.key > endKey) || d.holiday === 'full') continue;
+      if (d.offWeekday) offs++;
+      const st = marks[d.key];
+      if (st === 'LEAVE') leave.push(d.key);
+      else if (st === 'ABSENT' || (!st && d.key < todayStr)) notWorked.push(d.key);
+    }
+    for (const dk of [...notWorked.slice(0, offs), ...leave.slice(0, Math.max(0, offs - notWorked.length))]) out.set(dk, 0);
+    [...out.keys()].filter(k => k.slice(0, 7) === seg[0].key.slice(0, 7)).sort().forEach((k, i) => out.set(k, i + 1));
+  }
+  return out;
+}
+
+/**
  * Splits a worker's unmarked business days into:
  *   - pastUnmarked: the day has ended (IST) → reported as ABSENT
  *   - openUnmarked: today or later      → stays UNMARKED
@@ -413,7 +446,25 @@ function buildEffectiveStatusResolver({ calendar, population, markedByWorkerDay,
   const popMap = new Map();
   for (const p of population) popMap.set(p.workerId, p);
 
+  // Flexible months: a day that counts as one of the person's offs is not expected (not an
+  // absence, also when someone marked it Absent or Leave), exactly as the monthly report counts.
+  const flexDays = (calendar.days || []).filter(d => d.mode === 'FLEXIBLE');
+  const offsByWorker = new Map();
+  const offDaysOf = (workerId) => {
+    if (!flexDays.length) return null;
+    if (!offsByWorker.has(workerId)) {
+      const p = popMap.get(workerId);
+      const marks = {};
+      for (const d of flexDays) { const st = markedByWorkerDay.get(workerId + '|' + d.key); if (st) marks[d.key] = st; }
+      const endKey = p && !p.isActive && lastSeenByWorker ? (lastSeenByWorker.get(workerId) || null) : null;
+      offsByWorker.set(workerId, p ? flexOffDays({ days: flexDays }, marks, p.dateOfJoin, todayStr, endKey) : new Map());
+    }
+    return offsByWorker.get(workerId);
+  };
+
   return function resolveEffective(workerId, dateKey) {
+    const offs = offDaysOf(workerId);
+    if (offs && offs.has(dateKey)) return { status: null, isAutoAbsent: false, isOff: true };
     const marked = markedByWorkerDay.get(workerId + '|' + dateKey);
     if (marked) return { status: marked, isAutoAbsent: false };
 
@@ -536,6 +587,7 @@ module.exports = {
   calculateCalendar,
   offCountingByMonth,
   summarisePeriod,
+  flexOffDays,
   splitUnmarkedBusinessDates,
   deriveEffectiveStatus,
   resolveExpectedPopulation,

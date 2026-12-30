@@ -138,6 +138,45 @@ test('changing the setting keeps the months before the change', { skip }, async 
   assert.deepEqual(await screen(h, 9), before);
 });
 
+test('day by day, flexible offs read "Off" on the admin\'s daily list; a fixed hospital\'s weekday read Absent', { skip }, async () => {
+  const dayOf = async (h, date, name) => {
+    const res = await app.inject({ method: 'GET', url: '/api/attendance?date=' + date, headers: { authorization: `Bearer ${h.token}` } });
+    assert.equal(res.statusCode, 200, res.body.slice(0, 200));
+    const body = res.json();
+    const r = body.records.find(x => x.worker && x.worker.id === h.ids[name]);
+    return { row: [r.status, r.effectiveStatus, !!r.isAutoAbsent, !!r.isOff, r.offNumber || null, r.offsAllowed || null], summary: body.summary };
+  };
+  // Ravi's first weekday off: his off number 1 of 4.
+  assert.deepEqual((await dayOf(flexible, '2026-09-02', 'Ravi')).row, [null, null, false, true, 1, 4]);
+  // Kiran was marked Absent that day: the mark stays, and it counts as his off.
+  assert.deepEqual((await dayOf(flexible, '2026-09-02', 'Kiran')).row, ['ABSENT', 'ABSENT', false, true, 1, 4]);
+  // Mohan's 5th day not worked (the 23rd): his 4 offs are used, so it is an absence.
+  assert.deepEqual((await dayOf(flexible, '2026-09-23', 'Mohan')).row, [null, 'ABSENT', true, false, null, null]);
+  // A holiday is neither an off nor an absence.
+  assert.deepEqual((await dayOf(flexible, '2026-10-20', 'Hari')).row, [null, null, false, false, null, null]);
+  // The summary of the 2nd: the offs are not counted as absences.
+  const second = (await dayOf(flexible, '2026-09-02', 'Ravi')).summary;
+  assert.equal(second.effectiveAbsent, 0);
+  assert.ok(second.off >= 4, 'Ravi, Asha, Mohan and Kiran did not work that day: their offs');
+  // The fixed hospital: the same day is an absence, as before.
+  assert.deepEqual((await dayOf(fixed, '2026-09-02', 'Ravi')).row, [null, 'ABSENT', true, false, null, null]);
+});
+
+test('the employee page\'s day list and the shared reading for analytics, NABH and AI agree with the report', { skip }, async () => {
+  const res = await get(flexible, `report/individual?id=${flexible.ids.Mohan}&type=worker&${RANGE[9]}`);
+  const days = res.json().days.filter(d => d.isOff).map(d => [d.date, d.offNumber, d.status]).sort();
+  assert.deepEqual(days, [['2026-09-02', 1, null], ['2026-09-03', 2, null], ['2026-09-09', 3, null], ['2026-09-16', 4, null]]);
+  assert.deepEqual(res.json().days.filter(d => d.isAutoAbsent).map(d => d.date).sort(), ['2026-09-23', '2026-09-24']);
+
+  const { getEffectiveAttendance } = require('../../src/services/attendance-calendar');
+  const flex = await getEffectiveAttendance(flexible.orgId, '2026-09-01', '2026-09-30');
+  const fix = await getEffectiveAttendance(fixed.orgId, '2026-09-01', '2026-09-30');
+  const absent = (r, h, name) => r.byWorker.get(h.ids[name]).absent;
+  assert.deepEqual([absent(flex, flexible, 'Ravi'), absent(flex, flexible, 'Mohan'), absent(flex, flexible, 'Kiran'), absent(flex, flexible, 'Sunita')], [0, 2, 0, 0]);
+  assert.equal(flex.byWorker.get(flexible.ids.Ravi).present, 26, 'Sundays worked count as worked days');
+  assert.deepEqual([absent(fix, fixed, 'Ravi'), absent(fix, fixed, 'Sunita')], [4, 0]);
+});
+
 test('one hospital\'s choice does not reach another, and another hospital sees none of these people', { skip }, async () => {
   const mine = await screen(fixed, 9);
   assert.equal(mine.Ravi.absent, 4, 'the fixed hospital is not counted the flexible way');

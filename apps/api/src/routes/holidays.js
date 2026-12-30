@@ -3,6 +3,7 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { audit, auditCtx } = require('../lib/audit');
 
 function isValidDateStr(s) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -64,6 +65,9 @@ async function holidayRoutes(fastify, opts) {
       }
     });
 
+    // A holiday changes payable days, also of a month that has passed: it is kept in the history.
+    audit({ ...auditCtx(request), action: 'holiday_added', entityType: 'Holiday', entityId: holiday.id, newValue: { date: data.date, name: data.name, type: data.type } });
+
     return reply.code(201).send(holiday);
   });
 
@@ -82,6 +86,7 @@ async function holidayRoutes(fastify, opts) {
     const { holidays } = schema.parse(request.body);
     let created = 0;
     let skipped = 0;
+    const added = [];
 
     for (const h of holidays) {
       try {
@@ -95,12 +100,15 @@ async function holidayRoutes(fastify, opts) {
           }
         });
         created++;
+        added.push({ date: h.date, name: h.name, type: h.type });
       } catch (e) {
         // Unique constraint violation — skip duplicates
         if (e.code === 'P2002') { skipped++; continue; }
         throw e;
       }
     }
+
+    if (added.length) audit({ ...auditCtx(request), action: 'holidays_added', entityType: 'Holiday', newValue: { count: added.length, holidays: added } });
 
     return { created, skipped };
   });
@@ -116,6 +124,7 @@ async function holidayRoutes(fastify, opts) {
     }
 
     await prisma.holiday.delete({ where: { id } });
+    audit({ ...auditCtx(request), action: 'holiday_removed', entityType: 'Holiday', entityId: id, oldValue: { date: holiday.date.toISOString().slice(0, 10), name: holiday.name, type: holiday.type } });
     return { success: true };
   });
 }

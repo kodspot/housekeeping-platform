@@ -231,6 +231,7 @@
     "effectiveUnmarked": 0,
     "halfDay": 0,
     "leave": 0,
+    "off": 0,
     "present": 5,
     "total": 7,
     "unmarked": 2
