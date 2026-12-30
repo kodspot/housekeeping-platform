@@ -134,7 +134,7 @@
 <div class="lightbox" id="lightbox" onclick="closeLightbox()"><img id="lightboxImg" alt=""></div>
 
 <script src="/js/app.js?v=39"></script>
-<script src="/js/outbox.js?v=10"></script>
+<script src="/js/outbox.js?v=11"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -283,6 +283,7 @@ function cleanEntryHtml(r) {
       '<span class="entry-badge">📸 ' + imgCount + '</span>' +
       '<span class="entry-badge">👷 ' + workerCount + '</span>' +
       (r.isLate ? '<span class="entry-badge late">Late</span>' : '') +
+      (r.extraReason ? '<span class="entry-badge">Extra cleaning</span>' : '') +
       (statusOk ? '<span class="entry-badge ok">✓ Submitted</span>' : '<span class="entry-badge flag">⚑ Flagged</span>') +
     '</div>' +
     (workerNames.length ? '<div class="entry-workers">👥 ' + esc(workerNames.join(', ')) + '</div>' : '') +

@@ -157,3 +157,32 @@ test('a hospital suspended while a record waits on the phone: it keeps waiting a
   await expect(page.locator('#sendStatus')).toContainText('Sent to the office', { timeout: 30_000 });
   await expect.poll(async () => (await records(request, s)).length, { timeout: 30_000 }).toBe(1);
 });
+
+// Owner 2026-12-30: a room cleaned again within the same round (a spill, a discharge, a
+// complaint). The second record is refused as before; "Open again" brings it back as an extra
+// cleaning with the box ticked, she chooses the reason, and it is saved beside the round's own
+// record, with its photos.
+test('already cleaned in this round: "Open again" offers an extra cleaning; with a reason it is saved beside the round\'s record', async ({ page, request }, testInfo) => {
+  test.setTimeout(180_000);
+  const s = await setupHospital(request); const files = await photos(testInfo, 2);
+  await signIn(page, s);
+  await fillRoom(page, s, files);
+  await submit(page);
+  await expect(page.locator('#sendStatus')).toContainText('Sent to the office', { timeout: 30_000 });
+
+  await fillRoom(page, s, files); // the same room again in the same round
+  await submit(page);
+  await expect(page.locator('#successView')).toContainText('Not Saved', { timeout: 30_000 });
+  await expect(page.locator('#sendStatus')).toContainText('already cleaned');
+  await page.getByRole('link', { name: 'Open again' }).click();
+  await expect(page.locator('#photoCount')).toHaveText('2', { timeout: 30_000 });
+  await expect(page.locator('#formError')).toContainText('tick "Extra cleaning"');
+  await expect(page.locator('#extraOn')).toBeChecked();
+  await page.locator('input[name=extraReason][value=COMPLAINT]').check();
+  await submit(page);
+  await expect(page.locator('#sendStatus')).toContainText('Sent to the office', { timeout: 30_000 });
+
+  await expect.poll(async () => (await records(request, s)).map((r) => r.extraReason || 'round').sort(), { timeout: 30_000 }).toEqual(['COMPLAINT', 'round']);
+  const extra = (await records(request, s)).find((r) => r.extraReason);
+  expect((extra.images || []).length, 'the extra cleaning keeps its photos').toBe(2);
+});

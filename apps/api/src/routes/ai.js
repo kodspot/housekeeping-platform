@@ -1375,7 +1375,7 @@ async function fetchDashboardData(orgId) {
   {
     const rounds = todaysRounds(dashTimes, dashNow, todayStart); // a night round: the night running now (bug N5)
     const cleaned = new Set((await prisma.cleaningRecord.findMany({
-      where: { orgId, cleanedAt: { gte: rounds.from, lte: todayEnd } }, select: { locationId: true, shift: true, cleanedAt: true }
+      where: { orgId, extraReason: null, cleanedAt: { gte: rounds.from, lte: todayEnd } }, select: { locationId: true, shift: true, cleanedAt: true } // an extra cleaning (extraReason set) never counts as the round's cleaning
     })).filter(rounds.counts).map(r => r.locationId + '|' + r.shift));
     const today = istDateStr();
     schedules.forEach(s => (s.shifts || []).forEach(shift => {
@@ -1434,7 +1434,7 @@ async function fetchOverdueData(orgId) {
       }
     }),
     prisma.cleaningRecord.findMany({
-      where: { orgId, cleanedAt: { gte: rounds.from, lte: odEnd } },
+      where: { orgId, extraReason: null, cleanedAt: { gte: rounds.from, lte: odEnd } },
       select: { locationId: true, shift: true, cleanedAt: true }
     }).then(rs => rs.filter(rounds.counts))
   ]);
@@ -1589,7 +1589,7 @@ async function fetchRoomStatusData(orgId) {
       parent: { select: { name: true } },
       cleaningSchedules: { select: { shifts: true }, where: { isActive: true } },
       cleaningRecords: {
-        where: { orgId, cleanedAt: { gte: rounds.from, lte: dayEnd } },
+        where: { orgId, extraReason: null, cleanedAt: { gte: rounds.from, lte: dayEnd } },
         select: { shift: true, cleanedAt: true }
       }
     }
@@ -1959,7 +1959,7 @@ async function sqlRoomInfo(orgId, message) {
     }),
     prisma.cleaningRecord.findMany({
       where: { orgId, locationId: room.id, cleanedAt: { gte: todayStart, lte: todayEnd } },
-      select: { shift: true, isLate: true, status: true, cleanedAt: true, supervisor: { select: { name: true } }, workers: { select: { name: true } } },
+      select: { shift: true, isLate: true, status: true, cleanedAt: true, extraReason: true, supervisor: { select: { name: true } }, workers: { select: { name: true } } },
       orderBy: { cleanedAt: 'desc' }
     }),
     prisma.cleaningRecord.findMany({
@@ -1980,7 +1980,7 @@ async function sqlRoomInfo(orgId, message) {
   let md = `**\uD83C\uDFE0 ${parent}${room.name}** (${room.type})\n\n---\n\n`;
 
   const required = schedule?.shifts || [];
-  const completed = todayRecords.map(r => r.shift);
+  const completed = todayRecords.filter(r => !r.extraReason).map(r => r.shift);
   // Rounds the room was vacant for (and not cleaned) are not required.
   const vacantShifts = (await vacantRounds(orgId, todayStart, todayEnd)).shifts(room.id, istDateStr(), required, s => completed.includes(s));
   const notDueShifts = (await weeklyRounds(orgId, todayStart, todayEnd)).shifts(room.id, istDateStr(), required, s => completed.includes(s));

@@ -58,7 +58,7 @@ test('the CSV holds every record of the hospital, newest first, header once', { 
   assert.equal(res.statusCode, 200);
   assert.match(res.headers['content-type'], /text\/csv/);
   const lines = res.body.split('\n');
-  assert.equal(lines[0], 'Date,Time,Location,Type,Shift,Supervisor,Workers,Status,Late,Late Reason,Notes');
+  assert.equal(lines[0], 'Date,Time,Location,Type,Shift,Supervisor,Workers,Status,Late,Late Reason,Notes,Extra Cleaning'); // the last column was added with extra cleaning (owner 2026-12-30)
   assert.equal(lines.length, 1 + 5200, 'every record');
   assert.ok(!res.body.endsWith('\n'), 'no trailing newline, as before');
   assert.ok(!res.body.includes('Other Ward'), 'never another hospital');

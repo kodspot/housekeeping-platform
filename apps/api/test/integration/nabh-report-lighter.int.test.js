@@ -136,5 +136,5 @@ test('the NABH report loads only the record columns it reads, not each record\'s
   selects.length = 0;
   assert.equal((await preview()).statusCode, 200);
   assert.equal(selects.length, 1);
-  assert.deepEqual(Object.keys(selects[0]).sort(), ['_count', 'cleanedAt', 'isLate', 'locationId', 'shift', 'status']);
+  assert.deepEqual(Object.keys(selects[0]).sort(), ['_count', 'cleanedAt', 'extraReason', 'isLate', 'locationId', 'shift', 'status']); // extraReason: an extra cleaning is not the round's cleaning (owner 2026-12-30)
 });

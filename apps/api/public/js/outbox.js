@@ -86,6 +86,7 @@
     fd.append('notes', item.notes || '');
     fd.append('workerIds', JSON.stringify(item.workerIds || []));
     if (item.lateReason) fd.append('lateReason', item.lateReason);
+    if (item.extraReason) fd.append('extraReason', item.extraReason); // an extra cleaning of a room already cleaned in this round
     fd.append('clientRef', item.clientRef);
     fd.append('submittedAt', String(item.submittedAt));
     fd.append('sentAt', String(Date.now()));
@@ -195,6 +196,7 @@
         if (data && data.code === 'ORG_INACTIVE') return;
         item.status = 'failed';
         item.error = (data && data.error) || ('Refused (' + res.status + ')');
+        item.code = (data && data.code) || null; // why, so "Open again" can offer the right fix
         await tx('outbox', 'readwrite', function (s) { s.put(item); });
         emit('outbox:failed', { clientRef: item.clientRef, error: item.error });
       }

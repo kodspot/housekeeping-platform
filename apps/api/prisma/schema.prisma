@@ -261,6 +261,9 @@ model CleaningRecord {
   expectedShift Shift? // Auto-detected shift based on server time
   isLate        Boolean @default(false) // Submitted outside the shift window
   lateReason    String? // Reason provided when submitting late/cross-shift
+  // Extra cleaning: the room was already cleaned in this round and was cleaned again (SPILL,
+  // DISCHARGE, COMPLAINT, OTHER). Null: the round's own record. An extra never counts as a round done.
+  extraReason   String?
 
   flagReason String? // Reason provided when admin flags the record
 

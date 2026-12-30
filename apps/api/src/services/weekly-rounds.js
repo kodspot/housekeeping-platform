@@ -22,7 +22,7 @@ async function weeklyRounds(orgId, from, to) {
   if (!schedules.length) return { any: false, notDue: () => false, shifts: () => [] };
   const weekly = new Set(schedules.map((s) => s.locationId));
   const records = await prisma.cleaningRecord.findMany({
-    where: { orgId, locationId: { in: [...weekly] }, cleanedAt: { gte: new Date(from.getTime() - 6 * DAY_MS), lte: to } },
+    where: { orgId, extraReason: null, locationId: { in: [...weekly] }, cleanedAt: { gte: new Date(from.getTime() - 6 * DAY_MS), lte: to } }, // an extra cleaning (extraReason set) never counts as the round's cleaning
     select: { locationId: true, shift: true, cleanedAt: true }
   });
   const cleanedOn = new Map(); // "locationId|shift" -> India dates with a cleaning

@@ -692,7 +692,7 @@ async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, ms
         select: { locationId: true, shifts: true }
       }),
       prisma.cleaningRecord.findMany({
-        where: { orgId, cleanedAt: { gte: rounds.from, lte: todayEnd } },
+        where: { orgId, extraReason: null, cleanedAt: { gte: rounds.from, lte: todayEnd } }, // an extra cleaning (extraReason set) never counts as the round's cleaning
         select: { locationId: true, shift: true, cleanedAt: true }
       })
     ]);

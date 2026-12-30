@@ -68,7 +68,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     prisma.cleaningRecord.findMany({
       where: { orgId, cleanedAt: { gte: fromDate, lte: toDate } },
       select: {
-        locationId: true, shift: true, cleanedAt: true, status: true, isLate: true,
+        locationId: true, shift: true, cleanedAt: true, status: true, isLate: true, extraReason: true,
         _count: { select: { images: true } }
       }
     }),
@@ -104,7 +104,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   const recordsByLocDayShift = new Map(); // "locId|YYYY-MM-DD|SHIFT" → 1
   for (const r of cleaningRecords) {
     const dk = isoDateKey(r.cleanedAt);
-    recordsByLocDayShift.set(r.locationId + '|' + dk + '|' + r.shift, 1);
+    if (!r.extraReason) recordsByLocDayShift.set(r.locationId + '|' + dk + '|' + r.shift, 1); // an extra cleaning (extraReason set) never counts as the round's cleaning
   }
 
   // Per-shift breakdown (only counts shifts that are actually scheduled — empty shifts hidden)
