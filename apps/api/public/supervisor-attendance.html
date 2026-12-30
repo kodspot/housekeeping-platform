@@ -1255,6 +1255,46 @@ function chooseDialog(msg, choices) {
 
 function fmtMins(m) { return Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
 
+// "When did they start work?" (owner 2026-12-30): the supervisor may arrive after her workers.
+// One time box per worker, all filled with the work shift's start; "Set everyone to" changes
+// them together. Gives { id: 'HH:MM' }, 'NOW' (clock in at this moment), or null when closed.
+function startTimesDialog(list, defaultTime, allowNow) {
+  return new Promise(function(resolve) {
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay show';
+    overlay.style.zIndex = '150';
+    var html = '<div class="modal" style="max-width:380px"><p style="margin-bottom:.5rem;font-size:.95rem;font-weight:600;color:var(--text)">When did they start work?</p>'
+      + '<p style="margin-bottom:.75rem;font-size:.8rem;line-height:1.4;color:var(--text-muted)">Enter the real time each person started. It is saved as their clock-in, with your name and the time you entered it.</p>'
+      + '<label style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem;font-size:.85rem;font-weight:600">Set everyone to <input type="time" class="form-input" id="_stAll" value="' + esc(defaultTime) + '" style="width:8.5rem"></label>'
+      + '<div style="max-height:40vh;overflow-y:auto;border-top:1px solid var(--border);padding-top:.4rem">';
+    for (var i = 0; i < list.length; i++) {
+      html += '<label style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.35rem;font-size:.85rem">' + esc(list[i].name)
+        + ' <input type="time" class="form-input" data-w="' + esc(list[i].id) + '" value="' + esc(defaultTime) + '" style="width:8.5rem"></label>';
+    }
+    html += '</div><div style="display:flex;flex-direction:column;gap:.5rem;margin-top:.75rem">'
+      + '<button class="btn btn-primary" data-act="use">Save with these times</button>'
+      + (allowNow ? '<button class="btn btn-outline" data-act="now">They started just now</button>' : '')
+      + '<button class="btn btn-outline" data-act="cancel">Cancel</button></div></div>';
+    overlay.innerHTML = html;
+    document.body.appendChild(overlay);
+    overlay.querySelector('#_stAll').onchange = function() {
+      var boxes = overlay.querySelectorAll('input[data-w]');
+      for (var b = 0; b < boxes.length; b++) boxes[b].value = this.value;
+    };
+    overlay.addEventListener('click', function(e) {
+      var btn = e.target.closest ? e.target.closest('button[data-act]') : null;
+      if (!btn) return;
+      var act = btn.getAttribute('data-act'), times = {};
+      if (act === 'use') {
+        var boxes = overlay.querySelectorAll('input[data-w]');
+        for (var b = 0; b < boxes.length; b++) times[boxes[b].getAttribute('data-w')] = boxes[b].value;
+      }
+      overlay.remove();
+      resolve(act === 'use' ? times : act === 'now' ? 'NOW' : null);
+    });
+  });
+}
+
 // A clock-out never changes the day's mark (owner 2026-12-30). When someone marked Present
 // leaves with short hours, the supervisor decides here: keep Present, or Half day.
 async function askHalfDay(name, s) {
@@ -1575,6 +1615,34 @@ async function submitAttendance() {
       whys.push(why.trim());
     }
     saveBody.reason = whys.join(' | ').slice(0, 500);
+  }
+
+  // Start times, where the hospital keeps clock times: asked when workers are saved as Present
+  // after their work shift began (she arrived after them), or for a day that is not today.
+  // Not asked: the server clocks them in at the moment of saving.
+  var st = advancedMode ? getShiftTiming() : null;
+  var starters = [];
+  for (var si = 0; si < records.length; si++) {
+    if (records[si].status === 'PRESENT' && records[si].was !== 'PRESENT') starters.push(getWorkerById(records[si].workerId).worker);
+  }
+  if (st && starters.length) {
+    var nowIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    var isToday = date === nowIST.toISOString().slice(0, 10);
+    var nowMins = nowIST.getUTCHours() * 60 + nowIST.getUTCMinutes();
+    if (!isToday || nowMins > st.startHour * 60 + st.startMin + (st.graceMinutes || 0)) {
+      var pad = function(n) { return (n < 10 ? '0' : '') + n; };
+      var picked = await startTimesDialog(starters, pad(st.startHour) + ':' + pad(st.startMin), isToday);
+      if (!picked) return; // closed: nothing is saved
+      if (picked !== 'NOW') {
+        for (var sj = 0; sj < records.length; sj++) {
+          var hhmm = picked[records[sj].workerId];
+          if (!hhmm) continue;
+          var startedAt = new Date(date + 'T' + hhmm + ':00+05:30');
+          if (isNaN(startedAt.getTime()) || startedAt.getTime() > Date.now()) { App.toast('A start time cannot be in the future', 'error'); return; }
+          records[sj].startTime = startedAt.toISOString();
+        }
+      }
+    }
   }
 
   var btn = $('submitBtn');
@@ -2423,6 +2491,8 @@ async function maybeAutoSelfCheckinAndPunch() {
     if (!punchStatus[myWorker.id] || punchStatus[myWorker.id].lastPunchType !== 'IN') {
       // Already marked present before (no new attendance note): the reason goes with the clock-in.
       await punchWorker(myWorker.id, 'IN', { skipConfirm: true, note: alreadyPresent && noSelfieReason ? 'No-selfie reason: ' + noSelfieReason : '' });
+    } else {
+      App.toast('Punched IN', 'success'); // the Save (or the selfie) has clocked the supervisor in
     }
     await loadSelfCheckin();
   } catch (e) {

@@ -875,7 +875,10 @@ async function attendanceRoutes(fastify, opts) {
         halfDayType: z.enum(['FIRST_HALF', 'SECOND_HALF']).optional().nullable(),
         // What the page last showed for this worker (null = no mark). A mark changed by someone
         // else since then is kept, not overwritten. Pages from before this field do not send it.
-        was: z.enum(VALID_STATUSES).nullable().optional()
+        was: z.enum(VALID_STATUSES).nullable().optional(),
+        // When the worker really started, as the supervisor states it (she may arrive after
+        // them): becomes the clock-in for a worker marked Present. Left out: the moment of saving.
+        startTime: z.string().datetime().optional()
       })).min(1).max(200),
       reason: z.string().max(500).optional() // why saved marks are being changed (a supervisor's correction)
     });
@@ -1108,10 +1111,47 @@ async function attendanceRoutes(fastify, opts) {
       auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', { reason: 'correction_without_reason', date: data.date, shift: data.shift });
       return reply.code(400).send({ error: 'A reason is needed to change a saved mark' });
     }
+
+    // Clock-in with the mark (owner 2026-12-30; W7). Where the hospital keeps clock times, a
+    // worker newly marked Present is clocked in by the same Save: at the start time the
+    // supervisor states, else at this moment. Before, only a photo upload did it, so a worker
+    // saved with a reason had no clock-in. Who entered a stated time and when stays on the
+    // punch (markedById, createdAt next to punchTime). Nobody approves it.
+    const now = new Date();
+    const dayStart = new Date(data.date + 'T00:00:00+05:30');
+    for (const rec of data.records) {
+      if (!rec.startTime) continue;
+      const t = new Date(rec.startTime);
+      if (t < dayStart || t >= new Date(dayStart.getTime() + 36 * 3600000) || t > new Date(now.getTime() + 60000)) {
+        auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', { reason: 'start_time_out_of_range', date: data.date, shift: data.shift, workerId: rec.workerId });
+        return reply.code(400).send({ error: 'The start time must be on the attendance day and not in the future' });
+      }
+    }
+    const clockIns = [];
+    const timesKept = ['semi', 'advanced'].includes((await prisma.organization.findUnique({ where: { id: orgId }, select: { attendanceMode: true } }))?.attendanceMode);
+    if (timesKept) {
+      const present = data.records.filter(rec => rec.status === 'PRESENT' && !kept.has(markOf(rec).key) && !markOf(rec).same);
+      const punched = present.length ? new Set((await prisma.timePunch.findMany({
+        where: { orgId, date: dateObj, workerId: { in: present.map(r => r.workerId) }, isAutoBreak: false },
+        select: { workerId: true, shift: true }
+      })).map(p => p.workerId + '|' + p.shift)) : new Set();
+      for (const rec of present) {
+        const { recShift, fields, key } = markOf(rec);
+        if (punched.has(key)) continue; // already has clock times that day
+        // No stated time: "now" is right only for a supervisor (she is with the worker) marking today.
+        if (!rec.startTime && (!isSupervisor || data.date !== getISTDateStr())) continue;
+        clockIns.push({
+          orgId, workerId: rec.workerId, punchTime: rec.startTime ? new Date(rec.startTime) : now, punchType: 'IN',
+          date: dateObj, shift: recShift, source, markedById: request.user.id, locationId: rosterLocationId,
+          workShiftId: fields.workShiftId, note: rec.startTime ? 'Start time entered with attendance' : 'Clocked in with attendance'
+        });
+      }
+    }
     let results;
     try {
-      results = await prisma.$transaction(
-        data.records.map(rec => {
+      results = (await prisma.$transaction([
+        ...(clockIns.length ? [prisma.timePunch.createMany({ data: clockIns })] : []),
+        ...data.records.map(rec => {
           const { recShift, fields, key, saved, same } = markOf(rec);
           if (kept.has(key)) return prisma.attendance.findUniqueOrThrow({ where: { id: saved.id } });
           if (same) {
@@ -1124,7 +1164,7 @@ async function attendanceRoutes(fastify, opts) {
             update: fields
           });
         })
-      );
+      ])).slice(clockIns.length ? 1 : 0);
     } catch (err) {
       auditFailure(request, 'attendance_mark_failed_system', 'Attendance', {
         reason: 'transaction_failed',

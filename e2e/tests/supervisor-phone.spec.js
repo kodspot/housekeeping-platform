@@ -100,13 +100,10 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     await expect(page.locator('#statPresent')).toHaveText('3');
   });
 
-  await step('clock-in: automatic for workers with a photo, by hand for the one without', async () => {
-    await expect(row(asha)).toContainText('Clocked In');
-    await expect(row(ravi)).toContainText('Clocked In');
-    await row(meena).getByRole('button', { name: 'Punch IN' }).click();
-    await confirm();
-    await toast('Punched IN');
-    await expect(row(meena)).toContainText('Clocked In');
+  // Owner decision 2026-12-30 (W7): the Save clocks every worker marked Present in, also the
+  // one saved with a reason and no photo (before: she needed a Punch IN by hand).
+  await step('clock-in: with the Save, for the workers with a photo and the one saved with a reason', async () => {
+    for (const w of [asha, ravi, meena]) await expect(row(w)).toContainText('Clocked In');
   });
 
   await step('tea break and lunch break: start and end', async () => {

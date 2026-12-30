@@ -35,7 +35,7 @@ async function hospital(name) {
   const workers = [];
   for (const n of ['Ravi', 'Asha', 'Nina']) workers.push(await prisma.worker.create({ data: { orgId, name: n } }));
   const token = require('jsonwebtoken').sign({ userId: sup.id, orgId, role: 'SUPERVISOR' }, process.env.JWT_SECRET, { expiresIn: '1h' });
-  return { orgId, workers, token };
+  return { orgId, workers, token, supId: sup.id };
 }
 
 const call = (method, url, token, payload) => app.inject({ method, url: '/api' + url, headers: { authorization: `Bearer ${token}` }, payload });
@@ -56,8 +56,9 @@ before(async () => {
   await app.ready();
   h = await hospital('Keepmark');
   other = await hospital('Keepmarkother');
-  const mark = await call('POST', '/attendance/bulk', h.token, { date: DAY, shift: 'GENERAL', records: h.workers.map(w => ({ workerId: w.id, status: 'PRESENT' })) });
-  assert.equal(mark.statusCode, 200, mark.body);
+  // The supervisor's marks, written directly: saving them through the page's Save would also
+  // clock the workers in at this moment, and this scenario needs the 09:00 clock-in below.
+  await prisma.attendance.createMany({ data: h.workers.map(w => ({ orgId: h.orgId, workerId: w.id, markedById: h.supId, date: new Date(DAY + 'T00:00:00Z'), shift: 'GENERAL', status: 'PRESENT', source: 'supervisor' })) });
   const allIn = await call('POST', '/time-punch/bulk', h.token, { date: DAY, shift: 'GENERAL', punchType: 'IN', workerIds: h.workers.map(w => w.id), punchTime: ist('09:00') });
   assert.equal(allIn.statusCode, 200, allIn.body);
 });
