@@ -243,3 +243,77 @@ test('returns null without persisting when there are no punches', async () => {
   assert.equal(state.upsertCalls.length, 0);
   assert.equal(state.transactions.length, 0);
 });
+
+// ── The day's own work shift and its rule (W9, W19); late after the grace time (W8) ──
+
+const NINE_TO_FIVE = { id: 'ws-day', name: 'Day 9-5', ...SHIFT_CONFIG };
+const SIX_TO_TWO = { id: 'ws-early', name: 'Early 6-2', startHour: 6, startMin: 0, endHour: 14, endMin: 0, graceMinutes: 10, breaks: [] };
+const NINE_TO_FIVE_RULE = {
+  workShiftId: 'ws-day', name: 'Day 9-5', startHour: 9, startMin: 0, endHour: 17, endMin: 0, graceMinutes: 10,
+  autoDeductBreaks: true, breaks: [{ name: 'Lunch', startHour: 13, startMin: 0, durationMins: 30 }]
+};
+const markedBySupervisor = (more) => ({
+  id: 'attendance-1', status: 'PRESENT', halfDayType: null, source: 'supervisor', markedBy: { role: 'SUPERVISOR' }, ...more
+});
+
+// The stub answers every work shift look-up with state.shift; these tests need two shifts.
+function shiftsById(map) {
+  const original = fakePrisma.workShift.findUnique;
+  fakePrisma.workShift.findUnique = async ({ where }) => map[where.id] || null;
+  return () => { fakePrisma.workShift.findUnique = original; };
+}
+
+test('the work shift picked for the day decides the hours, not the one the worker is assigned to', async (t) => {
+  t.after(shiftsById({ 'ws-day': NINE_TO_FIVE, 'ws-early': SIX_TO_TWO }));
+  // The supervisor picked Day 9-5 for today; the worker's own assignment is Early 6-2.
+  state.existingAttendance = markedBySupervisor({ workShiftId: 'ws-day' });
+
+  await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, 'ws-early');
+
+  const { update } = state.upsertCalls[0];
+  assert.equal(update.expectedWorkMins, 450, 'judged by Day 9-5');
+  assert.equal(update.lateByMins, 0, 'on time for 09:00, not three hours late for 06:00');
+  assert.equal(update.workShiftId, 'ws-day', 'the day keeps the work shift picked for it');
+});
+
+test('a day keeps the rule it was first judged by when the work shift is edited later', async (t) => {
+  const live = { ...NINE_TO_FIVE };
+  t.after(shiftsById({ 'ws-day': live }));
+  state.existingAttendance = markedBySupervisor({ workShiftId: 'ws-day' });
+
+  await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, 'ws-day');
+  assert.deepEqual(state.upsertCalls[0].update.shiftRule, NINE_TO_FIVE_RULE, 'the rule is copied onto the day');
+
+  // Later the admin moves the work shift to 10-6; a correction refigures the old day.
+  Object.assign(live, { startHour: 10, endHour: 18 });
+  state.existingAttendance.shiftRule = NINE_TO_FIVE_RULE;
+  await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, 'ws-day');
+
+  const { update } = state.upsertCalls[1];
+  assert.deepEqual(metrics(update), FULL_DAY_SEMI, 'still judged by 9-5');
+  assert.deepEqual(update.shiftRule, NINE_TO_FIVE_RULE);
+});
+
+test('picking another work shift for the day takes that work shift\'s rule', async (t) => {
+  t.after(shiftsById({ 'ws-day': NINE_TO_FIVE, 'ws-early': SIX_TO_TWO }));
+  state.existingAttendance = markedBySupervisor({ workShiftId: 'ws-early', shiftRule: NINE_TO_FIVE_RULE });
+  state.punches = [punch('IN', '06:00'), punch('OUT', '14:00')];
+
+  await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, 'ws-day');
+
+  const { update } = state.upsertCalls[0];
+  assert.equal(update.expectedWorkMins, 480, 'judged by Early 6-2');
+  assert.equal(update.lateByMins, 0);
+  assert.equal(update.shiftRule.workShiftId, 'ws-early');
+  assert.equal(update.shiftRule.name, 'Early 6-2');
+});
+
+test('late counts only after the grace time', async () => {
+  state.punches = [punch('IN', '09:10'), punch('OUT', '17:00')];
+  await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, null);
+  assert.equal(state.upsertCalls[0].create.lateByMins, 0, '10 minutes after 09:00 with 10 minutes of grace is not late');
+
+  state.punches = [punch('IN', '09:11'), punch('OUT', '17:00')];
+  await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, null);
+  assert.equal(state.upsertCalls[1].create.lateByMins, 11, 'past the grace time the full minutes count');
+});

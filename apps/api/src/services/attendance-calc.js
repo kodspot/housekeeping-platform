@@ -154,7 +154,7 @@ function shiftToAbsoluteTimes(shiftConfig, dateStr) {
  *
  * Returns the computed fields to write to the Attendance record.
  */
-async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftId) {
+async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftId, rule) {
   // Fetch punches, shift config, and org thresholds in parallel
   const dateObj = new Date(dateStr + 'T00:00:00Z');
 
@@ -169,8 +169,10 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
     })
   ];
 
-  // Fetch WorkShift if provided, otherwise fetch ShiftConfig
-  if (workShiftId) {
+  // The day's own copy of the rule when it has one; else the WorkShift, else the ShiftConfig
+  if (rule) {
+    queries.push(rule);
+  } else if (workShiftId) {
     queries.push(prisma.workShift.findUnique({ where: { id: workShiftId } }));
   } else {
     queries.push(prisma.shiftConfig.findFirst({ where: { orgId, shift, isActive: true } }));
@@ -204,7 +206,7 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
     endMin: shiftOrWorkShift.endMin || 0
   };
   const shiftTimes = shiftToAbsoluteTimes(shiftTimesConfig, dateStr);
-  const configuredBreaks = workShiftId
+  const configuredBreaks = (workShiftId || rule)
     ? getWorkShiftBreaks(shiftOrWorkShift)
     : getConfiguredBreaks(shiftOrWorkShift);
   const absoluteBreaks = configuredBreaks.map(b => breakToAbsoluteTimes(b, dateStr, shiftTimes));
@@ -275,8 +277,9 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
   const overtimeMins = Math.max(0, totalWorkMins - expectedWorkMins);
   const shortfallMins = Math.max(0, expectedWorkMins - totalWorkMins);
 
-  // Late and early calculations
-  const lateByMins = Math.max(0, Math.round((firstIn - shiftTimes.start) / 60000));
+  // Late and early calculations. Late counts only after the grace time, then in full (W8).
+  const minsAfterStart = Math.max(0, Math.round((firstIn - shiftTimes.start) / 60000));
+  const lateByMins = minsAfterStart > graceMinutes ? minsAfterStart : 0;
   const earlyByMins = Math.max(0, Math.round((shiftTimes.end - lastOut) / 60000));
 
   // Auto-status calculation
@@ -302,7 +305,17 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
     earlyByMins,
     punchCount: punches.length,
     autoStatus,
-    isLate: lateByMins > graceMinutes
+    isLate: lateByMins > 0
+  };
+}
+
+// The copy of a work shift's rule that a day is judged by (W19). `breaks` is already in the
+// one list form (getWorkShiftBreaks / getConfiguredBreaks).
+function ruleCopy(src, workShiftId, breaks) {
+  return {
+    workShiftId: workShiftId || null, name: src.name || null,
+    startHour: src.startHour, startMin: src.startMin || 0, endHour: src.endHour, endMin: src.endMin || 0,
+    graceMinutes: src.graceMinutes ?? 10, autoDeductBreaks: src.autoDeductBreaks !== false, breaks
   };
 }
 
@@ -314,17 +327,6 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
  */
 async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById, workShiftId) {
   if (!markedById) throw new Error('recalculateAndPersist requires markedById');
-  // A worker without a work shift follows the hospital's default one (bug A2), as the
-  // roster and the attendance QR already do. No default: the cleaning round's times, as before.
-  if (!workShiftId) {
-    const o = await prisma.organization.findUnique({ where: { id: orgId }, select: { defaultWorkShiftId: true } });
-    const def = o?.defaultWorkShiftId
-      && await prisma.workShift.findFirst({ where: { id: o.defaultWorkShiftId, orgId, isActive: true }, select: { id: true } });
-    if (def) workShiftId = def.id;
-  }
-  const summary = await calculateDailySummary(orgId, workerId, dateStr, shift, workShiftId);
-  if (!summary) return null;
-
   const dateObj = new Date(dateStr + 'T00:00:00Z');
 
   // Preserve explicit manual admin edits: recalc should continue updating
@@ -336,9 +338,38 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
       status: true,
       halfDayType: true,
       source: true,
+      workShiftId: true,
+      shiftRule: true,
       markedBy: { select: { role: true } }
     }
   });
+
+  // The work shift picked for that day decides (W9): the one saved on the day's attendance,
+  // before the worker's own assignment that the caller passes.
+  if (existingAttendance?.workShiftId) workShiftId = existingAttendance.workShiftId;
+  // A worker without a work shift follows the hospital's default one (bug A2), as the
+  // roster and the attendance QR already do. No default: the cleaning round's times, as before.
+  if (!workShiftId) {
+    const o = await prisma.organization.findUnique({ where: { id: orgId }, select: { defaultWorkShiftId: true } });
+    const def = o?.defaultWorkShiftId
+      && await prisma.workShift.findFirst({ where: { id: o.defaultWorkShiftId, orgId, isActive: true }, select: { id: true } });
+    if (def) workShiftId = def.id;
+  }
+
+  // The day is judged by its own copy of that work shift's rule, taken at its first judgement:
+  // editing the work shift later does not re-judge old days (W19). Another work shift picked
+  // for the day brings its own rule.
+  let rule = existingAttendance?.shiftRule;
+  if (!rule || rule.workShiftId !== (workShiftId || null)) {
+    const src = workShiftId
+      ? await prisma.workShift.findUnique({ where: { id: workShiftId } })
+      : await prisma.shiftConfig.findFirst({ where: { orgId, shift, isActive: true } });
+    rule = src ? ruleCopy(src, workShiftId, workShiftId ? getWorkShiftBreaks(src) : getConfiguredBreaks(src)) : null;
+  }
+  if (!rule) return null; // no work shift and no round times: nothing to judge by
+
+  const summary = await calculateDailySummary(orgId, workerId, dateStr, shift, workShiftId, rule);
+  if (!summary) return null;
   const preserveManualAdminStatus = !!(
     existingAttendance &&
     existingAttendance.source === 'admin' &&
@@ -355,21 +386,8 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
   });
 
   if (org?.attendanceMode === 'semi') {
-    // Get break config from WorkShift or ShiftConfig
-    let breakConfig = null;
-    if (workShiftId) {
-      breakConfig = await prisma.workShift.findUnique({ where: { id: workShiftId } });
-    } else {
-      breakConfig = await prisma.shiftConfig.findFirst({
-        where: { orgId, shift, isActive: true }
-      });
-    }
-
-    if (breakConfig?.autoDeductBreaks !== false) {
-      const configuredBreaks = workShiftId
-        ? getWorkShiftBreaks(breakConfig)
-        : getConfiguredBreaks(breakConfig);
-      const absoluteBreaks = configuredBreaks.map(b => breakToAbsoluteTimes(b, dateStr, shiftToAbsoluteTimes(breakConfig, dateStr)));
+    if (rule.autoDeductBreaks !== false) {
+      const absoluteBreaks = rule.breaks.map(b => breakToAbsoluteTimes(b, dateStr, shiftToAbsoluteTimes(rule, dateStr)));
 
       const autoBreakPunches = [];
       for (const brk of absoluteBreaks) {
@@ -408,7 +426,8 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
     shortfallMins: summary.shortfallMins,
     lateByMins: summary.lateByMins,
     earlyByMins: summary.earlyByMins,
-    punchCount: summary.punchCount
+    punchCount: summary.punchCount,
+    shiftRule: rule
   };
 
   const result = await prisma.attendance.upsert({
