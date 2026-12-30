@@ -73,6 +73,7 @@ model Organization {
   floorCheckIns     FloorCheckIn[]
   roomVacancies     RoomVacancy[]
   holidays          Holiday[]
+  plannedOffs       PlannedOff[]
   timePunches       TimePunch[]
   leavePolicies     LeavePolicy[]
   leaveBalances     LeaveBalance[]
@@ -177,6 +178,7 @@ model Worker {
   leaveBalances         LeaveBalance[]
   leaveRequests         LeaveRequest[]
   leaveTransactions     LeaveTransaction[]
+  plannedOffs           PlannedOff[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -707,6 +709,24 @@ model Holiday {
 
   @@unique([orgId, date])
   @@index([orgId])
+}
+
+// A note that a person with offs on any day takes an off on a day (owner 2026-12-30): told to
+// the supervisor in advance, or noted on the day. Only a label: the counting never depends on
+// it (a day not worked is an off first, noted or not); it says which days were planned.
+model PlannedOff {
+  id       String       @id @default(uuid())
+  orgId    String
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  workerId String
+  worker   Worker       @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  date      DateTime @db.Date // UTC midnight of the India date
+  notedById String // User who noted it
+  createdAt DateTime @default(now())
+
+  @@unique([workerId, date])
+  @@index([orgId, date])
 }
 
 model AiUsageLog {

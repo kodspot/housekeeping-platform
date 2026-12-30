@@ -1,6 +1,6 @@
 'use strict';
 
-// The hospital's admins manage weekly offs themselves (owner 2026-12-31): the hospital's rule
+// The hospital's admins manage weekly offs themselves (owner 2026-12-30): the hospital's rule
 // and the people who differ, each change from this month or the next, with the password asked
 // again, a preview before saving and a history of who changed what. Supervisors and other
 // hospitals are refused.

@@ -1,6 +1,6 @@
 'use strict';
 
-// Weekly offs (owner 2026-12-31): which days of the week are off, for the hospital and for a
+// Weekly offs (owner 2026-12-30): which days of the week are off, for the hospital and for a
 // person, and what a change does. Each test is one real situation in September 2026
 // (30 days; Fridays 4, 11, 18, 25; Saturdays 5, 12, 19, 26; Sundays 6, 13, 20, 27).
 //

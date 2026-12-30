@@ -181,6 +181,9 @@
 .att-break-badge.lunch{background:rgba(59,130,246,.1);color:#3b82f6}
 .att-break-badge.on-break{animation:breakPulse 1.5s ease-in-out infinite}
 .att-active-badge{font-size:.72rem;font-weight:700;color:#10b981;margin-left:.3rem}
+.att-off-line{font-size:.72rem;color:var(--text-muted);margin-top:.15rem}
+.att-off-line b{color:#b45309}
+.att-off-btn{background:none;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:.7rem;padding:.1rem .4rem;margin-left:.3rem;color:var(--text);cursor:pointer}
 .att-you-badge{font-size:.72rem;font-weight:600;color:#8b5cf6;background:rgba(139,92,246,.1);padding:.1rem .3rem;border-radius:var(--radius-sm);margin-left:.3rem}
 .worker-active{border-left:3px solid #10b981}
 .break-time-window{font-size:.72rem;font-weight:500;color:var(--text-muted);margin-left:.25rem}
@@ -314,6 +317,9 @@
       <button class="att-quick-btn" onclick="clearAll()">↺ Clear</button>
       <button class="att-quick-btn" id="punchOutAllBtn" style="display:none" onclick="punchOutAll()">⏹ Clock out all</button>
     </div>
+
+    <!-- Who is off today and tomorrow (hospitals with fixed off days or offs on any day) -->
+    <div id="offStrip" style="display:none;margin:.5rem 0;padding:.5rem .75rem;border-radius:var(--radius-sm);background:rgba(100,116,139,.1);font-size:.8rem;line-height:1.4"></div>
 
     <!-- Yesterday's missing clock-outs -->
     <div id="openFinishes" style="display:none;margin:.5rem 0;padding:.6rem .75rem;border-radius:var(--radius-sm);background:rgba(245,158,11,.12);font-size:.82rem;line-height:1.4"></div>
@@ -1042,7 +1048,99 @@ function getEffectiveStatusForWorker(w) {
   var wId = w.worker.id;
   if (changes[wId]) return changes[wId];
   if (w.status) return w.status;
-  return 'PRESENT';
+  // Off today (their fixed weekly off, or an off noted for the day): nothing is ticked, so a
+  // quick Save does not mark the person Present. A tap on Present marks them as working.
+  return w.offToday ? 'OFF' : 'PRESENT';
+}
+
+// ── Weekly offs on the list (owner 2026-12-30). The server sends these only for hospitals with
+// fixed off days or offs on any day; a hospital counting as before sees no change here. ──
+function dayText(key) { return new Date(key + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }); }
+function dayAfter(key, n) { return new Date(new Date(key + 'T00:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10); }
+function todayKey() { return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); }
+// The line under a worker's name: off today or the next day, the month's offs, and the button
+// to note an off (only for people who take their offs on any day).
+function offLine(w) {
+  if (!w.offRule) return '';
+  var parts = [], date = $('dateSelect').value;
+  if (w.offToday === 'weekly') parts.push('<b>Weekly off ' + (date === todayKey() ? 'today' : 'this day') + '</b>');
+  else if (w.offToday === 'planned') parts.push('<b>Off ' + (date === todayKey() ? 'today' : 'this day') + '</b>' + (w.offNotedBy ? ' (noted by ' + esc(w.offNotedBy) + ')' : ''));
+  if (w.offTomorrow) parts.push('Off ' + esc(dayText(dayAfter(date, 1))));
+  if (w.offRule === 'FLEXIBLE') {
+    parts.push('Offs this month: ' + (w.monthOffsTaken || 0) + ' of ' + (w.monthOffsAllowed || 0) + ' taken' + (w.monthOffsNoted ? ', ' + w.monthOffsNoted + ' more noted' : ''));
+    if (date >= todayKey()) parts.push('<button type="button" class="att-off-btn" onclick="planOff(\'' + w.worker.id + '\')">Note an off</button>');
+  }
+  return '<div class="att-off-line">' + parts.join(' · ') + '</div>';
+}
+function renderOffStrip() {
+  var today = [], next = [], date = $('dateSelect').value;
+  for (var i = 0; i < workers.length; i++) {
+    var w = workers[i];
+    if (w.offToday && w.status !== 'PRESENT' && w.status !== 'HALF_DAY') today.push(w.worker.name);
+    if (w.offTomorrow) next.push(w.worker.name);
+  }
+  var el = $('offStrip');
+  if (!today.length && !next.length) { el.style.display = 'none'; return; }
+  var lines = [];
+  if (today.length) lines.push('<b>Off ' + (date === todayKey() ? 'today' : 'on ' + esc(dayText(date))) + ' (' + today.length + ' of ' + workers.length + '):</b> ' + esc(today.join(', ')));
+  if (next.length) lines.push('<b>Off ' + esc(dayText(dayAfter(date, 1))) + ' (' + next.length + ' of ' + workers.length + '):</b> ' + esc(next.join(', ')));
+  el.innerHTML = lines.join('<br>');
+  el.style.display = '';
+}
+// A day chosen from a small calendar field (today up to two months ahead), or null.
+function pickDayDialog(msg) {
+  return new Promise(function(resolve) {
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay show';
+    overlay.style.zIndex = '150';
+    overlay.innerHTML = '<div class="modal" style="max-width:340px;text-align:center"><p style="margin-bottom:.75rem;font-size:.95rem">' + esc(msg) + '</p>' +
+      '<input type="date" class="form-input" id="_offDay" min="' + todayKey() + '" max="' + dayAfter(todayKey(), 62) + '" value="' + dayAfter(todayKey(), 2) + '">' +
+      '<div style="display:flex;gap:.5rem;margin-top:1rem"><button class="btn btn-outline" style="flex:1" data-a="no">Cancel</button><button class="btn btn-primary" style="flex:1" data-a="yes">Note it</button></div></div>';
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', function(e) {
+      var a = e.target.getAttribute ? e.target.getAttribute('data-a') : null;
+      if (!a && e.target !== overlay) return;
+      var v = a === 'yes' ? overlay.querySelector('#_offDay').value : null;
+      overlay.remove();
+      resolve(v || null);
+    });
+  });
+}
+// "I am taking my off tomorrow": the supervisor may note it. Only a label for the list and
+// the admin: the month's count is right also when nothing is noted.
+async function planOff(workerId) {
+  var w = getWorkerById(workerId);
+  if (!w) return;
+  var date = $('dateSelect').value, next = dayAfter(date, 1), name = w.worker.name;
+  var left = (w.monthOffsAllowed || 0) - (w.monthOffsTaken || 0) - (w.monthOffsNoted || 0);
+  var choices = [];
+  if (w.plannedOffId) choices.push({ label: 'Not off on ' + dayText(date) + ' after all', value: 'undo:' + w.plannedOffId });
+  else if (w.status !== 'PRESENT' && w.status !== 'HALF_DAY') choices.push({ label: 'Off on ' + dayText(date), value: date, primary: true });
+  if (w.plannedOffTomorrowId) choices.push({ label: 'Not off on ' + dayText(next) + ' after all', value: 'undo:' + w.plannedOffTomorrowId });
+  else choices.push({ label: 'Off on ' + dayText(next), value: next, primary: !!w.plannedOffId });
+  choices.push({ label: 'Another day', value: 'pick' }, { label: 'Cancel', value: null });
+  var pick = await chooseDialog(name + '\nOffs this month: ' + (w.monthOffsTaken || 0) + ' of ' + (w.monthOffsAllowed || 0) + ' taken' + (w.monthOffsNoted ? ', ' + w.monthOffsNoted + ' more noted' : '') + '.', choices);
+  if (pick === 'pick') pick = await pickDayDialog('Which day is ' + name + ' off?');
+  if (!pick) return;
+  if (pick.indexOf('undo:') === 0) {
+    var del = await App.supFetch('/attendance/planned-offs/' + encodeURIComponent(pick.slice(5)), { method: 'DELETE' });
+    if (!del || !del.ok) { App.toast(del ? 'Could not take the note back' : 'No connection. Try again.', 'error'); return; }
+    App.toast('Note taken back');
+    loadAttendance();
+    return;
+  }
+  if (left <= 0 && pick.slice(0, 7) === date.slice(0, 7) &&
+      !(await App.confirmDialog(name + ' has no offs left this month (' + (w.monthOffsAllowed || 0) + ' of ' + (w.monthOffsAllowed || 0) + '). A day off now counts as an absence. Note it anyway?'))) return;
+  var res = await App.supFetch('/attendance/planned-offs', { method: 'POST', body: JSON.stringify({ workerId: workerId, date: pick }) });
+  if (!res) { App.toast('No connection. Note it again later: the month is counted correctly either way.', 'error'); return; }
+  var data = await res.json().catch(function(e) { console.error('note an off: bad answer', e); return {}; });
+  if (!res.ok) { App.toast(data.error || 'Could not note the off', 'error'); return; }
+  delete changes[workerId]; // off on the list's day: nothing stays ticked for them
+  var told = name + ' is off on ' + dayText(pick) + '.' + (data.alreadyNoted ? ' (It was noted already.)' : '');
+  if (data.othersOff && data.othersOff.length) {
+    await chooseDialog(told + '\nAlso off that day (' + data.othersOff.length + '): ' + data.othersOff.join(', ') + '.', [{ label: 'OK', value: 'ok', primary: true }]);
+  } else App.toast(told, 'success');
+  loadAttendance();
 }
 
 function renderWorkers() {
@@ -1088,6 +1186,7 @@ function renderWorkers() {
     html += '<div class="att-worker-info">';
     html += '<div class="att-worker-name">' + esc(wk.name) + (isPresent ? ' <span class="att-active-badge">● Active</span>' : '') + (myWorker && wk.id === myWorker.id ? ' <span class="att-you-badge">👤 You</span>' : '') + '</div>';
     html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
+    html += offLine(w);
     var workerWorkShiftVal = getEffectiveWorkShiftIdForWorker(w);
     html += '<div><label class="att-ws-label" for="workShift_' + wId + '">Employee Work Shift</label>' +
       '<select id="workShift_' + wId + '" class="att-ws-select" onchange="onWorkerWorkShiftChange(\'' + wId + '\', this.value)">' + renderPerWorkerWorkShiftOptions(workerWorkShiftVal) + '</select></div>';
@@ -1168,6 +1267,7 @@ function renderWorkers() {
   }
   el.innerHTML = html;
   updateSubmitBar();
+  renderOffStrip();
   var outAll = $('punchOutAllBtn');
   if (outAll) outAll.style.display = advancedMode && clockedInWorkers().length > 1 ? '' : 'none';
 }
@@ -1594,9 +1694,12 @@ async function enterYesterdayFinishes() {
 
 async function markAll(status) {
   var label = status === 'PRESENT' ? 'PRESENT' : status === 'ABSENT' ? 'ABSENT' : status;
-  if (!(await App.confirmDialog('Mark ALL ' + workers.length + ' workers as ' + label + '?'))) return;
+  // People who are off today and not marked are left as they are.
+  var offs = workers.filter(function(w) { return w.offToday && !w.status && !changes[w.worker.id]; }).length;
+  if (!(await App.confirmDialog('Mark ALL ' + (workers.length - offs) + ' workers as ' + label + '?' + (offs ? ' (' + offs + ' off today ' + (offs === 1 ? 'is' : 'are') + ' left out.)' : '')))) return;
   for (var i = 0; i < workers.length; i++) {
     var wId = workers[i].worker.id;
+    if (workers[i].offToday && !workers[i].status && !changes[wId]) continue;
     var r = document.getElementById('att_' + wId + '_' + status);
     if (r) { r.checked = true; onStatusChange(wId, status); }
   }
@@ -1610,8 +1713,8 @@ function clearAll() {
     if (workers[i].status) {
       var o = document.getElementById('att_' + wId + '_' + workers[i].status);
       if (o) o.checked = true;
-    } else {
-      // Keep unmarked workers preselected as PRESENT in the form.
+    } else if (!workers[i].offToday) {
+      // Keep unmarked workers preselected as PRESENT in the form (not those who are off today).
       var def = document.getElementById('att_' + wId + '_PRESENT');
       if (def) def.checked = true;
     }
@@ -1649,6 +1752,7 @@ function countPendingDefaultPresent() {
     var wId = w.worker.id;
     if (w.status) continue;
     if (changes[wId]) continue;
+    if (w.offToday) continue; // off today: not ticked, so nothing is saved for them
     pending++;
   }
   return pending;

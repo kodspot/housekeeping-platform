@@ -1,6 +1,6 @@
 'use strict';
 
-// Weekly offs, set by the hospital's own admin (owner 2026-12-31): from Settings to the Weekly
+// Weekly offs, set by the hospital's own admin (owner 2026-12-30): from Settings to the Weekly
 // offs page; the hospital's days from next month and one person's own rule from this month.
 // Each change shows what it means first and asks for the password once.
 const { test, expect } = require('@playwright/test');

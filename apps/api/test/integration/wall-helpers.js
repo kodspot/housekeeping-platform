@@ -71,6 +71,7 @@ async function seedHospital(label) {
   const punch = await prisma.timePunch.create({ data: { orgId, workerId: worker.id, punchTime: new Date(Date.now() - 3600000), punchType: 'IN', date: today, shift: 'GENERAL' } });
   const roster = await prisma.dutyRoster.create({ data: { orgId, date: today, shift: 'GENERAL', locationId: floor.id, supervisorId: supUser.id, workers: { create: [{ workerId: worker.id }] } } });
   const holiday = await prisma.holiday.create({ data: { orgId, date: new Date('2027-01-26T00:00:00Z'), name: `${marker} Holiday` } });
+  const plannedOff = await prisma.plannedOff.create({ data: { orgId, workerId: otherWorker.id, date: new Date(today.getTime() + 3 * 86400000), notedById: supUser.id } });
   const policy = await prisma.leavePolicy.create({ data: { orgId, name: `${marker} Leave`, code: `L${tag.slice(0, 4)}`, type: 'PAID' } });
   // Balance for this year and for the year of ':inTwoWeeks' (the leave request date): late December they differ.
   for (const year of new Set([0, 14].map((d) => new Date(Date.now() + d * 86400000).getFullYear()))) {
@@ -100,13 +101,13 @@ async function seedHospital(label) {
       ticket: ticket.id, assignedTicket: assignedTicket.id, attendance: attendance.id, punch: punch.id, roster: roster.id,
       holiday: holiday.id, workShift: workShift.id, policy: policy.id, leaveRequest: leaveRequest.id, notification: notification.id,
       vacantRoom: vacantRoom.id, vacancy: vacancy.id, rejectedVacancy: rejectedVacancy.id,
-      roomQr: room.qrCode, checkIn: checkIn.id
+      roomQr: room.qrCode, checkIn: checkIn.id, plannedOff: plannedOff.id
     }
   };
 }
 
 const SNAPSHOT_TABLES = ['organization', 'user', 'worker', 'location', 'cleaningSchedule', 'workerAssignment', 'workShift',
-  'cleaningRecord', 'ticket', 'attendance', 'timePunch', 'dutyRoster', 'holiday', 'leavePolicy', 'leaveRequest', 'notification', 'leaveBalance', 'floorCheckIn', 'roomVacancy'];
+  'cleaningRecord', 'ticket', 'attendance', 'timePunch', 'dutyRoster', 'holiday', 'leavePolicy', 'leaveRequest', 'notification', 'leaveBalance', 'floorCheckIn', 'roomVacancy', 'plannedOff'];
 
 // Names of the tables whose rows differ between two snapshots.
 function changedTables(before, after) {
@@ -126,7 +127,8 @@ async function snapshot(orgId) {
     prisma.ticket.findMany({ where }), prisma.attendance.findMany({ where }), prisma.timePunch.findMany({ where }),
     prisma.dutyRoster.findMany({ where, include: { workers: true } }), prisma.holiday.findMany({ where }),
     prisma.leavePolicy.findMany({ where }), prisma.leaveRequest.findMany({ where }), prisma.notification.findMany({ where }),
-    prisma.leaveBalance.findMany({ where }), prisma.floorCheckIn.findMany({ where }), prisma.roomVacancy.findMany({ where })
+    prisma.leaveBalance.findMany({ where }), prisma.floorCheckIn.findMany({ where }), prisma.roomVacancy.findMany({ where }),
+    prisma.plannedOff.findMany({ where })
   ]);
   return JSON.stringify(rows, (k, v) => (Array.isArray(v) ? [...v].sort((a, b) => String(a && a.id).localeCompare(String(b && b.id))) : v));
 }

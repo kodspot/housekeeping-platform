@@ -190,6 +190,10 @@ test('an old page does not undo a newer mark: the admin\'s Absent is kept and th
   for (const w of [asha, ravi]) await page.locator('#wsList label', { hasText: w.name }).locator('input').check();
   await page.locator('#wsSaveBtn').click();
   await expect(page.locator('.toast', { hasText: 'Workers updated' }).last()).toBeVisible();
+  // Her list has been read again and shows both unsaved. (Without this wait the admin's mark
+  // below could land before that reading: the page then knew of it and nothing was kept. That
+  // was this test's occasional miss on CI, 30 Dec.)
+  await expect(page.locator(`#att_${ravi.id}_PRESENT`)).toBeChecked();
 
   // Meanwhile the admin marks Ravi Absent (he called in sick).
   const mark = await request.post('/api/attendance/bulk', { headers: auth(s.admin), data: { date: todayIST(), shift: 'GENERAL', records: [{ workerId: ravi.id, status: 'ABSENT' }] } });
@@ -205,10 +209,14 @@ test('an old page does not undo a newer mark: the admin\'s Absent is kept and th
     }
     if (await page.locator('#_cfmYes').isVisible()) { await page.locator('#_cfmYes').click(); break; }
   }
+  // "When did they start work?" comes first (the test shift began at midnight): wait for it or
+  // for the notice itself, not for a fixed time.
   const justNow = page.getByRole('button', { name: 'They started just now' });
-  if (await justNow.waitFor({ timeout: 4000 }).then(() => true, () => false)) await justNow.click();
+  const kept = page.getByText(`${ravi.name} was marked Absent by`);
+  await expect(justNow.or(kept).first()).toBeVisible({ timeout: 20000 });
+  if (await justNow.isVisible()) await justNow.click();
 
-  await expect(page.getByText(`${ravi.name} was marked Absent by`)).toBeVisible();
+  await expect(kept).toBeVisible();
   await expect(page.getByText('Only the admin can change it.')).toBeVisible();
   await page.getByRole('button', { name: 'OK' }).click();
 
@@ -216,4 +224,67 @@ test('an old page does not undo a newer mark: the admin\'s Absent is kept and th
   const of = (w) => { const r = daily.records.find((x) => x.worker && x.worker.id === w.id); return [r.status, r.source]; };
   expect(of(ravi)).toEqual(['ABSENT', 'admin']);
   expect(of(asha)).toEqual(['PRESENT', 'supervisor']);
+});
+
+// Owner 2026-12-30, in a real browser: in a hospital where people take their offs on any day,
+// the supervisor notes "Ravi is off today". He is then not ticked Present, so her quick Save
+// marks only the others, and the list says who is off.
+test('a worker noted as off today is not saved Present by a quick Save', async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const s = await setupHospital(request);
+  const [asha, ravi] = s.workers;
+  const pass = await (await request.post('/api/settings/confirm-password', { headers: auth(s.admin), data: { password: PASSWORD } })).json();
+  const rule = await request.put('/api/settings/weekly-offs', { headers: { ...auth(s.admin), 'x-confirm-token': pass.confirmToken }, data: { mode: 'FLEXIBLE', days: [0], from: 'this' } });
+  expect(rule.ok(), await rule.text()).toBeTruthy();
+  // They joined today: without a joining date a person is counted from the 1st of the month.
+  for (const w of [asha, ravi]) {
+    const joined = await request.patch(`/api/workers/${w.id}`, { headers: auth(s.admin), data: { dateOfJoin: todayIST() } });
+    expect(joined.ok(), await joined.text()).toBeTruthy();
+  }
+
+  await signIn(page, s);
+  await page.goto(`/${s.org.slug}/hk/supervisor-attendance`);
+  await page.locator('.setup-loc-item', { hasText: 'Floor 1' }).click();
+  await page.getByRole('button', { name: 'Start Roster' }).click();
+  await skipOwnShiftStart(page);
+  if (!(await page.locator('#wsList').isVisible())) await page.getByTitle('Manage workers').click();
+  for (const w of [asha, ravi]) await page.locator('#wsList label', { hasText: w.name }).locator('input').check();
+  await page.locator('#wsSaveBtn').click();
+  await expect(page.locator('.toast', { hasText: 'Workers updated' }).last()).toBeVisible();
+
+  // Both start ticked Present, each with their month's offs.
+  const raviRow = page.locator(`#aw-${ravi.id}`), ashaRow = page.locator(`#aw-${asha.id}`);
+  await expect(raviRow.locator(`#att_${ravi.id}_PRESENT`)).toBeChecked();
+  await expect(raviRow.locator('.att-off-line')).toContainText('Offs this month: 0 of');
+  const noOffsLeft = (await raviRow.locator('.att-off-line').textContent()).includes('0 of 0'); // joined after the month's last Sunday
+
+  // Ravi said he is off today.
+  await raviRow.getByRole('button', { name: 'Note an off' }).click();
+  await page.getByRole('button', { name: /^Off on / }).first().click();
+  if (noOffsLeft) await page.locator('#_cfmYes').click(); // "no offs left this month ... Note it anyway?"
+  await expect(page.locator('.toast', { hasText: `${ravi.name} is off on` }).last()).toBeVisible();
+  await expect(raviRow.locator('.att-off-line')).toContainText('Off today');
+  await expect(raviRow.locator(`#att_${ravi.id}_PRESENT`)).not.toBeChecked();
+  await expect(ashaRow.locator(`#att_${asha.id}_PRESENT`)).toBeChecked();
+  await expect(page.locator('#offStrip')).toContainText(ravi.name);
+
+  // The quick Save.
+  await page.getByRole('button', { name: 'Save Attendance' }).click();
+  for (let i = 0; i < 10; i++) {
+    if (await page.locator('#_prmInput').waitFor({ timeout: 1500 }).then(() => true, () => false)) {
+      await page.locator('#_prmInput').fill('no camera in test');
+      await page.locator('#_prmYes').click();
+      continue;
+    }
+    if (await page.locator('#_cfmYes').isVisible()) { await page.locator('#_cfmYes').click(); break; }
+  }
+  const justNow = page.getByRole('button', { name: 'They started just now' });
+  await expect(async () => { expect((await justNow.isVisible()) || (await page.locator('#successView').isVisible())).toBeTruthy(); }).toPass({ timeout: 20000 });
+  if (await justNow.isVisible()) await justNow.click();
+  await expect(page.locator('#successView')).toBeVisible();
+
+  const daily = await (await request.get(`/api/attendance?date=${todayIST()}`, { headers: auth(s.admin) })).json();
+  const of = (w) => { const r = daily.records.find((x) => x.worker && x.worker.id === w.id); return [r.status, r.offToday || null]; };
+  expect(of(asha)).toEqual(['PRESENT', null]);
+  expect(of(ravi)).toEqual([null, 'planned']);
 });

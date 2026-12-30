@@ -28,7 +28,7 @@ const detailsSchema = z.object({
   address: z.string().max(500).optional()
 }).strict();
 
-// Weekly offs (owner 2026-12-31): the hospital's rule and the people who differ, changed by the
+// Weekly offs (owner 2026-12-30): the hospital's rule and the people who differ, changed by the
 // hospital's own admins. A change starts with this month or the next; earlier months keep theirs.
 const offDays = z.array(z.number().int().min(0).max(6)).min(1).max(6);
 const startsFrom = z.enum(['this', 'next']);

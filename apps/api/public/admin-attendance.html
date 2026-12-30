@@ -841,10 +841,16 @@ async function loadDaily() {
     var statusTxt = shownStatus ? shownStatus.replace('_', ' ') : 'UNMARKED';
     if (r.isAutoAbsent) statusTxt = 'ABSENT <span style="font-size:.55rem;opacity:.75">(not marked)</span>';
     // Flexible offs: a day not worked counts as one of the person's offs of the month.
+    // An off noted in advance by a supervisor says who noted it; the others nobody announced.
+    var offNoted = r.offToday === 'planned' ? ' <span style="font-size:.55rem;opacity:.75">· noted' + (r.offNotedBy ? ' by ' + esc(r.offNotedBy) : ' in advance') + '</span>' : '';
     if (r.isOff) {
       var offOf = ' <span style="font-size:.55rem;opacity:.75">(' + r.offNumber + ' of ' + r.offsAllowed + ')</span>';
-      if (r.status) statusTxt += ' <span style="font-size:.55rem;opacity:.75">· counts as off' + offOf + '</span>';
-      else { statusTxt = 'OFF' + offOf; statusCls = 'leave'; }
+      if (r.status) statusTxt += ' <span style="font-size:.55rem;opacity:.75">· counts as off' + offOf + '</span>' + offNoted;
+      else { statusTxt = 'OFF' + offOf + offNoted; statusCls = 'leave'; }
+    } else if (!shownStatus && r.offToday) {
+      // Not marked, and off that day: the person's fixed weekly off, or an off noted for it.
+      statusTxt = r.offToday === 'weekly' ? 'WEEKLY OFF' : 'OFF' + offNoted;
+      statusCls = 'leave';
     }
     if (r.status === 'HALF_DAY' && r.halfDayType) {
       statusTxt = r.halfDayType === 'FIRST_HALF' ? 'HALF DAY (1st)' : 'HALF DAY (2nd)';
@@ -1194,7 +1200,7 @@ function renderIndividualReport(d) {
     emp.workShift ? 'Work Shift: ' + esc(emp.workShift.name) : null,
     'Period: ' + esc(d.period.from) + ' to ' + esc(d.period.to),
     'Business Days: ' + (c.totalBusinessDays || 0) + ' (weekly offs ' + (c.sundays || 0) + ', holidays ' + (c.fullHolidays || 0) + ')',
-    s.offsAllowed != null ? 'Offs: <b>' + (s.offsTaken || 0) + '</b> taken of ' + s.offsAllowed : null,
+    s.offsAllowed != null ? 'Offs: <b>' + (s.offsTaken || 0) + '</b> taken of ' + s.offsAllowed + (s.offsPlanned ? ' (' + s.offsPlanned + ' noted in advance)' : '') : null,
     s.weeklyOffDaysWorked ? 'Off days worked: <b>' + s.weeklyOffDaysWorked + '</b>' : null,
     s.holidaysWorked ? 'Holidays worked: <b>' + s.holidaysWorked + '</b>' : null,
     // A supervisor's hand-entered clock times in the period: nobody approves them, the admin sees how often.
@@ -1235,7 +1241,7 @@ function renderIndividualReport(d) {
     if (x.isOff && !x.status) { statusTxt = 'OFF'; statusCls = 'leave'; }
     var remarks = [];
     if (x.note) remarks.push(esc(x.note));
-    if (x.isOff) remarks.push('off ' + x.offNumber + ' of the month');
+    if (x.isOff) remarks.push('off ' + x.offNumber + ' of the month' + (x.offPlanned ? ', noted in advance' : ''));
     if (x.floors && x.floors.length) remarks.push('floors: ' + x.floors.map(function (f) { return esc(f.floor); }).join(', '));
     if (x.isAutoAbsent) remarks.push('not marked');
     if (x.holiday) remarks.push(x.holiday === 'half' ? 'half holiday' : 'holiday');

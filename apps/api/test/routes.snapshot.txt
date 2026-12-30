@@ -1,3 +1,4 @@
+DELETE /api/attendance/planned-offs/:id
 DELETE /api/duty-roster/:id
 DELETE /api/holidays/:id
 DELETE /api/leave/policies/:id
@@ -89,6 +90,7 @@ GET /api/analytics/workers
 GET /api/attendance
 GET /api/attendance/floors
 GET /api/attendance/my-worker
+GET /api/attendance/planned-offs
 GET /api/attendance/present-workers
 GET /api/attendance/report
 GET /api/attendance/report/csv
@@ -225,6 +227,7 @@ POST /api/attendance/:id/photo
 POST /api/attendance/admin-edit-full
 POST /api/attendance/bulk
 POST /api/attendance/correct-worker
+POST /api/attendance/planned-offs
 POST /api/attendance/worker-shift
 POST /api/auth/bootstrap
 POST /api/auth/login
