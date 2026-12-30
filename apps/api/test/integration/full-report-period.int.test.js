@@ -45,7 +45,10 @@ test('the chosen period is the report\'s period: one day, and a full year', { sk
   assert.equal(day.rawPayload.subarray(0, 5).toString(), '%PDF-');
   const year = await report(A, '?from=2025-11-29&to=2026-11-29'); // 366 days
   assert.equal(year.statusCode, 200, year.body.slice(0, 200));
-  const logged = await exportsOf(A.orgId);
+  // Each export's history row is written after its answer has gone out: wait for both (X9;
+  // on CI the second row was sometimes not there yet).
+  let logged = [];
+  for (let i = 0; i < 40 && logged.length < 2; i++) { logged = await exportsOf(A.orgId); if (logged.length < 2) await new Promise((r) => setTimeout(r, 50)); }
   assert.deepEqual(logged.map((l) => [l.newValue.from, l.newValue.to]), [['2026-11-28', '2026-11-28'], ['2025-11-29', '2026-11-29']]);
 });
 
