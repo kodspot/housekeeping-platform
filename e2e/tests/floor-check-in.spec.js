@@ -90,6 +90,29 @@ async function checkInsOf(request, supToken) {
   return checkIns.map((c) => [c.floorName, c.active]);
 }
 
+// Owner review 2026-12-30: he started at a room. The selfie there is the day's attendance only;
+// the room's card must say that the floor check-in is still missing, and stop saying so after it.
+test('starting at a room: the card says the floor check-in is missing, until the poster is scanned', async ({ page, request }) => {
+  const s = await setupHospital(request, undefined, { floorCheckIn: true });
+  await signInAndMarkPresent(page, request, s);
+  const scanRoom = () => page.evaluate((code) => window.lookupCode(code), s.rooms[2].qrCode);
+
+  await scanRoom();
+  await expect(page.locator('#locationCard h3')).toHaveText('ICU 201');
+  await expect(page.locator('#attSection')).toContainText('You are already marked Present for today');
+  const box = page.locator('#checkInSection');
+  await expect(box).toContainText('Not checked in on Main Building → Floor 2 yet. Scan that floor\'s check-in poster first, then scan this room again.');
+  await expect(box.getByRole('button')).toHaveCount(0); // a room's QR does not check in here
+
+  await page.evaluate((url) => window.lookupCode(url), `https://app.example.invalid/a/${s.floors[1].qrCode}`);
+  await box.getByRole('button', { name: 'Check in on this floor' }).click();
+  await expect(box).toContainText('✓ Checked in on Main Building → Floor 2 until');
+
+  await scanRoom();
+  await expect(page.locator('#locationCard h3')).toHaveText('ICU 201');
+  await expect(box).toBeHidden();
+});
+
 test('no network when pressing "Check in": kept on the phone, sent when the network is back', async ({ page, context, request }) => {
   const s = await setupHospital(request, undefined, { floorCheckIn: true });
   const supToken = await signInAndMarkPresent(page, request, s);
