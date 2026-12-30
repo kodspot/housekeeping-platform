@@ -28,7 +28,7 @@ const SUPERVISOR = 'supervisor1.robot@example.com';
 
 const ADMIN_PAGES = ['admin-dashboard', 'admin-analytics', 'admin-locations', 'admin-workers', 'admin-supervisors',
   'admin-cleaning', 'admin-tickets', 'admin-attendance', 'admin-work-shifts', 'admin-qr-print', 'admin-audit-logs',
-  'admin-settings', 'admin-floor-check-ins', 'admin-vacant-rooms', 'admin-employee', 'admin-nabh', 'admin-ai'];
+  'admin-settings', 'admin-floor-check-ins', 'admin-vacant-rooms', 'admin-weekly-offs', 'admin-employee', 'admin-nabh', 'admin-ai'];
 const SUPERVISOR_PAGES = ['supervisor-scan', 'supervisor-my-day', 'supervisor-tickets', 'supervisor-attendance'];
 
 // Failed requests that are known and listed in BUGS.md, or are a switched-off module.

@@ -32,6 +32,7 @@ GET /:orgSlug/:mod/admin-settings
 GET /:orgSlug/:mod/admin-supervisors
 GET /:orgSlug/:mod/admin-tickets
 GET /:orgSlug/:mod/admin-vacant-rooms
+GET /:orgSlug/:mod/admin-weekly-offs
 GET /:orgSlug/:mod/admin-work-shifts
 GET /:orgSlug/:mod/admin-workers
 GET /:orgSlug/:mod/manifest.json
@@ -58,6 +59,7 @@ GET /:orgSlug/admin-settings
 GET /:orgSlug/admin-supervisors
 GET /:orgSlug/admin-tickets
 GET /:orgSlug/admin-vacant-rooms
+GET /:orgSlug/admin-weekly-offs
 GET /:orgSlug/admin-work-shifts
 GET /:orgSlug/admin-workers
 GET /:orgSlug/supervisor-attendance
@@ -155,6 +157,7 @@ GET /api/room-vacancies
 GET /api/room-vacancies/room
 GET /api/settings
 GET /api/settings/:key/history
+GET /api/settings/weekly-offs
 GET /api/shift-config
 GET /api/superadmin/ai-diagnostic
 GET /api/superadmin/ai-health
@@ -252,6 +255,7 @@ POST /api/room-vacancies/:id/reject
 POST /api/room-vacancies/:id/unreject
 POST /api/room-vacancies/occupied
 POST /api/settings/confirm-password
+POST /api/settings/weekly-offs/preview
 POST /api/superadmin/organizations
 POST /api/superadmin/organizations/:id/logo
 POST /api/superadmin/organizations/:id/reset-data
@@ -276,5 +280,7 @@ PUT /api/duty-roster/:id/workers
 PUT /api/locations/:id/schedule
 PUT /api/reports/signatories
 PUT /api/settings/:key
+PUT /api/settings/weekly-offs
+PUT /api/settings/weekly-offs/people
 PUT /api/shift-config
 PUT /api/workers/:id/assignments

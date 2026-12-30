@@ -1509,5 +1509,12 @@
         "workMins": 0
       }
     ]
+  },
+  "weeklyOff": {
+    "days": [
+      0
+    ],
+    "mode": "CLASSIC",
+    "own": false
   }
 }
