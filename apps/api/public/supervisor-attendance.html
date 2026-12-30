@@ -1491,6 +1491,15 @@ async function submitAttendance() {
   });
   if (!records.length) { App.toast('No attendance to save', 'error'); return; }
 
+  // Each mark says what this page last showed for the worker, so the server keeps a mark that
+  // someone else changed meanwhile (an old page still shows that worker unsaved, as Present).
+  var corrected = []; // saved marks whose status is being changed
+  for (var ci = 0; ci < records.length; ci++) {
+    var shown = getWorkerById(records[ci].workerId);
+    records[ci].was = shown && shown.status ? shown.status : null;
+    if (records[ci].was && records[ci].was !== records[ci].status) corrected.push(shown.worker);
+  }
+
   // Validate HALF_DAY records have a halfDayType selected
   for (var vi = 0; vi < records.length; vi++) {
     if (records[vi].status === 'HALF_DAY' && !records[vi].halfDayType) {
@@ -1551,16 +1560,48 @@ async function submitAttendance() {
   if (hCnt) summary += '½ Half Day: ' + hCnt + '\n';
   if (!(await App.confirmDialog(summary))) return;
 
+  // Changing a mark that is already saved is a correction: it needs a reason, kept in the history.
+  var saveBody = { date: date, shift: shift, records: records };
+  if (corrected.length) {
+    // A no-photo reason typed just now for the same worker already says why; ask for the others.
+    var whys = [], askFor = [];
+    for (var cj = 0; cj < corrected.length; cj++) {
+      if (noSelfieReasons[corrected[cj].id]) whys.push(corrected[cj].name + ': ' + noSelfieReasons[corrected[cj].id]);
+      else askFor.push(corrected[cj].name);
+    }
+    if (askFor.length) {
+      var why = await App.promptDialog('You are changing the saved mark of ' + askFor.join(', ') + '.\n\nReason for the change:', 'Reason (required)');
+      if (!why || !why.trim()) { App.toast('A reason is needed to change a saved mark', 'error'); return; }
+      whys.push(why.trim());
+    }
+    saveBody.reason = whys.join(' | ').slice(0, 500);
+  }
+
   var btn = $('submitBtn');
   btn.disabled = true; btn.textContent = 'Saving…';
 
   try {
     var res = await App.supFetch('/attendance/bulk', {
-      method: 'POST', body: JSON.stringify({ date: date, shift: shift, records: records })
+      method: 'POST', body: JSON.stringify(saveBody)
     });
     if (!res) { btn.disabled = false; btn.textContent = 'Save Attendance'; return; }
     var data = await res.json();
     if (data.error) { App.toast(data.error, 'error'); btn.disabled = false; btn.textContent = 'Save Attendance'; return; }
+
+    // Marks the server kept: changed by someone else since this page was loaded, or set by the admin.
+    var keptMarks = data.kept || [];
+    if (keptMarks.length) {
+      var STATUS_WORDS = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', HALF_DAY: 'Half day' };
+      var keptLines = [];
+      for (var ki = 0; ki < keptMarks.length; ki++) {
+        var kw = getWorkerById(keptMarks[ki].workerId);
+        keptLines.push((kw ? kw.worker.name : 'A worker') + ' was marked ' + (STATUS_WORDS[keptMarks[ki].status] || keptMarks[ki].status)
+          + (keptMarks[ki].by ? ' by ' + keptMarks[ki].by : '') + (keptMarks[ki].at ? ' at ' + formatTime(new Date(keptMarks[ki].at)) : '') + '. Kept.'
+          + (keptMarks[ki].locked ? ' Only the admin can change it.' : ''));
+        delete workerPhotos[keptMarks[ki].workerId]; // no photo goes to a mark that was not saved
+      }
+      await chooseDialog(keptLines.join('\n') + '\n\nThe list now shows the saved marks. Change one from here if it is wrong.', [{ label: 'OK', value: 'ok', primary: true }]);
+    }
 
     // Upload photos in advanced mode (after bulk save)
     if (advancedMode && Object.keys(workerPhotos).length > 0) {
@@ -1619,8 +1660,8 @@ async function submitAttendance() {
       if (Object.keys(workerPhotos).length === 0) workerPhotos = {};
     }
 
-    if (Object.keys(workerPhotos).length > 0) {
-      // Some photos failed — stay on attendance view so supervisor can retry
+    if (Object.keys(workerPhotos).length > 0 || keptMarks.length) {
+      // Some photos failed, or some marks were kept: stay on the list, showing what is saved
       clearDraftChanges();
       await loadAttendance();
     } else {
