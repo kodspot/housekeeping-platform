@@ -33,7 +33,7 @@ const SETTINGS = Object.freeze({
   'supervisor.roomQrChecksIn': {
     group: 'Supervisors & floors',
     label: 'A room\'s QR also counts as the floor check-in',
-    help: 'For buildings where the floor poster is far away or missing: a room\'s own QR is enough. The supervisor\'s phone offers "Check in on this room\'s floor" on the room, and submitting the room\'s cleaning record checks them in. Has no effect while "Floor check-in before cleaning" is off.',
+    help: 'For buildings where the floor poster is far away or missing: a room\'s own QR is enough. The supervisor\'s phone offers "Check in on this room\'s floor" on the room, and submitting the room\'s cleaning record checks them in. Has no effect while the floor check-in above is switched off.',
     type: 'boolean',
     default: false
   },
