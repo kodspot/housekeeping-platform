@@ -188,8 +188,9 @@ async function previewChange(orgId, change, month) {
   const options = {};
   let ids = null;
   if (change.hospital) {
-    const rule = { mode: change.hospital.mode, days: new Set(offDaysOf(change.hospital.days)) };
-    options.hospitalRule = (m) => (m >= month ? rule : null);
+    const days = new Set(offDaysOf(change.hospital.days));
+    // The hospital's other paid-day rules (settings) stay as each month has them.
+    options.hospitalRule = (m) => (m >= month ? { ...ruleOf(m), mode: change.hospital.mode, days } : null);
   } else {
     if (change.rule && ruleOf(month).mode === 'CLASSIC') return { notAsBefore: true };
     ids = [...new Set(change.workerIds)];
@@ -228,7 +229,7 @@ async function previewChange(orgId, change, month) {
   }
   // The month's off days as the counting gives them: in a flexible month a full holiday on an
   // off weekday is the holiday, not one of the offs.
-  const offDaysIn = (cal) => cal.days.filter((d) => d.offWeekday && !(d.mode === 'FLEXIBLE' && d.holiday === 'full')).length;
+  const offDaysIn = (cal) => cal.days.filter((d) => d.offWeekday && !(d.mode === 'FLEXIBLE' && d.holiday === 'full' && !d.offKept)).length;
   return {
     month, started: first <= todayStr, // false: the month has not begun, so nobody has marks in it yet
     hospitalNow: plain(ruleOf(month)),

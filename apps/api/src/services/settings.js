@@ -71,6 +71,35 @@ const SETTINGS = Object.freeze({
     newHospitalDefault: 'FIXED',
     monthly: true // each change is kept with its month, so earlier months keep their counting
   },
+  // Three rules of the paid days where hospitals differ (owner 2026-12-30). Each starts as the
+  // counting is today, so no hospital's numbers move until its admin chooses. They apply to
+  // "the same days for everyone" and "offs on any day", never to the old counting ("As before").
+  'attendance.holidayOnOffDay': {
+    group: 'Attendance',
+    label: 'A holiday on a day that counts for offs',
+    help: 'For people who take their offs on any day: a month gives as many offs as it has of the counted weekdays (Sundays). When a holiday falls on one of those days: "One paid day" pays the holiday, and that Sunday gives no off (the month then has one off less). "The holiday, and the off is still given" pays the holiday and keeps as many offs as the month has Sundays. People with fixed off days are not affected: their off day is the paid day. Not used while the hospital counts "As before". A change starts with the month in which you make it.',
+    type: 'choice',
+    choices: { ONE: 'One paid day: the holiday', BOTH: 'The holiday, and the off is still given' },
+    default: 'ONE',
+    monthly: true
+  },
+  'attendance.unusedOffs': {
+    group: 'Attendance',
+    label: 'Offs not taken by the end of the month',
+    help: 'For people who take their offs on any day and worked on days they could have taken off. "Are paid" adds every off of the month to the payable days, taken or not (the ones not taken are shown as "off days worked"). "Are not paid" adds only the offs that were taken; the others are still shown, and lapse. Nothing is carried to the next month. Not used while the hospital counts "As before". A change starts with the month in which you make it.',
+    type: 'choice',
+    choices: { PAID: 'Are paid (as "off days worked")', LAPSE: 'Are not paid (they lapse)' },
+    default: 'PAID',
+    monthly: true
+  },
+  'attendance.weeklyOffPaid': {
+    group: 'Attendance',
+    label: 'Weekly offs are paid days',
+    help: 'On: an off day adds one payable day. Off: off days are still shown as offs (never as absences) but add nothing to the payable days, for staff who are paid only for the days they work. Work on an off day counts as a day worked either way. Not used while the hospital counts "As before". A change starts with the month in which you make it.',
+    type: 'boolean',
+    default: true,
+    monthly: true
+  },
   'cleaning.vacantRooms': {
     group: 'Cleaning',
     label: 'Vacant rooms',

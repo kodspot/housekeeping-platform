@@ -173,3 +173,45 @@ test('the "not marked" share of the absences follows the day that reads Absent',
   assert.deepEqual([plain.absent, plain.autoAbsent, withNote.absent, withNote.autoAbsent], [1, 0, 1, 1]);
   assert.deepEqual({ ...withNote, autoAbsent: 0 }, plain, 'nothing else moves');
 });
+
+// ── The hospital's paid-day rules (settings, owner 2026-12-30). Left alone they change nothing. ──
+const withRule = (cal, change) => ({ ...cal, days: cal.days.map(change) });
+const person = (name) => marks(PEOPLE[name].month, PEOPLE[name].present, PEOPLE[name].other);
+
+test('a holiday on a Sunday with offs on any day: one paid day by default; "the off is still given" keeps as many offs as the month has Sundays', () => {
+  const oct = calendar(10, 31, 'FLEXIBLE', OCT_HOLIDAYS); // Sunday the 25th is a holiday
+  assert.deepEqual(row(summarisePeriod(oct, person('Hari'), '2026-01-01', TODAY, null)), FLEXIBLE.Hari, 'default: 3 offs');
+  const both = withRule(oct, d => (d.key === key(10, 25) ? { ...d, offKept: true } : d));
+  // Hari did not work his 3 other Sundays: 3 offs taken, the 4th not taken; the holiday is paid as before.
+  assert.deepEqual(row(summarisePeriod(both, person('Hari'), '2026-01-01', TODAY, null)), [26, 0, 0, 0, 32, 4, 3, 1, 0, 100]);
+  assert.deepEqual(offsOf2(both, person('Hari')), [4, 11, 18], 'the holiday itself is never one of the offs');
+});
+const offsOf2 = (cal, m) => [...flexOffDays(cal, m, '2026-01-01', TODAY, null).keys()].sort().map(k => Number(k.slice(8)));
+
+test('offs not taken: paid by default as "off days worked"; when they lapse only the offs taken are paid', () => {
+  const sep = calendar(9, 30, 'FLEXIBLE');
+  assert.deepEqual(row(summarisePeriod(sep, person('Asha'), '2026-01-01', TODAY, null)), FLEXIBLE.Asha); // 28 worked, 2 offs taken, 2 not: 32
+  const lapse = withRule(sep, d => ({ ...d, pay: { offsPaid: true, unusedLapse: true } }));
+  assert.deepEqual(row(summarisePeriod(lapse, person('Asha'), '2026-01-01', TODAY, null)), [28, 0, 0, 0, 30, 4, 2, 2, 0, 100], '28 worked + the 2 offs she took; the 2 not taken are shown, not paid');
+  assert.deepEqual(row(summarisePeriod(lapse, person('Ravi'), '2026-01-01', TODAY, null)), FLEXIBLE.Ravi, 'someone who took all four is as before');
+  assert.deepEqual(row(summarisePeriod(lapse, person('Mohan'), '2026-01-01', TODAY, null)), FLEXIBLE.Mohan);
+});
+
+test('weekly offs that are not paid days: offs still read as offs, never absences, and add nothing to the payable days', () => {
+  const unpaid = d => ({ ...d, pay: { offsPaid: false, unusedLapse: false } });
+  const fixed = withRule(calendar(9, 30, 'FIXED'), unpaid), flex = withRule(calendar(9, 30, 'FLEXIBLE'), unpaid);
+  assert.deepEqual(row(summarisePeriod(fixed, person('Sunita'), '2026-01-01', TODAY, null)), [26, 0, 0, 0, 26, 4, 4, 0, 0, 100], 'Mon-Sat worked: 26 days, 4 offs shown, 0 absences');
+  assert.deepEqual(row(summarisePeriod(fixed, person('Priya'), '2026-01-01', TODAY, null)), [27, 0, 0, 0, 27, 4, 3, 1, 0, 100], 'a Sunday worked is a day worked');
+  assert.deepEqual(row(summarisePeriod(fixed, person('Arun'), '2026-01-01', TODAY, null)), [24, 2, 0, 0, 24, 4, 4, 0, 0, 92]);
+  assert.deepEqual(row(summarisePeriod(flex, person('Ravi'), '2026-01-01', TODAY, null)), [26, 0, 0, 0, 26, 4, 4, 0, 0, 100]);
+  assert.deepEqual(row(summarisePeriod(flex, person('Mohan'), '2026-01-01', TODAY, null)), [24, 2, 0, 0, 24, 4, 4, 0, 0, 92], 'two days beyond his offs are still absences');
+  // Holidays stay paid.
+  const oct = withRule(calendar(10, 31, 'FIXED', OCT_HOLIDAYS), unpaid);
+  assert.equal(summarisePeriod(oct, person('Hari'), '2026-01-01', TODAY, null).payableDays, FIXED.Hari[4] - 4);
+});
+
+test('the old counting takes no notice of these rules', () => {
+  const classic = withRule(calendar(9, 30, 'CLASSIC'), d => ({ ...d, offKept: true, pay: { offsPaid: false, unusedLapse: true } }));
+  const s = summarisePeriod(classic, person('Ravi'), '2026-01-01', TODAY, null);
+  assert.deepEqual([s.present, s.absent, s.autoAbsent, s.leave, s.halfDay, s.payableDays, s.attendancePercent], CLASSIC.Ravi);
+});

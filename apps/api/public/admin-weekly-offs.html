@@ -95,6 +95,11 @@
   </section>
 
   <section class="wo-card">
+    <h3>Other rules of the paid days</h3>
+    <div class="wo-row">A holiday that falls on a Sunday, offs that were not taken by the end of the month, and whether weekly offs are paid days at all: each hospital chooses these on <a id="woSettings">Settings › Attendance</a>. Left alone, they count as they always have.</div>
+  </section>
+
+  <section class="wo-card">
     <h3>Changes</h3>
     <div class="wo-row wo-hist" id="woHist">Loading…</div>
   </section>
@@ -124,6 +129,7 @@ App.initNotifications(App.apiFetch);
 var esc = App.esc, $ = App.$;
 if ((App.getUser() || {}).role === 'SUPER_ADMIN') $('woPwLabel').textContent = 'Your admin key';
 $('woBack').href = App.orgPath('admin-settings');
+$('woSettings').href = App.orgPath('admin-settings');
 var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 var data = null;            // GET /settings/weekly-offs
 var confirmToken = null, confirmUntil = 0;
