@@ -21,12 +21,13 @@ test('API requests and server errors are counted; health checks and pages are no
   app.get('/api/things', async () => ({ ok: true }));
   app.get('/api/things/:id', async (request, reply) => reply.code(404).send({ error: 'Not found' }));
   app.get('/api/boom', async () => { throw new Error('boom'); });
+  app.get('/api/busy', async (request, reply) => reply.code(503).send({ error: 'Another report is being prepared. Please try again in a moment.' }));
   app.get('/some-page', async () => 'page');
   await app.ready();
   const before = served();
-  for (const url of ['/api/things', '/api/things/7', '/api/boom', '/api/health/live', '/api/health', '/some-page', '/api/nothing-here']) await app.inject({ method: 'GET', url });
+  for (const url of ['/api/things', '/api/things/7', '/api/boom', '/api/busy', '/api/health/live', '/api/health', '/some-page', '/api/nothing-here']) await app.inject({ method: 'GET', url });
   const after = served();
-  assert.deepEqual([after.requests - before.requests, after.errors5xx - before.errors5xx], [3, 1], 'two answered, one server error; a path that does not exist is not an API route');
+  assert.deepEqual([after.requests - before.requests, after.errors5xx - before.errors5xx, after.busy503 - before.busy503], [4, 1, 1], 'two answered, one server error, one "busy, try again" (counted on its own); a path that does not exist is not an API route');
   const live = (await app.inject({ method: 'GET', url: '/api/health/live' })).json();
   assert.deepEqual(live.served, after, 'the health answer carries the counts and does not count itself');
   await app.close();

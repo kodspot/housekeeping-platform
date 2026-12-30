@@ -427,7 +427,8 @@ jobs:
           echo "$live"
           requests="$(echo "$live" | jq -r '.served.requests // -1')"
           errors="$(echo "$live" | jq -r '.served.errors5xx // -1')"
-          echo "served since this deploy: requests=$requests server_errors=$errors" | tee -a "$RUNNER_TEMP/dev-check.log"
+          busy="$(echo "$live" | jq -r '.served.busy503 // 0')"
+          echo "served since this deploy: requests=$requests server_errors=$errors busy_try_again=$busy" | tee -a "$RUNNER_TEMP/dev-check.log"
           [ "$requests" -gt 0 ] || { echo "::error::the server reports no requests: the check did not reach it"; exit 1; }
           [ "$errors" -eq 0 ] || { echo "::error::the server answered $errors request(s) with a server error"; exit 1; }
       - name: Summary
