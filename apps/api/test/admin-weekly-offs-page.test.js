@@ -134,3 +134,34 @@ test('review: the save names the month the dialog showed', async () => {
   await page.save();
   assert.deepEqual(sent[2].body, { mode: 'FLEXIBLE', days: [0], from: 'this', month: '2026-12' });
 });
+
+test('review: "As before" is offered to a hospital that had it; own rules rest while it counts as before; a rule can be taken away in the people form', async () => {
+  const classic = openPage('admin-weekly-offs.html', { answer: ({ url }) => (url === '/settings/weekly-offs' ? { body: { ...DATA, hadClassic: true, hospital: { mode: 'CLASSIC', days: [0], next: null }, people: [DATA.people[2]], history: [] } } : null) });
+  await classic.settle();
+  assert.equal(classic.$('hClassicWrap').style.display, '');
+  assert.deepEqual([classic.$('pOpen').disabled, classic.$('pAsBefore').style.display], [true, '']);
+
+  const { page, $, sent, form } = await open(); // FIXED now, a change waiting: own rules may be given
+  assert.deepEqual([$('pOpen').disabled, $('pAsBefore').style.display, $('hClassicWrap').style.display], [false, 'none', 'none']);
+  page.document.querySelectorAll = (sel) => (sel === 'input[name=pWho]:checked' ? [{ value: 'w1' }] : []);
+  Object.assign(form, { pMode: 'NONE', pDay: [], pFrom: 'this' });
+  $('pSave').onclick();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(sent[0].body, { workerIds: ['w1'], rule: null, from: 'this' });
+  assert.match($('woChange').innerHTML, /1 person: back to the hospital's rule/);
+});
+
+test('review: the password pass ran out while the dialog was open: the field comes back', async () => {
+  const { page, $, sent } = await open();
+  $('hSave').onclick();
+  await new Promise((r) => setTimeout(r, 10));
+  $('woPassword').value = 'pw';
+  await page.save();                      // a pass is held now
+  $('hSave').onclick();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal($('woPwWrap').style.display, 'none', 'not asked again within 15 minutes');
+  page.confirmUntil = 0;                  // ... which run out while she reads the dialog
+  await page.save();
+  assert.equal($('woPwWrap').style.display, '');
+  assert.equal(sent.filter((r) => r.method === 'PUT').length, 1, 'nothing more was saved');
+});

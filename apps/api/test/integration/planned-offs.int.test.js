@@ -179,3 +179,33 @@ test('the day\'s list: a fixed weekly off day starts the person as off; a hospit
   const old = (await call(classic.tokens.sup1, 'GET', 'attendance?date=' + sunday)).json().records[0];
   assert.deepEqual(['offRule' in old, 'offToday' in old, 'offTomorrow' in old], [false, false, false]);
 });
+
+// ── Independent review, 30 Dec 2026 ──
+test('review: the list\'s month figures, pinned on a month that is over', { skip }, async () => {
+  const h = await hospital('Planned figures', 'FLEXIBLE', { Ravi: { present: except(30, [2, 9, 16, 23]) }, Asha: { present: except(30, [2, 16]) }, Mohan: { present: except(30, [2, 3, 9, 16, 23, 24]) } });
+  await prisma.plannedOff.create({ data: { orgId: h.orgId, workerId: h.ids.Mohan, date: sep(24), notedById: h.users.sup1.id } });
+  const figures = async (name) => { const r = await listRow(h, '2026-09-17', name); return [r.offRule, r.monthOffsAllowed, r.monthOffsTaken, r.monthOffsNoted, r.offToday, r.offTomorrow]; };
+  assert.deepEqual(await figures('Ravi'), ['FLEXIBLE', 4, 4, 0, null, false]);
+  assert.deepEqual(await figures('Asha'), ['FLEXIBLE', 4, 2, 0, null, false], 'two of her four offs taken');
+  assert.deepEqual(await figures('Mohan'), ['FLEXIBLE', 4, 4, 0, null, false], 'a noted day that is over is among the offs taken, not counted again as noted');
+});
+
+test('review: a person marked as working on a noted day is not shown as off', { skip }, async () => {
+  const h = await hospital('Planned worked', 'FLEXIBLE', { Ravi: { present: [] } });
+  const made = await note(h, 'sup1', 'Ravi', india());
+  assert.equal(made.statusCode, 201, made.body);
+  assert.equal((await listRow(h, india(), 'Ravi')).offToday, 'planned');
+  await prisma.attendance.create({ data: { orgId: h.orgId, workerId: h.ids.Ravi, markedById: h.users.sup1.id, date: new Date(india() + 'T00:00:00Z'), shift: 'GENERAL', status: 'PRESENT', source: 'supervisor' } });
+  const r = await listRow(h, india(), 'Ravi');
+  assert.deepEqual([r.status, r.offToday, r.offRule], ['PRESENT', null, 'FLEXIBLE'], 'he came to work after all');
+});
+
+test('review: a note of a day that is over stays: it cannot be taken back later', { skip }, async () => {
+  const h = await hospital('Planned past', 'FLEXIBLE', { Mohan: { present: except(30, [2, 3, 9, 16, 23, 24]) } });
+  const old = await prisma.plannedOff.create({ data: { orgId: h.orgId, workerId: h.ids.Mohan, date: sep(23), notedById: h.users.sup1.id } });
+  for (const who of ['sup1', 'admin']) {
+    const res = await call(h.tokens[who], 'DELETE', 'attendance/planned-offs/' + old.id);
+    assert.deepEqual([res.statusCode, res.json().code], [400, 'OFF_NOTE_PAST'], who);
+  }
+  assert.equal(await prisma.plannedOff.count({ where: { id: old.id } }), 1);
+});

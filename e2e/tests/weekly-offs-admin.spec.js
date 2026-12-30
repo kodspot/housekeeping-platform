@@ -53,6 +53,9 @@ test('an admin changes the hospital\'s weekly off days and gives one person rota
   await expect(page.locator('#pOwn')).toContainText(person.name);
   await expect(page.locator('#pOwn')).toContainText('offs on any day: as many in a month as it has Sundays');
   await expect(page.locator('#woHist')).toContainText('Hospital\'s off days: Sunday → Friday and Saturday');
+  // The form is ready for the next change: nobody is still ticked.
+  await page.locator('#pOpen').click();
+  await expect(page.locator('#pList input:checked')).toHaveCount(0);
   await expect(page.locator('#woHist')).toContainText(person.name + ': the hospital\'s rule → offs on any day');
 
   // The server holds what the page shows.

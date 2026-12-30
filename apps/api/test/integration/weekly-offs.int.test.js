@@ -220,3 +220,81 @@ test('a person\'s own weekly off stays in their hospital: the same staff id in a
   const res = await call(other.token, 'GET', `attendance/report/individual?id=${h.ids.Ravi}&type=worker&from=2026-09-01&to=2026-09-30`);
   assert.equal(res.statusCode, 404);
 });
+
+// ── Independent review, 30 Dec 2026 ──
+test('review: a hospital that counts "as before" counts everyone as before, also a person with a rule of their own', { skip }, async () => {
+  const people = { Ravi: MIXED.Ravi, Neha: { present: except(30, SUN).filter(n => n >= 16), join: '2026-09-16' } };
+  const plain = await hospital('Offs classic plain', { people });
+  const h = await hospital('Offs classic own', { people });
+  await prisma.worker.update({ where: { id: h.ids.Ravi }, data: { weeklyOff: from2026('FLEXIBLE', [0]) } });
+  await prisma.worker.update({ where: { id: h.ids.Neha }, data: { weeklyOff: from2026('FIXED', [0]) } });
+  const a = await september(plain), b = await september(h);
+  for (const name of ['Ravi', 'Neha']) assert.deepEqual({ ...b[name], worker: null }, { ...a[name], worker: null }, name);
+  assert.deepEqual([b.Ravi.absent, b.Ravi.payableDays, b.Neha.payableDays], [4, 30, 17], 'the old numbers: weekdays off are absences; Sundays before joining are paid');
+});
+
+test('review: more own rules. Rotating with 8 offs in a Sunday hospital; rotating, then a fixed Friday', { skip }, async () => {
+  const h = await hospital('Offs own more', {
+    settings: [[KEY, 'FIXED']],
+    people: {
+      Ravi: { present: except(30, [1, 2, 8, 9, 15, 16, 22, 23]) },   // 8 weekdays off, works the weekends
+      Farah: { present: except(30, FRI) }                            // rotating until August, Friday from September
+    }
+  });
+  await prisma.worker.update({ where: { id: h.ids.Ravi }, data: { weeklyOff: from2026('FLEXIBLE', [0, 6]) } });
+  await prisma.worker.update({ where: { id: h.ids.Farah }, data: { weeklyOff: [...from2026('FLEXIBLE', [0]), { from: '2026-09', value: { mode: 'FIXED', days: [5] } }] } });
+  const s = await september(h);
+  assert.deepEqual(row(s.Ravi), [22, 0, 0, 0, 30, 8, 8, 0, 0, 100], 'as many offs as the month has Saturdays and Sundays');
+  assert.deepEqual(row(s.Farah), [26, 0, 0, 0, 30, 4, 4, 0, 0, 100], 'September by the fixed Friday');
+});
+
+test('review: a holiday on a person\'s own off day is that off, not a second paid day; a holiday on their working day is paid', { skip }, async () => {
+  const h = await hospital('Offs own holiday', {
+    settings: [[KEY, 'FIXED']],
+    people: { Gita: { present: except(30, [...FRI, 14]) }, Sunita: { present: except(30, [...SUN, 11, 14]) } }
+  });
+  await prisma.worker.update({ where: { id: h.ids.Gita }, data: { weeklyOff: from2026('FIXED', [5]) } });
+  await prisma.holiday.createMany({ data: [11, 14].map(n => ({ orgId: h.orgId, date: sep(n), name: 'Holiday ' + n, type: 'full' })) }); // a Friday and a Monday
+  const s = await september(h);
+  assert.deepEqual([row(s.Gita), s.Gita.paidHolidays], [[25, 0, 0, 0, 30, 4, 4, 0, 0, 100], 1], 'Friday the 11th is her off; Monday the 14th her holiday');
+  assert.deepEqual([row(s.Sunita), s.Sunita.paidHolidays], [[24, 0, 0, 0, 30, 4, 4, 0, 0, 100], 2]);
+});
+
+test('review: the individual report\'s heading counts the person\'s own off days, not the hospital\'s', { skip }, async () => {
+  const h = await hospital('Offs own heading', { settings: [[KEY, 'FIXED']], people: { Gita: { present: except(30, [...FRI, ...SAT]) }, Sunita: { present: except(30, SUN) } } });
+  await prisma.worker.update({ where: { id: h.ids.Gita }, data: { weeklyOff: from2026('FIXED', [5, 6]) } });
+  const of = async (name) => (await call(h.token, 'GET', `attendance/report/individual?id=${h.ids[name]}&type=worker&from=2026-09-01&to=2026-09-30`)).json();
+  const gita = await of('Gita'), sunita = await of('Sunita');
+  assert.deepEqual([gita.calendar.sundays, gita.calendar.totalBusinessDays, gita.summary.workingDays, gita.summary.offsAllowed], [8, 22, 22, 8]);
+  assert.deepEqual([sunita.calendar.sundays, sunita.calendar.totalBusinessDays], [4, 26], 'a person on the hospital\'s rule: as before');
+});
+
+test('review: the day\'s list on the last day of a month reads tomorrow by next month\'s rule', { skip }, async () => {
+  const h = await hospital('Offs month end', { settings: [[KEY, 'FIXED']], people: { Gita: { present: [] } } });
+  // From October her off is Thursday (1 October 2026 is a Thursday); September is the hospital's Sunday.
+  await prisma.worker.update({ where: { id: h.ids.Gita }, data: { weeklyOff: [{ from: null, value: null }, { from: '2026-10', value: { mode: 'FIXED', days: [4] } }] } });
+  const r = (await call(h.token, 'GET', 'attendance?date=2026-09-30')).json().records[0];
+  assert.deepEqual([r.offRule, r.offToday, r.offTomorrow], ['FIXED', null, true]);
+  const sat = (await call(h.token, 'GET', 'attendance?date=2026-09-26')).json().records[0]; // Saturday: Sunday follows
+  assert.deepEqual([sat.offToday, sat.offTomorrow], [null, true]);
+});
+
+test('review: a change saved through the page\'s route is counted in this month\'s report', { skip }, async () => {
+  const d = new Date(Date.now() + 330 * 60000), y = d.getUTCFullYear(), m = d.getUTCMonth(), today = d.getUTCDate();
+  const first = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10), last = new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10);
+  const daysIn = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const isSun = (n) => new Date(Date.UTC(y, m, n)).getUTCDay() === 0;
+  const sundays = Array.from({ length: daysIn }, (_, i) => i + 1).filter(isSun).length;
+  const past = today - 1, pastSundays = Array.from({ length: past }, (_, i) => i + 1).filter(isSun).length;
+  const h = await hospital('Offs put then count', { settings: [[KEY, 'FIXED']], people: {} });
+  const w = await prisma.worker.create({ data: { orgId: h.orgId, name: 'Kamal', employeeId: 'K-1', dateOfJoin: new Date(first + 'T00:00:00Z') } }); // no marks this month
+  const mine = async () => (await call(h.token, 'GET', `attendance/report?from=${first}&to=${last}`)).json().workers.find(x => x.worker.id === w.id);
+  assert.deepEqual([(await mine()).absent, (await mine()).offsAllowed], [past - pastSundays, sundays], 'fixed Sunday: every weekday so far is an absence');
+  const { setHospitalRule, startMonth } = require('../../src/services/weekly-offs');
+  await setHospitalRule({ orgId: h.orgId, mode: 'FLEXIBLE', days: [0], month: startMonth('this'), actor: { id: h.admin.id, role: 'ADMIN' }, ctx: {} });
+  const after = await mine();
+  assert.deepEqual([after.absent, after.offsAllowed, after.offsTaken], [Math.max(0, past - sundays), sundays, Math.min(past, sundays)], 'offs on any day: the first days not worked are the offs');
+  await setHospitalRule({ orgId: h.orgId, mode: 'FIXED', days: [0], month: startMonth('this'), actor: { id: h.admin.id, role: 'ADMIN' }, ctx: {} });
+  await setHospitalRule({ orgId: h.orgId, mode: 'FLEXIBLE', days: [0], month: startMonth('next'), actor: { id: h.admin.id, role: 'ADMIN' }, ctx: {} });
+  assert.equal((await mine()).absent, past - pastSundays, 'a change that waits for next month leaves this month as it is');
+});

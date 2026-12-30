@@ -174,8 +174,9 @@ async function calculateCalendar(orgId, from, to, options = {}) {
   };
   // A person's own calendar (owner 2026-12-30): the hospital's, or the period laid out by the
   // person's own weekly off in the months it applies. Counting one person always goes through
-  // forWorker(workerId): { days, businessDates, businessSet, planned }. planned: the person's
-  // offs noted in advance in the period, Map(day => note), or undefined.
+  // forWorker(workerId): { days, businessDates, businessSet, planned, and the totals sundays,
+  // fullHolidays, halfHolidays, totalBusinessDays, effectiveWorkingDays }. planned: the
+  // person's offs noted in advance in the period, Map(day => note), or undefined.
   const ownById = new Map(ownRules.map(w => [w.id, w.weeklyOff]));
   for (const [id, history] of options.ownRules || []) ownById.set(id, history);
   const views = new Map(); // one layout per different rule, shared by the people who have it
@@ -191,10 +192,16 @@ async function calculateCalendar(orgId, from, to, options = {}) {
     if (!Array.isArray(history) || !history.length) return calendar;
     const k = JSON.stringify(history);
     if (!views.has(k)) {
-      const own = layout((month) => ownOffRule(history, month) || ruleOf(month));
+      // A month the hospital counts "as before" is counted so for everyone: own rules rest.
+      const ownIn = (month) => (ruleOf(month).mode === 'CLASSIC' ? null : ownOffRule(history, month));
+      const own = layout((month) => ownIn(month) || ruleOf(month));
+      const business = own.businessDates.length - own.flexibleOffs;
       views.set(k, hidden({ businessDates: own.businessDates }, {
         days: own.days, businessSet: new Set(own.businessDates),
-        offRule: (month) => { const mine = ownOffRule(history, month); return mine ? { ...mine, own: true } : { ...ruleOf(month), own: false }; }
+        // The period's totals for this person, named as the hospital calendar's.
+        sundays: own.weeklyOffs, fullHolidays: own.fullHolidays, halfHolidays: own.halfHolidays,
+        totalBusinessDays: business, effectiveWorkingDays: business - own.halfHolidays * 0.5,
+        offRule: (month) => { const mine = ownIn(month); return mine ? { ...mine, own: true } : { ...ruleOf(month), own: false }; }
       }));
     }
     return views.get(k);

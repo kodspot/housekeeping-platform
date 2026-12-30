@@ -96,10 +96,18 @@ async function setHospitalCounting({ orgId, mode, actor, ctx }) {
   return { key: MODE_KEY, oldValue: now.mode, value: saved.mode };
 }
 
+// A person's own rule counts only in months the hospital does not count "as before": there
+// everyone is counted as before (review, 30 Dec). So none is given while the starting month is
+// such a month; the hospital's rule is changed first.
+async function ownRulesCount(orgId, month) {
+  return (await hospitalOffRuleByMonth(orgId))(month).mode !== 'CLASSIC';
+}
+
 // Some people's own weekly off from `month` on; rule null puts them back on the hospital's
 // rule. Only this hospital's people: anyone else makes the whole change fail.
 // Gives { from, changed: n } or null when a person is not this hospital's.
 async function setPeopleRule({ orgId, workerIds, rule, month, actor, ctx }) {
+  if (rule && !(await ownRulesCount(orgId, month))) return { notAsBefore: true };
   const value = rule ? { mode: rule.mode, days: offDaysOf(rule.days) } : null;
   const ids = [...new Set(workerIds)];
   return prisma.$transaction(async (tx) => {
@@ -142,6 +150,10 @@ async function describeWeeklyOffs(orgId) {
     })
   ]);
   const now = plain(ruleOf(thisMonth)), next = plain(ruleOf(nextMonth));
+  // A hospital that counted "as before" at any time may choose it again (to take a change back).
+  const modeHistory = await prisma.orgSetting.findUnique({ where: { orgId_key: { orgId, key: MODE_KEY + '.months' } }, select: { value: true } });
+  const hadClassic = now.mode === 'CLASSIC' || next.mode === 'CLASSIC' ||
+    (!!modeHistory && Array.isArray(modeHistory.value) && modeHistory.value.some((e) => e && e.value === 'CLASSIC'));
   const people = workers.map((w) => {
     const history = Array.isArray(w.weeklyOff) ? w.weeklyOff : [];
     const own = plain(ownOffRule(history, thisMonth)), ownNext = plain(ownOffRule(history, nextMonth));
@@ -154,6 +166,7 @@ async function describeWeeklyOffs(orgId) {
   return {
     thisMonth, nextMonth,
     hospital: { mode: now.mode, days: now.days, next: sameRule(now, next) ? null : { from: nextMonth, mode: next.mode, days: next.days } },
+    hadClassic,
     people,
     history: log.map((r) => ({
       at: r.createdAt, by: names.get(r.actorId) || r.actorType,
@@ -178,6 +191,7 @@ async function previewChange(orgId, change, month) {
     const rule = { mode: change.hospital.mode, days: new Set(offDaysOf(change.hospital.days)) };
     options.hospitalRule = (m) => (m >= month ? rule : null);
   } else {
+    if (change.rule && ruleOf(month).mode === 'CLASSIC') return { notAsBefore: true };
     ids = [...new Set(change.workerIds)];
     const value = change.rule ? { mode: change.rule.mode, days: offDaysOf(change.rule.days) } : null;
     const rows = await prisma.worker.findMany({ where: { orgId, id: { in: ids } }, select: { id: true, weeklyOff: true } });
@@ -212,7 +226,9 @@ async function previewChange(orgId, change, month) {
     const b = pick(summarisePeriod(after.forWorker(w.id), byWorker.get(w.id), w.dateOfJoin, todayStr, null));
     if (JSON.stringify(a) !== JSON.stringify(b)) people.push({ id: w.id, name: w.name, employeeId: w.employeeId, before: a, after: b });
   }
-  const offDaysIn = (cal) => cal.days.filter((d) => d.offWeekday).length;
+  // The month's off days as the counting gives them: in a flexible month a full holiday on an
+  // off weekday is the holiday, not one of the offs.
+  const offDaysIn = (cal) => cal.days.filter((d) => d.offWeekday && !(d.mode === 'FLEXIBLE' && d.holiday === 'full')).length;
   return {
     month, started: first <= todayStr, // false: the month has not begun, so nobody has marks in it yet
     hospitalNow: plain(ruleOf(month)),
@@ -263,6 +279,10 @@ async function offInfoForDay(orgId, date, people, todayStr) {
       const marks = marksOf.get(p.workerId) || {};
       const monthView = { days: view.days.filter((d) => d.key.slice(0, 7) === month), planned: view.planned };
       const taken = flexOffDays(monthView, marks, p.dateOfJoin, todayStr, null);
+      // Marked as working on a noted day: he came after all, so the list does not call him off.
+      if (info.offToday === 'planned' && (marks[date] === 'PRESENT' || marks[date] === 'HALF_DAY')) {
+        info.offToday = null; delete info.plannedOffId; delete info.notedById;
+      }
       info.monthOffsAllowed = summarisePeriod(monthView, marks, p.dateOfJoin, todayStr, null).offsAllowed;
       info.monthOffsTaken = taken.size;
       info.monthOffsNoted = [...(view.planned ? view.planned.keys() : [])]

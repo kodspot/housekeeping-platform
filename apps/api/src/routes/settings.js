@@ -42,6 +42,7 @@ const peopleRule = z.object({
   from: startsFrom, month: startMonthShown
 }).strict();
 const NOT_OURS = { error: 'One of these people is not in this hospital', code: 'PERSON_NOT_FOUND' };
+const NOT_AS_BEFORE = { error: 'While the hospital counts "as before", everyone is counted the same way. Choose the hospital\'s rule first; a person\'s own weekly off can start in the same month.', code: 'OWN_RULE_NOT_AS_BEFORE' };
 // The month a change starts in: this month or the next, never one that is over.
 function monthOfChange(data, reply) {
   const month = data.month || startMonth(data.from);
@@ -132,6 +133,7 @@ async function settingsRoutes(fastify) {
       preview = await previewChange(orgId, { hospital: { mode: data.mode, days: data.days } }, startMonth(data.from));
     }
     if (!preview) return reply.code(404).send(NOT_OURS);
+    if (preview.notAsBefore) return reply.code(400).send(NOT_AS_BEFORE);
     return preview;
   });
 
@@ -154,6 +156,7 @@ async function settingsRoutes(fastify) {
     if (!month) return;
     const saved = await setPeopleRule({ orgId, workerIds: data.workerIds, rule: data.rule, month, actor: request.user, ctx: auditCtx(request) });
     if (!saved) return reply.code(404).send(NOT_OURS);
+    if (saved.notAsBefore) return reply.code(400).send(NOT_AS_BEFORE);
     return saved;
   });
 

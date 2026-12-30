@@ -251,3 +251,37 @@ test('review: the save is for the month the check showed; a month already over i
   const odd = await app.inject({ method: 'POST', url: '/api/settings/weekly-offs/preview', payload: '"abc"', headers: { authorization: `Bearer ${h.tokens.admin}`, 'content-type': 'application/json' } });
   assert.equal(odd.statusCode, 400, odd.body);
 });
+
+test('review: while the hospital counts "as before" nobody gets a rule of their own; "As before" can be chosen again by a hospital that had it', { skip }, async () => {
+  const h = await hospital('Weekly classic', { Sunita: except(30, SUN) });
+  await prisma.orgSetting.deleteMany({ where: { orgId: h.orgId, key: 'attendance.offCounting' } }); // a hospital from before: no choice saved
+  const confirm = await pass(h.tokens.admin);
+  let d = await describe(h);
+  assert.deepEqual([d.hospital.mode, d.hadClassic], ['CLASSIC', true]);
+  const body = { workerIds: [h.ids.Sunita], rule: { mode: 'FLEXIBLE', days: [0] }, from: 'this' };
+  for (const [method, url] of [['PUT', 'weekly-offs/people'], ['POST', 'weekly-offs/preview']]) {
+    const res = await call(h.tokens.admin, method, url, { body, confirm });
+    assert.deepEqual([res.statusCode, res.json().code], [400, 'OWN_RULE_NOT_AS_BEFORE'], method + ' ' + url);
+  }
+  assert.equal((await prisma.worker.findUnique({ where: { id: h.ids.Sunita } })).weeklyOff, null);
+  // The hospital moves to offs on any day from next month: a person's own rule may start then, not this month.
+  await call(h.tokens.admin, 'PUT', 'weekly-offs', { body: { mode: 'FLEXIBLE', days: [0], from: 'next' }, confirm });
+  assert.equal((await call(h.tokens.admin, 'PUT', 'weekly-offs/people', { body, confirm })).statusCode, 400);
+  assert.equal((await call(h.tokens.admin, 'PUT', 'weekly-offs/people', { body: { ...body, rule: { mode: 'FIXED', days: [5] }, from: 'next' }, confirm })).statusCode, 200);
+  // A mistake can be taken back: "As before" again from this month.
+  await call(h.tokens.admin, 'PUT', 'weekly-offs', { body: { mode: 'FLEXIBLE', days: [0], from: 'this' }, confirm });
+  d = await describe(h);
+  assert.deepEqual([d.hospital.mode, d.hadClassic], ['FLEXIBLE', true], 'the page still offers "As before"');
+  const back = await call(h.tokens.admin, 'PUT', 'weekly-offs', { body: { mode: 'CLASSIC', days: [0], from: 'this' }, confirm });
+  assert.equal(back.statusCode, 200, back.body);
+  assert.equal((await describe(h)).hospital.mode, 'CLASSIC');
+  assert.equal((await describe(A)).hadClassic, false, 'a hospital that never counted as before is not offered it');
+});
+
+test('review: the check counts the offs a flexible month really gives: a holiday on an off weekday is the holiday', { skip }, async () => {
+  const h = await hospital('Weekly preview holiday', { Sunita: except(30, SUN) });
+  await prisma.holiday.create({ data: { orgId: h.orgId, date: sep(13), name: 'Festival', type: 'full' } }); // a Sunday
+  const { previewChange } = require('../../src/services/weekly-offs');
+  assert.deepEqual((await previewChange(h.orgId, { hospital: { mode: 'FLEXIBLE', days: [0] } }, '2026-09')).offDaysInMonth, { before: 4, after: 3 });
+  assert.deepEqual((await previewChange(h.orgId, { hospital: { mode: 'FIXED', days: [0, 6] } }, '2026-09')).offDaysInMonth, { before: 4, after: 8 }, 'pinned: 4 Saturdays and 4 Sundays');
+});

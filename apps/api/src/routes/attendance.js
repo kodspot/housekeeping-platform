@@ -3051,11 +3051,12 @@ async function attendanceRoutes(fastify, opts) {
       period: { from, to },
       calendar: {
         totalCalendarDays: calendar.totalCalendarDays,
-        sundays: calendar.sundays,
-        fullHolidays: calendar.fullHolidays,
-        halfHolidays: calendar.halfHolidays,
-        totalBusinessDays: calendar.totalBusinessDays,
-        effectiveWorkingDays: calendar.effectiveWorkingDays,
+        // By the person's own weekly off where they have one (else these are the hospital's).
+        sundays: view.sundays,
+        fullHolidays: view.fullHolidays,
+        halfHolidays: view.halfHolidays,
+        totalBusinessDays: view.totalBusinessDays,
+        effectiveWorkingDays: view.effectiveWorkingDays,
         holidays: calendar.holidayList
       },
       // Payroll-consistent summary (matches /attendance/report for this worker)
