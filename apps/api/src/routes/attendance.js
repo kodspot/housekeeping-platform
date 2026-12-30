@@ -19,6 +19,7 @@ const {
   calculateCalendar,
   summarisePeriod,
   flexOffDays,
+  flexOffDaysByWorker,
   deriveEffectiveStatus,
   toDateKey,
   getISTDateStr,
@@ -837,32 +838,16 @@ async function attendanceRoutes(fastify, opts) {
       // Flexible offs (owner 2026-12-30): a day not worked reads "Off" while the person still
       // has offs left that month, as the monthly report counts it; only later ones are Absent.
       if (dayCal.days[0] && dayCal.days[0].mode === 'FLEXIBLE' && result.length) {
-        const first = date.slice(0, 8) + '01';
-        const last = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).toISOString().slice(0, 10);
-        const [monthCal, monthRows] = await Promise.all([
-          calculateCalendar(orgId, first, last),
-          prisma.attendance.findMany({
-            where: { orgId, date: { gte: new Date(first + 'T00:00:00Z'), lte: new Date(last + 'T00:00:00Z') }, workerId: { in: result.map(r => r.worker.id) } },
-            select: { workerId: true, date: true, status: true }
-          })
-        ]);
-        const marksByWorker = new Map();
-        for (const m of monthRows) {
-          const marks = marksByWorker.get(m.workerId) || {};
-          const dk = m.date.toISOString().slice(0, 10);
-          if (!marks[dk] || (SHARED_STATUS_PRIO[m.status] || 0) > (SHARED_STATUS_PRIO[marks[dk]] || 0)) marks[dk] = m.status;
-          marksByWorker.set(m.workerId, marks);
-        }
+        const whole = await flexOffDaysByWorker(orgId, date, date, result.map(r => ({ workerId: r.worker.id, dateOfJoin: r.worker.dateOfJoin })), todayISTStr);
         for (const r of result) {
-          const marks = marksByWorker.get(r.worker.id) || {};
-          const offs = flexOffDays(monthCal, marks, r.worker.dateOfJoin, todayISTStr, null);
-          if (!offs.has(date)) continue;
+          const offs = whole.offs.get(r.worker.id);
+          if (!offs || !offs.has(date)) continue;
           if (r.isAutoAbsent) autoAbsentCount--;
           if (r.status === 'ABSENT') offMarkedAbsent++;
           offCount++;
           r.isOff = true;
           r.offNumber = offs.get(date);
-          r.offsAllowed = summarisePeriod(monthCal, marks, r.worker.dateOfJoin, todayISTStr, null).offsAllowed;
+          r.offsAllowed = summarisePeriod(whole.calendar, whole.marks.get(r.worker.id), r.worker.dateOfJoin, todayISTStr, null).offsAllowed;
           r.isAutoAbsent = false;
           r.effectiveStatus = r.status;
         }
@@ -2551,7 +2536,8 @@ async function attendanceRoutes(fastify, opts) {
     const pdfRowWorkers = await workersOnlyInRows(orgId, records, allPdfWorkers);
 
     // Aggregate per worker from deduplicated day-level statuses
-    const pdfCalendarDays = pdfBusinessDates.length + pdfSundays + pdfFullHolidays;
+    const pdfCalendarDays = pdfCal.totalCalendarDays; // (in a flexible month the off weekdays are working days too)
+    const pdfFlexDay = new Set(pdfCal.days.filter(d => d.mode === 'FLEXIBLE').map(d => d.key));
     const workerStats = {};
     for (const w of allPdfWorkers) {
       workerStats[w.id] = {
@@ -2598,6 +2584,8 @@ async function attendanceRoutes(fastify, opts) {
       const rowLastSeen = lastSeenKey(s.worker, dateStatusMap[s.worker.id]);
       return {
         ...s, lastSeen: rowLastSeen,
+        // Flexible months: the days that count as this person's offs (shown as O in the day grid)
+        offDays: pdfFlexDay.size ? flexOffDays(pdfCal, dateStatusMap[s.worker.id], s.worker.dateOfJoin, pdfTodayISTStr, rowLastSeen) : null,
         ...summarisePeriod(pdfCal, dateStatusMap[s.worker.id], s.worker.dateOfJoin, pdfTodayISTStr, rowLastSeen)
       };
     });
@@ -2888,8 +2876,9 @@ async function attendanceRoutes(fastify, opts) {
             const x = 40 + fixedW + i * dateColW;
             const dk = chunkDates[i];
             const dd = new Date(dk + 'T00:00:00Z');
-            const isWeeklyOff = pdfWeeklyOffSet.has(dd.getUTCDay());
+            const isWeeklyOff = pdfWeeklyOffSet.has(dd.getUTCDay()) && !pdfFlexDay.has(dk); // flexible: a working day
             const isHol = pdfHolidayMap[dk] === 'full';
+            const isOff = !!(row.offDays && row.offDays.has(dk));
             // Grey background for weekly offs / holidays
             if (isWeeklyOff || isHol) {
               doc.save();
@@ -2897,7 +2886,11 @@ async function attendanceRoutes(fastify, opts) {
               doc.restore();
             }
             const status = dateStatusMap[row.worker.id]?.[dk];
-            if (status) {
+            if (isOff) {
+              // One of the person's offs of the month (also when someone marked the day Absent or Leave)
+              doc.fontSize(fs).font('Helvetica-Bold').fillColor('#64748b');
+              doc.text('O', x, startY + (rowH - fs) / 2, { width: dateColW, align: 'center' });
+            } else if (status) {
               doc.fontSize(fs).font('Helvetica-Bold').fillColor(statusColors[status] || '#334155');
               doc.text(statusLabels[status] || '?', x, startY + (rowH - fs) / 2, { width: dateColW, align: 'center' });
             } else if (
@@ -2933,7 +2926,7 @@ async function attendanceRoutes(fastify, opts) {
           gridY += 10;
           doc.text('(blank) = Not a business day, still open, before the employee joined, or after an inactive employee’s last recorded day', 40, gridY, { width: pageW });
           gridY += 10;
-          doc.text('(S) = Supervisor    (I) = Inactive employee    Highlighted columns = Sundays / Holidays (not counted as business days)', 40, gridY, { width: pageW });
+          doc.text('(S) = Supervisor    (I) = Inactive employee    Highlighted columns = weekly offs / holidays (not counted as business days)' + (pdfFlexDay.size ? '    O = one of the person\'s offs of the month' : ''), 40, gridY, { width: pageW });
         }
       }
     }
@@ -3018,7 +3011,11 @@ async function attendanceRoutes(fastify, opts) {
     for (const d of data.days) if (d.status && !d.isAutoAbsent) markedDays[d.date] = d.status;
     const todayISTStr = getISTDateStr();
     // The same counting as /attendance/report (summarisePeriod), so the two always agree.
-    const c = summarisePeriod(calendar, markedDays, ctx.worker && ctx.worker.dateOfJoin, todayISTStr, lastSeenKey(ctx.worker, markedDays));
+    // A supervisor with no staff record has no attendance to expect: no absences, as before.
+    const c = summarisePeriod(calendar, markedDays, ctx.worker && ctx.worker.dateOfJoin, todayISTStr,
+      ctx.worker ? lastSeenKey(ctx.worker, markedDays) : '0000-00-00');
+    // Days still open are counted without the "last seen" bound, as this report always did.
+    c.unmarked = summarisePeriod(calendar, markedDays, ctx.worker && ctx.worker.dateOfJoin, todayISTStr, null).unmarked;
     const workingDays = c.workingDays;
     const payableDays = c.payableDays;
     const attendancePercent = c.attendancePercent;

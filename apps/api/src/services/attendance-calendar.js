@@ -242,11 +242,18 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
     }
 
     const flexible = mode === 'FLEXIBLE';
-    let offs = 0, notWorked = 0, notWorkedAuto = 0, leaveDays = 0; // flexible month: its offs and what may fill them
+    let offs = 0, leaveDays = 0; // flexible month: its offs and what may fill them
+    const notWorked = []; // flexible month: its days not worked, in date order (true = not marked)
     for (const d of seg) {
-      if ((joinKey && d.key < joinKey) || (endKey && d.key > endKey)) continue; // not employed that day
       const st = marks[d.key];
       const worked = st === 'PRESENT' ? 1 : st === 'HALF_DAY' ? 0.5 : 0;
+      if ((joinKey && d.key < joinKey) || (endKey && d.key > endKey)) {
+        // Not employed that day: no off, holiday, Leave or absence. Work marked on it still counts
+        // (a joining date entered late must not make worked days disappear).
+        if (st === 'PRESENT') out.present++; else if (st === 'HALF_DAY') out.halfDay++;
+        out.payableDays += worked;
+        continue;
+      }
       if (st === 'PRESENT') out.present++;
       else if (st === 'HALF_DAY') out.halfDay++;
       if (d.holiday === 'full' && (flexible || !d.offWeekday)) {
@@ -264,21 +271,26 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
       if (flexible && d.offWeekday) offs++;
       let value = worked;
       if (st === 'LEAVE') { if (flexible) leaveDays++; else { out.leave++; value = 1; } }
-      else if (st === 'ABSENT') { if (flexible) notWorked++; else out.absent++; }
+      else if (st === 'ABSENT') { if (flexible) notWorked.push(false); else out.absent++; }
       else if (!st) {
         if (d.key >= todayStr) out.unmarked++;
-        else if (flexible) { notWorked++; notWorkedAuto++; }
+        else if (flexible) notWorked.push(true);
         else { out.absent++; out.autoAbsent++; }
       }
-      if (d.holiday === 'half') { out.halfHolidays++; value = Math.min(1, value + 0.5); }
+      if (d.holiday === 'half') {
+        out.halfHolidays++;
+        // The half holiday tops the day up to one day at most. A flexible month's Leave day is
+        // paid as an off or as Leave (one day) below, so it gets no half on top.
+        if (!(flexible && st === 'LEAVE')) value = Math.min(1, value + 0.5);
+      }
       out.payableDays += value;
     }
     if (flexible) {
-      const fromNotWorked = Math.min(offs, notWorked);
+      const fromNotWorked = Math.min(offs, notWorked.length);
       const fromLeave = Math.min(offs - fromNotWorked, leaveDays);
-      const absent = notWorked - fromNotWorked;
-      out.absent += absent;
-      out.autoAbsent += Math.min(absent, notWorkedAuto);
+      const absences = notWorked.slice(fromNotWorked); // the offs are the first days not worked, as in flexOffDays
+      out.absent += absences.length;
+      out.autoAbsent += absences.filter(Boolean).length;
       out.leave += leaveDays - fromLeave;
       out.sundays += offs; out.offsAllowed += offs;
       out.offsTaken += fromNotWorked + fromLeave;
@@ -322,6 +334,36 @@ function flexOffDays(calendar, marks, dateOfJoin, todayStr, endKey) {
     for (const dk of [...notWorked.slice(0, offs), ...leave.slice(0, Math.max(0, offs - notWorked.length))]) out.set(dk, 0);
     [...out.keys()].filter(k => k.slice(0, 7) === seg[0].key.slice(0, 7)).sort().forEach((k, i) => out.set(k, i + 1));
   }
+  return out;
+}
+
+/**
+ * flexOffDays for some people, judged on whole calendar months whatever period a screen shows:
+ * a day is an off while the person has offs left THAT MONTH, so the same day reads the same on
+ * the daily list, a week's view and a report (review finding, 30 Dec). people:
+ * [{ workerId, dateOfJoin, endKey }]. Gives { offs: Map(workerId -> Map(day -> number)),
+ * calendar, marks: Map(workerId -> { day: status }) } for the whole months. Reads nothing more
+ * than the calendar when no month of the period is flexible.
+ */
+async function flexOffDaysByWorker(orgId, from, to, people, todayStr) {
+  const fromKey = toISTDateKey(from), toKey = toISTDateKey(to);
+  const out = { offs: new Map(), calendar: null, marks: new Map() };
+  if (!fromKey || !toKey || !people.length) return out;
+  const first = fromKey.slice(0, 8) + '01';
+  const last = new Date(Date.UTC(Number(toKey.slice(0, 4)), Number(toKey.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  out.calendar = await calculateCalendar(orgId, first, last);
+  if (!out.calendar.days.some(d => d.mode === 'FLEXIBLE')) return out;
+  const rows = await prisma.attendance.findMany({
+    where: { orgId, workerId: { in: people.map(p => p.workerId) }, date: { gte: dateKeyToUtcMidnight(first), lte: dateKeyToUtcMidnight(last) } },
+    select: { workerId: true, date: true, status: true }
+  });
+  for (const r of rows) {
+    const marks = out.marks.get(r.workerId) || {};
+    const dk = r.date.toISOString().split('T')[0];
+    marks[dk] = pickBestStatus(marks[dk], r.status);
+    out.marks.set(r.workerId, marks);
+  }
+  for (const p of people) out.offs.set(p.workerId, flexOffDays(out.calendar, out.marks.get(p.workerId), p.dateOfJoin, todayStr, p.endKey || null));
   return out;
 }
 
@@ -441,7 +483,7 @@ async function resolveExpectedPopulation(orgId, opts = {}) {
  * The single interpretation of one worker-day. Everything else composes this.
  * Returns a pure `(workerId, dateKey) => { status, isAutoAbsent }`.
  */
-function buildEffectiveStatusResolver({ calendar, population, markedByWorkerDay, todayStr, lastSeenByWorker }) {
+function buildEffectiveStatusResolver({ calendar, population, markedByWorkerDay, todayStr, lastSeenByWorker, offDaysByWorker }) {
   const businessDateSet = new Set(calendar.businessDates);
   const popMap = new Map();
   for (const p of population) popMap.set(p.workerId, p);
@@ -452,6 +494,7 @@ function buildEffectiveStatusResolver({ calendar, population, markedByWorkerDay,
   const offsByWorker = new Map();
   const offDaysOf = (workerId) => {
     if (!flexDays.length) return null;
+    if (offDaysByWorker && offDaysByWorker.has(workerId)) return offDaysByWorker.get(workerId); // judged on whole months
     if (!offsByWorker.has(workerId)) {
       const p = popMap.get(workerId);
       const marks = {};
@@ -480,6 +523,19 @@ function buildEffectiveStatusResolver({ calendar, population, markedByWorkerDay,
     }
     return { status: 'ABSENT', isAutoAbsent: true };
   };
+}
+
+// buildEffectiveStatusResolver with flexible offs judged on whole calendar months (one more
+// read in a hospital with flexible offs, none elsewhere). Callers use this one.
+async function effectiveStatusResolver(orgId, opts) {
+  const people = (opts.population || []).map(p => ({
+    workerId: p.workerId, dateOfJoin: p.dateOfJoin,
+    endKey: !p.isActive && opts.lastSeenByWorker ? (opts.lastSeenByWorker.get(p.workerId) || null) : null
+  }));
+  const whole = (opts.calendar.days || []).some(d => d.mode === 'FLEXIBLE')
+    ? await flexOffDaysByWorker(orgId, opts.calendar.fromKey, opts.calendar.toKey, people, opts.todayStr)
+    : null;
+  return buildEffectiveStatusResolver({ ...opts, offDaysByWorker: whole ? whole.offs : null });
 }
 
 function emptyBucket() {
@@ -551,7 +607,7 @@ async function getEffectiveAttendance(orgId, from, to, opts = {}) {
   });
 
   const todayStr = getISTDateStr();
-  const resolve = buildEffectiveStatusResolver({ calendar, population, markedByWorkerDay, todayStr, lastSeenByWorker });
+  const resolve = await effectiveStatusResolver(orgId, { calendar, population, markedByWorkerDay, todayStr, lastSeenByWorker });
 
   const totals = emptyBucket();
   totals.expectedWorkerDays = 0;
@@ -588,6 +644,8 @@ module.exports = {
   offCountingByMonth,
   summarisePeriod,
   flexOffDays,
+  flexOffDaysByWorker,
+  effectiveStatusResolver,
   splitUnmarkedBusinessDates,
   deriveEffectiveStatus,
   resolveExpectedPopulation,
