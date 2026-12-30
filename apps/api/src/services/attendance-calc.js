@@ -375,9 +375,12 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
     existingAttendance.source === 'admin' &&
     (existingAttendance.markedBy?.role === 'ADMIN' || existingAttendance.markedBy?.role === 'SUPER_ADMIN')
   );
-  const statusForPersist = preserveManualAdminStatus ? existingAttendance.status : summary.autoStatus;
-  const sourceForPersist = preserveManualAdminStatus ? (existingAttendance.source || 'admin') : 'auto';
-  const halfDayTypeForPersist = preserveManualAdminStatus ? (existingAttendance.halfDayType || null) : null;
+  // A person sets the day's mark and hours never change it (owner 2026-12-30, W16): a wrong or
+  // forgotten clock-out could otherwise halve a payable day. Only a day with no mark yet takes
+  // one from its hours. What the hours suggest goes back to the caller (markSuggestion).
+  const statusForPersist = existingAttendance ? existingAttendance.status : summary.autoStatus;
+  const sourceForPersist = existingAttendance ? (existingAttendance.source || undefined) : 'auto';
+  const halfDayTypeForPersist = existingAttendance ? (existingAttendance.halfDayType || null) : null;
 
   // In semi mode, generate auto-break punches
   const org = await prisma.organization.findUnique({
@@ -458,6 +461,18 @@ async function recalculateAndPersist(orgId, workerId, dateStr, shift, markedById
   return { attendance: result, summary, preservedManualAdminStatus: preserveManualAdminStatus };
 }
 
+// What the supervisor is asked after a clock-out with short hours: keep Present, or Half day?
+// Null when the day is not marked Present or its hours make a full day.
+function markSuggestion(result) {
+  if (!result || result.attendance.status !== 'PRESENT' || result.summary.autoStatus === 'PRESENT') return null;
+  const s = result.summary;
+  return {
+    attendanceId: result.attendance.id, status: 'HALF_DAY',
+    halfDayType: s.lateByMins > s.earlyByMins ? 'SECOND_HALF' : 'FIRST_HALF',
+    workedMins: s.totalWorkMins, expectedMins: s.expectedWorkMins
+  };
+}
+
 module.exports = {
   resolveWorkerShift,
   resolveWorkerWorkShift,
@@ -465,6 +480,7 @@ module.exports = {
   getWorkShiftBreaks,
   calculateDailySummary,
   recalculateAndPersist,
+  markSuggestion,
   overlapMinutes,
   shiftToAbsoluteTimes,
   breakToAbsoluteTimes

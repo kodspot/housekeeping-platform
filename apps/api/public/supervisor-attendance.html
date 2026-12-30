@@ -1232,6 +1232,51 @@ function onLeaveTypeChange(workerId) {
   updateSubmitBar();
 }
 
+// A small sheet with one button per choice: gives back the chosen value, or null when closed.
+function chooseDialog(msg, choices) {
+  return new Promise(function(resolve) {
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay show';
+    overlay.style.zIndex = '150';
+    var html = '<div class="modal" style="max-width:380px;text-align:center"><p style="margin-bottom:1rem;font-size:.95rem;line-height:1.5;color:var(--text);white-space:pre-line">' + esc(msg) + '</p><div style="display:flex;flex-direction:column;gap:.5rem">';
+    for (var i = 0; i < choices.length; i++) html += '<button class="btn ' + (choices[i].primary ? 'btn-primary' : 'btn-outline') + '" data-i="' + i + '">' + esc(choices[i].label) + '</button>';
+    overlay.innerHTML = html + '</div></div>';
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', function(e) {
+      var b = e.target.closest ? e.target.closest('button[data-i]') : null;
+      if (b) { overlay.remove(); resolve(choices[+b.getAttribute('data-i')].value); }
+      else if (e.target === overlay) { overlay.remove(); resolve(null); }
+    });
+  });
+}
+
+function fmtMins(m) { return Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
+
+// A clock-out never changes the day's mark (owner 2026-12-30). When someone marked Present
+// leaves with short hours, the supervisor decides here: keep Present, or Half day.
+async function askHalfDay(name, s) {
+  var pick = await chooseDialog((name || 'This worker') + ' worked ' + fmtMins(s.workedMins) + ' of ' + fmtMins(s.expectedMins) + ' and is marked Present.\n\nKeep Present, or change to Half day?', [
+    { label: 'Half day · 1st Half', value: 'FIRST_HALF', primary: s.halfDayType === 'FIRST_HALF' },
+    { label: 'Half day · 2nd Half', value: 'SECOND_HALF', primary: s.halfDayType === 'SECOND_HALF' },
+    { label: 'Keep Present', value: 'KEEP' }
+  ]);
+  if (pick !== 'FIRST_HALF' && pick !== 'SECOND_HALF') return;
+  try {
+    var res = await App.supFetch('/attendance/' + encodeURIComponent(s.attendanceId), {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'HALF_DAY', halfDayType: pick, editReason: 'Short hours at clock-out: ' + fmtMins(s.workedMins) + ' worked' })
+    });
+    if (!res) return;
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); return; }
+    App.toast((name || 'Worker') + ' marked Half day', 'success');
+    loadAttendance();
+  } catch (ex) {
+    console.error('half day after clock-out failed', ex);
+    App.toast('Could not change the mark. It stays Present.', 'error');
+  }
+}
+
 async function punchWorker(workerId, punchType, opts) {
   opts = opts || {};
   var lockKey = 'punch_' + workerId;
@@ -1307,6 +1352,7 @@ async function punchWorker(workerId, punchType, opts) {
     App.toast(punchType === 'IN' ? 'Punched IN' : 'Punched OUT', 'success');
     renderWorkers();
     loadSelfCheckin();
+    if (data.markSuggestion) await askHalfDay(workerName, data.markSuggestion);
   } catch (ex) {
     App.toast('Punch failed', 'error');
   } finally {

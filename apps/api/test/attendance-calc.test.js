@@ -63,7 +63,7 @@ stub.loaded = true;
 stub.exports = { prisma: fakePrisma };
 require.cache[prismaPath] = stub;
 
-const { recalculateAndPersist } = require('../src/services/attendance-calc');
+const { recalculateAndPersist, markSuggestion } = require('../src/services/attendance-calc');
 
 function metrics(data) {
   return {
@@ -173,7 +173,9 @@ test('automatic path: new record gets auto status and semi-mode auto-breaks', as
   );
 });
 
-test('automatic path: supervisor-marked status is recalculated from punches', async () => {
+// Owner decision 2026-12-30 (W16): a person sets the day's mark and a clock-out never changes
+// it. Until then this test expected the supervisor's Present to become Half day ("auto").
+test('a supervisor\'s mark stays when the hours are short: the hours only suggest', async () => {
   state.existingAttendance = {
     id: 'attendance-1', status: 'PRESENT', halfDayType: null, source: 'supervisor',
     markedBy: { role: 'SUPERVISOR' }
@@ -184,9 +186,13 @@ test('automatic path: supervisor-marked status is recalculated from punches', as
 
   assert.equal(result.preservedManualAdminStatus, false);
   const { update } = state.upsertCalls[0];
-  assert.equal(update.status, 'HALF_DAY');
-  assert.equal(update.source, 'auto');
+  assert.equal(update.status, 'PRESENT');
+  assert.equal(update.source, 'supervisor');
   assert.equal(update.halfDayType, null);
+  assert.equal(result.summary.autoStatus, 'HALF_DAY');
+  assert.deepEqual(markSuggestion(result), {
+    attendanceId: 'attendance-1', status: 'HALF_DAY', halfDayType: 'FIRST_HALF', workedMins: 240, expectedMins: 450
+  });
   assert.deepEqual(metrics(update), {
     firstIn: ist('09:00'),
     lastOut: ist('13:00'),
@@ -201,6 +207,29 @@ test('automatic path: supervisor-marked status is recalculated from punches', as
   });
   // Work ended before lunch, so no auto-break punches are created
   assert.equal(state.transactions[0].length, 1);
+});
+
+test('a Half day set by the supervisor stays after a full day of hours, and nothing is suggested', async () => {
+  state.existingAttendance = {
+    id: 'attendance-1', status: 'HALF_DAY', halfDayType: 'SECOND_HALF', source: 'supervisor',
+    markedBy: { role: 'SUPERVISOR' }
+  };
+
+  const result = await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, null);
+
+  const { update } = state.upsertCalls[0];
+  assert.deepEqual([update.status, update.halfDayType, update.source], ['HALF_DAY', 'SECOND_HALF', 'supervisor']);
+  assert.equal(markSuggestion(result), null);
+});
+
+test('coming late and leaving on time suggests the second half; a full day suggests nothing', async () => {
+  state.existingAttendance = { id: 'attendance-1', status: 'PRESENT', halfDayType: null, source: 'supervisor', markedBy: { role: 'SUPERVISOR' } };
+  state.punches = [punch('IN', '13:30'), punch('OUT', '17:00')];
+  assert.equal(markSuggestion(await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, null)).halfDayType, 'SECOND_HALF');
+
+  state.punches = [punch('IN', '09:00'), punch('OUT', '17:00')];
+  assert.equal(markSuggestion(await recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, null)), null);
+  assert.equal(markSuggestion(null), null);
 });
 
 test('break end (advanced mode, work shift): recalculates and persists', async () => {

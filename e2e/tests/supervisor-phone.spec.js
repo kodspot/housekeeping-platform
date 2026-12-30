@@ -223,6 +223,10 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
       await page.locator('#_prmYes').click();
       await expect(page.getByText(`Punch OUT ${w.name}?`)).toBeVisible();
       await confirm();
+      // The test day lasts minutes, so the hours are short: a clock-out no longer changes the
+      // mark by itself, the supervisor is asked (owner 2026-12-30, W16).
+      await expect(page.getByText(`${w.name} worked`)).toBeVisible();
+      await page.getByRole('button', { name: 'Keep Present' }).click();
       await expect(row(w)).toContainText('Clocked Out');
     }
   });

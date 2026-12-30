@@ -3,7 +3,7 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
-const { recalculateAndPersist, resolveWorkerShift } = require('../services/attendance-calc');
+const { recalculateAndPersist, resolveWorkerShift, markSuggestion } = require('../services/attendance-calc');
 
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
@@ -131,11 +131,14 @@ async function timePunchRoutes(fastify, opts) {
 
     // Auto-recalculate for OUT punches (summary needs both IN and OUT)
     const recalcResults = [];
+    const markSuggestions = []; // Present with short hours: the page asks "Present or Half day?"
     if (data.punchType === 'OUT') {
       for (const workerId of data.workerIds) {
         try {
           const result = await recalculateAndPersist(orgId, workerId, data.date, data.shift, request.user.id, workerShiftMap[workerId] || null);
           if (result) recalcResults.push(result.attendance);
+          const ask = markSuggestion(result);
+          if (ask) markSuggestions.push({ workerId, ...ask });
         } catch (recalcErr) {
           fastify.log.error({ err: recalcErr, workerId, date: data.date, shift: data.shift }, 'recalculateAndPersist failed');
         }
@@ -163,7 +166,8 @@ async function timePunchRoutes(fastify, opts) {
       success: true,
       punchCount: punches.length,
       punchType: data.punchType,
-      recalculated: recalcResults.length
+      recalculated: recalcResults.length,
+      markSuggestions
     };
   });
 
@@ -278,7 +282,8 @@ async function timePunchRoutes(fastify, opts) {
     return {
       success: true,
       punch: { id: punch.id, punchType: punch.punchType, punchTime: punch.punchTime },
-      attendance: recalcResult?.attendance || null
+      attendance: recalcResult?.attendance || null,
+      markSuggestion: markSuggestion(recalcResult) // Present with short hours: the page asks "Present or Half day?"
     };
   });
 
