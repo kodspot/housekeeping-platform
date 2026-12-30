@@ -18,10 +18,10 @@ How this was made:
 |---|---|---|
 | Security basics | **Mostly yes** | Good: login checks, encrypted personal data, secrets kept out of logs, safe SQL, hardened container. But S1, S2, S11 and S12 in BUGS.md must be fixed. |
 | Server code structure | **Partly** | It works, but the big files have grown too large and the same logic is copied in many places. The date bugs and completion bugs come from these copies. |
-| Tests | **No, for the important parts** | ~60 unit tests check plumbing. There are no tests for completion %, cleaning rules, payroll maths, ticket status, or one hospital touching another's data. |
+| Tests | **No, for the important parts** | ~60 unit tests check plumbing. There are no tests for completion %, cleaning rules, payroll maths or ticket status. |
 | Pages and speed | **Light, but wasteful** | Code is small (a supervisor page is 9–27 KB). But photos go up at full size, every page is downloaded again on each tap, and cache settings conflict. |
 | UI design system | **Exists, mostly bypassed** | A real design file with colour variables exists. But 950 colours are typed by hand in pages, so changing a colour does NOT change it everywhere. |
-| Deploy and operations | **Partly** | Good: health checks, automatic rollback, dev environment. Missing: database backups you control, alerts when the site is down, tests before production deploys. Node 20 is past its end of life. |
+| Deploy and operations | **Partly** | Good: health checks, automatic rollback, dev environment. Missing: database backups you control, alerts when the site is down, tests before production deploys. See also section D. |
 
 Keeping plain HTML + vanilla JS with no build step is the right choice for weak networks. None of these items need React or Next.js.
 
@@ -60,10 +60,7 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
   - Once in five full runs (PC at about 1 GB free memory), the outbox retried after a failed first attempt and the test added both uploads to its size and time budget (1770 KB, 35 s). The retry is correct and the server saved one record. Not reproduced in 4 later runs.
   - Fix: measure the size of one upload (the successful attempt) and report the number of attempts, so a retry shows clearly instead of looking like bigger photos.
   - Effort S.
-- **0.6 Hospital-wall test, part 2: GET paths with ids in the query test nothing (found 2026-12-07).**
-  - `hospital-wall-references.int.test.js` fills the whole path, query included, with hospital B's own ids, so `GET /api/cleaning-records?locationId=:room` and `GET /api/tickets?locationId=:room` never send hospital A's room. The file's comment says the query gets A's ids.
-  - Fix: fill the query part with the referenced hospital's ids (bodyRefs), then check those two paths still pass. Test change only.
-  - Effort S.
+- **0.6** Hardening item. Open. Details are kept privately.
 
 ## B. Server code
 
@@ -82,7 +79,7 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
   - The AI turns database errors into "0" answers (ai.js:1199, 1313, 1344, 1764, 2066).
   - Five sections of the org PDF go blank silently (reports.js:652-729).
   - A data write hidden inside a GET request (attendance.js:3014).
-  - Ten handlers send their own 5xx, so no alert is raised (reports.js:968, 988, 1033; nabh.js:300; ai.js:2373, 2386, 2527, 2535; public.js:1333; superadmin.js:1240, which also shows the internal error text to the user).
+  - Ten handlers send their own 5xx, so no alert is raised (reports.js:968, 988, 1033; nabh.js:300; ai.js:2373, 2386, 2527, 2535; public.js:1333; superadmin.js:1240).
   - Step 1: add logging only. Removing the fallbacks comes later, as its own decision.
   - Effort S–M.
 - **B4 ✔ One shared date file, `src/lib/dates.js`.**
@@ -104,11 +101,11 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
   - Copy the good pattern already in employee360.js:496-523 and nabh.js.
   - Effort L · Risk medium.
 - **B7 Photo upload and form-field parsing are copied in 7–9 places.**
-  - Only the cleaning page accepts HEIC, and the multipart path skips validation (bug S12).
+  - Only the cleaning page accepts HEIC.
   - Fix: one `lib/upload.js`, keeping each screen's current rules.
   - Effort M.
 - **B8 The supervisor's linked staff record is created in 4 different places** (supervisors.js ×2, superadmin.js, attendance.js inside a GET).
-  - Fix: one shared function. Adding a transaction and encryption is a bug fix (A22, S5).
+  - Fix: one shared function. Adding a transaction is a bug fix (A22).
   - Effort S–M.
 - **B9 Helpers send replies directly, and there are no error classes.**
   - Fix: a 10-line `HttpError` so the logic can move out of route files. Move the page-serving code out of errors.js.
@@ -123,9 +120,9 @@ Keeping plain HTML + vanilla JS with no build step is the right choice for weak 
   - Indexes are otherwise fine.
   - Effort S–M.
 - **B12 Limits and checks are scattered.**
-  - 9 hand-written page/limit readers: `?limit=abc` gives a server error.
+  - 9 hand-written page/limit readers.
   - Silent row caps (10000, 5000, 500, 300).
-  - Date-range limits differ between 366, 400 and none.
+  - Date-range limits differ between routes.
   - 48 inline role checks, 20 of which treat the super admin differently.
   - Fix: one constants file, one `parsePage`, one `isAdmin`, keeping today's values.
   - Effort S.
@@ -192,8 +189,7 @@ What a supervisor phone downloads today (measured, compressed):
 - **F11 Move page scripts into cached files, and replace the 411 inline `onclick="…"` handlers with `data-action` attributes.**
   - Benefits:
     - Pages get cached.
-    - It removes the whole class of bug S1.
-    - It allows a strict security policy later (CSP without `unsafe-inline`).
+    - Hardening benefits (details are kept privately).
   - Do it one page at a time, supervisor pages first. admin-locations.html already uses this pattern.
   - Effort L overall.
 - **F12 One way of handling errors.**
@@ -302,7 +298,7 @@ Proof (✔ measured):
 - **O5 Caddyfile changes probably never reach the running Caddy** (a single file is mounted and Caddy is never reloaded). — *Done 2026-12-06: both deploys compare the repo Caddyfile with the running one (sha256) and recreate Caddy only when they differ.*
   - Check on the VM: `docker exec housekeeping-caddy cat /etc/caddy/Caddyfile | diff - infrastructure/Caddyfile`.
   - Then mount the folder and reload on deploy.
-  - Needed before the S11 fix can take effect.
+  - Needed before one hardening fix can take effect.
   - Effort S.
 - **O15 Nothing stopped a failing pull request from being merged.** — *Done 2026-12-24 (owner's yes): GitHub branch protection on `dev` and `main` requires the checks `api-tests`, `e2e` and `infrastructure`, also for admins; `main` changes only through a pull request; no force-push, no branch deletion.* Found when PR #106 was merged with a failing check; dev's deploy test gate caught it.
 - **O14 A docs-only merge right after code merges leaves dev on older code (found 2026-12-24).** — *Done 2026-12-25: both deploy scripts fetch and check out the run's own commit (`DEPLOY_SHA`), so merges close together each deploy in turn; test case 8 in infrastructure/test-deploy-script.sh.* The deploy takes the branch's newest commit on the server and then refuses to continue if that is not the commit the run was started for. Docs-only merges start no deploy. So when several code PRs are merged and a docs-only PR last, every queued run fails the check and nothing deploys until someone starts a deploy by hand ("Deploy to Dev" → Run workflow). Fix: check out the run's own commit on the server instead of the branch head, in both deploy scripts, with the deploy-script tests updated. Not urgent for production (a release is one merge).
@@ -314,41 +310,22 @@ Proof (✔ measured):
 - **O7 A stuck app is never restarted, and shutdown may not be graceful.** — *Shutdown part done 2026-12-25: `exec node index.js` in the Dockerfile, so the stop signal reaches the app's graceful shutdown (test/container-start.test.js). The watchdog for a stuck app is still open.*
   - Fixes: `exec node index.js` in the start command, plus a small watchdog that restarts after 3 failed `/live` checks.
   - Effort S.
-- **O8 Memory limits are tight** (app 400 MB, killed twice on 19 Oct) while about 2.9 GB of RAM sits unused.
-  - Raise the app and database to 768 MB each at a quiet hour, and cap the database and Caddy log sizes.
-  - Effort S.
+- **O8** Hardening item. Open. Details are kept privately.
 - **O9 CI budget guard.** — *Done 2026-12-05 (Step 2): time limits on every job, ping.yml removed, docs-only merges skip the dev deploy.* No time limits were set, so a hung job can bill 6 hours (about a quarter of the $12 budget). `ping.yml` does nothing.
   - Add `timeout-minutes` and delete `ping.yml`.
   - Effort S.
 - **O10 Production logs only show warnings.** — *Done 2026-12-05 (Step 2): `LOG_LEVEL` setting; background jobs log at info even in production; the deploy snapshot counts 5xx from "request failed" lines (`errors_5xx`).* That hides whether photo clean-up and guest-data anonymisation ran, and the deploy's "5xx count" looks for a line that production never writes, so it is always 0.
   - Fix: a `LOG_LEVEL` setting and the correct pattern.
   - Effort S.
-- **O11 Docker image and build.** Duplicate copy steps, an unneeded `chown -R`, `--no-cache` on every build, and database/Caddy images that never get patch updates.
+- **O11 Docker image and build.** Duplicate copy steps, an unneeded `chown -R`, `--no-cache` on every build, and the way the database/Caddy images are updated.
   - Effort S.
-- **O12 Settings hygiene.**
-  - Check the VM's SSH key properly on deploy.
-  - Move non-secret settings (`RATE_LIMIT_*`, `DB_NAME`) out of secrets. That is why the logs mask "5" and "housekeeping".
-  - Store the database password once, not twice.
-  - Require `APP_URL` in production.
-  - Effort S.
+- **O12** Hardening item. Open. Details are kept privately.
 - **O13 Background jobs run inside the web app.** Fine today, but they would run twice if you ever run two copies. Add a lock before scaling.
   - Effort S.
 
 ## D. Dependencies
 
-- **D1 ✔ `npm audit`: 15 known vulnerabilities (4 critical, 11 high) in production packages.** — *Step 1 done 2026-12-05: `npm audit fix` took it from 17 to 10 (critical 4 → 1); the rest need the breaking upgrades in step 2 below.*
-  - Internet-facing ones:
-    - proxy-addr (client IP)
-    - @fastify/busboy (uploads)
-    - sharp 0.33 (processes photos from anonymous visitors; libvips CVEs)
-    - fastify 4
-    - @fastify/static
-  - Step 1: `npm audit fix` (non-breaking fixes) → dev → tests.
-  - Step 2: Node 22 (Node 20 reached end of life in April 2026), sharp 0.34, bcrypt 6, nodemailer 7.
-    *Done 2026-12-24 on dev: Node 22 (server image and CI) and sharp 0.35.6. Left: bcrypt 6, nodemailer, Fastify 5, zod 4.*
-  - Step 3, a separate project: Fastify 5.
-  - Turn on Dependabot alerts (free).
-  - Effort S → M → L.
+- **D1 ✔** Hardening item. Partly done on dev (2026-12-05, 2026-12-24); the rest is open. Details are kept privately.
 
 ## Owner ideas, 29 Dec 2026 (not started)
 
@@ -391,7 +368,7 @@ Proof (✔ measured):
    - CI time limits (O9)
    - copy the 3 keys to a password manager (O1)
    - the VM checks (O5, O7)
-   - `npm audit fix` on dev (D1 step 1)
+   - D1 step 1 on dev
    - icons (F7)
    - log calls (B1)
 2. **Safety net:** 0.1, 0.2, 0.3.
@@ -400,4 +377,4 @@ Proof (✔ measured):
 5. **Design system:** U1–U5 (rules, style page, check), then U6–U7 page by page.
 6. **Server clean-up, one shared module at a time:** B4 dates → B5 rounds/completion (together with the vacant-room feature and R2/R4/R5) → B6 report → B7–B12.
 7. **Page clean-up:** F10–F13, one page per change, supervisor pages first.
-8. **Later:** Node 22 and Fastify 5 (D1), visible design decisions (U8), white-label and dark mode (U9).
+8. **Later:** the later steps of D1, visible design decisions (U8), white-label and dark mode (U9).
