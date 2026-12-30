@@ -4,6 +4,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { recalculateAndPersist, resolveWorkerShift, markSuggestion, dayShiftEnd, closeOpenDays, LIVE_CLOCK_OUT_HOURS } = require('../services/attendance-calc');
+const { IST_OFFSET_MS } = require('../services/attendance-calendar');
 
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
@@ -36,7 +37,7 @@ async function orgBreakNames(orgId) {
 async function clockTimeProblem({ orgId, dateStr, shift, punchType, punchTime, workers }) {
   const now = Date.now();
   if (punchTime) {
-    const dayStart = new Date(dateStr + 'T00:00:00+05:30').getTime();
+    const dayStart = new Date(dateStr + 'T00:00:00Z').getTime() - IST_OFFSET_MS; // midnight in India
     if (punchTime.getTime() > now + 60000) return { error: 'A clock time cannot be in the future' };
     if (punchTime.getTime() < dayStart || punchTime.getTime() >= dayStart + 48 * 3600000) return { error: 'The clock time must belong to the attendance day' };
     return null;

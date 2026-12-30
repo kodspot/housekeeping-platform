@@ -21,6 +21,7 @@ const {
   deriveEffectiveStatus,
   toDateKey,
   getISTDateStr,
+  IST_OFFSET_MS,
   STATUS_PRIO: SHARED_STATUS_PRIO
 } = require('../services/attendance-calendar');
 // Per-employee day-by-day data, shared with Employee 360.
@@ -1121,7 +1122,7 @@ async function attendanceRoutes(fastify, opts) {
     // saved with a reason had no clock-in. Who entered a stated time and when stays on the
     // punch (markedById, createdAt next to punchTime). Nobody approves it.
     const now = new Date();
-    const dayStart = new Date(data.date + 'T00:00:00+05:30');
+    const dayStart = new Date(dateObj.getTime() - IST_OFFSET_MS); // midnight in India
     for (const rec of data.records) {
       if (!rec.startTime) continue;
       const t = new Date(rec.startTime);
