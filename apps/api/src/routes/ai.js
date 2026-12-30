@@ -701,7 +701,7 @@ async function effectiveStatusGroups(orgId, fromDate, toDate, opts) {
 async function effectiveDayRows(orgId, fromDate, toDate, workerId) {
   const eff = await getEffectiveAttendance(orgId, fromDate, toDate, { workerIds: [workerId] });
   const out = [];
-  for (const dk of eff.calendar.businessDates) {
+  for (const dk of eff.calendar.forWorker(workerId).businessDates) { // the person's own weekly off
     const r = eff.resolve(workerId, dk);
     if (r.status) out.push({ date: new Date(dk + 'T00:00:00Z'), status: r.status });
   }
