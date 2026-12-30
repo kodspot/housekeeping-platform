@@ -243,3 +243,42 @@ test('returns null without persisting when there are no punches', async () => {
   assert.equal(state.upsertCalls.length, 0);
   assert.equal(state.transactions.length, 0);
 });
+
+// ── Breaks included in the shift ("Auto-deduct breaks" off; owner review 2026-12-30) ──
+// A 9–5 work shift whose lunch is part of the paid day: the day is worth 8 hours, so the
+// target it is compared with must be 8 hours too. The break is still configured (so work
+// can be covered); it is only not taken off.
+function semiDay(inAt, outAt, autoDeductBreaks) {
+  state.punches = [punch('IN', inAt), punch('OUT', outAt)];
+  state.shift = { ...SHIFT_CONFIG, autoDeductBreaks };
+  return recalculateAndPersist(ORG_ID, WORKER_ID, DATE, SHIFT, ACTOR_ID, null).then(() => {
+    const m = metrics(state.upsertCalls[0].create);
+    return [m.totalWorkMins, m.expectedWorkMins, m.shortfallMins, m.overtimeMins];
+  });
+}
+
+test('breaks included, 9:00–5:00: 8 hours against an 8-hour target, no overtime', async () => {
+  assert.deepEqual(await semiDay('09:00', '17:00', false), [480, 480, 0, 0]);
+});
+
+test('breaks included, 9:00–5:30: 30 minutes of overtime, not 60', async () => {
+  assert.deepEqual(await semiDay('09:00', '17:30', false), [510, 480, 0, 30]);
+});
+
+test('breaks included, 9:30–5:00: 30 minutes short', async () => {
+  assert.deepEqual(await semiDay('09:30', '17:00', false), [450, 480, 30, 0]);
+});
+
+test('breaks included, 9:30–5:30: the late start is made up, no overtime', async () => {
+  assert.deepEqual(await semiDay('09:30', '17:30', false), [480, 480, 0, 0]);
+});
+
+test('lunch deducted (unchanged): the same four days against a 7½-hour target', async () => {
+  assert.deepEqual(await semiDay('09:00', '17:00', true), [450, 450, 0, 0]);
+  state.upsertCalls = [];
+  assert.deepEqual(await semiDay('09:30', '17:00', true), [420, 450, 30, 0]);
+  state.upsertCalls = [];
+  assert.deepEqual(await semiDay('09:30', '17:30', true), [450, 450, 0, 0]);
+  state.upsertCalls = [];
+  assert.deepEqual(await semiDay('09:00', '17:30', true), [480, 450, 0, 30]);
+});

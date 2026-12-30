@@ -266,10 +266,15 @@ async function calculateDailySummary(orgId, workerId, dateStr, shift, workShiftI
     }
   }
 
-  // Expected working minutes (shift duration minus configured breaks)
+  // Expected working minutes: the shift's length, minus its breaks where breaks are unpaid.
+  // Semi mode with "Auto-deduct breaks" off = breaks are part of the paid day: they are not
+  // taken off the worked time above, so they must not be taken off the target either (else an
+  // ordinary 9–5 day shows the break as overtime; owner review 2026-12-30).
+  // shortcut: advanced mode keeps the old target (its breaks are real punched gaps), decide its paid-break rule before a hospital uses it.
   const shiftDurationMins = Math.round((shiftTimes.end - shiftTimes.start) / 60000);
   const totalConfiguredBreakMins = absoluteBreaks.reduce((sum, b) => sum + b.durationMins, 0);
-  const expectedWorkMins = shiftDurationMins - totalConfiguredBreakMins;
+  const breaksArePaid = mode === 'semi' && !shouldAutoDeduct;
+  const expectedWorkMins = shiftDurationMins - (breaksArePaid ? 0 : totalConfiguredBreakMins);
 
   // Overtime and shortfall
   const overtimeMins = Math.max(0, totalWorkMins - expectedWorkMins);
