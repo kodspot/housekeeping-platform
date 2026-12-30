@@ -13,7 +13,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { auditCtx, audit, auditInTransaction } = require('../lib/audit');
 const { confirmSecret, confirmed, CONFIRM_REQUIRED } = require('../lib/settings-confirm');
 const { SETTINGS, isValid, describeSettings, changeSetting, settingHistory } = require('../services/settings');
-const { startMonth, setHospitalRule, setPeopleRule, describeWeeklyOffs, previewChange } = require('../services/weekly-offs');
+const { startMonth, setHospitalRule, setHospitalCounting, setPeopleRule, describeWeeklyOffs, previewChange } = require('../services/weekly-offs');
 
 const CONFIRM_MINUTES = 15; // as GitHub "sudo mode": one password check covers a short burst of changes
 
@@ -32,13 +32,23 @@ const detailsSchema = z.object({
 // hospital's own admins. A change starts with this month or the next; earlier months keep theirs.
 const offDays = z.array(z.number().int().min(0).max(6)).min(1).max(6);
 const startsFrom = z.enum(['this', 'next']);
-const hospitalRule = z.object({ mode: z.enum(['FIXED', 'FLEXIBLE', 'CLASSIC']), days: offDays, from: startsFrom }).strict();
+// month: the starting month the check showed ('YYYY-MM'). The page sends it with the save, so a
+// dialog left open over the end of a month saves what it announced or is refused.
+const startMonthShown = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional();
+const hospitalRule = z.object({ mode: z.enum(['FIXED', 'FLEXIBLE', 'CLASSIC']), days: offDays, from: startsFrom, month: startMonthShown }).strict();
 const peopleRule = z.object({
   workerIds: z.array(z.string().uuid()).min(1).max(500),
   rule: z.object({ mode: z.enum(['FIXED', 'FLEXIBLE']), days: offDays }).strict().nullable(),
-  from: startsFrom
+  from: startsFrom, month: startMonthShown
 }).strict();
 const NOT_OURS = { error: 'One of these people is not in this hospital', code: 'PERSON_NOT_FOUND' };
+// The month a change starts in: this month or the next, never one that is over.
+function monthOfChange(data, reply) {
+  const month = data.month || startMonth(data.from);
+  if (month === startMonth('this') || month === startMonth('next')) return month;
+  reply.code(409).send({ error: 'The month has changed since this was checked. Check the change again.', code: 'MONTH_PASSED' });
+  return null;
+}
 
 // 5 password checks per 15 minutes per address and account (wrong-password guessing).
 const confirmRateLimit = {
@@ -112,7 +122,7 @@ async function settingsRoutes(fastify) {
   fastify.post('/settings/weekly-offs/preview', { preHandler: guard }, async (request, reply) => {
     const orgId = orgOf(request, reply);
     if (!orgId) return;
-    const body = request.body || {};
+    const body = request.body && typeof request.body === 'object' ? request.body : {};
     let preview;
     if ('workerIds' in body) {
       const data = peopleRule.parse(body);
@@ -130,7 +140,9 @@ async function settingsRoutes(fastify) {
     if (!orgId) return;
     if (!(await confirmed(request))) return reply.code(403).send(CONFIRM_REQUIRED);
     const data = hospitalRule.parse(request.body || {});
-    return setHospitalRule({ orgId, mode: data.mode, days: data.days, month: startMonth(data.from), actor: request.user, ctx: auditCtx(request) });
+    const month = monthOfChange(data, reply);
+    if (!month) return;
+    return setHospitalRule({ orgId, mode: data.mode, days: data.days, month, actor: request.user, ctx: auditCtx(request) });
   });
 
   fastify.put('/settings/weekly-offs/people', { preHandler: guard }, async (request, reply) => {
@@ -138,7 +150,9 @@ async function settingsRoutes(fastify) {
     if (!orgId) return;
     if (!(await confirmed(request))) return reply.code(403).send(CONFIRM_REQUIRED);
     const data = peopleRule.parse(request.body || {});
-    const saved = await setPeopleRule({ orgId, workerIds: data.workerIds, rule: data.rule, month: startMonth(data.from), actor: request.user, ctx: auditCtx(request) });
+    const month = monthOfChange(data, reply);
+    if (!month) return;
+    const saved = await setPeopleRule({ orgId, workerIds: data.workerIds, rule: data.rule, month, actor: request.user, ctx: auditCtx(request) });
     if (!saved) return reply.code(404).send(NOT_OURS);
     return saved;
   });
@@ -153,6 +167,8 @@ async function settingsRoutes(fastify) {
     const body = request.body || {};
     if (!('value' in body) || !isValid(def, body.value)) return reply.code(400).send({ error: 'Not an allowed value for this setting' });
     const ctx = auditCtx(request);
+    // The off counting belongs to the weekly offs: one writer, so its month history and the days' stay together.
+    if (key === 'attendance.offCounting') return setHospitalCounting({ orgId, mode: body.value, actor: request.user, ctx });
     return changeSetting({ orgId, key, value: body.value, actor: request.user, ctx });
   });
 

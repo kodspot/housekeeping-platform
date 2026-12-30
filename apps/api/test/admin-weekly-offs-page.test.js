@@ -77,7 +77,7 @@ test('a change for the hospital is checked first: the dialog shows who changes, 
   $('woPassword').value = 'pw';
   await page.save();
   assert.deepEqual(sent.slice(1, 3).map((r) => r.method + ' ' + r.url), ['POST /settings/confirm-password', 'PUT /settings/weekly-offs']);
-  assert.deepEqual([sent[2].body, sent[2].headers['X-Confirm-Token']], [{ mode: 'FLEXIBLE', days: [0], from: 'this' }, 'ct']);
+  assert.deepEqual([sent[2].body, sent[2].headers['X-Confirm-Token']], [{ mode: 'FLEXIBLE', days: [0], from: 'this', month: '2026-12' }, 'ct']);
   assert.deepEqual(toasts.at(-1), { msg: 'Weekly offs saved', type: 'success' });
 });
 
@@ -111,9 +111,26 @@ test('people get their own weekly off; "Back to the hospital\'s rule" asks for t
   assert.match($('woChange').innerHTML, /Farah &lt;b&gt;: back to the hospital's rule/);
   $('woPassword').value = 'pw';
   await page.save();
-  assert.deepEqual([sent[2].method, sent[2].url, sent[2].body], ['PUT', '/settings/weekly-offs/people', { workerIds: ['w1'], rule: null, from: 'next' }]);
+  assert.deepEqual([sent[2].method, sent[2].url, sent[2].body], ['PUT', '/settings/weekly-offs/people', { workerIds: ['w1'], rule: null, from: 'next', month: '2027-01' }]);
   // Ravi's own rule only starts next month: going back takes it away from this month.
   $('pOwn').listeners.click[0]({ target: { getAttribute: () => 'w2' } });
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(sent.at(-1).body, { workerIds: ['w2'], rule: null, from: 'this' });
+});
+
+// Independent review, 30 Dec 2026.
+test('review: with a change waiting for next month the form starts from that rule, so a second change does not undo it', async () => {
+  const { page, $ } = await open();
+  assert.deepEqual(JSON.parse(JSON.stringify(page.formRule())), { mode: 'FLEXIBLE', days: [0, 6] }, 'the rule chosen last, not this month\'s');
+  assert.match($('hDays').innerHTML, /value="6" checked/);
+  assert.equal($('hNow').textContent, 'Now: Sunday off for everyone.', 'the line above still tells this month');
+});
+
+test('review: the save names the month the dialog showed', async () => {
+  const { page, $, sent } = await open();
+  $('hSave').onclick();
+  await new Promise((r) => setTimeout(r, 10));
+  $('woPassword').value = 'pw';
+  await page.save();
+  assert.deepEqual(sent[2].body, { mode: 'FLEXIBLE', days: [0], from: 'this', month: '2026-12' });
 });

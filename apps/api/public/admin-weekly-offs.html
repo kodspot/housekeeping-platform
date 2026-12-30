@@ -163,9 +163,12 @@ async function load() {
   var h = data.hospital;
   $('hNow').textContent = 'Now: ' + ruleText(h, 'everyone') + '.';
   $('hWait').innerHTML = h.next ? '<div class="wo-wait">From 1 ' + esc(monthName(h.next.from)) + ': <b>' + esc(ruleText(h.next, 'everyone')) + '</b>. To take this back, save the current rule again from this month.</div>' : '';
-  $('hClassicWrap').style.display = h.mode === 'CLASSIC' ? '' : 'none';
-  document.querySelectorAll('input[name=hMode]').forEach(function(r) { r.checked = r.value === h.mode; });
-  $('hDays').innerHTML = daysHtml('hDay', h.days);
+  // The form starts from the rule chosen last (a change waiting for next month, else this
+  // month's), so changing one part of it does not put the other part back.
+  var f = formRule();
+  $('hClassicWrap').style.display = h.mode === 'CLASSIC' || f.mode === 'CLASSIC' ? '' : 'none';
+  document.querySelectorAll('input[name=hMode]').forEach(function(r) { r.checked = r.value === f.mode; });
+  $('hDays').innerHTML = daysHtml('hDay', f.days);
   $('hFrom').innerHTML = fromHtml('hFrom', 'next');
   $('pDays').innerHTML = daysHtml('pDay', h.days);
   $('pFrom').innerHTML = fromHtml('pFrom', 'next');
@@ -184,6 +187,7 @@ async function load() {
     return '<div>' + esc(when(r.at)) + ' · ' + esc(r.by) + ' · ' + what + (r.from ? ' · from ' + esc(monthName(r.from)) : '') + '</div>';
   }).join('') : 'No changes yet.';
 }
+function formRule() { var h = data.hospital; return h.next ? { mode: h.next.mode, days: h.next.days } : { mode: h.mode, days: h.days }; }
 function modeText(m) { return m === 'FLEXIBLE' ? 'offs on any day' : m === 'FIXED' ? 'the same days for everyone' : 'as before'; }
 function hints() {
   var hm = checked('hMode');
@@ -226,6 +230,8 @@ async function check(url, body, title) {
       }).join('') + '</table>' + (pv.people.length > 30 ? '<div class="wo-help">and ' + (pv.people.length - 30) + ' more.</div>' : '') +
       '<div class="wo-help">To leave this month as it is, choose "Next month".</div>';
   }
+  // Saved for the month this dialog shows, also when it stays open past the end of the month.
+  body.month = pv.month;
   pending = { url: url, body: body };
   $('woChange').innerHTML = html;
   var needPw = !confirmToken || Date.now() > confirmUntil;

@@ -110,3 +110,46 @@ test('no connection: she is told the count is right either way, and nothing is t
   assert.equal(p.toasts.at(-1).msg, 'No connection. Note it again later: the month is counted correctly either way.');
   assert.equal(p.reloaded, undefined);
 });
+
+// Independent review, 30 Dec 2026.
+test('review: an unsaved Absent tick survives a note for another day; a note for the list\'s day clears it', async () => {
+  const p = await open([row(RAVI, 'Ravi', { offRule: 'FLEXIBLE', monthOffsAllowed: 4, monthOffsTaken: 0, monthOffsNoted: 0 })], {
+    answer: () => ({ status: 201, body: { id: 'po1', alreadyNoted: false, othersOff: [] } }), choose: [NEXT, DAY]
+  });
+  p.page.onStatusChange(RAVI, 'ABSENT');
+  await p.page.planOff(RAVI);
+  assert.equal(p.page.changes[RAVI], 'ABSENT', 'off tomorrow: today he is still ticked Absent');
+  await p.page.planOff(RAVI);
+  assert.equal(p.page.changes[RAVI], undefined, 'off today: nothing stays ticked');
+});
+
+test('review: a photo or a work shift given to a person who is off today ticks them Present, so Save has a mark to carry it', async () => {
+  const p = await open([row(RAVI, 'Ravi', { offRule: 'FIXED', offToday: 'weekly' }), row(NINA, 'Nina', { offRule: 'FIXED', offToday: 'weekly' }), row(ASHA, 'Asha')]);
+  p.page.supCamTarget = RAVI;
+  p.page.supCamClose = () => {};
+  p.page.URL = { createObjectURL: () => 'blob:x', revokeObjectURL() {} };
+  p.page.applyPhotoBlobForTarget({ size: 1 });
+  assert.equal(p.page.changes[RAVI], 'PRESENT');
+  p.page.onWorkerWorkShiftChange(NINA, 'ws-2');
+  assert.equal(p.page.changes[NINA], 'PRESENT');
+  // A person not off, or already ticked otherwise, is left alone.
+  p.page.onWorkerWorkShiftChange(ASHA, 'ws-2');
+  assert.equal(p.page.changes[ASHA], undefined);
+});
+
+test('review: the off strip goes when the list empties; a list whose only unsaved people are off does not read the other rounds again each time', async () => {
+  const p = await open([row(RAVI, 'Ravi', { offRule: 'FIXED', offToday: 'weekly' })]);
+  p.page.renderWorkers();
+  assert.equal(p.$('offStrip').style.display, '');
+  p.page.workers = [];
+  p.page.renderWorkers();
+  assert.equal(p.$('offStrip').style.display, 'none');
+
+  const offOnly = [row(RAVI, 'Ravi', { offToday: 'weekly' }), { ...row(NINA, 'Nina'), status: 'PRESENT' }];
+  assert.equal(p.page.wantsOtherBuckets(offOnly, 'ctx'), true, 'the first time it looks');
+  p.page.noOtherBuckets('ctx');
+  assert.equal(p.page.wantsOtherBuckets(offOnly, 'ctx'), false, 'it found nothing: not again for this day and floor');
+  assert.equal(p.page.wantsOtherBuckets(offOnly, 'other day'), true);
+  assert.equal(p.page.wantsOtherBuckets([row(RAVI, 'Ravi', { offToday: 'weekly' }), row(NINA, 'Nina')], 'ctx'), true, 'someone not off is unsaved: as before');
+  assert.equal(p.page.wantsOtherBuckets([{ ...row(NINA, 'Nina'), status: 'PRESENT' }], 'ctx'), false, 'everyone saved: as before');
+});

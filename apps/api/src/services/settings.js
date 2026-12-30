@@ -122,14 +122,22 @@ function isValid(def, value) {
   return false;
 }
 
+// A setting's value now, from the saved rows (Map key => value). A monthly setting's is the one
+// in force this month: the value chosen last may only start next month.
+function valueNow(key, def, saved) {
+  const chosen = saved.has(key) && isValid(def, saved.get(key)) ? saved.get(key) : def.default;
+  const months = def.monthly ? saved.get(key + '.months') : null;
+  if (!Array.isArray(months) || !months.length) return chosen;
+  const now = valueInMonth(months, indiaMonth(), def.default);
+  return isValid(def, now) ? now : def.default;
+}
+
 // { key: value } for every setting: the hospital's choice, or the default.
 async function getSettings(orgId) {
   const rows = await prisma.orgSetting.findMany({ where: { orgId }, select: { key: true, value: true } });
   const saved = new Map(rows.map((r) => [r.key, r.value]));
   const out = {};
-  for (const [key, def] of Object.entries(SETTINGS)) {
-    out[key] = saved.has(key) && isValid(def, saved.get(key)) ? saved.get(key) : def.default;
-  }
+  for (const [key, def] of Object.entries(SETTINGS)) out[key] = valueNow(key, def, saved);
   return out;
 }
 
@@ -137,13 +145,14 @@ async function getSettings(orgId) {
 async function describeSettings(orgId) {
   const rows = await prisma.orgSetting.findMany({ where: { orgId } });
   const byKey = new Map(rows.map((r) => [r.key, r]));
+  const saved = new Map(rows.map((r) => [r.key, r.value]));
   const userIds = [...new Set(rows.map((r) => r.updatedById).filter(Boolean))];
   const users = userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [];
   const names = new Map(users.map((u) => [u.id, u.name]));
   const groups = [];
   for (const [key, def] of Object.entries(SETTINGS)) {
     const row = byKey.get(key);
-    const value = row && isValid(def, row.value) ? row.value : def.default;
+    const value = valueNow(key, def, saved);
     let group = groups.find((g) => g.name === def.group);
     if (!group) { group = { name: def.group, settings: [] }; groups.push(group); }
     group.settings.push({

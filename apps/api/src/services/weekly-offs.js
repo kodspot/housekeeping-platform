@@ -86,6 +86,16 @@ async function setHospitalRule({ orgId, mode, days, month, actor, ctx }) {
   });
 }
 
+// The counting alone, from this month (the old Settings page's list and its history's Restore):
+// the days stay as this month has them, and a change waiting for next month is replaced whole,
+// as on the weekly-offs page. Gives what changeSetting gives: { key, oldValue, value }.
+async function setHospitalCounting({ orgId, mode, actor, ctx }) {
+  const month = indiaMonth();
+  const now = (await hospitalOffRuleByMonth(orgId))(month);
+  const saved = await setHospitalRule({ orgId, mode, days: [...now.days], month, actor, ctx });
+  return { key: MODE_KEY, oldValue: now.mode, value: saved.mode };
+}
+
 // Some people's own weekly off from `month` on; rule null puts them back on the hospital's
 // rule. Only this hospital's people: anyone else makes the whole change fail.
 // Gives { from, changed: n } or null when a person is not this hospital's.
@@ -269,4 +279,4 @@ async function offInfoForDay(orgId, date, people, todayStr) {
   return out;
 }
 
-module.exports = { startMonth, setHospitalOffDays, setHospitalRule, setPeopleRule, describeWeeklyOffs, previewChange, offInfoForDay, nextDay };
+module.exports = { startMonth, setHospitalOffDays, setHospitalRule, setHospitalCounting, setPeopleRule, describeWeeklyOffs, previewChange, offInfoForDay, nextDay };

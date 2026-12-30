@@ -490,7 +490,7 @@ function onWorkerWorkShiftChange(workerId, workShiftId) {
   var assigned = getAssignedWorkShiftId(row);
   var next = workShiftId || '';
   if (next === assigned) delete workShiftChanges[workerId];
-  else workShiftChanges[workerId] = next;
+  else { workShiftChanges[workerId] = next; tickPresentIfOff(workerId); }
   updateSubmitBar();
 }
 
@@ -905,10 +905,7 @@ async function loadAttendance() {
     // If some roster workers are unmarked in the active bucket, merge missing rows
     // from a cross-bucket fetch so historical statuses/photos remain visible.
     var firstPass = data.records || [];
-    var hasUnmarked = false;
-    for (var mi = 0; mi < firstPass.length; mi++) {
-      if (!firstPass[mi].status) { hasUnmarked = true; break; }
-    }
+    var hasUnmarked = wantsOtherBuckets(firstPass, nextDraftContext);
     if (shift && hasUnmarked) {
       var fallbackUrl = '/attendance?date=' + encodeURIComponent(date) + '&rosterId=' + encodeURIComponent(currentRoster.id);
       var fRes = await App.supFetch(fallbackUrl);
@@ -916,6 +913,7 @@ async function loadAttendance() {
         var fData = await fRes.json();
         var fallbackRecords = fData.records || [];
         var mergedCount = mergeMissingAttendanceFromFallback(firstPass, fallbackRecords);
+        if (!mergedCount) noOtherBuckets(nextDraftContext);
         if (mergedCount > 0) {
           data.records = firstPass;
           data.summary = buildSummaryFromRecords(firstPass);
@@ -935,6 +933,7 @@ async function loadAttendance() {
   } catch(e) {
     workers = [];
     $('workerList').innerHTML = '<div style="text-align:center;padding:2rem;color:var(--text-muted)">Failed to load attendance. Pull down to refresh.</div>';
+    renderOffStrip();
     return;
   }
 
@@ -1106,6 +1105,25 @@ function pickDayDialog(msg) {
     });
   });
 }
+// A person who is off today and is given a photo or a work shift is working after all: tick
+// Present, so the Save has a mark to carry it (an unticked person is never sent).
+function tickPresentIfOff(workerId) {
+  var w = getWorkerById(workerId);
+  if (!w || !w.offToday || w.status || changes[workerId]) return;
+  var r = document.getElementById('att_' + workerId + '_PRESENT');
+  if (r) r.checked = true;
+  onStatusChange(workerId, 'PRESENT');
+}
+// The other rounds' marks are read too when someone on the list is unsaved (older marks may sit
+// under another round). People who are off today stay unsaved all day: for them alone it is
+// read once per day and floor, not on every refresh (a second download on a slow phone).
+var bucketsEmptyFor = '';
+function wantsOtherBuckets(records, contextKey) {
+  var unsaved = records.filter(function(r) { return !r.status; });
+  if (!unsaved.length) return false;
+  return !(bucketsEmptyFor === contextKey && unsaved.every(function(r) { return r.offToday; }));
+}
+function noOtherBuckets(contextKey) { bucketsEmptyFor = contextKey; }
 // "I am taking my off tomorrow": the supervisor may note it. Only a label for the list and
 // the admin: the month's count is right also when nothing is noted.
 async function planOff(workerId) {
@@ -1135,7 +1153,11 @@ async function planOff(workerId) {
   if (!res) { App.toast('No connection. Note it again later: the month is counted correctly either way.', 'error'); return; }
   var data = await res.json().catch(function(e) { console.error('note an off: bad answer', e); return {}; });
   if (!res.ok) { App.toast(data.error || 'Could not note the off', 'error'); return; }
-  delete changes[workerId]; // off on the list's day: nothing stays ticked for them
+  if (pick === date) { // off on the list's day: nothing stays ticked for them (another day leaves today's tick alone)
+    delete changes[workerId];
+    delete halfDayTypeChanges[workerId];
+    delete leaveTypeChanges[workerId];
+  }
   var told = name + ' is off on ' + dayText(pick) + '.' + (data.alreadyNoted ? ' (It was noted already.)' : '');
   if (data.othersOff && data.othersOff.length) {
     await chooseDialog(told + '\nAlso off that day (' + data.othersOff.length + '): ' + data.othersOff.join(', ') + '.', [{ label: 'OK', value: 'ok', primary: true }]);
@@ -1149,6 +1171,7 @@ function renderWorkers() {
     el.innerHTML = '<div class="att-empty"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg><p style="margin-top:.5rem">No workers in roster.<br><span style="font-size:.75rem">Tap the + button above to add workers.</span></p></div>';
     $('quickActions').style.display = 'none';
     $('submitBar').style.display = 'none';
+    renderOffStrip();
     return;
   }
   $('quickActions').style.display = 'flex';
@@ -2106,6 +2129,7 @@ function applyPhotoBlobForTarget(blob) {
   var targetId = supCamTarget;
 
   workerPhotos[targetId] = blob;
+  tickPresentIfOff(targetId);
   var done = supCamDone;
   supCamDone = null;
   supCamClose(true);
