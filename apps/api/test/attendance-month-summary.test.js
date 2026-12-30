@@ -207,7 +207,7 @@ test('weekly offs that are not paid days: offs still read as offs, never absence
   assert.deepEqual(row(summarisePeriod(flex, person('Mohan'), '2026-01-01', TODAY, null)), [24, 2, 0, 0, 24, 4, 4, 0, 0, 92], 'two days beyond his offs are still absences');
   // Holidays stay paid.
   const oct = withRule(calendar(10, 31, 'FIXED', OCT_HOLIDAYS), unpaid);
-  assert.equal(summarisePeriod(oct, person('Hari'), '2026-01-01', TODAY, null).payableDays, FIXED.Hari[4] - 4);
+  assert.equal(summarisePeriod(oct, person('Hari'), '2026-01-01', TODAY, null).payableDays, FIXED.Hari[4] - 3); // the 3 Sundays that are not holidays are unpaid; the holiday on Sunday the 25th is paid (review, 30 Dec)
 });
 
 test('the old counting takes no notice of these rules', () => {
@@ -239,4 +239,26 @@ test('a swap needs an off day that was worked: a note alone leaves the absence; 
   // A note on a day he worked, or on Leave, is nothing.
   const worked = marks(9, except(30, [13, 20, 27]));
   assert.deepEqual(row(summarisePeriod(noted(cal, [8]), worked, '2026-01-01', TODAY, null)), row(summarisePeriod(cal, worked, '2026-01-01', TODAY, null)));
+});
+
+// ── Independent review, 30 Dec 2026: weekly offs that are not paid must not take a holiday or a Leave day with them ──
+test('review: offs not paid, fixed off days: a holiday on the person\'s off day is still a paid holiday', () => {
+  const unpaid = d => ({ ...d, pay: { offsPaid: false, unusedLapse: false } });
+  const oct = withRule(calendar(10, 31, 'FIXED', OCT_HOLIDAYS), unpaid); // Sunday the 25th and Tuesday the 20th are holidays
+  const hari = summarisePeriod(oct, person('Hari'), '2026-01-01', TODAY, null);
+  // 26 days worked (the half-day holiday tops no day up: he was Present) + 2 holidays; the 3 other Sundays are unpaid offs.
+  assert.deepEqual([hari.present, hari.paidHolidays, hari.offsAllowed, hari.payableDays], [26, 2, 3, 28]);
+  // Offs paid (the default): the Sunday holiday is the off day's one paid day, as it always was.
+  assert.deepEqual(row(summarisePeriod(calendar(10, 31, 'FIXED', OCT_HOLIDAYS), person('Hari'), '2026-01-01', TODAY, null)), FIXED.Hari);
+});
+
+test('review: offs not paid, offs on any day: a Leave day stays a paid Leave day; only days not worked are the unpaid offs', () => {
+  const unpaid = d => ({ ...d, pay: { offsPaid: false, unusedLapse: false } });
+  const flex = withRule(calendar(9, 30, 'FLEXIBLE'), unpaid);
+  const oneLeave = summarisePeriod(flex, marks(9, except(30, [10]), { LEAVE: [10] }), '2026-01-01', TODAY, null);
+  assert.deepEqual([oneLeave.present, oneLeave.leave, oneLeave.offsTaken, oneLeave.payableDays], [29, 1, 0, 30], '29 worked + the Leave day');
+  const leela = summarisePeriod(flex, person('Leela'), '2026-01-01', TODAY, null); // 26 worked, Leave on 4 days
+  assert.deepEqual([leela.present, leela.leave, leela.offsTaken, leela.absent, leela.payableDays], [26, 4, 0, 0, 30]);
+  // With paid offs (the default) her Leave days are her offs, paid once: as before.
+  assert.deepEqual(row(summarisePeriod(calendar(9, 30, 'FLEXIBLE'), person('Leela'), '2026-01-01', TODAY, null)), FLEXIBLE.Leela);
 });

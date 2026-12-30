@@ -249,7 +249,11 @@ function stClass(s){ return s? s.toLowerCase(): 'none'; }
 function stLabel(s){ return s? s.replace('_',' '): 'Unmarked'; }
 // Flexible offs: a day not worked that counts as one of the person's offs of the month reads "Off".
 function dayStatus(d){ return d.isOff && !d.status ? 'LEAVE' : d.status; }
-function dayLabel(d){ return d.isOff ? (d.status ? stLabel(d.status)+' · counts as off '+d.offNumber : 'Off '+d.offNumber) : stLabel(d.status); }
+function dayLabel(d){
+  if(!d.isOff) return stLabel(d.status);
+  var which=d.offSwapped?'in place of an off day worked':String(d.offNumber); // a swapped off has no number
+  return d.status ? stLabel(d.status)+' · counts as off '+which : 'Off '+which;
+}
 function shiftLabel(s){ return s? (s.charAt(0)+s.slice(1).toLowerCase()) : '—'; }
 function relTs(ts){ return ts ? App.fmtWhen(ts) : ''; }
 function dateLong(dstr){ var d=new Date(dstr+'T00:00:00Z'); return d.toLocaleDateString('en-IN',{weekday:'long',day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}); }

@@ -238,3 +238,14 @@ test('fixed Sunday off, works a Sunday and takes Tuesday instead: noted, Tuesday
   assert.equal(made.statusCode, 201, made.body);
   assert.deepEqual([(await listRow(h, weekday, 'Vijay')).offToday, (await listRow(h, weekday, 'Vijay')).offRule], ['planned', 'FIXED']);
 });
+
+test('review: the last day before a month counted "as before": a note for the 1st is not "off tomorrow"', { skip }, async () => {
+  const h = await hospital('Planned back', 'CLASSIC', { Gita: { present: [] } });
+  await prisma.orgSetting.create({ data: { orgId: h.orgId, key: KEY + '.months', value: [{ from: null, value: 'FLEXIBLE' }, { from: '2026-10', value: 'CLASSIC' }], updatedById: h.users.admin.id } });
+  const noted = (day) => prisma.plannedOff.create({ data: { orgId: h.orgId, workerId: h.ids.Gita, date: new Date(day + 'T00:00:00Z'), notedById: h.users.sup1.id } });
+  await noted('2026-09-30');
+  await noted('2026-10-01'); // noted while the hospital still counted the new way
+  const on29 = await listRow(h, '2026-09-29', 'Gita'), on30 = await listRow(h, '2026-09-30', 'Gita');
+  assert.deepEqual([on29.offRule, on29.offTomorrow], ['FLEXIBLE', true]);
+  assert.deepEqual([on30.offToday, on30.offTomorrow], ['planned', false], 'October counts as before: a note means nothing there');
+});

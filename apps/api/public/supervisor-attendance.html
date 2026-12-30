@@ -2245,6 +2245,7 @@ async function supCamNoPhoto() {
   var done = supCamDone;
   supCamDone = null;
   noSelfieReasons[targetId] = 'Camera not working: ' + reason.trim();
+  tickPresentIfOff(targetId); // off today or a holiday: a reason given for them means they are working, as a photo does
   supCamClose(true);
   var btn = $('photoBtn_' + targetId);
   if (btn) btn.textContent = '✎ No photo: reason given';

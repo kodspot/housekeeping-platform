@@ -211,9 +211,11 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
     // What she handled (owner 2026-12-30): the floor rosters she held, and her cleaning records that were refused.
     prisma.dutyRoster.findMany({ where: { orgId, supervisorId: supervisorUserId, date: { gte: fromDate, lte: toDate } }, select: { date: true, locationId: true } }).catch(logged('floor rosters', () => [])),
     prisma.auditLog.findMany({
-      where: { orgId, actorId: supervisorUserId, action: 'cleaning_record_refused', createdAt: { gte: cFrom, lte: cTo } },
-      orderBy: { createdAt: 'asc' }, take: 500, select: { createdAt: true, newValue: true }
-    }).catch(logged('refused records', () => []))
+      // Read by when the row was written, a day beyond the period's end: a record that waited on
+      // the phone is filed under the day she pressed, up to 24 hours before it arrived.
+      where: { orgId, actorId: supervisorUserId, action: 'cleaning_record_refused', createdAt: { gte: cFrom, lte: new Date(cTo.getTime() + 24 * 60 * 60 * 1000) } },
+      orderBy: { createdAt: 'desc' }, take: 500, select: { createdAt: true, newValue: true }
+    }).then(rows => rows.reverse()).catch(logged('refused records', () => []))
   ]) : [[], 0, 0, [], []];
 
   // Only count the full set when the cap was actually hit — no cost otherwise.

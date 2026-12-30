@@ -17,6 +17,7 @@ const { checkInNeeded, roomQrCheckIn } = require('../services/floor-check-in');
 
 // Why a room was cleaned again within the same round (CleaningRecord.extraReason).
 const EXTRA_REASONS = ['SPILL', 'DISCHARGE', 'COMPLAINT', 'OTHER'];
+const ROUNDS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
 function normalizeImageMime(file) {
   const raw = (file && file.mimetype ? String(file.mimetype) : '').toLowerCase().trim();
@@ -212,7 +213,7 @@ async function cleaningRoutes(fastify, opts) {
     // does not send a refused record again by itself.
     const noteRefusal = (code, more) => audit({
       ...auditCtx(request), action: 'cleaning_record_refused', entityType: 'Location', entityId: location.id,
-      newValue: { code, locationName: location.name, shift, clientRef, at: at.toISOString(), ...more }
+      newValue: { code, locationName: location.name, shift: ROUNDS.includes(shift) ? shift : null, clientRef, at: at.toISOString(), ...more } // only a known round is kept: this can run before the round is checked
     });
 
     // Floor check-in (hospital setting; owner decisions 2026-12-23), judged at press time.
@@ -304,7 +305,8 @@ async function cleaningRoutes(fastify, opts) {
 
     // Shift validation: detect if submission is outside the shift window
     const expectedShift = getExpectedShiftFromConfig(shiftConfigs, at);
-    const isLate = !isWithinShiftWindowConfig(shift, shiftConfigs, at);
+    // An extra cleaning happens when it is needed, not in the round's hours: it is never "late".
+    const isLate = !isExtra && !isWithinShiftWindowConfig(shift, shiftConfigs, at);
 
     // If submitting outside the shift window, lateReason is required. Checked before any photo
     // is stored, so a refused record leaves no photo behind (C1).

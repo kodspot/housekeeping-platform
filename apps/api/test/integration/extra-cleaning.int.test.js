@@ -14,7 +14,7 @@ const crypto = require('crypto');
 
 const DB_URL = process.env.INTEGRATION_DATABASE_URL;
 const skip = !DB_URL && 'INTEGRATION_DATABASE_URL not set';
-const FIXED_NOW = Date.parse('2026-09-17T06:30:00.000Z');
+let FIXED_NOW = Date.parse('2026-09-17T06:30:00.000Z'); // a review test moves the clock on, and back
 const RealDate = Date;
 class FixedDate extends RealDate {
   constructor(...args) { if (args.length === 0) super(FIXED_NOW); else super(...args); }
@@ -49,7 +49,7 @@ async function hospital(name, allowDuplicateCleaning) {
   }
   const jwt = require('jsonwebtoken');
   const sign = (u) => jwt.sign({ userId: u.id, orgId, role: u.role }, process.env.JWT_SECRET, { expiresIn: '1h' });
-  return { orgId, supUser: sup, worker, rooms, admin: sign(admin), sup: sign(sup) };
+  return { orgId, supUser: sup, worker, rooms, admin: sign(admin), sup: sign(sup), again: () => ({ orgId, supUser: sup, worker, rooms, admin: sign(admin), sup: sign(sup) }) }; // again(): fresh sign-ins after the clock moved
 }
 
 before(async () => {
@@ -144,4 +144,40 @@ test('another hospital cannot record an extra cleaning for this hospital\'s room
   const res = await submit(B, A.rooms[0], { extraReason: 'SPILL' });
   assert.equal(res.statusCode, 404);
   assert.equal(await prisma.cleaningRecord.count({ where: { orgId: B.orgId } }), 0);
+});
+
+// ── Independent review, 30 Dec 2026 ──
+test('review: an extra cleaning is never "late": no late reason is asked outside the round\'s hours', { skip }, async () => {
+  const noon = FIXED_NOW;
+  FIXED_NOW = Date.parse('2026-09-17T11:00:00.000Z'); // 16:30: the morning round ended at 14:00
+  try {
+    const now = A.again(), ward2 = A.rooms[1]; // its morning round has its record
+    const res = await submit(now, ward2, { extraReason: 'SPILL' });
+    assert.equal(res.statusCode, 200, res.body);
+    const saved = await prisma.cleaningRecord.findUnique({ where: { id: res.json().id } });
+    assert.deepEqual([saved.extraReason, saved.isLate, saved.lateReason], ['SPILL', false, null]);
+    // The round's own record outside its hours still needs its reason, as before.
+    const late = await submit(now, A.rooms[2], { shift: 'MORNING' });
+    assert.deepEqual([late.statusCode, late.json().code], [400, 'SHIFT_MISMATCH']);
+  } finally { FIXED_NOW = noon; }
+});
+
+test('review: an extra cleaning after midnight never makes a night round done: Room status, Dashboard and the period report', { skip }, async () => {
+  const ward3 = A.rooms[2]; // night round only (22:00 to 06:00)
+  const rec = (iso, extraReason) => prisma.cleaningRecord.create({ data: { orgId: A.orgId, locationId: ward3.id, supervisorId: A.supUser.id, shift: 'NIGHT', cleanedAt: new Date(iso), extraReason } });
+  await rec('2026-09-16T17:30:00Z', null);    // 16 Sep, 23:00: last night's own record
+  await rec('2026-09-16T19:30:00Z', 'SPILL'); // 17 Sep, 01:00: cleaned again in the same night
+  const noon = FIXED_NOW;
+  FIXED_NOW = Date.parse('2026-09-17T17:30:00.000Z'); // 17 Sep, 23:00: tonight's round is running, nothing recorded
+  try {
+    const now = A.again();
+    const room = (await get(now, 'analytics/room-status')).json().find(r => r.id === ward3.id);
+    assert.deepEqual([room.status, room.completedShifts], ['NOT_CLEANED', []], 'Room status');
+    assert.deepEqual((await get(now, 'analytics/dashboard')).json().shiftProgress.NIGHT, { required: 1, done: 0, upcoming: 0 }, 'Dashboard');
+    assert.deepEqual(await heatDay(now, ward3, '2026-09-16'), [1, 1], 'last night was done once');
+    // The period report counts by day: on the 15th the room has one record (the extra, 01:00) and no round done.
+    const rep = (await get(now, 'analytics/report?from=2026-09-15&to=2026-09-15')).json();
+    const inReport = rep.locationBreakdown.find(l => l.id === ward3.id);
+    assert.deepEqual([rep.shiftCompletion.NIGHT, inReport.cleaned, inReport.done], [{ required: 1, done: 0, rate: 0 }, 1, 0], 'Report');
+  } finally { FIXED_NOW = noon; }
 });

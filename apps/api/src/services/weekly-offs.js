@@ -262,7 +262,7 @@ async function offInfoForDay(orgId, date, people, todayStr) {
     out.set(p.workerId, info);
     const note = view.planned && view.planned.get(date), noteTomorrow = view.planned && view.planned.get(next);
     if (note && !info.offToday) Object.assign(info, { offToday: 'planned', plannedOffId: note.id, notedById: note.notedById });
-    if (tomorrow && noteTomorrow && !info.offTomorrow) Object.assign(info, { offTomorrow: true, plannedOffTomorrowId: noteTomorrow.id });
+    if (tomorrow && tomorrow.mode !== 'CLASSIC' && noteTomorrow && !info.offTomorrow) Object.assign(info, { offTomorrow: true, plannedOffTomorrowId: noteTomorrow.id });
     if (day.mode === 'FLEXIBLE') flexible.push([p, view, info]);
     else if (info.offToday === 'planned') swapping.push([p, view, info]);
   }
