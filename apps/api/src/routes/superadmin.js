@@ -7,6 +7,7 @@ const { prisma } = require('../lib/prisma');
 const { newHospitalSettings, indiaMonth } = require('../services/settings');
 const { setHospitalOffDays } = require('../services/weekly-offs');
 const { offDaysOf } = require('../services/attendance-calendar');
+const { joinDate } = require('../lib/join-date');
 const { auditCtx } = require('../lib/audit');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
@@ -459,6 +460,7 @@ async function superadminRoutes(fastify, opts) {
         phone: data.phone || null,
         email: normalizedEmail,
         designation: 'Supervisor',
+        dateOfJoin: joinDate()
       }
     });
 
@@ -531,7 +533,7 @@ async function superadminRoutes(fastify, opts) {
       department: data.department || null,
       designation: data.designation || null,
       dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
-      dateOfJoin: data.dateOfJoin ? new Date(data.dateOfJoin) : null,
+      dateOfJoin: joinDate(data.dateOfJoin), // none given: today
       gender: data.gender || null,
       bloodGroup: data.bloodGroup || null,
       aadharNo: data.aadharNo || null,

@@ -5,6 +5,8 @@ const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII } = require('../lib/crypto');
 const { audit, auditCtx, auditInTransaction } = require('../lib/audit');
+const { joinDate } = require('../lib/join-date');
+const { toISTDateKey, dateKeyToUtcMidnight } = require('../services/attendance-calendar');
 
 // IST timezone helpers (server runs in UTC on Docker)
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -67,10 +69,12 @@ async function workerRoutes(fastify, opts) {
     }
 
     // Prisma's _count counts every hospital's cleanings on each call (load check): count only this page's workers.
-    const [rows, total, activeCount, departments] = await Promise.all([
+    const [rows, total, activeCount, withoutJoinDate, departments] = await Promise.all([
       prisma.worker.findMany({ where, orderBy, select: { ...select, _count: undefined }, skip, take }),
       prisma.worker.count({ where }),
       prisma.worker.count({ where: { orgId, type: 'WORKER', isActive: true } }),
+      // People (workers and supervisors' staff records) counted from the 1st of every month: no joining date.
+      prisma.worker.count({ where: { orgId, isActive: true, dateOfJoin: null } }),
       prisma.worker.findMany({
         where: { orgId, type: 'WORKER' },
         select: { department: true },
@@ -92,6 +96,7 @@ async function workerRoutes(fastify, opts) {
       limit: take,
       total,
       activeCount,
+      withoutJoinDate,
       totalPages: Math.ceil(total / take)
     };
   });
@@ -157,7 +162,7 @@ async function workerRoutes(fastify, opts) {
         department: data.department || null,
         designation: data.designation || null,
         dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
-        dateOfJoin: data.dateOfJoin ? new Date(data.dateOfJoin) : null,
+        dateOfJoin: joinDate(data.dateOfJoin), // none given: today
         gender: data.gender || null,
         bloodGroup: data.bloodGroup || null,
         aadharNo: data.aadharNo || null,
@@ -224,7 +229,7 @@ async function workerRoutes(fastify, opts) {
       const rows = [];
       for (const w of data.workers) {
         rows.push(await tx.worker.create({
-          data: { orgId, name: w.name, employeeId: w.employeeId || null, phone: w.phone || null, workShiftId: data.workShiftId || null },
+          data: { orgId, name: w.name, employeeId: w.employeeId || null, phone: w.phone || null, workShiftId: data.workShiftId || null, dateOfJoin: joinDate() },
           select: { id: true, name: true, employeeId: true }
         }));
       }
@@ -241,6 +246,29 @@ async function workerRoutes(fastify, opts) {
   });
 
   // Update worker
+  // People with no joining date are counted from the 1st of every month. The admin's one step
+  // for them (owner 2026-12-30): each gets the day their record was made (India date). Only
+  // this hospital's people without a date; nobody who has one is touched. Kept in the history.
+  fastify.post('/workers/join-dates', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request) => {
+    const orgId = request.user.orgId;
+    const updated = await prisma.$transaction(async (tx) => {
+      const people = await tx.worker.findMany({ where: { orgId, dateOfJoin: null }, select: { id: true, createdAt: true } });
+      for (const p of people) {
+        await tx.worker.update({ where: { id: p.id }, data: { dateOfJoin: dateKeyToUtcMidnight(toISTDateKey(p.createdAt)) } });
+      }
+      if (people.length) {
+        await auditInTransaction(tx, {
+          ...auditCtx(request), orgId, action: 'join_dates_filled', entityType: 'Worker', entityId: null,
+          newValue: { count: people.length, workerIds: people.slice(0, 200).map((p) => p.id), from: 'the day each record was made' }
+        });
+      }
+      return people.length;
+    });
+    return { updated };
+  });
+
   fastify.patch('/workers/:id', {
     preHandler: [requireRole('ADMIN')]
   }, async (request, reply) => {

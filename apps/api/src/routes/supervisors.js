@@ -5,6 +5,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { joinDate } = require('../lib/join-date');
 // A supervisor's Aadhaar number and blood group are stored encrypted, like a worker's (bug S5).
 // Rows stored as typed before this are read as they are and encrypted on their next save.
 const { encryptField, encryptWorkerPII, decryptWorkerPII } = require('../lib/crypto');
@@ -165,7 +166,7 @@ async function supervisorRoutes(fastify, opts) {
             gender: data.gender || null,
             bloodGroup: encryptField(data.bloodGroup) || null,
             dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
-            dateOfJoin: data.dateOfJoin ? new Date(data.dateOfJoin) : null,
+            dateOfJoin: joinDate(data.dateOfJoin), // the staff record's: none given means today
             address: data.address || null,
             aadharNo: encryptField(data.aadharNo) || null,
             notes: data.notes || null
@@ -297,7 +298,7 @@ async function supervisorRoutes(fastify, opts) {
               gender: data.gender !== undefined ? data.gender : user.gender,
               bloodGroup: data.bloodGroup !== undefined ? stored.bloodGroup : user.bloodGroup,
               dateOfBirth: data.dateOfBirth !== undefined ? data.dateOfBirth : user.dateOfBirth,
-              dateOfJoin: data.dateOfJoin !== undefined ? data.dateOfJoin : user.dateOfJoin,
+              dateOfJoin: joinDate(data.dateOfJoin !== undefined ? data.dateOfJoin : user.dateOfJoin),
               address: data.address !== undefined ? data.address : user.address,
               aadharNo: data.aadharNo !== undefined ? stored.aadharNo : user.aadharNo,
               notes: data.notes !== undefined ? data.notes : user.notes,
