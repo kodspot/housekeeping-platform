@@ -1381,7 +1381,7 @@ function updateSubmitBar() {
   var wsChanges = Object.keys(workShiftChanges).length;
   var c = statusChanges + wsChanges;
   var pendingDefaults = countPendingDefaultPresent();
-  var pendingTotal = c + pendingDefaults;
+  var pendingTotal = c + pendingDefaults + Object.keys(workerPhotos).length; // a photo waiting to be saved shows the bar too
   $('submitBar').style.display = pendingTotal > 0 ? 'flex' : 'none';
 
   var changesLabel = '';
@@ -1428,6 +1428,18 @@ async function submitAttendance() {
       records.push(rec);
     }
   }
+  // Only new or changed marks are sent (owner 2026-12-30; bugs A9, A10): a worker already saved
+  // and left as she is keeps her mark, photo, clock-in and who recorded it, and is not asked
+  // about again. A photo taken now for a saved worker counts as a change.
+  records = records.filter(function(rec) {
+    var w = null;
+    for (var k = 0; k < workers.length; k++) { if (workers[k].worker.id === rec.workerId) { w = workers[k]; break; } }
+    if (!w || !w.status || workerPhotos[rec.workerId]) return true;
+    if (rec.status !== w.status) return true;
+    if (rec.status === 'HALF_DAY' && (rec.halfDayType || null) !== (w.halfDayType || null)) return true;
+    if (rec.status === 'LEAVE' && (rec.note || '') !== (w.note || '')) return true;
+    return (rec.workShiftId || '') !== (getAssignedWorkShiftId(w) || '');
+  });
   if (!records.length) { App.toast('No attendance to save', 'error'); return; }
 
   // Validate HALF_DAY records have a halfDayType selected
@@ -1455,6 +1467,12 @@ async function submitAttendance() {
       var hasSelfie = !!workerPhotos[rec.workerId] || !!(workerRow && workerRow.photoUrl);
       if (hasSelfie) {
         delete noSelfieReasons[rec.workerId];
+        continue;
+      }
+
+      // Still Present, sent only for another change (her work shift): the reason on file stays.
+      if (workerRow && workerRow.status === 'PRESENT' && workerRow.note && workerRow.note.indexOf('No-selfie reason:') >= 0) {
+        rec.note = workerRow.note;
         continue;
       }
 
