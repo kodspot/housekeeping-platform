@@ -398,6 +398,8 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
 
   return {
     kpis: { present, absent, leave: leaveC, halfDay, markedDays, attendancePercent, totalWorkMins, overtimeMins, shortfallMins, avgWorkMins, lateDays, earlyOutDays, daysWithHours, autoAbsentDays, offDays: offDaysCount, startTimesEntered, finishTimesEntered },
+    // The person's weekly off in the period's last month: the hospital's rule, or their own.
+    weeklyOff: workerId ? (({ mode, days, own }) => ({ mode, days: [...days].sort(), own }))(view.offRule(toStr.slice(0, 7))) : null,
     cleaning: {
       total: cleaningTotalCount, flagged: cFlagged, late: cLate, byShift, topLocations,
       totalCount: cleaningTotalCount, truncated: cleaningTruncated, limit: CLEANING_RECORD_LIMIT

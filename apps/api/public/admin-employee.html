@@ -235,6 +235,11 @@ async function load(){
 /* ── Formatting ── */
 function fmtMins(m){ if(m==null) return '—'; var h=Math.floor(m/60), mm=m%60; return h+'h'+(mm?(' '+mm+'m'):''); }
 function fmtClock(ts){ if(!ts) return '—'; var d=new Date(new Date(ts).getTime()+5.5*3600*1000); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0'); }
+// The person's weekly off in words: the hospital's rule or their own (set on Settings > Weekly offs).
+function weeklyOffText(w){
+  var names=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], days=(w.days||[]).map(function(d){return names[d];}).join(', ');
+  return (w.mode==='FLEXIBLE'?'Offs on any day (as many as '+days+')':'Weekly off: '+days)+(w.own?' · own rule':'');
+}
 function initials(n){ var p=(n||'').trim().split(/\s+/); return (p.length>1?(p[0][0]+p[p.length-1][0]):(p[0]||'?').slice(0,2)).toUpperCase(); }
 function stClass(s){ return s? s.toLowerCase(): 'none'; }
 function stLabel(s){ return s? s.replace('_',' '): 'Unmarked'; }
@@ -254,6 +259,7 @@ function renderHero(){
   html+='<div class="e360-badges"><span class="e360-badge '+(e.active?'active':'inactive')+'">'+(e.active?'Active':'Inactive')+'</span>';
   if(e.isSupervisor) html+='<span class="e360-badge role">Supervisor</span>';
   if(e.workShift) html+='<span class="e360-badge shift">'+esc(e.workShift.name)+'</span>';
+  if(DATA.weeklyOff) html+='<span class="e360-badge" style="background:var(--bg);color:var(--text-muted)">'+esc(weeklyOffText(DATA.weeklyOff))+'</span>';
   if(e.joinDate) html+='<span class="e360-badge" style="background:var(--bg);color:var(--text-muted)">Joined '+new Date(e.joinDate).toLocaleDateString('en-IN',{month:'short',year:'numeric'})+'</span>';
   html+='</div></div>';
   html+='<div class="e360-actions">';

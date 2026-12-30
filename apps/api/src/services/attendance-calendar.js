@@ -83,11 +83,12 @@ function pickBestStatus(a, b) {
 /**
  * Resolves the working calendar for an org over a date range.
  *
- * Weekly offs come from Organization.weeklyOffDays (default [0] = Sunday).
+ * Weekly offs: the hospital's rule of each month (hospitalOffRuleByMonth; Sunday when none
+ * was chosen), and a person's own where they have one (forWorker).
  * Holidays of type 'full' are excluded from business days; 'half' stay as
  * business days but count 0.5 towards effectiveWorkingDays.
  */
-async function calculateCalendar(orgId, from, to) {
+async function calculateCalendar(orgId, from, to, options = {}) {
   // Normalise to IST calendar-day keys, then work in UTC-midnight bounds so the
   // range aligns exactly with the @db.Date columns being queried.
   const fromKey = toISTDateKey(from);
@@ -99,12 +100,12 @@ async function calculateCalendar(orgId, from, to) {
       holidayMap: {}, holidayList: [], allDates: [], weeklyOffSet: new Set([0]),
       fromKey: null, toKey: null
     };
-    return hidden(empty, { days: [], businessSet: new Set(), forWorker: () => empty });
+    return hidden(empty, { days: [], businessSet: new Set(), forWorker: () => empty, offRule: () => ({ mode: SETTINGS['attendance.offCounting'].default, days: new Set([0]), own: false }) });
   }
   const fromDate = dateKeyToUtcMidnight(fromKey);
   const toDate = dateKeyToUtcMidnight(toKey);
 
-  const [holidays, ruleOf, ownRules] = await Promise.all([
+  const [holidays, savedRuleOf, ownRules] = await Promise.all([
     prisma.holiday.findMany({
       where: { orgId, date: { gte: fromDate, lte: toDate } },
       select: { date: true, name: true, type: true }
@@ -113,6 +114,9 @@ async function calculateCalendar(orgId, from, to) {
     // The people of this hospital with a weekly off of their own (most hospitals: none).
     prisma.worker.findMany({ where: { orgId, weeklyOff: { not: Prisma.DbNull } }, select: { id: true, weeklyOff: true } })
   ]);
+  // options (the weekly-offs preview only): a rule not saved yet. hospitalRule: month => rule
+  // or null; ownRules: Map(workerId => history).
+  const ruleOf = options.hospitalRule ? (month) => options.hospitalRule(month) || savedRuleOf(month) : savedRuleOf;
   const holidayMap = {};
   const holidayList = [];
   for (const h of holidays) {
@@ -165,6 +169,7 @@ async function calculateCalendar(orgId, from, to) {
   // person's own weekly off in the months it applies. Counting one person always goes through
   // forWorker(workerId): { days, businessDates, businessSet }.
   const ownById = new Map(ownRules.map(w => [w.id, w.weeklyOff]));
+  for (const [id, history] of options.ownRules || []) ownById.set(id, history);
   const views = new Map(); // one layout per different rule, shared by the people who have it
   const forWorker = (workerId) => {
     const history = ownById.get(workerId);
@@ -172,13 +177,17 @@ async function calculateCalendar(orgId, from, to) {
     const k = JSON.stringify(history);
     if (!views.has(k)) {
       const own = layout((month) => ownOffRule(history, month) || ruleOf(month));
-      views.set(k, hidden({ businessDates: own.businessDates }, { days: own.days, businessSet: new Set(own.businessDates) }));
+      views.set(k, hidden({ businessDates: own.businessDates }, {
+        days: own.days, businessSet: new Set(own.businessDates),
+        offRule: (month) => { const mine = ownOffRule(history, month); return mine ? { ...mine, own: true } : { ...ruleOf(month), own: false }; }
+      }));
     }
     return views.get(k);
   };
   // Not enumerable: some answers send the calendar as it is, and the per-day list must not
   // travel to phones.
-  return hidden(calendar, { days: base.days, businessSet: new Set(base.businessDates), forWorker });
+  // offRule(month): the weekly-off rule in words-ready form, { mode, days: Set, own: is it the person's own }.
+  return hidden(calendar, { days: base.days, businessSet: new Set(base.businessDates), forWorker, offRule: (month) => ({ ...ruleOf(month), own: false }) });
 }
 
 function hidden(obj, props) {

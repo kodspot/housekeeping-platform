@@ -13,6 +13,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { auditCtx, audit, auditInTransaction } = require('../lib/audit');
 const { confirmSecret, confirmed, CONFIRM_REQUIRED } = require('../lib/settings-confirm');
 const { SETTINGS, isValid, describeSettings, changeSetting, settingHistory } = require('../services/settings');
+const { startMonth, setHospitalRule, setPeopleRule, describeWeeklyOffs, previewChange } = require('../services/weekly-offs');
 
 const CONFIRM_MINUTES = 15; // as GitHub "sudo mode": one password check covers a short burst of changes
 
@@ -26,6 +27,18 @@ const detailsSchema = z.object({
   email: z.string().email().max(200).optional().or(z.literal('')),
   address: z.string().max(500).optional()
 }).strict();
+
+// Weekly offs (owner 2026-12-31): the hospital's rule and the people who differ, changed by the
+// hospital's own admins. A change starts with this month or the next; earlier months keep theirs.
+const offDays = z.array(z.number().int().min(0).max(6)).min(1).max(6);
+const startsFrom = z.enum(['this', 'next']);
+const hospitalRule = z.object({ mode: z.enum(['FIXED', 'FLEXIBLE', 'CLASSIC']), days: offDays, from: startsFrom }).strict();
+const peopleRule = z.object({
+  workerIds: z.array(z.string().uuid()).min(1).max(500),
+  rule: z.object({ mode: z.enum(['FIXED', 'FLEXIBLE']), days: offDays }).strict().nullable(),
+  from: startsFrom
+}).strict();
+const NOT_OURS = { error: 'One of these people is not in this hospital', code: 'PERSON_NOT_FOUND' };
 
 // 5 password checks per 15 minutes per address and account (wrong-password guessing).
 const confirmRateLimit = {
@@ -87,6 +100,47 @@ async function settingsRoutes(fastify) {
       await auditInTransaction(tx, { ...ctx, orgId, action: 'hospital_details_changed', entityType: 'Organization', entityId: orgId, oldValue, newValue });
       return updated;
     });
+  });
+
+  fastify.get('/settings/weekly-offs', { preHandler: guard }, async (request, reply) => {
+    const orgId = orgOf(request, reply);
+    if (!orgId) return;
+    return describeWeeklyOffs(orgId);
+  });
+
+  // What a change would mean for the staff, before it is saved. Reads only.
+  fastify.post('/settings/weekly-offs/preview', { preHandler: guard }, async (request, reply) => {
+    const orgId = orgOf(request, reply);
+    if (!orgId) return;
+    const body = request.body || {};
+    let preview;
+    if ('workerIds' in body) {
+      const data = peopleRule.parse(body);
+      preview = await previewChange(orgId, { workerIds: data.workerIds, rule: data.rule }, startMonth(data.from));
+    } else {
+      const data = hospitalRule.parse(body);
+      preview = await previewChange(orgId, { hospital: { mode: data.mode, days: data.days } }, startMonth(data.from));
+    }
+    if (!preview) return reply.code(404).send(NOT_OURS);
+    return preview;
+  });
+
+  fastify.put('/settings/weekly-offs', { preHandler: guard }, async (request, reply) => {
+    const orgId = orgOf(request, reply);
+    if (!orgId) return;
+    if (!(await confirmed(request))) return reply.code(403).send(CONFIRM_REQUIRED);
+    const data = hospitalRule.parse(request.body || {});
+    return setHospitalRule({ orgId, mode: data.mode, days: data.days, month: startMonth(data.from), actor: request.user, ctx: auditCtx(request) });
+  });
+
+  fastify.put('/settings/weekly-offs/people', { preHandler: guard }, async (request, reply) => {
+    const orgId = orgOf(request, reply);
+    if (!orgId) return;
+    if (!(await confirmed(request))) return reply.code(403).send(CONFIRM_REQUIRED);
+    const data = peopleRule.parse(request.body || {});
+    const saved = await setPeopleRule({ orgId, workerIds: data.workerIds, rule: data.rule, month: startMonth(data.from), actor: request.user, ctx: auditCtx(request) });
+    if (!saved) return reply.code(404).send(NOT_OURS);
+    return saved;
   });
 
   fastify.put('/settings/:key', { preHandler: guard }, async (request, reply) => {

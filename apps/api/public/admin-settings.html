@@ -124,6 +124,12 @@ async function load() {
   $('stGroups').innerHTML = data.groups.map(function(g) {
     return '<section class="st-group"><h3>' + esc(g.name) + '</h3>' + g.settings.map(function(s) {
       settings[s.key] = s;
+      // Weekly offs have their own page: the hospital's rule, the people who differ, and a
+      // look at what a change means before it is saved.
+      if (s.key === 'attendance.offCounting') {
+        return '<div class="st-row"><div class="st-label">Weekly offs</div><div class="st-help">Which days of the week are off, for the hospital and for people who differ; whether offs are on fixed days or on any day. Now counted: ' + esc(shown(s, s.value)) + '.</div>' +
+          '<a href="' + App.orgPath('admin-weekly-offs') + '">Set weekly offs →</a></div>';
+      }
       var control = s.type === 'boolean'
         ? '<select class="form-select" data-key="' + esc(s.key) + '"><option value="true"' + (s.value ? ' selected' : '') + '>On</option><option value="false"' + (!s.value ? ' selected' : '') + '>Off</option></select>'
         : '<select class="form-select" data-key="' + esc(s.key) + '">' + Object.keys(s.choices).map(function(c) {

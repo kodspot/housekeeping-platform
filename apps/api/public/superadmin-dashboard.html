@@ -416,22 +416,13 @@
         <small style="color:#666">Basic = manual marking. Semi = IN/OUT with auto-break. Advanced = QR + camera photo verification.</small>
       </div>
       <div class="form-group" id="attSettingsGroup" style="display:none">
-        <label class="form-label">Weekly Off Days</label>
-        <div style="display:flex;gap:.35rem;flex-wrap:wrap" id="weeklyOffDays">
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="0" checked> Sun</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="1"> Mon</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="2"> Tue</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="3"> Wed</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="4"> Thu</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="5"> Fri</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="6"> Sat</label>
-        </div>
-        <div style="display:flex;gap:.75rem;margin-top:.5rem">
+        <div style="display:flex;gap:.75rem">
           <div><label class="form-label" style="font-size:.72rem">Present Threshold</label><input type="number" class="form-input" id="orgPresentThreshold" value="0.75" min="0" max="1" step="0.05" style="width:80px"></div>
           <div><label class="form-label" style="font-size:.72rem">Half-Day Threshold</label><input type="number" class="form-input" id="orgHalfDayThreshold" value="0.40" min="0" max="1" step="0.05" style="width:80px"></div>
         </div>
         <small style="color:#666">Thresholds as ratio of expected hours (0–1). Used in semi/advanced mode only.</small>
       </div>
+      <div class="form-group"><small style="color:#666">Weekly off days are set by the hospital's own admin: Settings → Weekly offs (a new hospital starts with Sunday).</small></div>
       <div class="form-group">
         <label class="form-label" style="display:flex;align-items:center;gap:.6rem;cursor:pointer">
           <label class="ai-toggle" style="margin:0">
@@ -953,11 +944,6 @@ async function editOrg(id) {
   setModuleCheckboxes(org.enabledModules || ['hk']);
   var attMode = org.attendanceMode || 'basic';
   document.querySelectorAll('input[name=attMode]').forEach(function(r) { r.checked = r.value === attMode; });
-  // Populate weekly off days
-  var offDays = org.weeklyOffDays || [0];
-  document.querySelectorAll('#weeklyOffDays input[type=checkbox]').forEach(function(cb) {
-    cb.checked = offDays.indexOf(parseInt(cb.value)) !== -1;
-  });
   $('orgPresentThreshold').value = org.presentThreshold != null ? org.presentThreshold : 0.75;
   $('orgHalfDayThreshold').value = org.halfDayThreshold != null ? org.halfDayThreshold : 0.40;
   $('orgNabhEnabled').checked = org.nabhEnabled !== false; // default ON
@@ -971,10 +957,7 @@ $('orgForm').addEventListener('submit', async function(e) {
   var id = $('orgId').value;
   var attMode = document.querySelector('input[name=attMode]:checked');
   var body = { name: $('orgName').value.trim(), slug: $('orgSlug').value.trim().toLowerCase(), type: $('orgType').value, enabledModules: getModuleCheckboxes(), attendanceMode: attMode ? attMode.value : 'basic' };
-  // Weekly off days + thresholds
-  var offDays = [];
-  document.querySelectorAll('#weeklyOffDays input[type=checkbox]:checked').forEach(function(cb) { offDays.push(parseInt(cb.value)); });
-  body.weeklyOffDays = offDays;
+  // Thresholds (weekly off days are the hospital admin's: Settings > Weekly offs)
   body.presentThreshold = parseFloat($('orgPresentThreshold').value) || 0.75;
   body.halfDayThreshold = parseFloat($('orgHalfDayThreshold').value) || 0.40;
   body.nabhEnabled = !!$('orgNabhEnabled').checked;
