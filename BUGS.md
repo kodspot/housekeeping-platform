@@ -731,6 +731,36 @@ the three security items (Q1-Q3) are in the owner's private notes until producti
   app: it can only make it harder and flag repeats.
 - "Partial" for a room with one vacant round is correct: its other rounds are still required.
 
+## W. Owner's workflow review, 30 Dec 2026 (one day: owner, admin, supervisor)
+
+The owner scanned a room first on dev (floor check-in on), took the attendance selfie and only on the
+cleaning screen read "Floor check-in needed". Five read-only code reviews followed. "Traced" = read in
+the code, not yet proven by a test (prove before fixing, rule 0). Decisions are the owner's.
+
+Fixed on dev:
+- **W1 A room's card on the Scan screen did not say that the floor check-in was missing.** The selfie there is the day's attendance (and clock-in), not a floor check-in; the cleaning screen was the first place to say so. Fixed (PR #265): the card shows "Not checked in on <floor> yet" with what to scan. Tests: scan-room-check-in-hint-page.test.js, e2e floor-check-in.spec.js (room first).
+- **W2 A cleaning round was called a "shift" in texts supervisors and admins read** (cleaning refusals, "Missed Shifts", "Shift Breakdown"), the floor poster was called an "attendance QR" in Settings, the Settings help did not say what the supervisor sees, the refused-duplicate text pointed to "Settings" (the switch is in Cleaning Settings), and the roster page said "selfie required" in basic mode. Fixed (PR #266): texts only.
+
+Open, traced (prove with a test first):
+- **W3 The supervisor's own staff record can be pre-ticked under "Workers Present" on the cleaning form.** The floor's present list has no staff-type filter; a supervisor who marked attendance at the floor's poster is on it. Belongs with R7 (do supervisors clean too?). Where: attendance.js present-workers; supervisor-clean.html loadWorkers.
+- **W4 The roster page's own scanner starts a roster on a scanned room, not on its floor.** The cleaning screen reads the floor's rosters, so those workers would not show as "Present" there. Where: supervisor-attendance.html resolveQrAndStart.
+- **W5 The grey "Rostered" badge on the cleaning form asks by cleaning round, while rosters are kept under GENERAL.** With a round chosen the badge would not show. Where: supervisor-clean.html loadWorkers; duty-roster.js floor-workers.
+- **W6 A clock-in with no clock-out leaves the day without hours, and nothing lists who is still clocked in.** A later recalculation of that day stores the work shift's end as the clock-out, with no mark that it was assumed. Where: attendance-calc.js (virtual OUT).
+- **W7 A worker marked Present with a written reason in place of a photo gets no clock-in** (the photo upload makes it); the supervisor's own mark does. Where: attendance.js photo route; supervisor-attendance.html.
+- **W8 Grace minutes do not reach the stored late figures:** "late" counts any minute after the work shift's start. Where: attendance-calc.js (isLate is not saved); employee-days.js.
+- **W9 At clock-out a person's hours are judged against their assigned work shift or the hospital's default, not the work shift saved on that day's attendance** (a supervisor picks one on the Scan screen; the linked staff record has none). Where: time-punch.js; attendance-calc.js.
+- **W10 The first floor check-in waits for the supervisor's own attendance on the Scan screen only;** with "a room's QR counts", the check-in made by submitting a room carries no selfie, also under "Every floor". Where: floor-check-ins.js; cleaning.js.
+- **W11 Three routes for corrections have no screen:** wrong worker (correct-worker), a worker's work shift for the day (worker-shift) and PATCH attendance. A supervisor's Save records no old values in the history.
+- **W12 A late cleaning shows "Late" in Cleaning Records but not on the dashboard's photo cards or in Room History; a flag sends the supervisor no notice.**
+- **W13 The AI assistant is given cleaning rounds as "shifts" with no explanation, and no work shifts, clock times or floor check-ins,** so staffing advice can read a round as a staff shift. Where: ai.js prompts.
+- **W14 Columns named "Round" / "Cleaning Round" on the attendance and employee screens show the attendance bucket** (usually GENERAL), not a cleaning round. Where: employee-days.js cleaningShift; admin-attendance.html; admin-employee.html. The cleaning CSV's "Shift" column is the round (renaming a CSV column may break a hospital's own sheet: owner).
+
+Owner decisions (recommendations are in the private guide and the 30 Dec answer):
+- **W15 Overtime is every minute worked beyond the work shift's expected minutes, with no approval and no lower limit;** coming early counts. In advanced mode, breaks nobody pressed count as work. No pay amounts exist: days, hours and overtime minutes only.
+- **W16 A clock-out re-judges the day's status from the hours** (75 % Present, 40 % Half day, else Absent) unless an admin set it. A wrong or early clock-out can turn a supervisor's Present into Half day.
+- **W17 "Allow Duplicate Cleaning" is changed outside the Settings page, with no password and no history;** round times can be edited in three places; "Floor check-in before cleaning" and "A room's QR also counts" could be one choice (Off / Floor poster / Any room on the floor); the Settings page does not show the attendance mode that switches four settings off.
+- Already listed and still waiting: S2 (the attendance poster in advanced mode), A9 (a supervisor's Save re-saves every worker), A10 (the no-photo reason is asked again; fix held on a branch), G5 (ask for a work shift on the checklist in every attendance mode), N6 (which date a night belongs to), P1, Q19, R7.
+
 ## Not reachable today
 
 - **Leave module: no page calls it.** Its code counts Sundays and holidays as leave days, double-deducts overlapping leave, and can accrue twice a month. Fix it before adding a leave page.

@@ -48,7 +48,7 @@ test('Submit after the round ended shows the reason box and sends nothing (C1)',
 
   assert.equal(confirms, 0, 'stopped before "Submit cleaning record?": nothing saved or sent');
   assert.equal(p.$('lateReasonWrap').style.display, '', 'the reason box shows');
-  assert.deepEqual(errors, ['Please provide a reason for cross-shift submission.']);
+  assert.deepEqual(errors, ['Please provide a reason for cross-round submission.']);
 
   // With the reason typed, Submit goes on as before.
   p.$('lateReason').value = 'Ward was busy with a patient';

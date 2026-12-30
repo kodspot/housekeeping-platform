@@ -708,7 +708,7 @@ async function showStats(id, name) {
   }
 
   if (s.shifts && Object.keys(s.shifts).length > 0) {
-    html += '<div class="wk-stat-section"><div class="wk-stat-section-title">Shift Breakdown</div>';
+    html += '<div class="wk-stat-section"><div class="wk-stat-section-title">Cleaning Round Breakdown</div>';
     ['MORNING','AFTERNOON','EVENING','NIGHT','GENERAL'].forEach(function(sh) {
       if (s.shifts[sh]) html += '<div class="wk-stat-row"><span>' + sh.charAt(0) + sh.slice(1).toLowerCase() + '</span><span class="wk-stat-row-val">' + s.shifts[sh] + '</span></div>';
     });

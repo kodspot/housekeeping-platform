@@ -239,7 +239,7 @@ async function cleaningRoutes(fastify, opts) {
     const shiftConfigs = await orgRoundTimes(prisma, orgId);
     if (!hasShiftStarted(shift, shiftConfigs, at)) {
       return reply.code(400).send({
-        error: 'Cannot submit cleaning for ' + shift + ' shift — it has not started yet.',
+        error: 'Cannot submit cleaning for the ' + shift + ' round — it has not started yet.',
         code: 'FUTURE_SHIFT'
       });
     }
@@ -272,7 +272,7 @@ async function cleaningRoutes(fastify, opts) {
         if (saved) return saved;
         const time = existingRecord.cleanedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
         return reply.code(409).send({
-          error: `This location was already cleaned for ${shift} shift today at ${time} by ${existingRecord.supervisor?.name || 'a supervisor'}.`,
+          error: `This location was already cleaned for the ${shift} round today at ${time} by ${existingRecord.supervisor?.name || 'a supervisor'}.`,
           code: 'DUPLICATE_CLEANING',
           existingRecordId: existingRecord.id
         });
@@ -287,7 +287,7 @@ async function cleaningRoutes(fastify, opts) {
     // is stored, so a refused record leaves no photo behind (C1).
     if (isLate && (!lateReason || !lateReason.trim())) {
       return reply.code(400).send({
-        error: 'You are submitting for ' + shift + ' shift outside the allowed time window (' + expectedShift + ' shift is currently active). Please provide a reason.',
+        error: 'You are submitting for the ' + shift + ' round outside its time window (the ' + expectedShift + ' round is running now). Please provide a reason.',
         code: 'SHIFT_MISMATCH',
         expectedShift
       });
@@ -346,7 +346,7 @@ async function cleaningRoutes(fastify, opts) {
         });
         if (dup) {
           const time = dup.cleanedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
-          const err = new Error(`This location was already cleaned for ${shift} shift today at ${time} by ${dup.supervisor?.name || 'a supervisor'}.`);
+          const err = new Error(`This location was already cleaned for the ${shift} round today at ${time} by ${dup.supervisor?.name || 'a supervisor'}.`);
           err.statusCode = 409;
           err.code = 'DUPLICATE_CLEANING';
           err.existingRecordId = dup.id;

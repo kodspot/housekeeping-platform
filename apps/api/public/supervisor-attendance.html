@@ -2149,7 +2149,7 @@ async function loadSelfCheckin() {
       card.innerHTML = '<div class="self-checkin">' +
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
         '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.72rem;color:var(--text-muted)">(You)</span></div>' +
-        '<div class="self-checkin-sub">Mark your own attendance (selfie required)</div></div>' +
+        '<div class="self-checkin-sub">Mark your own attendance' + (advancedMode ? ' (selfie required)' : '') + '</div></div>' +
         '<button class="self-checkin-btn" onclick="markSelfPresent()">📷 Present</button></div>';
     }
     card.style.display = 'block';

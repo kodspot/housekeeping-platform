@@ -1023,8 +1023,8 @@ async function loadOverdue() {
   }
   var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',EVENING:'shift-evening',NIGHT:'shift-night',GENERAL:'shift-general'};
   var rooms = order.length;
-  var html = '<div style="font-size:.72rem;color:var(--text-muted);margin-bottom:.5rem">' + rooms + ' room' + (rooms > 1 ? 's' : '') + ' with missed shifts</div>';
-  html += '<table class="dash-table"><thead><tr><th>Room</th><th>Missed Shifts</th><th class="hide-mobile">Last</th></tr></thead><tbody>';
+  var html = '<div style="font-size:.72rem;color:var(--text-muted);margin-bottom:.5rem">' + rooms + ' room' + (rooms > 1 ? 's' : '') + ' with missed rounds</div>';
+  html += '<table class="dash-table"><thead><tr><th>Room</th><th>Missed Rounds</th><th class="hide-mobile">Last</th></tr></thead><tbody>';
   var shown = Math.min(order.length, 20);
   for (var i = 0; i < shown; i++) {
     var g = grouped[order[i]];
