@@ -1203,11 +1203,13 @@ function todayKey() { return new Date(Date.now() + 330 * 60000).toISOString().sl
 // The line under a worker's name: off today or the next day, the month's offs, and the button
 // to note an off (only for people who take their offs on any day).
 // The day's start and finish on the card, where the hospital keeps them, with a way to correct them.
+// Clocked out and in again: the finish on record is not the finish any more.
+function backAtWork(w) { var s = punchStatus[w.worker.id]; return !w.finishAssumed && !!s && s.lastPunchType === 'IN'; }
 function timesLine(w) {
   if (!clockTimes || !w.firstIn || (w.status !== 'PRESENT' && w.status !== 'HALF_DAY')) return '';
   var c = w.timesCorrected;
   // A finish nobody recorded is the end of the work shift: nothing to show until it is over.
-  var atWork = !w.lastOut || (w.finishAssumed && new Date(w.lastOut).getTime() > Date.now());
+  var atWork = !w.lastOut || backAtWork(w) || (w.finishAssumed && new Date(w.lastOut).getTime() > Date.now());
   return '<div class="att-off-line">Start <strong>' + esc(formatTime(new Date(w.firstIn))) + '</strong> · ' + (atWork ? 'at work' : 'Finish <strong>' + esc(formatTime(new Date(w.lastOut))) + '</strong>' + (w.finishAssumed ? ' (not recorded)' : ''))
     + (w.adminLocked ? '' : ' <button type="button" class="att-off-btn" onclick="correctTimes(\'' + w.worker.id + '\')">Correct</button>')
     + (c ? '<br>Corrected by ' + esc(c.by || 'unknown') + ', ' + esc(formatTime(new Date(c.at))) : '') + '</div>';
@@ -1626,7 +1628,7 @@ function timesDialog(o) {
 async function correctTimes(workerId) {
   var w = getWorkerById(workerId), date = $('dateSelect').value;
   if (!w || !w.attendanceId || _actionLock.correctTimes) return;
-  var hadFinish = !!w.lastOut && !w.finishAssumed;
+  var hadFinish = !!w.lastOut && !w.finishAssumed && !backAtWork(w);
   var list = [{ id: 'start', name: 'Start', time: istHHMM(w.firstIn) }, { id: 'finish', name: 'Finish' + (hadFinish ? '' : ' (leave empty: not finished)'), time: hadFinish ? istHHMM(w.lastOut) : '', optional: !hadFinish }];
   var r = await timesDialog({ title: 'Correct the times of ' + w.worker.name, help: 'The admin sees the old times, the new times, your name and the reason.', list: list, defaultTime: '', reason: true, single: true });
   if (!r) return;
@@ -1833,6 +1835,9 @@ async function punchWorker(workerId, punchType, opts) {
     // Update local state
     var prev = punchStatus[workerId];
     punchStatus[workerId] = { lastPunchType: punchType, lastPunchTime: new Date().toISOString(), punchCount: (prev && prev.punchCount || 0) + 1 };
+    var row = getWorkerById(workerId); // the times on the card
+    if (row && data.attendance) { row.firstIn = data.attendance.firstIn; row.lastOut = data.attendance.lastOut; row.finishAssumed = data.attendance.finishAssumed; }
+    else if (row && punchType === 'IN' && !row.firstIn && data.punch) row.firstIn = data.punch.punchTime;
     App.toast(punchType === 'IN' ? 'Punched IN' : 'Punched OUT', 'success');
     renderWorkers();
     loadSelfCheckin();
@@ -1931,6 +1936,7 @@ async function punchOutAll() {
   } else if (!(await App.confirmDialog('Punch OUT ' + list.length + ' worker' + (list.length !== 1 ? 's' : '') + ' now?\n\nThis will clock them out for the day.'))) return;
   list = people;
   _actionLock.punchOutAll = true;
+  var outNow = 0;
   try {
     var clockIns = {}, data = {}, asks = [];
     for (var i = 0; i < list.length; i++) clockIns[list[i].id] = punchStatus[list[i].id].lastPunchTime;
@@ -1943,8 +1949,10 @@ async function punchOutAll() {
       var res = await App.supFetch('/time-punch/bulk', { method: 'POST', body: JSON.stringify(body) });
       if (!res) { if (g) await loadAttendance(); return; }
       data = await res.json();
-      if (data.code === 'FINISH_TIME_NEEDED' && await enterFinishTimes(groups[g], date, shift, data.shiftEnd, clockIns, data.shiftEnds)) { data = {}; continue; }
+      if (data.code === 'FINISH_TIME_NEEDED' && await enterFinishTimes(groups[g], date, shift, data.shiftEnd, clockIns, data.shiftEnds)) data = {};
       if (data.error) break;
+      // On the page at once: if the next request is lost, a second try leaves these people out.
+      groups[g].forEach(function(w) { punchStatus[w.id].lastPunchType = 'OUT'; outNow++; });
       asks = asks.concat(data.markSuggestions || []);
     }
     if (data.code === 'FINISH_TIME_NEEDED') return; // she closed the sheet: nobody is clocked out
@@ -1958,7 +1966,8 @@ async function punchOutAll() {
     }
   } catch (ex) {
     console.error('clock out all failed', ex);
-    App.toast('Punch failed', 'error');
+    App.toast(outNow ? outNow + ' clocked out, ' + (list.length - outNow) + ' not. Check the network and press Clock out all again.' : 'Punch failed', 'error', 6000);
+    renderWorkers();
   } finally {
     delete _actionLock.punchOutAll;
   }

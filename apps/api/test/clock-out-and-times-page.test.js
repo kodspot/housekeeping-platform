@@ -46,6 +46,7 @@ test('"Clock out all": still working is not ticked; whoever is ticked early goes
   const out = (id, more) => ['POST', '/time-punch/bulk', { date: TODAY, shift: 'GENERAL', punchType: 'OUT', workerIds: [id], ...more }];
   assert.deepEqual(p.sent(), [out(ASHA)]);
 
+  p.page.punchStatus[ASHA].lastPunchType = 'IN'; // the list read again would say it; here she starts over
   p.requests.length = 0;
   p.pick = { ids: { [ASHA]: 1, [RAVI]: 1 }, reason: 'floor closed' };
   await p.page.punchOutAll();
@@ -85,4 +86,34 @@ test('the card shows start and finish, and only what was changed is sent, with t
   await p.page.correctTimes(ASHA);
   assert.equal(p.confirmed, true);
   assert.deepEqual(p.sent(), []);
+});
+
+test('the card follows a clock-out and a clock-in at once', async () => {
+  const w = row(ASHA, 'Asha', { firstIn: ist(TODAY, '00:01'), lastOut: null });
+  const p = await open([w], (req) => (req.url === '/time-punch' ? { body: { success: true, punch: { punchTime: ist(TODAY, '00:09') }, attendance: req.body.punchType === 'OUT' ? { firstIn: ist(TODAY, '00:01'), lastOut: ist(TODAY, '00:05'), finishAssumed: false } : null } } : null));
+  p.page.punchStatus = { [ASHA]: { lastPunchType: 'IN', lastPunchTime: ist(TODAY, '00:01') } };
+  p.page.App.promptDialog = async () => 'test';
+  await p.page.punchWorker(ASHA, 'OUT');
+  assert.match(p.page.timesLine(p.page.workers[0]), /Finish <strong>12:05am<\/strong>/);
+  await p.page.punchWorker(ASHA, 'IN'); // she came back
+  assert.match(p.page.timesLine(p.page.workers[0]), /at work/);
+  assert.equal(p.page.workers[0].firstIn, ist(TODAY, '00:01'), 'the start of the day stays');
+});
+
+test('"Clock out all" with the network lost half way: the page says who is out, and a second try leaves them out', async () => {
+  const p = await open([row(ASHA, 'Asha'), row(RAVI, 'Ravi')], () => ({ body: { success: true } }));
+  p.page.punchStatus = { [ASHA]: { lastPunchType: 'IN', lastPunchTime: ist(TODAY, '00:00') }, [RAVI]: { lastPunchType: 'IN', lastPunchTime: ist(TODAY, '00:00') } };
+  p.page.workShifts = [{ id: 'x', startHour: 0, startMin: 0, endHour: 23, endMin: 59 }];
+  p.page.fallbackWorkShiftId = 'x';
+  p.page.shiftEndAt = (id) => Date.now() + (id === ASHA ? -2 : 2) * 3600000;
+  p.page.clockOutSheet = async () => ({ ids: { [ASHA]: 1, [RAVI]: 1 }, reason: 'floor closed' });
+  const fetch = p.page.App.supFetch;
+  let lost = true;
+  p.page.App.supFetch = async (url, opts) => { if (lost && opts && /Early OUT/.test(opts.body)) throw new Error('no network'); return fetch(url, opts); };
+  await p.page.punchOutAll();
+  assert.match(p.toasts.at(-1).msg, /^1 clocked out, 1 not\./);
+  lost = false;
+  p.requests.length = 0;
+  await p.page.punchOutAll();
+  assert.deepEqual(p.sent().map((r) => Array.from(r[2].workerIds)), [[RAVI]]);
 });
