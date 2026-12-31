@@ -192,3 +192,20 @@ test('a half-day holiday is a working day: everyone is ticked as usual and the b
   p.page.renderWorkers();
   assert.deepEqual([ticked(p, NINA), p.$('offStrip').style.display], ['PRESENT', 'none']);
 });
+
+// ── Swapped off (owner 2026-12-30) ──
+test('a person with fixed off days can have a swapped off noted: no count of offs is asked, and the dialog says what it is', async () => {
+  const p = await open([row(RAVI, 'Ravi', { offRule: 'FIXED', offToday: null, offTomorrow: false })], {
+    answer: () => ({ status: 201, body: { id: 'po1', alreadyNoted: false, othersOff: [] } }), choose: [DAY]
+  });
+  p.page.renderWorkers();
+  assert.match(p.$('workerList').innerHTML, /onclick="planOff\('aaaaaaaa-0000-4000-8000-000000000002'\)">Swapped off<\/button>/);
+  await p.page.planOff(RAVI);
+  assert.equal(p.asked[0].msg, 'Ravi\nA day off in place of a weekly off they work this month. It then reads Off, not Absent; the pay is the same.');
+  assert.equal(p.confirms.length, 0, 'no "no offs left" question for fixed off days');
+  assert.deepEqual(p.requests[0].body, { workerId: RAVI, date: DAY });
+  // On their own weekly off there is nothing to swap for that day.
+  const off = await open([row(RAVI, 'Ravi', { offRule: 'FIXED', offToday: 'weekly', offTomorrow: false })], { choose: [null] });
+  await off.page.planOff(RAVI);
+  assert.deepEqual(off.asked[0].labels.map((l) => l.replace(/ on .*$/, '')), ['Off', 'Another day', 'Cancel'], 'only the next day and another day are offered');
+});

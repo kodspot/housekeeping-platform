@@ -21,7 +21,7 @@
 
 const { prisma } = require('../lib/prisma');
 const { safeErrorMessage } = require('../lib/redact');
-const { calculateCalendar, toDateKey, flexOffDaysByWorker } = require('./attendance-calendar');
+const { calculateCalendar, toDateKey, flexOffDaysByWorker, offsByDay } = require('./attendance-calendar');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -280,7 +280,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   // Judged on whole calendar months, so a day reads the same here as on the daily list, whatever
   // period this view shows (review finding, 30 Dec). Only the period's own days are listed.
   const view = workerId ? calendar.forWorker(workerId) : calendar; // the person's own weekly off
-  const whole = workerId && view.days.some(d => d.mode === 'FLEXIBLE')
+  const whole = workerId && offsByDay(view)
     ? await flexOffDaysByWorker(orgId, fromStr, toStr, [{ workerId, dateOfJoin: ctx.worker && ctx.worker.dateOfJoin, endKey: lastSeenKey }], todayKey)
     : null;
   const offDays = new Map([...((whole && whole.offs.get(workerId)) || new Map())].filter(([dk]) => dk >= fromStr && dk <= toStr));
@@ -350,7 +350,8 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       date: dk, dow: d.dow,
       status, halfDayType: best ? best.halfDayType : null,
       isAutoAbsent,
-      isOff, offNumber: isOff ? offDays.get(dk) : null,
+      isOff, offNumber: isOff && offDays.get(dk) !== 'swap' ? offDays.get(dk) : null,
+      ...(offDays.get(dk) === 'swap' ? { offSwapped: true } : {}), // fixed off days: taken in place of an off day worked
       ...(isOff && view.planned && view.planned.has(dk) ? { offPlanned: true } : {}), // noted in advance by a supervisor
       floors: d.floors || [], // a supervisor's floor check-ins that day, in time order
       isBusinessDay: view.businessSet.has(dk),

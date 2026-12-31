@@ -145,7 +145,10 @@ test('what cannot be noted: a past day, too far ahead, a fixed weekly off, a hos
   assert.deepEqual(await code(note(flex, 'sup1', 'Ravi', india(-1))), [400, 'OFF_DATE']);
   assert.deepEqual(await code(note(flex, 'sup1', 'Ravi', india(70))), [400, 'OFF_DATE']);
   assert.equal((await note(flex, 'sup1', 'Ravi', 'tomorrow')).statusCode, 400);
-  assert.deepEqual(await code(call(fixed.tokens.sup1, 'POST', 'attendance/planned-offs', { workerId: fixed.ids.Sunita, date: india(1) })), [400, 'OFF_NOT_ON_ANY_DAY']);
+  // Fixed off days (owner 2026-12-30): a working day can be noted as a swapped off; their own off day cannot.
+  const d0 = new Date(india() + 'T00:00:00Z');
+  const sunday = new Date(d0.getTime() + (((7 - d0.getUTCDay()) % 7) || 7) * 86400000).toISOString().slice(0, 10);
+  assert.deepEqual(await code(call(fixed.tokens.sup1, 'POST', 'attendance/planned-offs', { workerId: fixed.ids.Sunita, date: sunday })), [400, 'OFF_ALREADY']);
   assert.deepEqual(await code(call(classic.tokens.sup1, 'POST', 'attendance/planned-offs', { workerId: classic.ids.Kamla, date: india(1) })), [400, 'OFF_NOT_ON_ANY_DAY']);
   // Marked Present today: no off for today.
   await prisma.attendance.create({ data: { orgId: flex.orgId, workerId: flex.ids.Leela, markedById: flex.users.admin.id, date: new Date(india() + 'T00:00:00Z'), shift: 'GENERAL', status: 'PRESENT', source: 'supervisor' } });
@@ -208,4 +211,30 @@ test('review: a note of a day that is over stays: it cannot be taken back later'
     assert.deepEqual([res.statusCode, res.json().code], [400, 'OFF_NOTE_PAST'], who);
   }
   assert.equal(await prisma.plannedOff.count({ where: { id: old.id } }), 1);
+});
+
+// ── Swapped off (owner 2026-12-30) ──
+test('fixed Sunday off, works a Sunday and takes Tuesday instead: noted, Tuesday reads Off on every screen and the pay is unchanged', { skip }, async () => {
+  const h = await hospital('Planned swap', 'FIXED', { Vijay: { present: except(30, [8, 13, 20, 27]) }, Sunita: { present: except(30, [6, 13, 20, 27]) } });
+  const before = (await september(h)).Vijay;
+  assert.deepEqual(row(before), [26, 1, 0, 0, 30, 4, 3, 1, 0, 100]);
+  assert.deepEqual((await listRow(h, '2026-09-08', 'Vijay')).effectiveStatus, 'ABSENT');
+  await prisma.plannedOff.create({ data: { orgId: h.orgId, workerId: h.ids.Vijay, date: sep(8), notedById: h.users.sup1.id } });
+  const after = (await september(h)).Vijay;
+  assert.deepEqual(row(after), [26, 0, 0, 0, 30, 4, 4, 0, 0, 100]);
+  const day = await listRow(h, '2026-09-08', 'Vijay');
+  assert.deepEqual([day.isOff, day.offSwapped, day.effectiveStatus, !!day.isAutoAbsent, day.offToday, day.offNotedBy], [true, true, null, false, 'planned', 'Planned swap sup1']);
+  const days = (await call(h.tokens.admin, 'GET', `attendance/report/individual?id=${h.ids.Vijay}&type=worker&from=2026-09-01&to=2026-09-30`)).json();
+  assert.deepEqual(days.days.filter(d => d.isOff).map(d => [d.date, d.offSwapped, d.offNumber]), [['2026-09-08', true, null]]);
+  assert.deepEqual(row(days.summary), row(after));
+  const { getEffectiveAttendance } = require('../../src/services/attendance-calendar');
+  assert.equal((await getEffectiveAttendance(h.orgId, '2026-09-01', '2026-09-30')).byWorker.get(h.ids.Vijay).absent, 0);
+  assert.equal((await call(h.tokens.admin, 'GET', 'attendance/report/pdf?from=2026-09-01&to=2026-09-30')).statusCode, 200);
+  assert.deepEqual(row((await september(h)).Sunita), [26, 0, 0, 0, 30, 4, 4, 0, 0, 100], 'a colleague without a note is as before');
+  // Noting it through the app: a coming working day is accepted.
+  const d0 = new Date(india() + 'T00:00:00Z');
+  const weekday = new Date(d0.getTime() + (d0.getUTCDay() === 6 ? 2 : 1) * 86400000).toISOString().slice(0, 10); // tomorrow, or Monday when tomorrow is Sunday
+  const made = await note(h, 'sup1', 'Vijay', weekday);
+  assert.equal(made.statusCode, 201, made.body);
+  assert.deepEqual([(await listRow(h, weekday, 'Vijay')).offToday, (await listRow(h, weekday, 'Vijay')).offRule], ['planned', 'FIXED']);
 });

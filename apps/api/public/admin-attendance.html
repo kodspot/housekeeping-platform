@@ -846,7 +846,7 @@ async function loadDaily() {
     // An off noted in advance by a supervisor says who noted it; the others nobody announced.
     var offNoted = r.offToday === 'planned' ? ' <span style="font-size:.55rem;opacity:.75">· noted' + (r.offNotedBy ? ' by ' + esc(r.offNotedBy) : ' in advance') + '</span>' : '';
     if (r.isOff) {
-      var offOf = ' <span style="font-size:.55rem;opacity:.75">(' + r.offNumber + ' of ' + r.offsAllowed + ')</span>';
+      var offOf = ' <span style="font-size:.55rem;opacity:.75">(' + (r.offSwapped ? 'in place of an off day worked' : r.offNumber + ' of ' + r.offsAllowed) + ')</span>';
       if (r.status) statusTxt += ' <span style="font-size:.55rem;opacity:.75">· counts as off' + offOf + '</span>' + offNoted;
       else { statusTxt = 'OFF' + offOf + offNoted; statusCls = 'leave'; }
     } else if (!shownStatus && r.offToday) {
@@ -1243,7 +1243,7 @@ function renderIndividualReport(d) {
     if (x.isOff && !x.status) { statusTxt = 'OFF'; statusCls = 'leave'; }
     var remarks = [];
     if (x.note) remarks.push(esc(x.note));
-    if (x.isOff) remarks.push('off ' + x.offNumber + ' of the month' + (x.offPlanned ? ', noted in advance' : ''));
+    if (x.isOff) remarks.push(x.offSwapped ? 'off in place of an off day worked' : 'off ' + x.offNumber + ' of the month' + (x.offPlanned ? ', noted in advance' : ''));
     if (x.floors && x.floors.length) remarks.push('floors: ' + x.floors.map(function (f) { return esc(f.floor); }).join(', '));
     if (x.isAutoAbsent) remarks.push('not marked');
     if (x.holiday) remarks.push(x.holiday === 'half' ? 'half holiday' : 'holiday');

@@ -1073,7 +1073,11 @@ function offLine(w) {
   if (w.offRule === 'FLEXIBLE') {
     parts.push('Offs this month: ' + (w.monthOffsTaken || 0) + ' of ' + (w.monthOffsAllowed || 0) + ' taken' + (w.monthOffsNoted ? ', ' + w.monthOffsNoted + ' more noted' : ''));
     if (date >= todayKey()) parts.push('<button type="button" class="att-off-btn" onclick="planOff(\'' + w.worker.id + '\')">Note an off</button>');
+  } else if (w.offRule === 'FIXED' && date >= todayKey()) {
+    // Fixed off days: a day off taken in place of an off day they work (it then reads Off, not Absent).
+    parts.push('<button type="button" class="att-off-btn" onclick="planOff(\'' + w.worker.id + '\')">Swapped off</button>');
   }
+  if (!parts.length) return '';
   return '<div class="att-off-line">' + parts.join(' · ') + '</div>';
 }
 function renderOffStrip() {
@@ -1140,14 +1144,17 @@ async function planOff(workerId) {
   var w = getWorkerById(workerId);
   if (!w) return;
   var date = $('dateSelect').value, next = dayAfter(date, 1), name = w.worker.name;
+  var anyDay = w.offRule === 'FLEXIBLE'; // else fixed off days: the note is a swapped off
   var left = (w.monthOffsAllowed || 0) - (w.monthOffsTaken || 0) - (w.monthOffsNoted || 0);
   var choices = [];
   if (w.plannedOffId) choices.push({ label: 'Not off on ' + dayText(date) + ' after all', value: 'undo:' + w.plannedOffId });
-  else if (w.status !== 'PRESENT' && w.status !== 'HALF_DAY') choices.push({ label: 'Off on ' + dayText(date), value: date, primary: true });
+  else if (w.status !== 'PRESENT' && w.status !== 'HALF_DAY' && w.offToday !== 'weekly') choices.push({ label: 'Off on ' + dayText(date), value: date, primary: true });
   if (w.plannedOffTomorrowId) choices.push({ label: 'Not off on ' + dayText(next) + ' after all', value: 'undo:' + w.plannedOffTomorrowId });
-  else choices.push({ label: 'Off on ' + dayText(next), value: next, primary: !!w.plannedOffId });
+  else if (anyDay || !w.offTomorrow) choices.push({ label: 'Off on ' + dayText(next), value: next, primary: !!w.plannedOffId });
   choices.push({ label: 'Another day', value: 'pick' }, { label: 'Cancel', value: null });
-  var pick = await chooseDialog(name + '\nOffs this month: ' + (w.monthOffsTaken || 0) + ' of ' + (w.monthOffsAllowed || 0) + ' taken' + (w.monthOffsNoted ? ', ' + w.monthOffsNoted + ' more noted' : '') + '.', choices);
+  var pick = await chooseDialog(name + '\n' + (anyDay
+    ? 'Offs this month: ' + (w.monthOffsTaken || 0) + ' of ' + (w.monthOffsAllowed || 0) + ' taken' + (w.monthOffsNoted ? ', ' + w.monthOffsNoted + ' more noted' : '') + '.'
+    : 'A day off in place of a weekly off they work this month. It then reads Off, not Absent; the pay is the same.'), choices);
   if (pick === 'pick') pick = await pickDayDialog('Which day is ' + name + ' off?');
   if (!pick) return;
   if (pick.indexOf('undo:') === 0) {
@@ -1157,7 +1164,7 @@ async function planOff(workerId) {
     loadAttendance();
     return;
   }
-  if (left <= 0 && pick.slice(0, 7) === date.slice(0, 7) &&
+  if (anyDay && left <= 0 && pick.slice(0, 7) === date.slice(0, 7) &&
       !(await App.confirmDialog(name + ' has no offs left this month (' + (w.monthOffsAllowed || 0) + ' of ' + (w.monthOffsAllowed || 0) + '). A day off now counts as an absence. Note it anyway?'))) return;
   var res = await App.supFetch('/attendance/planned-offs', { method: 'POST', body: JSON.stringify({ workerId: workerId, date: pick }) });
   if (!res) { App.toast('No connection. Note it again later: the month is counted correctly either way.', 'error'); return; }
