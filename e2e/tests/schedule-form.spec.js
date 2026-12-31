@@ -37,6 +37,7 @@ test('the schedule form follows the ticked rounds', async ({ page, request }) =>
   await page.locator('#sAfternoon').check();
   await page.locator('#schedForm button[type=submit]').click();
   await expect.poll(async () => { const x = await schedule(fresh.location || fresh); return [x.frequency, x.shifts.length]; }).toEqual(['TWICE_DAILY', 2]);
+  await expect(page.locator('#scheduleModal')).toBeHidden(); // the save closes the form after the server has it
 
   // The hospital's case: "Once Daily" stored beside two rounds. Opening and saving puts it right.
   await ok(await request.put(`/api/locations/${r2.id}/schedule`, { ...h, data: { frequency: 'ONCE_DAILY', shifts: ['MORNING', 'AFTERNOON'] } }));
