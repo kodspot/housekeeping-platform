@@ -105,9 +105,10 @@
   </div>
   <!-- Vacant rooms: mark this room empty with one photo -->
   <div id="vacantMark" style="display:none;margin-bottom:.75rem;text-align:right">
-    <label class="btn btn-ghost btn-sm" id="vacantMarkBtn" style="cursor:pointer">Room empty (no patient)
+    <label class="btn btn-ghost btn-sm" id="vacantMarkBtn" style="cursor:pointer"><span id="vacantMarkText">Room empty (no patient)</span>
       <input type="file" accept="image/*" capture="environment" hidden id="vacantPhotoInput">
     </label>
+    <button type="button" class="btn btn-ghost btn-block" id="vacantNotBtn" style="display:none;margin-top:.5rem">Not empty: record cleaning</button>
   </div>
 
   <form id="cleanForm">
@@ -252,6 +253,21 @@ async function checkInGate() {
 // Otherwise a patient room offers "Room empty (no patient)" with one photo. Marks are saved
 // on the phone and sent like cleaning records (outbox.js), in the order they were pressed.
 var VACANT_ON_KEY = 'vacantRoomsOn';
+// What was pressed on the Scan screen: 'empty', 'occupied' or 'still'. Taken out of the address, so
+// loading the page again does not answer a second time.
+var roomAnswer = params.get('room');
+if (roomAnswer) { params.delete('room'); history.replaceState(null, '', location.pathname + '?' + params); }
+// "Room empty": the small button above the form, or, pressed on the Scan screen, only the photo.
+function offerEmpty() {
+  if (roomAnswer === 'not empty') return;
+  $('vacantMark').style.display = '';
+  if (roomAnswer !== 'empty') return;
+  $('vacantMark').style.textAlign = 'center';
+  $('vacantMarkBtn').className = 'btn btn-primary btn-block';
+  $('vacantMarkText').textContent = 'Take one photo of the empty room';
+  $('vacantNotBtn').style.display = '';
+  $('cleanForm').style.display = 'none';
+}
 function roomName() { return decodeURIComponent(locName) || 'Room'; }
 async function vacantInit() {
   var info = null;
@@ -262,25 +278,33 @@ async function vacantInit() {
     console.warn('vacant rooms: could not check', e);
   }
   if (!info) { // no network: offer the button if the hospital uses it; the server decides
-    if (localStorage.getItem(VACANT_ON_KEY) === '1') $('vacantMark').style.display = '';
+    if (roomAnswer === 'occupied') $('vacantOccupiedBtn').click();
+    if (localStorage.getItem(VACANT_ON_KEY) === '1') offerEmpty();
     return;
   }
   if (info.vacancy) {
     var since = App.fmtWhen(info.vacancy.vacantAt);
     $('vacantBannerText').textContent = 'Marked empty on ' + since + (info.vacancy.byName ? ' by ' + info.vacancy.byName : '') + '. Is a patient in this room now?';
-    $('cleanForm').style.display = 'none';
+    $('vacantMark').style.display = $('cleanForm').style.display = 'none';
     $('vacantBanner').style.display = '';
+    if (roomAnswer === 'occupied') $('vacantOccupiedBtn').click();
+    if (roomAnswer === 'still') showCleanForm();
   } else if (info.canMark) {
-    $('vacantMark').style.display = '';
+    offerEmpty();
+  } else if (roomAnswer === 'empty') { // it cannot be marked after all
+    $('vacantMark').style.display = 'none';
+    showCleanForm();
   }
 }
-checkInGate().then(function (gated) { if (!gated) vacantInit(); });
+if (roomAnswer === 'empty') offerEmpty(); // at once: on a slow network the cleaning form stood here first
+checkInGate().then(function (gated) { if (gated) $('vacantMark').style.display = 'none'; else vacantInit(); });
 
 function showCleanForm() {
   $('vacantBanner').style.display = 'none';
   $('cleanForm').style.display = '';
 }
 $('vacantStillBtn').addEventListener('click', showCleanForm);
+$('vacantNotBtn').addEventListener('click', function () { roomAnswer = 'not empty'; this.style.display = $('vacantMark').style.display = 'none'; showCleanForm(); });
 $('vacantOccupiedBtn').addEventListener('click', async function () {
   var btn = this;
   btn.disabled = true;

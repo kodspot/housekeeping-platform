@@ -3560,7 +3560,7 @@ async function attendanceRoutes(fastify, opts) {
         where: { orgId, isActive: true },
         select: {
           id: true, name: true, startHour: true, startMin: true,
-          endHour: true, endMin: true, breaks: true, graceMinutes: true
+          endHour: true, endMin: true, breaks: true, graceMinutes: true, autoDeductBreaks: true
         },
         orderBy: [{ startHour: 'asc' }, { startMin: 'asc' }]
       }),

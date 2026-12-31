@@ -30,7 +30,7 @@ async function seedOrg(prisma, rand, label, { workers: nWorkers, records: nRecor
   }
   const locations = [];
   for (let i = 0; i < 5; i++) {
-    locations.push(await prisma.location.create({ data: { orgId: id, name: `Room ${i}`, type: 'ROOM', qrCode: `${label}-${id.slice(0, 8)}-${i}` } }));
+    locations.push(await prisma.location.create({ data: { orgId: id, name: `Room ${i}`, type: 'ROOM', qrCode: `${label}-${id.slice(0, 8)}-${i}`.toUpperCase().replace(/[^A-Z0-9]/g, '') } }));
   }
   const start = Date.parse('2026-09-01T00:00:00Z');
   const span = Date.parse('2026-10-19T23:59:00Z') - start;

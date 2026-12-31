@@ -54,8 +54,8 @@
 .att-mark-btn:active{opacity:.85}
 .att-mark-btn[disabled]{opacity:.55;cursor:not-allowed}
 .att-status-msg{font-size:.78rem;color:var(--success);text-align:center;padding:.5rem 0;font-weight:600}
-.att-action-row{display:flex;gap:.4rem;margin-top:.55rem}
-.att-action-row .btn{flex:1}
+.att-action-row{display:flex;flex-direction:column;gap:.5rem;margin-top:.55rem}
+.att-action-row .btn{display:flex;align-items:center;justify-content:center;gap:.4rem;width:100%;min-height:48px;font-size:.92rem;text-decoration:none}
 
 /* Status chips for self-attendance */
 .att-status-chips{display:flex;gap:.35rem;margin-bottom:.55rem;flex-wrap:wrap}
@@ -237,6 +237,8 @@ var _lookingUp = false;
 // Cached state for the resolved location + supervisor self-attendance flow.
 // `attendance` (work-shift driven) is intentionally kept separate from cleaning-shift logic.
 var currentLoc = null;
+var _poster = false;      // the code was a floor poster's (/a/CODE)
+var _room = null;         // the scanned patient room, empty or not: { enabled, canMark, vacancy }
 var myWorker = null;
 var _checkIn = null;      // floor check-in: { rules, checkIns } from /floor-check-ins/mine
 var _myAttMarked = false; // own attendance marked today (asked before the first check-in)
@@ -294,6 +296,7 @@ async function lookupCode(raw) {
   // Extract code from full URL patterns: /s/CODE, /scan/CODE, /a/CODE (floor poster), or just the code
   var urlMatch = raw.match(/\/(?:s|scan|a)\/([A-Za-z0-9_-]+)/i);
   if (urlMatch) code = urlMatch[1];
+  var poster = /\/a\//i.test(raw);
   code = code.toUpperCase().trim();
   $('manualCode').value = code;
   $('locationCard').classList.remove('show');
@@ -312,11 +315,14 @@ async function lookupCode(raw) {
   }
   var loc = await res.json();
   currentLoc = loc;
+  _poster = poster;
+  _room = null;
   _roomNeeds = null;
   // Render the location header + a placeholder for the attendance section while we load context.
   renderLocationCard();
   App.toast('Location found!', 'success');
   _checkInLoad = loadCheckIn();
+  loadRoomState();
   // Load supervisor's worker record + active work shifts in parallel for the self-attendance flow.
   loadAttendanceContext();
   } catch(e) {
@@ -347,6 +353,42 @@ async function _otherHospital(code) {
   return null;
 }
 
+// The buttons of the scanned place (owner 31 Dec 2026). A floor: its workers' attendance first.
+// A room: the cleaning record first, then "Room empty (no patient)"; a room marked empty asks
+// what is true now. The cleaning screen does the marking, as before.
+function actionsHtml() {
+  var loc = currentLoc, clean = _cleanHref(loc);
+  var a = function(href, cls, text) { return '<a href="' + esc(href) + '" class="btn ' + cls + '">' + esc(text) + '</a>'; };
+  if (loc.type === 'FLOOR' || _poster) {
+    return '<span id="floorAttLink">' + a(App.orgPath('supervisor-attendance') + '?qr=' + encodeURIComponent(loc.qrCode || ''), 'btn-primary', 'Workers\' attendance') + '</span>'
+      + a(clean, 'btn-outline', 'Cleaning Record');
+  }
+  if (_room && _room.vacancy) {
+    return '<div style="font-size:.82rem;line-height:1.4">Marked empty on ' + esc(App.fmtWhen(_room.vacancy.vacantAt)) + (_room.vacancy.byName ? ' by ' + esc(_room.vacancy.byName) : '') + '.</div>'
+      + a(clean + '&room=occupied', 'btn-success', 'Patient is here now') + a(clean + '&room=still', 'btn-outline', 'Still empty, record cleaning');
+  }
+  return a(clean, 'btn-success', 'Cleaning Record') + (_room && _room.canMark ? a(clean + '&room=empty', 'btn-outline', 'Room empty (no patient)') : '');
+}
+// Asked for patient rooms only. Without network: offered where this phone knows the hospital
+// uses it (as on the cleaning screen); the server decides.
+async function loadRoomState() {
+  var loc = currentLoc;
+  if (_poster || ['ROOM', 'ICU', 'WARD'].indexOf(loc.type) === -1) return;
+  var info = null;
+  try {
+    var res = await App.supFetch('/room-vacancies/room?locationId=' + encodeURIComponent(loc.id));
+    if (res && res.ok) info = await res.json();
+  } catch (e) { console.warn('scan: could not check whether the room is empty', e); }
+  if (currentLoc !== loc) return;
+  _room = info || { canMark: localStorage.getItem('vacantRoomsOn') === '1', vacancy: null };
+  if ($('locActions')) $('locActions').innerHTML = actionsHtml();
+}
+
+// Her own attendance comes first until it is marked, then the buttons of the place. Kept on the
+// phone for the day, so the buttons never move under her finger while the card loads.
+function _ownKey() { return 'ownMarked:' + ((App.getSupUser() || {}).id || ''); }
+function _ownMarkedToday() { return localStorage.getItem(_ownKey()) === todayStr(); }
+
 function _cleanHref(loc) {
   var floorId = (loc.parent && loc.parent.id) ? loc.parent.id : '';
   return App.orgPath('supervisor-clean') + '?locationId=' + loc.id + '&name=' + encodeURIComponent(loc.name) + (floorId ? '&floorId=' + encodeURIComponent(floorId) : '');
@@ -357,19 +399,18 @@ function renderLocationCard(attBodyHtml) {
   var loc = currentLoc;
   var attHtml = attBodyHtml != null ? attBodyHtml :
     '<div class="att-section" id="attSection"><div style="text-align:center;color:var(--text-muted);font-size:.78rem;padding:.4rem 0">Loading shift options…</div></div>';
+  var actions = '<div class="att-action-row" id="locActions">' + actionsHtml() + '</div>';
+  var first = _ownMarkedToday();
   $('locationCard').innerHTML =
     '<div class="loc-result-header">' +
       '<span class="loc-result-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></span>' +
       '<h3>' + esc(loc.name) + '</h3>' +
     '</div>' +
     '<p class="loc-result-type">' + esc(loc.type + (loc.parent ? ' in ' + loc.parent.name : '')) + '</p>' +
-    attHtml +
+    (first ? actions : '') + attHtml +
     '<div class="att-section" id="checkInSection" style="display:none"></div>' +
-    '<div class="att-action-row">' +
-      '<a href="' + _cleanHref(loc) + '" class="btn btn-success" style="text-decoration:none;display:flex;align-items:center;justify-content:center;gap:.3rem">' +
-        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h4L20.06 7.94a1.5 1.5 0 00-2.12-2.12L4.88 18.88H3v2.12z"/></svg> Cleaning Record' +
-      '</a>' +
-    '</div>';
+    (first ? '' : actions);
+  if ($('floorAttLink')) App.getAttendanceMode().then(function(m) { if (m === 'off' && $('floorAttLink')) $('floorAttLink').style.display = 'none'; });
 }
 
 // ── Floor check-in (shown only when the hospital asks for it) ──
@@ -560,6 +601,7 @@ function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
     return;
   }
   if (alreadyMarked) {
+    try { localStorage.setItem(_ownKey(), todayStr()); } catch (e) { console.warn('scan: own mark not remembered', e); }
     var st = (attendance && attendance.status) || 'PRESENT';
     var label = ({
       PRESENT:  '✓ You are already marked Present for today',

@@ -751,6 +751,37 @@ Each is a PR into dev with its tests and impact list.
 - **Z24 Five big reports at once: the page gave up after about 9 seconds ("Server is busy").** Fixed: it waits for its turn. Test: frontend-fetch.test.js.
 - **Z21 Later, before 3 to 10 hospitals share one server:** more memory and database connections; the analytics "workers" answer without dates reads the whole history; NABH and Analytics photo counts group every hospital's photos; the Analytics report and the NABH preview up to 31 days skip the queue, attendance reports always use it (two at a time for all hospitals, so month ends will wait); the dashboard loads again at each return to the tab; no small previews (lists show the full 800 px photo). For production: a nightly dump and a copy outside the server.
 
+## AA. Supervisor's screens and the work shift of the day, 31 Dec 2026 (owner's main rule: CLAUDE.md)
+
+Built on dev:
+- AA1 fixed: a floor with nobody on its list kept the people of the floor before on the screen under
+  "0 workers"; a slow answer for the floor she had left could also be drawn on the new one.
+- AA2 fixed: Tea and Lunch buttons showed for every work shift, also without breaks. They now follow the work
+  shift the person works that day; a running break can always be ended.
+- AA3 built: her floors of the day are buttons on Attendance, with "+ Floor" and "Scan QR"; "Add or remove" in words.
+- AA4 built: Scan screen: a floor offers its workers' attendance first, a room "Room empty (no patient)".
+
+Where the day's work shift does not decide yet (open):
+- AA5 A work shift corrected after the clock-out is saved, but late, early and overtime stay as judged by the
+  wrong one until the next clock change (POST /attendance/bulk does not refigure the day; the admin's edit does).
+- AA6 Attendance page: "When did they start work?", its default time and whether it is asked at all, the "early
+  punch" reason and yesterday's finish time use the work shift at the top of the page, not each person's
+  (getShiftTiming).
+- AA7 Attendance page: the work shift at the top is used only for people without a usual one, so there is no way
+  to select one for everyone together.
+- AA8 Monthly report, CSV and PDF filtered by one work shift: a person's days on another work shift read Absent
+  and are missing from the paid days. Without the filter the report is right.
+- AA9 Employee page: a supervisor's "rounds due and not done" are taken from the usual work shift, not the day's
+  (services/employee-days.js).
+
+Older points seen in the review of these screens (open):
+- AA10 A supervisor's own running break shows as not started after the page is loaded again (the break status is
+  read for the floor's list only).
+- AA11 Leaving a floor whose people are only ticked Present by default, not saved, gives no warning.
+- AA12 One supervisor using two phones: a floor button opens the list this phone last read; "Save Workers" there
+  replaces a list changed on the other phone.
+- AA13 Changing the date while a list is loading can show the other date's list for a moment.
+
 ## Not reachable today
 
 - **Leave module: no page calls it.** Its code counts Sundays and holidays as leave days, double-deducts overlapping leave, and can accrue twice a month. Fix it before adding a leave page.
