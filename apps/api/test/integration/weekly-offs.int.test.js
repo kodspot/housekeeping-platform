@@ -298,3 +298,18 @@ test('review: a change saved through the page\'s route is counted in this month\
   await setHospitalRule({ orgId: h.orgId, mode: 'FLEXIBLE', days: [0], month: startMonth('next'), actor: { id: h.admin.id, role: 'ADMIN' }, ctx: {} });
   assert.equal((await mine()).absent, past - pastSundays, 'a change that waits for next month leaves this month as it is');
 });
+
+// ── A holiday on the day's list (owner 2026-12-30) ──
+test('the day\'s list names the hospital\'s holiday of that day, in every counting; another hospital\'s holiday is not told', { skip }, async () => {
+  const classic = await hospital('Offs holiday list', { people: { Sunita: { present: [] } } });
+  const other = await hospital('Offs holiday other', { people: { Bina: { present: [] } } });
+  await prisma.holiday.createMany({ data: [{ orgId: classic.orgId, date: sep(10), name: 'Diwali', type: 'full' }, { orgId: classic.orgId, date: sep(11), name: 'Founders day', type: 'half' },
+    { orgId: classic.orgId, date: sep(12), name: 'Choice day', type: 'optional' }, { orgId: other.orgId, date: sep(14), name: 'Their day', type: 'full' }] });
+  const list = async (h, date) => (await call(h.token, 'GET', 'attendance?date=' + date)).json();
+  assert.deepEqual((await list(classic, '2026-09-10')).holiday, { name: 'Diwali', type: 'full' });
+  assert.deepEqual((await list(classic, '2026-09-11')).holiday, { name: 'Founders day', type: 'half' });
+  assert.equal('holiday' in (await list(classic, '2026-09-12')), false, 'an optional holiday is not counted, so the list is as on any day');
+  assert.equal('holiday' in (await list(classic, '2026-09-14')), false, 'the other hospital\'s holiday');
+  assert.equal('holiday' in (await list(classic, '2026-09-15')), false);
+  assert.deepEqual((await list(other, '2026-09-14')).holiday, { name: 'Their day', type: 'full' });
+});

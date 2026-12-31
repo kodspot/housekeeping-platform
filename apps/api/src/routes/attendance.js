@@ -877,8 +877,15 @@ async function attendanceRoutes(fastify, opts) {
       else if (r.status === 'HALF_DAY') halfDay++;
     }
 
+    // A holiday on the list's day (owner 2026-12-30): on a full holiday the supervisor's page
+    // starts with nobody ticked, so one quick Save cannot mark the whole team as working.
+    const dayHoliday = await prisma.holiday.findFirst({
+      where: { orgId, date: new Date(date + 'T00:00:00Z'), type: { in: ['full', 'half'] } }, select: { name: true, type: true }
+    });
+
     return {
       records: result,
+      ...(dayHoliday ? { holiday: dayHoliday } : {}),
       summary: {
         present, absent, leave, halfDay, unmarked, total: result.length,
         autoAbsent: autoAbsentCount,

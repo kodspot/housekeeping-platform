@@ -153,3 +153,42 @@ test('review: the off strip goes when the list empties; a list whose only unsave
   assert.equal(p.page.wantsOtherBuckets([row(RAVI, 'Ravi', { offToday: 'weekly' }), row(NINA, 'Nina')], 'ctx'), true, 'someone not off is unsaved: as before');
   assert.equal(p.page.wantsOtherBuckets([{ ...row(NINA, 'Nina'), status: 'PRESENT' }], 'ctx'), false, 'everyone saved: as before');
 });
+
+// ── A holiday (owner 2026-12-30): one quick Save must not mark the whole team as working on it ──
+test('on a full holiday nobody is ticked, in every hospital; the banner names it; Save sends only the people she ticks', async () => {
+  const p = await open([row(NINA, 'Nina'), row(RAVI, 'Ravi'), { ...row(ASHA, 'Asha'), status: 'PRESENT' }]); // a hospital counting as before
+  p.page.dayHoliday = { name: 'Diwali <b>', type: 'full' };
+  p.page.renderWorkers();
+  assert.deepEqual([ticked(p, NINA), ticked(p, RAVI), ticked(p, ASHA)], [null, null, 'PRESENT'], 'a saved mark stays as it is');
+  assert.equal(p.page.countPendingDefaultPresent(), 0);
+  assert.match(p.$('offStrip').innerHTML, /<b>Holiday: Diwali &lt;b&gt;\.<\/b> Nobody is ticked\. Tick only the people who are working today\./);
+  p.page.onStatusChange(RAVI, 'PRESENT'); // Ravi works on the holiday
+  p.page.document.querySelector = (sel) => {
+    const m = /^input\[name="att_([^"]+)"\]:checked$/.exec(sel);
+    return m && m[1] === RAVI ? { value: 'PRESENT' } : m && m[1] === ASHA ? { value: 'PRESENT' } : null;
+  };
+  await p.page.submitAttendance();
+  const bulk = p.requests.find((r) => r.url === '/attendance/bulk');
+  assert.deepEqual(Array.from(bulk.body.records, (x) => [x.workerId, x.status]), [[RAVI, 'PRESENT']], 'Nina is not sent; Asha was saved already');
+});
+
+test('on a holiday "All Present" still marks the whole team, after saying what that means', async () => {
+  const p = await open([row(NINA, 'Nina'), row(RAVI, 'Ravi')]);
+  p.page.dayHoliday = { name: 'Diwali', type: 'full' };
+  const tickedNow = [];
+  p.page.document.getElementById = (id) => (/^att_/.test(id) ? { set checked(v) { if (v) tickedNow.push(id); } } : p.$(id));
+  await p.page.markAll('PRESENT');
+  assert.equal(p.confirms[0], 'It is a holiday (Diwali): everyone marked Present counts as working on it.\nMark ALL 2 workers as PRESENT?');
+  assert.equal(tickedNow.length, 2);
+});
+
+test('a half-day holiday is a working day: everyone is ticked as usual and the banner says so; no holiday: nothing changes', async () => {
+  const p = await open([row(NINA, 'Nina')]);
+  p.page.dayHoliday = { name: 'Founders day', type: 'half' };
+  p.page.renderWorkers();
+  assert.equal(ticked(p, NINA), 'PRESENT');
+  assert.match(p.$('offStrip').innerHTML, /<b>Half-day holiday: Founders day\.<\/b>/);
+  p.page.dayHoliday = null;
+  p.page.renderWorkers();
+  assert.deepEqual([ticked(p, NINA), p.$('offStrip').style.display], ['PRESENT', 'none']);
+});
