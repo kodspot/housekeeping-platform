@@ -150,3 +150,13 @@ test('another hospital cannot clock this hospital\'s worker out', { skip }, asyn
   assert.equal(bulk.statusCode, 400, bulk.body);
   assert.equal(await prisma.timePunch.count({ where: { workerId: lata.id } }), 1);
 });
+
+// Production-vs-dev check, 31 Dec 2026: production could leave a clock-in on a day nobody saved.
+test('a clock-in on a day nobody marked stays unmarked: the next clock-in never makes it a paid day', { skip }, async () => {
+  const w = await workerAtWork(h, 'Unsaved', YESTERDAY, at(YESTERDAY, '09:00'));
+  await prisma.attendance.deleteMany({ where: { workerId: w.id } });
+  const res = await post('/attendance/bulk', h.sup, { date: TODAY, shift: 'GENERAL', records: [{ workerId: w.id, status: 'PRESENT' }] });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(await dayOf(w, YESTERDAY), null, 'yesterday is as the hospital knows it');
+  assert.equal((await dayOf(w, TODAY)).status, 'PRESENT');
+});

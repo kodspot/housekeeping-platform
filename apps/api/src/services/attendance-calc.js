@@ -533,18 +533,20 @@ async function closeOpenDays(orgId, workerIds, beforeDateStr, actorId) {
   for (const p of punches) last.set(p.workerId + '|' + p.date.toISOString().slice(0, 10) + '|' + p.shift, p);
   const open = [...last.values()].filter(p => p.punchType === 'IN');
   if (!open.length) return 0;
-  // Not again a day already closed; and never a day marked Absent or Leave: a clock-in left on
+  // Only a day that has a mark: one nobody saved stays as the hospital knows it, or a clock-in
+  // could turn an absence of a finished month into a paid day (owner 2026-12-31: past months
+  // do not change). Not again a day already closed; and never a day marked Absent or Leave: a clock-in left on
   // it (a mark corrected later) is not work, so it gets no hours.
   const rows = await prisma.attendance.findMany({
     where: { orgId, OR: open.map(p => ({ workerId: p.workerId, date: p.date, shift: p.shift })) },
     select: { workerId: true, date: true, shift: true, status: true, finishAssumed: true }
   });
-  const done = new Set(rows.filter(a => a.finishAssumed === true || a.status === 'ABSENT' || a.status === 'LEAVE')
+  const toClose = new Set(rows.filter(a => a.finishAssumed !== true && a.status !== 'ABSENT' && a.status !== 'LEAVE')
     .map(a => a.workerId + '|' + a.date.toISOString().slice(0, 10) + '|' + a.shift));
   let n = 0;
   for (const p of open) {
     const dateStr = p.date.toISOString().slice(0, 10);
-    if (done.has(p.workerId + '|' + dateStr + '|' + p.shift)) continue;
+    if (!toClose.has(p.workerId + '|' + dateStr + '|' + p.shift)) continue;
     if (await recalculateAndPersist(orgId, p.workerId, dateStr, p.shift, actorId, null)) n++;
   }
   return n;

@@ -239,3 +239,53 @@ test('a room saved while an older one is still uploading is sent right after it'
   await waitForRecords(request, s, s.rooms[0], 1);
   await waitForRecords(request, s, s.rooms[1], 1);
 });
+
+// Production-vs-dev check, 31 Dec 2026. On production every room is sent on its own; one record
+// that can never be sent must not hold back the rooms saved after it.
+test('a record that can never be sent does not hold back the next room', async ({ page, request }, testInfo) => {
+  test.setTimeout(150_000);
+  const s = await setupHospital(request); const files = await photos(testInfo, 1);
+  await signIn(page, s);
+  await page.addInitScript((bad) => {
+    const real = window.fetch;
+    window.fetch = function (url, init) {
+      if (init && init.body instanceof FormData && init.body.get('locationId') === bad) return Promise.reject(new TypeError('Failed to fetch'));
+      return real.apply(this, arguments);
+    };
+  }, s.rooms[0].id);
+  for (const room of [s.rooms[0], s.rooms[1]]) {
+    await fillRoom(page, s, room, files);
+    await page.locator('#submitBtn').click();
+    await page.locator('#_cfmYes').click();
+    await expect(page.locator('#successView')).toContainText('Cleaning Saved!');
+  }
+  await expect(page.locator('#sendStatus')).toContainText('Sent to the office', { timeout: 60_000 });
+  await waitForRecords(request, s, s.rooms[1], 1);
+  expect((await records(request, s, s.rooms[0])).length).toBe(0);
+  await expect(page.locator('#outboxBadge'), 'the first room is still kept on the phone').toContainText('1 room waiting to send');
+});
+
+test('phone storage that never answers: the form still opens and the room is sent directly', async ({ page, request }, testInfo) => {
+  test.setTimeout(120_000);
+  const s = await setupHospital(request); const files = await photos(testInfo, 1);
+  await signIn(page, s);
+  await page.addInitScript(() => { IDBFactory.prototype.open = function () { return {}; }; });
+  await fillRoom(page, s, s.rooms[0], files);
+  await page.locator('#submitBtn').click();
+  await page.locator('#_cfmYes').click();
+  await waitForRecords(request, s, s.rooms[0], 1);
+});
+
+test('the photo store lost a photo: she is told, as on production', async ({ page, request }, testInfo) => {
+  const s = await setupHospital(request); const files = await photos(testInfo, 1);
+  await signIn(page, s);
+  await page.route('**/api/cleaning-records', async (r) => {
+    if (r.request().method() !== 'POST') return r.continue();
+    const res = await r.fetch(); const body = await res.json();
+    return r.fulfill({ response: res, json: { ...body, _warning: '1 image(s) failed to upload.' } });
+  });
+  await fillRoom(page, s, s.rooms[0], files);
+  await page.locator('#submitBtn').click();
+  await page.locator('#_cfmYes').click();
+  await expect(page.locator('.toast', { hasText: '1 image(s) failed to upload' })).toBeVisible({ timeout: 20_000 });
+});

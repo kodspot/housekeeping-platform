@@ -12,7 +12,7 @@ Written 2026-12-25. Plain steps for the owner. Commands run on the server, in `~
 | Restore check | Every Sunday 03:15 India time the newest dump is restored into a scratch database and every table is compared with the live one | `~/backups/restore-check.log` | |
 | Photos | Private bucket (Cloudflare R2 today) | the bucket | no second copy yet |
 
-- **Installed on dev** by the dev deploy. **Production:** only after the owner's OK at a release; the same two lines go into production's deploy then.
+- **Installed on dev** by the dev deploy. **Production:** from the January 2027 release its deploy takes the pre-deploy dump (#299). The nightly dump and the weekly check are still dev only.
 - Every dev deploy prints `newest backup: …` in its log.
 - A failed backup sends the app's usual alert (Telegram / webhook) when one is set in `.env`.
 
@@ -153,7 +153,7 @@ DECLARE
   tables text[] := ARRAY['Organization', 'WorkShift', 'User', 'Worker', 'Location', 'ShiftConfig',
     'CleaningSchedule', 'Holiday', 'LeavePolicy', 'OrgSetting', 'CleaningRecord', 'CleaningImage',
     '_CleaningRecordToWorker', 'Ticket', '_TicketResolvedWorkers', 'WorkerAssignment', 'DutyRoster',
-    'DutyRosterWorker', 'Attendance', 'TimePunch', 'FloorCheckIn', 'RoomVacancy', 'LeaveBalance',
+    'DutyRosterWorker', 'Attendance', 'PlannedOff', 'TimePunch', 'FloorCheckIn', 'RoomVacancy', 'LeaveBalance',
     'LeaveTransaction', 'LeaveRequest', 'Notification', 'LoginSession', 'AuditLog', 'AiUsageLog'];
   t text; cols text; extra text; n_dump bigint; n_added bigint; n_other bigint;
 BEGIN
@@ -212,6 +212,10 @@ The table order and both files were checked on 2026-12-25 against the schema of 
 a hospital's rows were cut out, deleted, put back and compared row by row (all equal; a second run added nothing; another
 hospital's rows were untouched; a planted row of another hospital was refused). The `psql`/`pg_dump` commands themselves
 were not run there.
+
+**Restore everything, rehearsed 2026-12-31** on a throwaway PostgreSQL 15 limited to 400 MB like production, with 98,000 invented
+cleaning records, 196,000 photo rows and 300,000 history rows (197 MB): dump 1 s (7 MB file), a table destroyed, steps 5 and 6 done as
+written in 5 s, every row count equal and the cleaning and attendance rows identical by checksum.
 
 ## Keys
 

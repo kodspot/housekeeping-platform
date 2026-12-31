@@ -23,12 +23,15 @@
   var sendAgain = false; // asked to send while a send was running
   var retryTimer = null;
   var attempt = 0;
+  var tries = {}; // clientRef -> failed sends since this page opened
+  var OPEN_MS = 8000; // storage that never answers counts as unavailable
 
   function db() {
     if (!dbPromise) {
       dbPromise = new Promise(function (resolve, reject) {
         if (!window.indexedDB) { reject(new Error('IndexedDB not available')); return; }
         var req = indexedDB.open(DB_NAME, 1);
+        setTimeout(function () { reject(new Error('phone storage did not answer')); }, OPEN_MS); // no effect once open
         req.onupgradeneeded = function () {
           req.result.createObjectStore('outbox', { keyPath: 'clientRef' });
           req.result.createObjectStore('drafts', { keyPath: 'key' }); // cleaning screen drafts (P1)
@@ -145,7 +148,9 @@
   }
 
   // Sends waiting records one by one. Stops at the first network problem and tries again
-  // later (or when the network or the page comes back).
+  // later (or when the network or the page comes back). A cleaning record that keeps failing
+  // (its photo cannot be read, the server fails on it) is passed over, so it cannot hold back
+  // the other rooms; records of its own room keep their order behind it.
   async function sendNow() {
     if (!App.getSupToken()) return;
     // One send at a time; a record saved meanwhile goes on the next pass, not at the next
@@ -157,8 +162,18 @@
     try {
       var items = (await all()).filter(function (i) { return i.status === 'waiting' && i.supervisorId === me(); });
       items.sort(function (a, b) { return a.submittedAt - b.submittedAt; });
+      var passed = null, left = []; // the record passed over, and what stays waiting because of it
+      // true: this one is passed over, go on with the next. false: stop here, all wait.
+      var failedSend = function (k) {
+        var it = items[k];
+        tries[it.clientRef] = (tries[it.clientRef] || 0) + 1;
+        if (!passed && !it.kind && tries[it.clientRef] >= 3 && k < items.length - 1) { passed = it; left.push(it.clientRef); return true; }
+        retryLater(left.concat(items.slice(k).map(function (i) { return i.clientRef; })));
+        return false;
+      };
       for (var k = 0; k < items.length; k++) {
         var item = items[k];
+        if (passed && item.locationId === passed.locationId) { left.push(item.clientRef); continue; }
         var res;
         try {
           res = SENDERS[item.kind]
@@ -166,7 +181,7 @@
             : await fetch('/api/cleaning-records', { method: 'POST', headers: App.supHeaders(), body: formFor(item) });
         } catch (netErr) {
           console.warn('outbox: no network, will retry', netErr);
-          retryLater(items.slice(k).map(function (i) { return i.clientRef; }));
+          if (failedSend(k)) continue;
           return;
         }
         if (res.status === 401) return; // signed out: kept until this supervisor signs in again
@@ -174,17 +189,20 @@
           var record = await res.json().catch(function (e) { console.warn('outbox: answer was not JSON', e); return null; });
           if (!namesRecord(item, record)) {
             console.warn('outbox: the answer was not from the app, will retry', res.status);
-            retryLater(items.slice(k).map(function (i) { return i.clientRef; }));
+            if (failedSend(k)) continue;
             return;
           }
           await remove(item.clientRef);
-          attempt = 0;
+          delete tries[item.clientRef];
+          if (!passed) attempt = 0;
+          // Saved, but the photo store lost a photo: she is told, wherever she is by now.
+          if (record._warning && App.toast) App.toast((item.locationName || 'Room') + ': ' + record._warning, 'warning', 8000);
           emit('outbox:sent', { clientRef: item.clientRef, kind: item.kind || 'cleaning', record: record, photoCount: (item.photos || []).length });
           continue;
         }
         if (res.status >= 500 || res.status === 429 || res.status === 408) {
           console.warn('outbox: server busy, will retry', res.status);
-          retryLater(items.slice(k).map(function (i) { return i.clientRef; }));
+          if (failedSend(k)) continue;
           return;
         }
         // The server refused it (for example already cleaned by someone else): keep it, with
@@ -200,6 +218,7 @@
         await tx('outbox', 'readwrite', function (s) { s.put(item); });
         emit('outbox:failed', { clientRef: item.clientRef, error: item.error });
       }
+      if (left.length) retryLater(left);
     } catch (e) {
       console.error('outbox: sending stopped', e);
     } finally {
