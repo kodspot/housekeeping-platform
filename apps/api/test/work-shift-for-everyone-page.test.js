@@ -67,6 +67,7 @@ test('people already saved change too; the admin\'s mark, and people who are awa
   p.page.onEveryoneShiftChange('two');
   assert.match(p.$('changedCount').textContent, /^1 work shift change$/);
   assert.deepEqual(await p.save(), { [ASHA]: 'two' });
+  p.page.workers = [person(ASHA, 'Asha', { usual: 'late', status: 'PRESENT', saved: 'two' })]; // read again after the Save
   p.page.onEveryoneShiftChange('');
   assert.equal(p.$('submitBar').style.display, 'none', 'back to the usual ones: saved marks stay as they are');
 });
@@ -98,4 +99,28 @@ test('the hours of an early clock-out and of a missing finish are the person\'s 
   const at = (t) => new Date(DAY + 'T' + t + ':00+05:30').toISOString();
   await p.page.enterFinishTimes([{ id: ASHA, name: 'Asha' }, { id: RAVI, name: 'Ravi' }], DAY, 'GENERAL', at('10:00'), {}, { [ASHA]: at('10:00'), [RAVI]: at('22:00') });
   assert.deepEqual(list, [['Asha', '10:00'], ['Ravi', '22:00']]);
+});
+
+test('people already saved are never left on another work shift without a word: one button moves them', async () => {
+  const p = await open([person(ASHA, 'Asha', { status: 'PRESENT', saved: 'late' }), person(RAVI, 'Ravi', { status: 'PRESENT', saved: 'two' }), person(NINA, 'Nina'), person(OLA, 'Ola', { status: 'LEAVE', saved: 'late' })]);
+  p.page.onEveryoneShiftChange('two');
+  assert.equal(p.$('savedOnOther').innerHTML, '', 'the choice itself changes them');
+  p.page.clearAll(); // the same after the page is opened again, and on another floor
+  assert.match(p.$('savedOnOther').innerHTML, /^1 person is saved on another work shift\. .*Use Two hours for this person too/);
+  p.page.onWorkerWorkShiftChange(NINA, 'late');
+  p.page.moveSavedToEveryones();
+  assert.equal(p.$('savedOnOther').innerHTML, '');
+  assert.deepEqual(await p.save(), { [ASHA]: 'two', [NINA]: 'late' }, 'a person changed on the card stays');
+});
+
+test('after a Save the rows from before it are gone; back to the usual ones does not promise a change', async () => {
+  const p = await open([person(ASHA, 'Asha')]);
+  await p.save();
+  assert.equal(p.page.workers.length, 0);
+  p.toasts.length = 0;
+  p.page.onEveryoneShiftChange('late');
+  assert.equal(p.toasts.length, 0, 'nothing is said about people of an old list');
+  p.page.workers = [person(ASHA, 'Asha', { status: 'PRESENT', saved: 'late' })];
+  p.page.onEveryoneShiftChange('');
+  assert.match(p.toasts.at(-1).msg, /People already saved keep theirs/);
 });

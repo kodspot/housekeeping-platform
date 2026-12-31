@@ -294,6 +294,7 @@
 
   <!-- Phase 2: Attendance Marking -->
   <div id="attendView" style="display:none">
+    <div id="savedOnOther" class="att-ws-label" style="text-transform:none;margin:0 0 .6rem"></div>
     <!-- Roster header -->
     <div class="roster-hdr">
       <div class="roster-hdr-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></div>
@@ -533,7 +534,26 @@ function onEveryoneShiftChange(id) {
   renderWorkers();
   renderBreakPanel();
   var ws = shiftById(id);
-  App.toast((ws ? ws.name + ' for ' + (n === 1 ? '1 person' : n + ' people') : 'Each person\'s usual work shift') + '. Then press Save. For one person, change it on their card.', 'info', 5000);
+  App.toast(ws ? ws.name + ' for ' + (n === 1 ? '1 person' : n + ' people') + '. Then press Save. For one person, change it on their card.'
+    : 'People not saved yet get their usual work shift. People already saved keep theirs: change it on their card.', 'info', 5000);
+}
+
+// People already saved on another work shift than the one chosen for everyone (the page was opened
+// again before the Save, or this is another floor). Never changed silently: one of them may have
+// been changed on their own card on purpose. A list cannot be chosen again, so a button does it.
+function savedOnOther() {
+  var id = getSelectedWorkShiftId();
+  return !shiftById(id) ? [] : workers.filter(function(w) {
+    return (w.status === 'PRESENT' || w.status === 'HALF_DAY') && !w.adminLocked && !changes[w.worker.id] && !workShiftChanges[w.worker.id] && getAssignedWorkShiftId(w) !== id;
+  });
+}
+function renderSavedOnOther() {
+  var n = savedOnOther().length;
+  $('savedOnOther').innerHTML = n ? (n === 1 ? '1 person is' : n + ' people are') + ' saved on another work shift. <button type="button" class="att-off-btn" onclick="moveSavedToEveryones()">Use ' + esc(getSelectedWorkShift().name) + ' for ' + (n === 1 ? 'this person' : 'them') + ' too</button>' : '';
+}
+function moveSavedToEveryones() {
+  savedOnOther().forEach(function(w) { workShiftChanges[w.worker.id] = getSelectedWorkShiftId(); });
+  renderWorkers();
 }
 
 // The choice for everyone is for one day: kept on this phone, so it is still there after a refresh.
@@ -2057,6 +2077,7 @@ function countPendingDefaultPresent() {
 }
 
 function updateSubmitBar() {
+  renderSavedOnOther();
   var statusChanges = Object.keys(changes).length;
   var wsChanges = Object.keys(workShiftChanges).length;
   var c = statusChanges + wsChanges;
@@ -2334,6 +2355,7 @@ async function submitAttendance() {
       clearDraftChanges();
       await loadAttendance();
     } else {
+      workers = []; // the rows from before the Save: the saved list is read again after Continue
       showView('success');
       $('successMsg').textContent = 'Marked attendance for ' + records.length + ' worker' + (records.length !== 1 ? 's' : '');
     }
