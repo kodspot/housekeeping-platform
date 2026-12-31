@@ -26,7 +26,9 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
   test.skip(minutesIST() > 23 * 60 + 40, 'Too close to midnight in India for a same-day shift; run again after 00:00 IST.');
 
   const now = Math.max(0, minutesIST() - 1);
-  const s = await setupHospital(request, { startHour: Math.floor(now / 60), startMin: now % 60, endHour: 23, endMin: 59 });
+  // Requirement changed (owner 31 Dec 2026): Break buttons show only when the work shift has breaks set up.
+  const breaks = [{ name: 'Tea Break', startHour: 23, startMin: 45, durationMins: 5 }, { name: 'Lunch Break', startHour: 23, startMin: 50, durationMins: 5 }];
+  const s = await setupHospital(request, { startHour: Math.floor(now / 60), startMin: now % 60, endHour: 23, endMin: 59, breaks });
   const [asha, ravi, meena] = s.workers;
   const [ward101, ward102, icu201] = s.rooms;
   await writeCameraFeed(CAMERA_FEED, `${baseURL}/s/${ward101.qrCode}`);

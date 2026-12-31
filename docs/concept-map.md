@@ -21,6 +21,10 @@ and which rounds each room needs.
 
 ## 2. Employee WORK SHIFT (UI: "Work Shifts"; code: `WorkShift`, `Worker.workShiftId`)
 What it is: a person's working hours, breaks and grace time; decides late, overtime and hours.
+The one selected for the day (`Attendance.workShiftId`, judged by its copy `shiftRule`) decides that day; the
+person's usual one (`Worker.workShiftId`), then the hospital's default, is only the suggestion (dayRule in
+services/attendance-calc.js). Break buttons follow the same (getBreakTypes in supervisor-attendance).
+Places that do not follow it yet: BUGS.md section AA.
 - Server: routes/work-shifts.js, routes/workers.js, routes/attendance.js, routes/time-punch.js,
   routes/employee360.js, routes/public.js (worker QR), services/attendance-calc.js,
   services/attendance-calendar.js, services/employee-days.js.

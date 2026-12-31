@@ -4,6 +4,18 @@ Hospital housekeeping SaaS (cleaning rounds by QR + photo, attendance, complaint
 analytics, NABH reports). One hospital live in production; built to serve hundreds.
 Works in very low-network areas, so pages stay light. These rules win over any general habit.
 
+## The main rule: the product is flexible (owner, 31 Dec 2026)
+- Each hospital makes its own work shifts, with any name and any hours (8 to 10 must work too). Nothing in the
+  code, texts or tests may depend on one hospital's hours, days, rooms, floors or names.
+- The work shift selected for a person for a day decides that day's start, finish, late, early leaving and
+  overtime. The person's usual work shift is only a suggestion. Selecting it must be quick and clear, for
+  everyone together and for one person. Other hospitals have fixed work shifts: both ways must work.
+- A shorter work shift is still one full paid day.
+- No special weekday hours inside a work shift: the day's work shift is selected. Something hospitals do
+  differently is a setting, not a rule in the code.
+- Test with invented hospitals that work differently: a work shift selected each day, fixed work shifts, night
+  work shifts, other Saturday or Sunday hours (`test/integration/work-shift-of-the-day.int.test.js`).
+
 ## Stack (the real one)
 - One Fastify 4 app in `apps/api` (`index.js`, `src/routes`, `src/services`, `src/lib`, `src/middleware`).
 - Prisma 5 + PostgreSQL 15 (`apps/api/prisma`). The production database runs in UTC: keep it so (bug R11).
@@ -20,6 +32,9 @@ Works in very low-network areas, so pages stay light. These rules win over any g
 - Work on a branch → PR into `dev` → CI → merge → auto-deploy to https://app.dev.kodspot.in (fake demo hospitals only).
 - `main` is production. Never push, merge or open a PR to `main` without the owner's explicit OK.
   Release policy: all fixes collect on `dev`, everything is tested in 2–3 full rounds, then one release.
+- Urgent fix for production while `dev` holds unfinished work: branch `hotfix/...` from `main` (not from `dev`),
+  the smallest fix with its failing test, PR to `main` only after the owner's explicit OK, then merge `main`
+  back into `dev`. Never send `dev` to production for one fix.
 - Before starting a planned step, say what will be done and get the owner's approval.
 
 ## Before editing
