@@ -194,6 +194,7 @@
 if (!App.initAdmin('admin-nabh')) throw '';
 App.initNotifications(App.apiFetch);
 var esc = App.esc, $ = App.$;
+var _previewAsked = 0; // before init(), which loads the first report
 
 function isoDate(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
@@ -223,7 +224,6 @@ function setPreset(key, btn) {
   loadPreview();
 }
 
-var _previewAsked = 0;
 async function loadPreview() {
   var from = $('nabhFrom').value, to = $('nabhTo').value;
   if (!from || !to) { App.toast('Select date range', 'error'); return; }
