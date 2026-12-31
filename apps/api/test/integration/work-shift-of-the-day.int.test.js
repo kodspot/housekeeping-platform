@@ -118,6 +118,8 @@ test('the report for one work shift shows the people who work it, with all their
   const h = await hospital('semi', 'Day');
   const [night, fixed] = await Promise.all([['Bina', 'Night'], ['Chetan', 'Sunday']].map(([name, s]) => prisma.worker.create({ data: { orgId: h.orgId, name, workShiftId: h.shifts[s] } })));
   await h.mark('2026-09-14', 'Day'); await h.mark('2026-09-15', 'Night'); await h.mark('2026-09-16', 'Two hours');
+  // Away on Sunday's hours: chosen for everyone, never worked by him.
+  await h.call('POST', '/attendance/bulk', { date: '2026-09-17', shift: 'GENERAL', reason: 'test', records: [{ workerId: h.worker.id, status: 'ABSENT', workShiftId: h.shifts.Sunday }] });
   const all = await h.month();
   assert.equal(all.present, 3);
   const names = async (shift) => (await h.call('GET', '/attendance/report?from=2026-09-14&to=2026-09-20&workShiftId=' + h.shifts[shift])).workers.map((w) => w.worker.name).sort();
@@ -152,7 +154,7 @@ test('a finish asked for later: each person\'s own work shift gives the time tha
   assert.deepEqual(Object.fromEntries(open.workers.map((w) => [w.name, w.shiftEnd])), { Asha: end('10:00'), Bina: end('14:00') });
 });
 
-test('a supervisor\'s rounds not done are judged by the work shift of that day, not her usual one', { skip }, async () => {
+test('a supervisor\'s rounds not done are judged by the work shift of that day, not her usual one', { skip }, async (t) => {
   const h = await hospital('semi', 'Day'); // Asha's name for the staff record is only a name: here she is the supervisor
   const sup = await prisma.user.create({ data: { orgId: h.orgId, name: 'Sup', role: 'SUPERVISOR', email: `sup-${crypto.randomUUID()}@example.invalid`, passwordHash: 'x' } });
   await prisma.worker.update({ where: { id: h.worker.id }, data: { type: 'SUPERVISOR', linkedUserId: sup.id } });
@@ -163,6 +165,15 @@ test('a supervisor\'s rounds not done are judged by the work shift of that day, 
   await prisma.cleaningSchedule.create({ data: { orgId: h.orgId, locationId: room.id, frequency: 'TWICE_DAILY', shifts: ['MORNING', 'EVENING'] } });
   for (const d of ['2026-09-14', '2026-09-15']) await prisma.dutyRoster.create({ data: { orgId: h.orgId, date: new Date(d + 'T00:00:00Z'), shift: 'GENERAL', locationId: floor.id, supervisorId: sup.id } });
   await h.mark('2026-09-14', 'Day'); await h.mark('2026-09-15', 'Night');
-  const { days } = await h.call('GET', `/employee360/${sup.id}/days?type=supervisor&from=2026-09-14&to=2026-09-15`);
-  assert.deepEqual(['2026-09-14', '2026-09-15'].map((d) => days.find((x) => x.date === d).notDone.map((r) => r.round)), [['MORNING'], ['EVENING']]);
+  const rounds = async () => {
+    const { days } = await h.call('GET', `/employee360/${sup.id}/days?type=supervisor&from=2026-09-14&to=2026-09-15`);
+    return ['2026-09-14', '2026-09-15'].map((d) => days.find((x) => x.date === d).notDone.map((r) => r.round));
+  };
+  // Days before the rule began carry the hospital's default, which nobody chose: they stay as they were.
+  assert.deepEqual(await rounds(), [['MORNING'], ['MORNING']]);
+  const { rules } = require('../../src/services/employee-days');
+  const from = rules.dayShiftFrom;
+  t.after(() => { rules.dayShiftFrom = from; });
+  rules.dayShiftFrom = '2026-09-14';
+  assert.deepEqual(await rounds(), [['MORNING'], ['EVENING']]);
 });

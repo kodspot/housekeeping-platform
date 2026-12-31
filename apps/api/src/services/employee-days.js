@@ -46,6 +46,10 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // When the cap is reached the report MUST say so — silently truncating evidence
 // in a document used for NABH review is not acceptable.
 const CLEANING_RECORD_LIMIT = 500;
+// Before this day the supervisor's page saved the hospital's default work shift on her own mark
+// without anyone choosing it, so older days keep being judged by her usual one ("old days must not
+// change"). shortcut: a fixed date; set it to the day of the production release that brings this in.
+const rules = { dayShiftFrom: '2027-01-15' };
 
 // A failed optional read keeps its fallback, as before, and the error is logged (bug R17).
 // No request logger reaches this service: the console it is.
@@ -291,7 +295,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
     const shiftId = (ctx.worker && ctx.worker.workShift && ctx.worker.workShift.id) || (org && org.defaultWorkShiftId);
     const ws = shiftId ? await prisma.workShift.findFirst({ where: { id: shiftId, orgId }, select: { startHour: true, startMin: true, endHour: true, endMin: true } }) : null;
     const hoursOf = (s) => (s ? { from: s.startHour * 60 + s.startMin, to: s.endHour * 60 + s.endMin } : null);
-    const dayShift = new Map(attendance.filter(a => a.workShift).map(a => [a.date.toISOString().split('T')[0], a.workShift]));
+    const dayShift = new Map(attendance.filter(a => a.workShift).map(a => [a.date.toISOString().split('T')[0], a.workShift]).filter(([dk]) => dk >= rules.dayShiftFrom));
     const hours = (dk) => hoursOf(dayShift.get(dk) || ws);
     const notDone = await roomsDueNotDone(orgId, placesByDay, new Date(), hours, supervisorUserId).catch(logged('rooms due and not done', () => new Map()));
     for (const [dk, list] of notDone) { ensure(dk).notDone = list; notDoneCount += list.length; }
@@ -460,6 +464,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
 }
 
 module.exports = {
+  rules,
   IST_OFFSET_MS,
   STATUS_PRIO,
   DOW,
