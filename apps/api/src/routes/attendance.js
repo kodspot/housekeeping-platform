@@ -13,10 +13,12 @@ const { audit, auditCtx } = require('../lib/audit');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 const { recalculateAndPersist, shiftToAbsoluteTimes, closeOpenDays } = require('../services/attendance-calc');
+const { keepsClockTimes } = require('../services/settings');
 // Calendar + effective-status business rules live in one place so the monthly
 // report, the individual report, the daily grid and Employee 360 can never drift.
 const {
   calculateCalendar,
+  hospitalOffRuleByMonth,
   summarisePeriod,
   flexOffDays,
   flexOffDaysByWorker,
@@ -816,6 +818,14 @@ async function attendanceRoutes(fastify, opts) {
       }
     }
 
+    // A mark set by the admin is the admin's to change (the Save keeps it): the supervisor's page says so at the first tap.
+    if (request.user.role === 'SUPERVISOR') {
+      const byAdmin = new Set((await prisma.attendance.findMany({
+        where: { orgId, id: { in: result.filter(r => r.attendanceId && r.source === 'admin').map(r => r.attendanceId) }, markedBy: { role: { in: ['ADMIN', 'SUPER_ADMIN'] } } }, select: { id: true }
+      })).map(a => a.id));
+      for (const r of result) if (byAdmin.has(r.attendanceId)) r.adminLocked = true;
+    }
+
     // ── Effective status overlay (display only) ──
     // Once a business day has ended, an unmarked worker is effectively ABSENT.
     // This is exposed as SEPARATE fields — `status` is deliberately left null.
@@ -884,8 +894,10 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     // A holiday on the list's day (owner 2026-12-30): on a full holiday the supervisor's page
-    // starts with nobody ticked, so one quick Save cannot mark the whole team as working.
-    const dayHoliday = await prisma.holiday.findFirst({
+    // starts with nobody ticked, so one quick Save cannot mark the whole team as working. Not in a
+    // hospital counting "as before": it starts with everyone Present on every day, as always.
+    const countsAsBefore = ((await hospitalOffRuleByMonth(orgId))(date.slice(0, 7))).mode === 'CLASSIC';
+    const dayHoliday = countsAsBefore ? null : await prisma.holiday.findFirst({
       where: { orgId, date: new Date(date + 'T00:00:00Z'), type: { in: ['full', 'half'] } }, select: { name: true, type: true }
     });
 
@@ -1109,10 +1121,19 @@ async function attendanceRoutes(fastify, opts) {
       where: { orgId, date: dateObj, workerId: { in: data.records.map(r => r.workerId) } },
       select: {
         id: true, workerId: true, shift: true, status: true, workShiftId: true, halfDayType: true, note: true,
-        source: true, updatedAt: true, markedBy: { select: { name: true, role: true } }
+        source: true, updatedAt: true, markedById: true, markedBy: { select: { name: true, role: true } }
       }
     });
     const savedByKey = new Map(savedRows.map(r => [r.workerId + '|' + r.shift, r]));
+    // One day, one row: a mark saved under another round's name (an admin edit asks for one) is the
+    // person's mark of the day. The supervisor's list writes to it, not a second row beside it.
+    if (request.user.role === 'SUPERVISOR') {
+      for (const rec of data.records) {
+        const bucket = rec.shift || data.shift;
+        const own = savedRows.filter(r => r.workerId === rec.workerId);
+        if (own.length === 1 && own[0].shift !== bucket) rec.shift = own[0].shift;
+      }
+    }
     const leftAlone = new Set(); // "workerId|bucket" of marks sent again unchanged
     // Marks this save must not overwrite (owner 2026-12-30): one set by the admin is locked for
     // supervisors, and one changed by someone else since the page was loaded is the newer one
@@ -1140,19 +1161,24 @@ async function attendanceRoutes(fastify, opts) {
       if (rosterLocationId) fields.locationId = rosterLocationId;
       const key = rec.workerId + '|' + recShift;
       const saved = savedByKey.get(key);
-      const same = !!saved && saved.status === fields.status && saved.workShiftId === fields.workShiftId
-        && saved.halfDayType === fields.halfDayType && saved.note === fields.note;
-      return { recShift, fields, key, saved, same };
+      const locked = !!saved && isSupervisor && saved.source === 'admin' && ['ADMIN', 'SUPER_ADMIN'].includes(saved.markedBy?.role);
+      // Changed by someone else since her page was loaded. Her own mark is never "someone else's":
+      // when the answer of her first Save was lost, her page still shows the person unsaved.
+      const byOther = !!saved && rec.was !== undefined && rec.was !== saved.status && saved.markedById !== request.user.id;
+      // Two people saying the same (Present and Present) is no conflict: the saved mark stays, a photo is still
+      // added. When her page did show the mark, a change of the half, leave type or work shift is a real change.
+      const same = !!saved && saved.status === fields.status && (byOther || (locked && rec.was !== saved.status)
+        || (saved.workShiftId === fields.workShiftId && saved.halfDayType === fields.halfDayType && saved.note === fields.note));
+      return { recShift, fields, key, saved, same, locked, byOther };
     };
     for (const rec of data.records) {
-      const { key, saved, same } = markOf(rec);
+      const { key, saved, same, locked, byOther } = markOf(rec);
       if (!saved || same) continue; // a new mark, or the same mark again (left alone below)
-      const locked = isSupervisor && saved.source === 'admin' && ['ADMIN', 'SUPER_ADMIN'].includes(saved.markedBy?.role);
-      if (locked || (rec.was !== undefined && rec.was !== saved.status)) kept.set(key, { saved, locked });
+      if (locked || byOther) kept.set(key, { saved, locked });
       else if (saved.status !== rec.status) corrected.push({ rec, saved });
     }
     const correctionReason = data.reason?.trim() || null;
-    if (isSupervisor && !correctionReason && corrected.some(c => c.rec.was !== undefined)) {
+    if (isSupervisor && !correctionReason && corrected.some(c => c.rec.was)) { // a mark her page showed as saved
       auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', { reason: 'correction_without_reason', date: data.date, shift: data.shift });
       return reply.code(400).send({ error: 'A reason is needed to change a saved mark' });
     }
@@ -1173,13 +1199,17 @@ async function attendanceRoutes(fastify, opts) {
       }
     }
     const clockIns = [];
-    const timesKept = ['semi', 'advanced'].includes((await prisma.organization.findUnique({ where: { id: orgId }, select: { attendanceMode: true } }))?.attendanceMode);
+    const clockedInAt = new Map(); // "workerId|bucket" -> a clock-in made before this Save
+    const timesKept = ['semi', 'advanced'].includes((await prisma.organization.findUnique({ where: { id: orgId }, select: { attendanceMode: true } }))?.attendanceMode)
+      && await keepsClockTimes(orgId);
     if (timesKept) {
       const present = data.records.filter(rec => rec.status === 'PRESENT' && !kept.has(markOf(rec).key) && !markOf(rec).same);
-      const punched = present.length ? new Set((await prisma.timePunch.findMany({
+      const punches = present.length ? await prisma.timePunch.findMany({
         where: { orgId, date: dateObj, workerId: { in: present.map(r => r.workerId) }, isAutoBreak: false },
-        select: { workerId: true, shift: true }
-      })).map(p => p.workerId + '|' + p.shift)) : new Set();
+        select: { workerId: true, shift: true, punchType: true, punchTime: true }, orderBy: { punchTime: 'asc' }
+      }) : [];
+      const punched = new Set(punches.map(p => p.workerId + '|' + p.shift));
+      for (const p of punches) if (p.punchType === 'IN' && !clockedInAt.has(p.workerId + '|' + p.shift)) clockedInAt.set(p.workerId + '|' + p.shift, p.punchTime);
       for (const rec of present) {
         const { recShift, fields, key } = markOf(rec);
         if (punched.has(key)) continue; // already has clock times that day
@@ -1196,7 +1226,8 @@ async function attendanceRoutes(fastify, opts) {
     // that a Save or a photo made for it is not work. When it is the day's only clock time it
     // goes with the correction (the history row says so); real clock times are never touched.
     const AUTO_CLOCK_IN = ['Clocked in with attendance', 'Start time entered with attendance', 'Auto punch-in from attendance photo'];
-    const undone = corrected.filter(c => c.saved.status === 'PRESENT' && (c.rec.status === 'ABSENT' || c.rec.status === 'LEAVE'));
+    // Only where clock times are kept: elsewhere no clock-in is shown, and old ones stay as they are.
+    const undone = !timesKept ? [] : corrected.filter(c => c.saved.status === 'PRESENT' && (c.rec.status === 'ABSENT' || c.rec.status === 'LEAVE'));
     const loneClockIns = new Map(); // "workerId|bucket" -> punch id
     if (undone.length) {
       const punches = await prisma.timePunch.findMany({
@@ -1227,6 +1258,7 @@ async function attendanceRoutes(fastify, opts) {
           // A clock-in shows on the day's attendance at once ("at work since").
           const clockIn = clockIns.find(c => c.workerId === rec.workerId && c.shift === recShift);
           if (clockIn) fields.firstIn = clockIn.punchTime;
+          else if (clockedInAt.has(key) && !saved?.firstIn) fields.firstIn = clockedInAt.get(key);
           if (loneClockIns.has(key)) fields.firstIn = null;
           return prisma.attendance.upsert({
             where: { workerId_date_shift: { workerId: rec.workerId, date: dateObj, shift: recShift } },
@@ -1760,9 +1792,11 @@ async function attendanceRoutes(fastify, opts) {
       throw err;
     }
 
+    // Without clock times nothing is worked out from a photo's hidden clock-in when the admin only
+    // changes the mark: an Absent day used to get hours. A day with a real clock-out is.
     let recalcResult = null;
     try {
-      recalcResult = await recalculateAndPersist(orgId, data.workerId, data.date, data.targetShift, request.user.id, effectiveWorkShiftId);
+      if (hasTimingEdit || oldPunches.some(p => p.punchType === 'OUT') || await keepsClockTimes(orgId)) recalcResult = await recalculateAndPersist(orgId, data.workerId, data.date, data.targetShift, request.user.id, effectiveWorkShiftId);
     } catch (recalcErr) {
       fastify.log.error({ err: recalcErr, workerId: data.workerId, date: data.date, shift: data.targetShift }, 'recalculateAndPersist failed (admin full edit)');
     }
@@ -1923,7 +1957,8 @@ async function attendanceRoutes(fastify, opts) {
       if (!lastPunch || lastPunch.punchType === 'OUT') {
         try {
           const clockedInAt = new Date();
-          await prisma.attendance.updateMany({ where: { id, firstIn: null }, data: { firstIn: clockedInAt } }); // "at work since" shows at once
+          // "At work since" shows at once, where the hospital keeps clock times. Elsewhere the clock-in stays in the background, as always.
+          if (await keepsClockTimes(orgId)) await prisma.attendance.updateMany({ where: { id, firstIn: null }, data: { firstIn: clockedInAt } });
           await prisma.timePunch.create({
             data: {
               orgId,
@@ -2261,7 +2296,9 @@ async function attendanceRoutes(fastify, opts) {
         halfHolidays,
         totalBusinessDays,
         effectiveWorkingDays,
-        holidays: holidayList
+        holidays: holidayList,
+        // Offs are counted (a month not "as before"): only then does the page speak of offs taken and worked.
+        ...(reportCal.days.some(d => d.mode !== 'CLASSIC') ? { offsCounted: true } : {})
       },
       dateRange: { from, to },
       appliedFilters: {
@@ -2314,8 +2351,11 @@ async function attendanceRoutes(fastify, opts) {
     // ── Calendar calculations ──
     const csvCal = await calculateCalendar(orgId, from, to);
     const csvCalendarDays = csvCal.totalCalendarDays;
+    // A hospital that counts "as before" and keeps no clock times gets the file it always had.
+    const csvOffs = csvCal.days.some(d => d.mode !== 'CLASSIC'), csvTimes = await keepsClockTimes(orgId);
     // New columns go at the end, so a hospital's own sheet that reads the first columns keeps working.
-    const CSV_HEADER = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %,Offs Allowed,Offs Taken,Off Days Worked,Holidays Worked,Overtime Minutes,Assumed Finishes';
+    const CSV_HEADER = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %'
+      + (csvOffs ? ',Offs Allowed,Offs Taken,Off Days Worked,Holidays Worked' : '') + (csvTimes ? ',Overtime Minutes,Assumed Finishes' : '');
 
     // ── Attendance + roster filtering ──
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
@@ -2427,8 +2467,8 @@ async function attendanceRoutes(fastify, opts) {
       r.unmarked,
       r.payableDays % 1 === 0 ? r.payableDays : r.payableDays.toFixed(1),
       r.attendancePercent + '%',
-      r.offsAllowed, r.offsTaken, r.offDaysWorked, r.holidaysWorked,
-      r.overtimeMins || 0, r.assumedFinishes || 0
+      ...(csvOffs ? [r.offsAllowed, r.offsTaken, r.offDaysWorked, r.holidaysWorked] : []),
+      ...(csvTimes ? [r.overtimeMins || 0, r.assumedFinishes || 0] : [])
     ].join(','));
 
     const csv = [header, ...lines].join('\n');
@@ -3070,6 +3110,7 @@ async function attendanceRoutes(fastify, opts) {
         halfHolidays: view.halfHolidays,
         totalBusinessDays: view.totalBusinessDays,
         effectiveWorkingDays: view.effectiveWorkingDays,
+        ...(view.days.some(d => d.mode !== 'CLASSIC') ? { offsCounted: true } : {}),
         holidays: calendar.holidayList
       },
       // Payroll-consistent summary (matches /attendance/report for this worker)

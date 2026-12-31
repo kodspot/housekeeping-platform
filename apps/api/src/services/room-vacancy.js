@@ -11,7 +11,7 @@
 const { prisma } = require('../lib/prisma');
 const { getSettings } = require('./settings');
 const { istAt } = require('./floor-check-in');
-const { orgRoundTimes } = require('./round-times');
+const { orgRoundTimes, nightOf } = require('./round-times');
 
 const VACANT_TYPES = ['ROOM', 'ICU', 'WARD']; // patient rooms; a ward only when every bed is empty
 
@@ -76,16 +76,19 @@ function roundStart(times, dateStr, shift) {
 // Was the room vacant when this round started? `periods` are the room's vacancies
 // ({ vacantAt, occupiedAt }, rejected ones left out). A round that has not started yet is
 // judged as of now, so a room vacant now shows as vacant for today's later rounds.
-function vacantAtRoundStart(periods, times, dateStr, shift, now) {
+function vacantAtRoundStart(periods, times, dateStr, shift, now, wholeNights = false) {
   if (!periods || !periods.length) return false;
-  const t = Math.min(roundStart(times, dateStr, shift), now.getTime());
+  const night = wholeNights ? nightOf(times, shift, dateStr) : null;
+  const t = Math.min(night ? night.from : roundStart(times, dateStr, shift), now.getTime());
   return periods.some((v) => v.vacantAt.getTime() <= t && (!v.occupiedAt || v.occupiedAt.getTime() > t));
 }
 
 // For one of the cleaning sums over [from, to]: which of a room's required rounds are
 // vacant. `any` is false when the hospital has no vacancy in the period (the sums then
 // stay exactly as before). A cleaned round is never vacant: pass isDone.
-async function vacantRounds(orgId, from, to) {
+// wholeNights: for the sums that file a night under the day it began (period report, employee
+// page), the night is judged at its own start that evening.
+async function vacantRounds(orgId, from, to, wholeNights = false) {
   const rows = await prisma.roomVacancy.findMany({
     where: { orgId, rejectedAt: null, vacantAt: { lte: to }, OR: [{ occupiedAt: null }, { occupiedAt: { gte: from } }] },
     select: { locationId: true, vacantAt: true, occupiedAt: true }
@@ -98,7 +101,7 @@ async function vacantRounds(orgId, from, to) {
     if (!byRoom.has(r.locationId)) byRoom.set(r.locationId, []);
     byRoom.get(r.locationId).push(r);
   }
-  const isVacant = (locationId, dateStr, shift) => vacantAtRoundStart(byRoom.get(locationId), times, dateStr, shift, now);
+  const isVacant = (locationId, dateStr, shift) => vacantAtRoundStart(byRoom.get(locationId), times, dateStr, shift, now, wholeNights);
   return {
     any: true,
     isVacant,

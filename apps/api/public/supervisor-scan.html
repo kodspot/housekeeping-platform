@@ -10,7 +10,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Scan QR — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=19">
+<link rel="stylesheet" href="/css/design-system.css?v=20">
 <style>
 .sv-shell{max-width:480px;margin:0 auto;padding:1.25rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -144,8 +144,8 @@
 
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
-<script src="/js/app.js?v=39"></script>
-<script src="/js/outbox.js?v=12"></script>
+<script src="/js/app.js?v=40"></script>
+<script src="/js/outbox.js?v=13"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -246,6 +246,20 @@ var workShifts = [];
 // India's date when it is used, not when the page loaded: an installed app or a page kept open
 // past midnight (back/forward cache) otherwise marks and reads yesterday.
 function todayStr() { return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); }
+// Between midnight and 5:30 am a supervisor marked on the evening before is still on that night:
+// she is not asked for a second mark, dated the new day.
+async function _markedLastEvening() {
+  var now = new Date(Date.now() + 330 * 60000);
+  if (now.getUTCHours() * 60 + now.getUTCMinutes() >= 330) return null;
+  await _checkInLoad;
+  if (_checkIn && _checkIn.rules && _checkIn.rules.required) return null; // floor check-in has its own rule for the night (below)
+  var res = await App.supFetch('/attendance/my-worker?date=' + new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  var data = res && res.ok ? await res.json() : null;
+  return data && data.attendance && ['PRESENT', 'HALF_DAY'].indexOf(data.attendance.status) !== -1 ? data.attendance : null;
+}
+
+// She worked yesterday and starts early today (before 5:30): today's own mark.
+function startNewDay() { _myAttMarked = false; renderAttendanceSection(false, null); renderCheckIn(); }
 
 // A night supervisor marks attendance before midnight, dated that day; after midnight the
 // phone's date has moved on. Yesterday's own row counts for floor check-in while its work
@@ -511,12 +525,16 @@ async function loadAttendanceContext() {
     myWorker = meData && meData.worker ? meData.worker : null;
     workShifts = (wsData && Array.isArray(wsData.shifts)) ? wsData.shifts : [];
     var alreadyMarked = !!(meData && meData.attendance && meData.attendance.status);
-    _myAttMarked = alreadyMarked;
-    renderAttendanceSection(alreadyMarked, meData && meData.attendance);
+    var lastEvening = !alreadyMarked && myWorker ? await _markedLastEvening() : null;
+    _myAttMarked = alreadyMarked || !!lastEvening;
+    if (lastEvening) {
+      $('attSection').innerHTML = '<div class="att-section-label">My Attendance</div><div class="att-status-msg">✓ Your attendance for this night is marked</div>'
+        + '<button type="button" class="btn btn-outline btn-block" style="font-size:.78rem;margin-top:.5rem" onclick="startNewDay()">Starting a new day? Mark today</button>';
+    } else renderAttendanceSection(alreadyMarked, meData && meData.attendance);
     renderCheckIn();
     // Only where floor check-in is asked for, and after the attendance box is shown: one more
     // request for yesterday's row (a night shift still running after midnight).
-    if (!alreadyMarked && myWorker) {
+    if (!alreadyMarked && !lastEvening && myWorker) {
       await _checkInLoad;
       if (_checkIn && !_checkIn.offline && _checkIn.rules && _checkIn.rules.required && await _yesterdayNightRunning()) {
         _myAttMarked = true;
@@ -558,9 +576,8 @@ function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
     // upserts on (workerId, date, shift) so re-submission updates in place.
     holder.innerHTML = '<div class="att-section-label">My Attendance</div>' +
       '<div class="att-status-msg">' + label + '</div>' + wsLine +
-      '<div style="text-align:center;margin-top:.4rem">' +
-        '<button type="button" class="btn btn-outline" style="font-size:.72rem;padding:.3rem .65rem" onclick="reopenSelfAttendance()">✎ Change my attendance</button>' +
-      '</div>';
+      (attendance && attendance.source === 'admin' ? '<div style="font-size:.72rem;color:var(--text-muted);text-align:center;margin-top:.3rem">Set by the admin. Ask the admin to change it.</div>'
+        : '<div style="text-align:center;margin-top:.4rem"><button type="button" class="btn btn-outline" style="font-size:.72rem;padding:.3rem .65rem" onclick="reopenSelfAttendance()">✎ Change my attendance</button></div>');
     return;
   }
   if (!workShifts.length) {

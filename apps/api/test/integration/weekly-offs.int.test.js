@@ -300,9 +300,13 @@ test('review: a change saved through the page\'s route is counted in this month\
 });
 
 // ── A holiday on the day's list (owner 2026-12-30) ──
-test('the day\'s list names the hospital\'s holiday of that day, in every counting; another hospital\'s holiday is not told', { skip }, async () => {
-  const classic = await hospital('Offs holiday list', { people: { Sunita: { present: [] } } });
-  const other = await hospital('Offs holiday other', { people: { Bina: { present: [] } } });
+test('the day\'s list names the hospital\'s holiday of that day, unless it counts as before; another hospital\'s holiday is not told', { skip }, async () => {
+  const classic = await hospital('Offs holiday list', { settings: [[KEY, 'FIXED']], people: { Sunita: { present: [] } } });
+  const other = await hospital('Offs holiday other', { settings: [[KEY, 'FLEXIBLE']], people: { Bina: { present: [] } } });
+  // The live hospital (31 Dec 2026): counting as before, everyone starts Present on every day.
+  const asBefore = await hospital('Offs holiday before', { people: { Uma: { present: [] } } });
+  await prisma.holiday.create({ data: { orgId: asBefore.orgId, date: sep(10), name: 'Diwali', type: 'full' } });
+  assert.equal('holiday' in (await call(asBefore.token, 'GET', 'attendance?date=2026-09-10')).json(), false);
   await prisma.holiday.createMany({ data: [{ orgId: classic.orgId, date: sep(10), name: 'Diwali', type: 'full' }, { orgId: classic.orgId, date: sep(11), name: 'Founders day', type: 'half' },
     { orgId: classic.orgId, date: sep(12), name: 'Choice day', type: 'optional' }, { orgId: other.orgId, date: sep(14), name: 'Their day', type: 'full' }] });
   const list = async (h, date) => (await call(h.token, 'GET', 'attendance?date=' + date)).json();

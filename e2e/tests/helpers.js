@@ -70,7 +70,16 @@ async function setupHospital(request, shift = { startHour: 0, startMin: 0, endHo
   const h = { headers: auth(s.admin) };
   // The same for vacant rooms (owner decision 2026-12-23): on for new hospitals, off here unless opts.vacantRooms.
   const { confirmToken } = await ok(await request.post('/api/settings/confirm-password', { ...h, data: { password: PASSWORD } }));
-  const switchOff = async (key) => ok(await request.put(`/api/settings/${key}`, { headers: { ...auth(s.admin), 'x-confirm-token': confirmToken }, data: { value: false } }));
+  const setTo = async (key, value) => ok(await request.put(`/api/settings/${key}`, { headers: { ...auth(s.admin), 'x-confirm-token': confirmToken }, data: { value } }));
+  const switchOff = (key) => setTo(key, false);
+  // opts.live: every setting as for a hospital that worked before the settings arrived, in mode
+  // Advanced (no clock times asked for). Otherwise clock times are kept, as for a new hospital.
+  await setTo('attendance.workerQr', true);
+  if (opts.live) {
+    await switchOff('attendance.clockTimes');
+    await setTo('attendance.offCounting', 'CLASSIC');
+    await ok(await request.patch(`/api/superadmin/organizations/${s.org.id}`, { headers: auth(s.owner), data: { attendanceMode: 'advanced', enabledModules: ['hk', 'nursing', 'complaints'] } }));
+  }
   if (!opts.floorCheckIn) await switchOff('supervisor.floorCheckInRequired');
   if (!opts.vacantRooms) await switchOff('cleaning.vacantRooms');
 

@@ -44,7 +44,9 @@ test('camera blocked: no stored picture, a written reason instead, shown to the 
   await expect(page.locator('#supCamHelp')).toContainText('camera is blocked');
   await expect(page.locator('#supCamHelp')).toContainText('a stored picture cannot be used');
   await expect(page.locator('#supCamSnap')).toBeHidden();
-  await expect(page.locator('input[type=file]'), 'no file chooser anywhere on the attendance screen').toHaveCount(0);
+  // The phone's own camera app may take it instead (requirement changed 31 Dec 2026: old phones whose camera does not open in the page).
+  await expect(page.locator('input[type=file]'), 'only the camera, never the gallery').toHaveAttribute('capture', 'environment');
+  await expect(page.getByRole('button', { name: "Use the phone's camera" })).toBeVisible();
   await expect(page.getByText('Select Image')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 

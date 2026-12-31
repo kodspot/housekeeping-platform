@@ -61,7 +61,7 @@ before(async () => {
     { orgId, shift: 'NIGHT', startHour: 20, endHour: 6 }
   ] });
   const r = await prisma.location.create({ data: { orgId, name: 'Room A', type: 'ROOM', qrCode: `EP${tag.toUpperCase()}` } });
-  await prisma.cleaningSchedule.create({ data: { orgId, locationId: r.id, frequency: 'TWICE_DAILY', shifts: ['MORNING', 'NIGHT'] } });
+  await prisma.cleaningSchedule.create({ data: { orgId, locationId: r.id, frequency: 'TWICE_DAILY', shifts: ['MORNING', 'EVENING'] } });
 
   global.Date = FixedDate;
   token = require('jsonwebtoken').sign({ userId: admin.id, orgId, role: 'ADMIN' }, process.env.JWT_SECRET, { expiresIn: '7d' });

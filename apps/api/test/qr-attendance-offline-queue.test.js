@@ -11,8 +11,9 @@ const assert = require('node:assert/strict');
 const { openPage, json, tick } = require('./visitor-page-sandbox');
 
 const KEY = 'kodspot_att_queue';
+const TODAY = Date.now(); // only a mark saved today is sent
 const saved = (workerId) => ({ locationCode: 'ROOM0001', workerId, workerName: 'Asha', workShiftId: null,
-  clientRequestId: 'att-1766640000000-' + workerId, savedAt: 1766640000000 });
+  clientRequestId: 'att-1766640000000-' + workerId, savedAt: TODAY });
 
 // The attendance page for room ROOM0001 (advanced mode) with marks saved on the phone;
 // `mark` answers their resend (POST /attendance/mark) when the page opens.
@@ -57,4 +58,12 @@ test('a saved mark the server refuses (4xx) is not sent again, and the refusal i
   await tick();
   assert.deepEqual(page.waiting(), [], 'sending it again cannot help');
   assert.ok(page.logged.some((args) => args.includes(404)), `refusal logged: ${JSON.stringify(page.logged)}`);
+});
+
+// The server files a mark under the day it arrives (31 Dec 2026).
+test('a mark saved on an earlier day is not sent: it would mark the wrong day', async () => {
+  const page = open({ queue: [{ ...saved('w1'), savedAt: TODAY - 2 * 86400000 }, saved('w2')], mark: async () => json(200, { success: true }) });
+  await tick();
+  assert.deepEqual(page.sent.map((b) => b.get('workerId')), ['w2']);
+  assert.deepEqual(page.waiting().map((m) => m.workerId), ['w1'], 'not thrown away unseen: the page says so, and OK takes it off the phone');
 });

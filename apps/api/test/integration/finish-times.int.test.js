@@ -26,7 +26,7 @@ let prisma, app, h, other;
 
 async function hospital(name) {
   const tag = crypto.randomUUID().slice(0, 8).toLowerCase();
-  const org = await prisma.organization.create({ data: { name, slug: `${name.toLowerCase()}-${tag}`, attendanceMode: 'semi' } });
+  const org = await prisma.organization.create({ data: { name, slug: `${name.toLowerCase()}-${tag}`, attendanceMode: 'semi', settings: { create: [{ key: 'attendance.clockTimes', value: true }] } } }); // a hospital that keeps clock times
   const orgId = org.id;
   const jwt = require('jsonwebtoken');
   const user = async (userName, role) => {

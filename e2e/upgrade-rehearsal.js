@@ -75,8 +75,9 @@ const BASE = `http://127.0.0.1:${APP}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log('[rehearsal]', ...a);
 
+let signIns = 0; // each sign-in from its own address, as real phones (10 per address in 15 minutes)
 async function api(method, p, token, body) {
-  const res = await fetch(BASE + '/api' + p, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+  const res = await fetch(BASE + '/api' + p, { method, headers: { ...(p === '/auth/login' ? { 'x-forwarded-for': `10.98.0.${++signIns}` } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
   const text = await res.text();
   return { status: res.status, text, json: () => JSON.parse(text) };
 }
@@ -108,7 +109,7 @@ const SCREENS = [
 const timings = {}; // label -> screen -> milliseconds
 async function capture(label) {
   const out = {};
-  for (const [who, email] of [['city', 'admin.city@example.com'], ['care', 'admin.care@example.com'], ['night', 'admin.night@example.com']]) {
+  for (const [who, email] of [['city', 'admin.city@example.com'], ['care', 'admin.care@example.com'], ['night', 'admin.night@example.com'], ['photo', 'admin.photo@example.com']]) {
     const login = await api('POST', '/auth/login', null, { email, password: PASSWORD });
     if (login.status !== 200) throw new Error(`${label}: sign-in ${email} -> ${login.status} ${login.text.slice(0, 200)}`);
     const token = login.json().token;
@@ -211,6 +212,58 @@ async function afternoonOnNewVersion() {
   check('new version: the day still shows 3 present', r.status === 200 && r.json().present === 3, r.text.slice(0, 120));
 }
 
+// ── The hospital set up like the live one (mode Advanced; Demo Photo Hospital): supervisors mark
+// workers with photos, each photo has always left a clock-in nobody sees, nobody clocks out. The
+// morning is half done on the old version, goes on after the upgrade, and again after going back.
+let sql; // set in main: runs one query on the rehearsal database
+const PAST = { // every saved row of the days before today, with the columns the old version knows
+  attendance: `SELECT count(*) n, md5(string_agg(a.id||a.status||coalesce("halfDayType",'')||coalesce(note,'')||coalesce(source,'')||coalesce("firstIn"::text,'-')||coalesce("lastOut"::text,'-')||coalesce("totalWorkMins"::text,'-')||coalesce("overtimeMins"::text,'-')||coalesce("lateByMins"::text,'-')||coalesce("photoUrl",'')||"updatedAt"::text, '' ORDER BY a.id)) h FROM "Attendance" a WHERE date < '${day(0)}'`,
+  clockTimes: `SELECT count(*) n, md5(string_agg(id||"punchType"||"punchTime"::text, '' ORDER BY id)) h FROM "TimePunch" WHERE date < '${day(0)}'`,
+  cleanings: `SELECT count(*) n, md5(string_agg(id||shift||"cleanedAt"::text||"isLate"::text, '' ORDER BY id)) h FROM "CleaningRecord" WHERE "cleanedAt" < '${day(1)}T18:30:00Z'`,
+  photos: `SELECT count(*) n, md5(string_agg(id||"imageUrl", '' ORDER BY id)) h FROM "CleaningImage" WHERE "createdAt" < '${day(1)}T18:30:00Z'`
+};
+async function pastRows() { const o = {}; for (const [k, q] of Object.entries(PAST)) { const r = (await sql(q)).rows[0]; o[k] = `${r.n} rows ${r.h}`; } return o; }
+const photoDay = {};
+async function markWithPhotos(token, list, extra = {}) { // the page's Save, then one photo per Present worker
+  const r = await api('POST', '/attendance/bulk', token, { date: today, shift: 'GENERAL', records: list.map((w) => ({ workerId: w.id, status: 'PRESENT', ...extra })) });
+  if (r.status >= 300) return r.status + ' ' + r.text.slice(0, 150);
+  const ids = r.json().attendanceIdsByWorker;
+  for (const w of list) {
+    const fd = new FormData(); fd.append('photo', await jpeg(w.name), 'p.jpg');
+    const p = await fetch(`${BASE}/api/attendance/${ids[w.id]}/photo`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: fd });
+    if (p.status !== 200) return 'photo ' + p.status + ' ' + (await p.text()).slice(0, 150);
+  }
+  return null;
+}
+const todayRows = async () => (await sql(`SELECT count(*) FILTER (WHERE a.status='PRESENT') present, count("photoUrl") photos, count("firstIn") first_in, count("lastOut") last_out FROM "Attendance" a JOIN "Organization" o ON o.id=a."orgId" WHERE o.slug='demo-photo-hospital' AND date='${today}'`)).rows[0];
+async function photoHospital(step) {
+  const d = photoDay;
+  if (step === 'old') {
+    const admin = (await api('POST', '/auth/login', null, { email: 'admin.photo@example.com', password: PASSWORD })).json().token;
+    const ws = (await api('GET', '/workers?limit=100', admin)).json(); d.workers = (ws.workers || ws).filter((w) => !w.type || w.type === 'WORKER');
+    d.sup1 = (await api('POST', '/auth/login', null, { email: 'supervisor1.photo@example.com', password: PASSWORD })).json().token;
+    d.sup2 = (await api('POST', '/auth/login', null, { email: 'supervisor2.photo@example.com', password: PASSWORD })).json().token;
+    const err = await markWithPhotos(d.sup1, d.workers.slice(0, 4));
+    d.oldRefuses = !!err && /future dates/.test(err);
+    if (d.oldRefuses) log('   note: the OLD version refuses attendance for today before 05:30 India time (known)');
+    else check('Advanced hospital, old version: 4 workers marked with photos', !err, err);
+    return;
+  }
+  const before = await pastRows();
+  const from = step === 'new' ? 4 : 10;
+  const n0 = Number((await todayRows()).present);
+  let err = await markWithPhotos(d.sup1, d.workers.slice(from, from + 3), step === 'new' ? { was: null } : {});
+  check(`Advanced hospital, ${step} version: the same sign-in marks 3 more with photos`, !err, err);
+  if (step === 'new') {
+    err = await markWithPhotos(d.sup2, d.workers.slice(from + 3, from + 6)); // a page opened before the upgrade sends no "was"
+    check('Advanced hospital, new version: an attendance page opened before the upgrade still saves, with photos', !err, err);
+  }
+  const t = await todayRows(), want = n0 + (step === 'new' ? 6 : 3);
+  check(`Advanced hospital, ${step} version: today has ${want} present with photos, First in and Last out empty as always`, Number(t.present) === want && Number(t.photos) === want && Number(t.first_in) === 0 && Number(t.last_out) === 0, JSON.stringify(t));
+  const after = await pastRows();
+  check(`Advanced hospital, ${step} version: no row of an earlier day changed (all hospitals)`, JSON.stringify(before) === JSON.stringify(after) && JSON.stringify(after) === JSON.stringify(d.past), `${JSON.stringify(d.past)} / ${JSON.stringify(after)}`);
+}
+
 // ── A phone that still shows the OLD cleaning page (opened before the upgrade, or cached)
 // submits a room to the NEW server. Pages and scripts come from the production version's
 // files; every /api call goes to the upgraded app.
@@ -266,6 +319,7 @@ async function oldPageOnNewServer() {
   fs.rmSync(dataDir, { recursive: true, force: true });
   const pg = new EmbeddedPostgres({ databaseDir: dataDir, user: 'e2e', password: 'e2e', port: PG, persistent: false, initdbFlags: ['--encoding=UTF8', '--locale=C'], postgresFlags: ['-c', 'timezone=UTC'], onLog: () => {} });
   await pg.initialise(); await pg.start(); await pg.createDatabase('rehearsal');
+  const client = pg.getPgClient('rehearsal', '127.0.0.1'); await client.connect(); sql = (q) => client.query(q);
   const s3 = createFakeS3().listen(S3, '127.0.0.1');
   let app;
   try {
@@ -283,6 +337,8 @@ async function oldPageOnNewServer() {
     });
     log('2b. a working day starts on the production version');
     await morningOnOldVersion();
+    await photoHospital('old');
+    photoDay.past = await pastRows();
     const before = await capture('before'); // includes this morning's work
     await stopApp(app); app = null;
 
@@ -292,6 +348,7 @@ async function oldPageOnNewServer() {
     const after = await capture('after'); // before anything new is done
     log('3b. the same day goes on after the upgrade');
     await afternoonOnNewVersion();
+    await photoHospital('new');
     log('3c. a phone still showing the old cleaning page');
     await oldPageOnNewServer();
 
@@ -338,10 +395,12 @@ async function oldPageOnNewServer() {
     check('after a roll-back the supervisor\'s login still works', rb.status === 200, String(rb.status));
     rb = await sendForm('/cleaning-records', dayState.sup, { locationId: dayState.rooms[1].id, shift: 'GENERAL', workerIds: [dayState.workers[0].id] }, true);
     check('after a roll-back the old version sees the cleaning made on the new version (refuses the duplicate)', rb.status === 409, rb.status + ' ' + rb.text.slice(0, 120));
+    await photoHospital('old, after going back,');
     log(problems.length ? `RESULT: ${problems.length} problem(s):\n - ${problems.join('\n - ')}` : 'RESULT: no problems. Read the DIFFERS lines: each must be a change this release intends.');
   } finally {
     if (app) await stopApp(app);
     s3.close();
+    await client.end().catch(() => {});
     await pg.stop().catch(() => {});
     try { git('worktree', 'remove', '--force', OLD_TREE); } catch (e) { log('could not remove the temporary folder: ' + e.message); }
   }

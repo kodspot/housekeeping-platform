@@ -50,7 +50,7 @@ test('the waiting-records queue sends the reason too, and keeps why a record was
   assert.match(src, /if \(item\.extraReason\) fd\.append\('extraReason', item\.extraReason\)/);
   assert.match(src, /item\.code = \(data && data\.code\) \|\| null/);
   for (const page of ['supervisor-attendance', 'supervisor-clean', 'supervisor-my-day', 'supervisor-scan', 'supervisor-tickets']) {
-    assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', page + '.html'), 'utf8'), /\/js\/outbox\.js\?v=12"/, page);
+    assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', page + '.html'), 'utf8'), /\/js\/outbox\.js\?v=13"/, page);
   }
 });
 
@@ -66,4 +66,19 @@ test('review: the box ticked without a reason: nothing is assumed, and Submit as
   await p.$('cleanForm').listeners.submit[0]({ preventDefault() {} });
   assert.match(shown, /Choose why the room was cleaned again/);
   assert.equal(p.requests.length, sentBefore, 'nothing was sent');
+});
+
+// Second review, 31 Dec: a refused record of yesterday afternoon opened again at 08:30.
+test('review: a refused record opened again the next morning keeps its own round and its press time', async () => {
+  const p = await open();
+  const now = Date.parse('2026-09-18T08:30:00'), pressedAt = Date.parse('2026-09-17T16:30:00');
+  p.page.Date = class extends Date { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return now; } };
+  p.page.draftReady = Promise.resolve({ shift: 'AFTERNOON', pressedAt });
+  p.page.reopenedPress = { at: pressedAt, shift: 'AFTERNOON' };
+  await p.page.loadShiftConfig();
+  assert.equal(p.$('shift').value, 'AFTERNOON', 'not today\'s Morning');
+  assert.equal(p.page.pressTime(p.$('shift').value), pressedAt);
+  p.page.draftReady = Promise.resolve({ shift: 'AFTERNOON' }); // no press kept: only rounds that have begun, as before
+  await p.page.loadShiftConfig();
+  assert.equal(p.$('shift').value, 'MORNING');
 });

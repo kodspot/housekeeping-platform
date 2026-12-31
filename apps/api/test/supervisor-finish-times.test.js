@@ -28,6 +28,7 @@ async function page(answer) {
   p.page.loadSelfCheckin = () => {};
   p.$('dateSelect').value = DAY;
   p.page.advancedMode = true;
+  p.page.clockTimes = true; // the hospital keeps clock times (Settings)
   p.page.workers = [
     { worker: { id: RAVI, name: 'Ravi' }, status: 'PRESENT' },
     { worker: { id: NINA, name: 'Nina' }, status: 'PRESENT' },

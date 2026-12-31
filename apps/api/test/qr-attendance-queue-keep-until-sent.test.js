@@ -10,8 +10,9 @@ const assert = require('node:assert/strict');
 const { openPage, json, tick } = require('./visitor-page-sandbox');
 
 const KEY = 'kodspot_att_queue';
+const TODAY = Date.now(); // only a mark saved today is sent
 const saved = (workerId) => ({ locationCode: 'ROOM0001', workerId, workerName: 'Asha', workShiftId: null,
-  clientRequestId: 'att-1766640000000-' + workerId, savedAt: 1766640000000 });
+  clientRequestId: 'att-1766640000000-' + workerId, savedAt: TODAY });
 
 function open({ queue, mark }) {
   const sent = [];

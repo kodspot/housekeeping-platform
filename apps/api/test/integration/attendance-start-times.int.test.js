@@ -25,7 +25,7 @@ let prisma, app, h, basic, other;
 
 async function hospital(name, attendanceMode) {
   const tag = crypto.randomUUID().slice(0, 8).toLowerCase();
-  const org = await prisma.organization.create({ data: { name, slug: `${name.toLowerCase()}-${tag}`, attendanceMode } });
+  const org = await prisma.organization.create({ data: { name, slug: `${name.toLowerCase()}-${tag}`, attendanceMode, settings: { create: [{ key: 'attendance.clockTimes', value: true }] } } }); // a hospital that keeps clock times
   const orgId = org.id;
   const sup = await prisma.user.create({ data: { orgId, name: 'Meena', role: 'SUPERVISOR', email: `sup-${tag}@example.invalid`, passwordHash: 'x' } });
   const day = await prisma.workShift.create({ data: { orgId, name: 'Day 9-5', startHour: 9, endHour: 17, autoDeductBreaks: false } });

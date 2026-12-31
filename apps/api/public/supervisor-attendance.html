@@ -10,7 +10,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Attendance — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=19">
+<link rel="stylesheet" href="/css/design-system.css?v=20">
 <style>
 .sv-shell{max-width:640px;margin:0 auto;padding:1rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -351,16 +351,19 @@
 <!-- Camera Modal (supervisor photo capture). Live camera only: a stored picture can never be
      chosen (owner review 29 Dec 2026). When the camera does not start, the supervisor is told why
      and may give a written reason instead, which the admin reads. -->
-<div class="modal-overlay sup-camera-modal" id="cameraModal">
+<div class="modal-overlay sup-camera-modal" id="cameraModal" onclick="if (event.target === this) supCamClose()">
   <div class="modal" style="max-width:400px;padding:0">
     <video id="supCamVideo" class="sup-camera-video" autoplay playsinline muted></video>
     <div class="sup-camera-help" id="supCamHelp" style="display:none" role="alert"></div>
     <div class="sup-camera-actions">
       <button class="btn btn-primary" id="supCamSnap" onclick="supCamCapture()">📸 Capture</button>
       <button class="btn btn-primary" id="supCamRetry" onclick="supCamRetry()" style="display:none">Try again</button>
+      <button class="btn btn-primary" id="supCamPhone" onclick="$('supCamPhoneInput').click()" style="display:none">Use the phone's camera</button>
       <button class="btn btn-outline" id="supCamNoPhoto" onclick="supCamNoPhoto()" style="display:none">No photo: give a reason</button>
       <button class="btn btn-outline" onclick="supCamClose()">Cancel</button>
     </div>
+    <!-- capture: opens the phone's camera app, not the gallery (as the cleaning form's photos) -->
+    <input type="file" id="supCamPhoneInput" accept="image/*" capture="environment" style="display:none" onchange="supCamPhonePhoto(this)">
   </div>
 </div>
 
@@ -384,8 +387,9 @@
 
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
-<script src="/js/app.js?v=39"></script>
-<script src="/js/outbox.js?v=12"></script>
+<script src="/js/app.js?v=40"></script>
+<script src="/js/photo-shrink.js?v=2" defer></script>
+<script src="/js/outbox.js?v=13"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -409,6 +413,7 @@ var selectedLocId = '';
 var allWorkersCache = [];
 var modalWorkerSelection = {}; // workerId -> true while worker modal is open
 var advancedMode = false;
+var clockTimes = false; // the hospital keeps start and finish times (Settings): only then are they asked for
 var workerPhotos = {}; // workerId → Blob
 var noSelfieReasons = {}; // workerId -> reason text when attendance is marked without selfie
 var supCamStream = null;
@@ -486,6 +491,7 @@ function pruneDraftChanges() {
 }
 
 function onWorkerWorkShiftChange(workerId, workShiftId) {
+  if (setByAdmin(workerId)) { renderWorkers(); return; }
   var row = getWorkerById(workerId);
   var assigned = getAssignedWorkShiftId(row);
   var next = workShiftId || '';
@@ -544,9 +550,11 @@ var _actionLock = {}; // prevents concurrent actions on same target
     var attMode = await App.getAttendanceMode();
     if (attMode === 'off') { location.href = App.orgPath('supervisor-scan'); return; }
     advancedMode = (attMode === 'advanced' || attMode === 'semi');
+    clockTimes = advancedMode && await App.getClockTimes();
   } catch(e) {}
   await loadShifts();
   setDefaultDate();
+  await stayOnTheNight();
 
   // Check for ?qr=CODE param (from attendance.html supervisor redirect)
   var qrParam = new URLSearchParams(location.search).get('qr');
@@ -560,6 +568,23 @@ var _actionLock = {}; // prevents concurrent actions on same target
 function setDefaultDate() {
   // Today's India date, whatever time zone the phone is set to (A12).
   $('dateSelect').value = getISTNow().toISOString().slice(0, 10);
+}
+
+// Between midnight and 5:30 am a supervisor who marked herself on the evening before is still on
+// that night: the page opens on its date, so nobody is marked a second time for the new day. She
+// can still choose today. (Production took no marks for the new date before 5:30.)
+async function stayOnTheNight() {
+  var now = getISTNow();
+  if (now.getUTCHours() * 60 + now.getUTCMinutes() >= 330) return;
+  var eve = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  try {
+    var own = await App.supFetch('/attendance/my-worker?date=' + $('dateSelect').value);
+    var ownData = own && own.ok ? await own.json() : null;
+    if (ownData && ownData.attendance) return; // she has started the new day already
+    var res = await App.supFetch('/attendance/my-worker?date=' + eve);
+    var data = res && res.ok ? await res.json() : null;
+    if (data && data.attendance && ['PRESENT', 'HALF_DAY'].indexOf(data.attendance.status) !== -1) $('dateSelect').value = eve;
+  } catch (e) { console.warn('attendance: the evening before could not be read', e); }
 }
 
 function onDateShiftChange() {
@@ -1021,6 +1046,7 @@ function mergeMissingAttendanceFromFallback(primaryRecords, fallbackRecords) {
     target.markedBy = fr.markedBy || null;
     target.photoUrl = target.photoUrl || fr.photoUrl || null;
     target.source = fr.source || null;
+    target.adminLocked = fr.adminLocked; // the admin's mark under another round is the admin's too
     target.fraudFlags = (fr.fraudFlags && fr.fraudFlags.slice) ? fr.fraudFlags.slice() : (fr.fraudFlags || []);
     target.firstIn = fr.firstIn || null;
     target.lastOut = fr.lastOut || null;
@@ -1310,7 +1336,7 @@ function renderWorkers() {
   updateSubmitBar();
   renderOffStrip();
   var outAll = $('punchOutAllBtn');
-  if (outAll) outAll.style.display = advancedMode && clockedInWorkers().length > 1 ? '' : 'none';
+  if (outAll) outAll.style.display = clockTimes && clockedInWorkers().length > 1 ? '' : 'none';
 }
 
 function radioOpt(wId, val, label, cls, cur) {
@@ -1332,8 +1358,17 @@ function getInitials(name) {
   return p.length > 1 ? (p[0][0] + p[p.length - 1][0]).toUpperCase() : (p[0] || '?').substring(0, 2).toUpperCase();
 }
 
+// A mark the admin set is the admin's to change: said at the first tap, not after the photo.
+function setByAdmin(workerId) {
+  var row = getWorkerById(workerId);
+  if (!row || !row.adminLocked) return false;
+  App.toast((row.worker.name || 'This person') + ' was marked by the admin. Ask the admin to change it.', 'warning', 6000);
+  return true;
+}
+
 function onStatusChange(workerId, status) {
   var row = getWorkerById(workerId);
+  if (row && row.status !== status && setByAdmin(workerId)) { renderWorkers(); return; }
   var orig = row ? row.status : null;
   if (status === orig) delete changes[workerId]; else changes[workerId] = status;
   if (status !== 'HALF_DAY') delete halfDayTypeChanges[workerId];
@@ -1348,6 +1383,7 @@ function onStatusChange(workerId, status) {
 }
 
 function onHalfChange(workerId) {
+  if (setByAdmin(workerId)) { renderWorkers(); return; }
   var row = getWorkerById(workerId);
   var origStatus = row ? row.status : null;
   var origHalf = row && row.halfDayType ? row.halfDayType : '';
@@ -1366,6 +1402,7 @@ function onHalfChange(workerId) {
 }
 
 function onLeaveTypeChange(workerId) {
+  if (setByAdmin(workerId)) { renderWorkers(); return; }
   var row = getWorkerById(workerId);
   var origStatus = row ? row.status : null;
   var origNote = row && row.note ? row.note : '';
@@ -1695,7 +1732,7 @@ var openAskedFor = '', openClockIns = []; // asked once per day and list, not on
 async function loadOpenFinishes(date, shift) {
   openYesterday = [];
   var todayIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  if (advancedMode && date === todayIST) {
+  if (clockTimes && date === todayIST) {
     if (openAskedFor !== date + '|' + shift) {
       try {
         var y = new Date(new Date(date + 'T00:00:00Z').getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -1861,10 +1898,15 @@ async function submitAttendance() {
     if (!w || !w.status || workerPhotos[rec.workerId]) return true;
     if (rec.status !== w.status) return true;
     if (rec.status === 'HALF_DAY' && (rec.halfDayType || null) !== (w.halfDayType || null)) return true;
-    if (rec.status === 'LEAVE' && (rec.note || '') !== (w.note || '')) return true;
+    if (rec.status === 'LEAVE' && (rec.note === 'PAID_LEAVE') !== (w.note === 'PAID_LEAVE')) return true;
     return (rec.workShiftId || '') !== (getAssignedWorkShiftId(w) || '');
   });
   if (!records.length) { App.toast('No attendance to save', 'error'); return; }
+  // On a holiday nobody starts ticked: whoever she did not touch is named before the Save, never left out silently.
+  if (fullHoliday()) {
+    var missed = workers.filter(function(w) { return !w.status && !changes[w.worker.id] && !records.some(function(r) { return r.workerId === w.worker.id; }); });
+    if (missed.length && !(await App.confirmDialog(missed.length + ' not marked: ' + missed.slice(0, 8).map(function(w) { return w.worker.name; }).join(', ') + (missed.length > 8 ? '…' : '') + '.\nThey get the holiday only. Save the others?'))) return;
+  }
 
   // Each mark says what this page last showed for the worker, so the server keeps a mark that
   // someone else changed meanwhile (an old page still shows that worker unsaved, as Present).
@@ -1872,7 +1914,7 @@ async function submitAttendance() {
   for (var ci = 0; ci < records.length; ci++) {
     var shown = getWorkerById(records[ci].workerId);
     records[ci].was = shown && shown.status ? shown.status : null;
-    if (records[ci].was && records[ci].was !== records[ci].status) corrected.push(shown.worker);
+    if (records[ci].was && records[ci].was !== records[ci].status) corrected.push({ id: shown.worker.id, name: shown.worker.name, was: records[ci].was, to: records[ci].status });
   }
 
   // Validate HALF_DAY records have a halfDayType selected
@@ -1941,7 +1983,9 @@ async function submitAttendance() {
     // A no-photo reason typed just now for the same worker already says why; ask for the others.
     var whys = [], askFor = [];
     for (var cj = 0; cj < corrected.length; cj++) {
-      if (noSelfieReasons[corrected[cj].id]) whys.push(corrected[cj].name + ': ' + noSelfieReasons[corrected[cj].id]);
+      var atWork = corrected[cj].to === 'PRESENT' || (corrected[cj].to === 'HALF_DAY' && corrected[cj].was !== 'PRESENT');
+      if (workerPhotos[corrected[cj].id] && atWork) whys.push(corrected[cj].name + ': photo taken now'); // a photo says why she is at work, not why she is absent
+      else if (atWork && noSelfieReasons[corrected[cj].id]) whys.push(corrected[cj].name + ': ' + noSelfieReasons[corrected[cj].id]);
       else askFor.push(corrected[cj].name);
     }
     if (askFor.length) {
@@ -1950,12 +1994,14 @@ async function submitAttendance() {
       whys.push(why.trim());
     }
     saveBody.reason = whys.join(' | ').slice(0, 500);
+    // A photo still waiting from when she was Present does not go to an Absent or Leave mark.
+    corrected.forEach(function(c) { if (c.to === 'ABSENT' || c.to === 'LEAVE') delete workerPhotos[c.id]; });
   }
 
   // Start times, where the hospital keeps clock times: asked when workers are saved as Present
   // after their work shift began (she arrived after them), or for a day that is not today.
   // Not asked: the server clocks them in at the moment of saving.
-  var st = advancedMode ? getShiftTiming() : null;
+  var st = clockTimes ? getShiftTiming() : null;
   var starters = [];
   for (var si = 0; si < records.length; si++) {
     if (records[si].status === 'PRESENT' && records[si].was !== 'PRESENT') starters.push(getWorkerById(records[si].workerId).worker);
@@ -2006,7 +2052,7 @@ async function submitAttendance() {
           + (keptMarks[ki].locked ? ' Only the admin can change it.' : ''));
         delete workerPhotos[keptMarks[ki].workerId]; // no photo goes to a mark that was not saved
       }
-      await chooseDialog(keptLines.join('\n') + '\n\nThe list now shows the saved marks. Change one from here if it is wrong.', [{ label: 'OK', value: 'ok', primary: true }]);
+      await chooseDialog(keptLines.join('\n') + '\n\nThe list now shows the saved marks. If one is wrong, change it here and save again.', [{ label: 'OK', value: 'ok', primary: true }]);
     }
 
     // Upload photos in advanced mode (after bulk save)
@@ -2055,12 +2101,12 @@ async function submitAttendance() {
 
       if (uploaded > 0) {
         var msg = uploaded + ' photo(s) uploaded';
-        if (failed > 0) msg += ', ' + failed + ' failed — retry by saving again';
+        if (failed > 0) msg += ', ' + failed + ' not sent yet. They are kept here: press Save again when the network is back.';
         App.toast(msg, failed === 0 ? 'success' : 'warning');
       } else if (failed > 0) {
         var failMsg = failed + ' photo upload(s) failed';
         if (unmatched > 0) failMsg += ' (' + unmatched + ' not matched to attendance rows)';
-        App.toast(failMsg + ' — retry by saving again', 'error');
+        App.toast(failMsg + '. They are kept here: press Save again when the network is back. Do not close or refresh this page.', 'error', 8000);
       }
 
       if (Object.keys(workerPhotos).length === 0) workerPhotos = {};
@@ -2134,6 +2180,7 @@ async function resolveAttendanceIdsForWorkers(workerIds, date, shift, rosterId) 
 
 // ── Supervisor Camera ──
 function openSupCam(workerId) {
+  if (setByAdmin(workerId)) return;
   // Worker attendance capture should use back camera.
   openSupCamWithCallback(workerId, null, 'environment');
 }
@@ -2147,9 +2194,10 @@ function applyPhotoBlobForTarget(blob) {
   if (!blob || !supCamTarget) return;
   var targetId = supCamTarget;
 
-  workerPhotos[targetId] = blob;
-  tickPresentIfOff(targetId);
   var done = supCamDone;
+  // Her own selfie goes straight to its own upload; kept here, a failed one held up the team's Save.
+  if (!done) workerPhotos[targetId] = blob;
+  tickPresentIfOff(targetId);
   supCamDone = null;
   supCamClose(true);
 
@@ -2224,6 +2272,7 @@ function showSupCamProblem(problem) {
   $('supCamVideo').style.display = problem ? 'none' : '';
   $('supCamSnap').style.display = problem ? 'none' : '';
   $('supCamRetry').style.display = problem ? '' : 'none';
+  $('supCamPhone').style.display = problem ? '' : 'none';
   // A reason stands in for a photo: not offered where the worker already has one.
   $('supCamNoPhoto').style.display = problem && !hasPhotoAlready(supCamTarget) ? '' : 'none';
 }
@@ -2232,6 +2281,17 @@ function hasPhotoAlready(workerId) {
   if (workerPhotos[workerId]) return true;
   var row = getWorkerById(workerId);
   return !!(row && row.photoUrl);
+}
+
+// The camera inside the page did not start (old phones, some browsers): the phone's own camera
+// app takes the photo. Shrunk like every other photo.
+async function supCamPhonePhoto(input) {
+  var file = input.files && input.files[0];
+  input.value = '';
+  var forWorker = supCamTarget;
+  if (!file || !forWorker) return;
+  var blob = await window.shrinkPhoto(file);
+  if (supCamTarget === forWorker) applyPhotoBlobForTarget(blob); // closed meanwhile: dropped
 }
 
 function supCamRetry() { openSupCamWithCallback(supCamTarget, supCamDone, supCamFacing); }
@@ -2252,7 +2312,7 @@ async function supCamNoPhoto() {
   if (done) done(false, null, noSelfieReasons[targetId]);
 }
 
-var supCamFacing = 'environment';
+var supCamFacing = 'environment', supCamSlow = null;
 function openSupCamWithCallback(workerId, doneCb, facingMode) {
   supCamTarget = workerId;
   supCamDone = typeof doneCb === 'function' ? doneCb : null;
@@ -2263,6 +2323,11 @@ function openSupCamWithCallback(workerId, doneCb, facingMode) {
 
   setSupCamCaptureEnabled(false);
   if (video) video.srcObject = null;
+  // No answer and no picture either: after a few seconds the other ways are offered.
+  clearTimeout(supCamSlow);
+  supCamSlow = setTimeout(function() {
+    if (supCamTarget === workerId && !(video && video.videoWidth)) showSupCamProblem('The camera did not start.');
+  }, 7000);
   if (supCamStream) {
     supCamStream.getTracks().forEach(function(t) { t.stop(); });
     supCamStream = null;
@@ -2270,14 +2335,18 @@ function openSupCamWithCallback(workerId, doneCb, facingMode) {
 
   tryStartSupCamera(facingMode)
     .then(function(stream) {
+      // Closed, or another camera request answered first: this one is switched off again.
+      if (supCamTarget !== workerId || supCamStream) { stream.getTracks().forEach(function(t) { t.stop(); }); return; }
+      clearTimeout(supCamSlow);
+      showSupCamProblem(null); // a slow camera that starts after all is shown
       supCamStream = stream;
       if (video) video.srcObject = stream;
       setSupCamCaptureEnabled(true);
     })
     .catch(function(err) {
       console.warn('attendance camera did not start', err);
-      setSupCamCaptureEnabled(false);
-      if (supCamTarget === workerId) showSupCamProblem(supCamProblemText(err));
+      if (!supCamStream) setSupCamCaptureEnabled(false);
+      if (supCamTarget === workerId && !supCamStream) { clearTimeout(supCamSlow); showSupCamProblem(supCamProblemText(err)); }
     });
 }
 
@@ -2358,7 +2427,8 @@ async function openWorkerModal() {
   if (!currentRoster) return;
 
   try {
-    var res = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(currentRoster.locationId));
+    var res = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(currentRoster.locationId)
+      + (currentRoster.workers && currentRoster.workers.length ? '' : '&date=' + encodeURIComponent($('dateSelect').value)));
     if (!res) { $('wsList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Failed to load workers</div>'; return; }
     var data = await res.json();
     allWorkersCache = data.allWorkers || [];
@@ -2377,6 +2447,12 @@ async function openWorkerModal() {
   if (!currentRoster.workers || !currentRoster.workers.length) {
     var sug = data.suggested || [];
     for (var i = 0; i < sug.length; i++) sugIds[sug[i].id] = true;
+    // She came from another floor today: her people are ticked here too (one tap, as when the list moved along).
+    var team = data.fromFloor;
+    if (team) {
+      for (var ti = 0; ti < team.workerIds.length; ti++) sugIds[team.workerIds[ti]] = true;
+      App.toast('Your people from ' + team.name + ' are ticked. Untick anyone who stayed there, then Save Workers.', 'info', 7000);
+    }
   }
 
   modalWorkerSelection = {};
@@ -2708,7 +2784,7 @@ async function markSelfPresent() {
         // reason: the camera did not work and the supervisor wrote why (supCamNoPhoto).
         var captured = await new Promise(function(resolve) {
           openSupCamWithCallback(myWorker.id, function(ok, blob, reason) {
-            resolve({ blob: ok ? (blob || workerPhotos[myWorker.id] || null) : null, reason: reason || '' });
+            resolve({ blob: ok ? blob : null, reason: reason || '' });
           }, 'user');
         });
         if (!captured.blob && !captured.reason) {
@@ -2740,16 +2816,14 @@ async function markSelfPresent() {
       if (attId) {
         var upRes = await uploadAttPhoto(attId, selfBlob);
         if (!upRes || !upRes.ok) {
-          App.toast('Attendance marked but selfie upload failed. Please retry.', 'warning');
-        } else {
-          delete workerPhotos[myWorker.id];
+          App.toast('Attendance marked but selfie upload failed. You will be asked for it again.', 'warning');
         }
       }
     }
 
     // The selfie clocks the supervisor in (the server does it when the photo arrives). A written
     // reason has no photo, so the clock-in is made here, as "start your shift" does.
-    if (selfNoPhotoReason) {
+    if (selfNoPhotoReason && clockTimes) {
       await loadPunchStateForWorker(myWorker.id);
       if (!punchStatus[myWorker.id] || punchStatus[myWorker.id].lastPunchType !== 'IN') await punchWorker(myWorker.id, 'IN', { skipConfirm: true });
     }
@@ -2777,7 +2851,11 @@ async function maybeAutoSelfCheckinAndPunch() {
     var alreadyPresent = !!(data.attendance && data.attendance.status === 'PRESENT');
     await loadPunchStateForWorker(myWorker.id);
     var alreadyIn = !!(punchStatus[myWorker.id] && punchStatus[myWorker.id].lastPunchType === 'IN');
-    if (alreadyPresent && alreadyIn) return;
+    // Without clock times her mark is complete once her selfie, or the reason for none, is saved
+    // (or the admin marked her):
+    // a selfie lost on the way is asked for again, as always.
+    var hasProof = alreadyPresent && (data.attendance.source === 'admin' || data.attendance.photoUrl || (data.attendance.note || '').indexOf('No-selfie reason:') >= 0);
+    if (alreadyPresent && (alreadyIn || (!clockTimes && hasProof))) return;
 
     var shiftLabel = getSelectedShiftLabel();
     var confirmMsg = 'Start your shift now?\n\nThis will mark your attendance as PRESENT and Punch IN for ' + shiftLabel + '.';
@@ -2788,7 +2866,7 @@ async function maybeAutoSelfCheckinAndPunch() {
     if (!(data.attendance && data.attendance.photoUrl)) {
       var selfie = await new Promise(function(resolve) {
         openSupCamWithCallback(myWorker.id, function(ok, blob, reason) {
-          resolve({ blob: ok ? (blob || workerPhotos[myWorker.id] || null) : null, reason: reason || '' });
+          resolve({ blob: ok ? blob : null, reason: reason || '' });
         }, 'user');
       });
       if (!selfie.blob && !selfie.reason) {
@@ -2799,7 +2877,7 @@ async function maybeAutoSelfCheckinAndPunch() {
       noSelfieReason = selfie.reason;
     }
 
-    if (!alreadyPresent) {
+    if (!alreadyPresent || (noSelfieReason && !clockTimes)) {
       var autoSelfRecord = { workerId: myWorker.id, status: 'PRESENT' };
       if (selectedWorkShiftId) autoSelfRecord.workShiftId = selectedWorkShiftId;
       if (noSelfieReason) autoSelfRecord.note = 'No-selfie reason: ' + noSelfieReason;
@@ -2823,14 +2901,15 @@ async function maybeAutoSelfCheckinAndPunch() {
       }
       var upRes = await uploadAttPhoto(attId, selfieBlob);
       if (!upRes || !upRes.ok) {
-        App.toast('Selfie upload failed. Shift start cancelled.', 'error');
+        App.toast('Your selfie was not sent. You will be asked for it again.', 'error');
         return;
       }
-      delete workerPhotos[myWorker.id];
     }
 
     await loadPunchStateForWorker(myWorker.id);
-    if (!punchStatus[myWorker.id] || punchStatus[myWorker.id].lastPunchType !== 'IN') {
+    if (!clockTimes) {
+      App.toast('Your attendance marked ✓', 'success'); // the selfie's clock-in stays in the background, as always
+    } else if (!punchStatus[myWorker.id] || punchStatus[myWorker.id].lastPunchType !== 'IN') {
       // Already marked present before (no new attendance note): the reason goes with the clock-in.
       await punchWorker(myWorker.id, 'IN', { skipConfirm: true, note: alreadyPresent && noSelfieReason ? 'No-selfie reason: ' + noSelfieReason : '' });
     } else {
@@ -2839,6 +2918,8 @@ async function maybeAutoSelfCheckinAndPunch() {
     await loadSelfCheckin();
   } catch (e) {
     // Keep this non-blocking so roster creation never fails due to helper flow.
+    console.warn('attendance: own mark or selfie not sent', e);
+    App.toast('Your own attendance was not sent completely. You will be asked again.', 'error');
   }
 }
 

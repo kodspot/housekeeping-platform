@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Attendance — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=19">
+<link rel="stylesheet" href="/css/design-system.css?v=20">
 <style>
 /* ── Today's Overview ── */
 .att-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.65rem;margin-bottom:1.25rem}
@@ -274,7 +274,8 @@
         </table>
       </div>
       <!-- What the payable-days number stands for, so no rule is applied without being said (owner 2026-12-30) -->
-      <div style="font-size:.72rem;color:var(--text-muted);margin-top:.4rem;line-height:1.45">Payable days = days worked (a half day is half) + holidays + leave + the weekly offs that are paid by the hospital's own rules (Settings: weekly offs, offs not taken, a holiday on an off day). Both "Regular Leave" and "Paid Leave" count as a paid day. Payment amounts are not part of this report.</div>
+      <div id="rptPartMonth" style="display:none;font-size:.78rem;margin-top:.4rem;color:#b45309">Offs are counted per whole month. For pay, choose the full month: in a part of a month some offs can read as absences.</div>
+      <div id="rptPayNote" style="display:none;font-size:.72rem;color:var(--text-muted);margin-top:.4rem;line-height:1.45">Payable days = days worked (a half day is half) + holidays + leave + the weekly offs that are paid by the hospital's own rules (Settings: weekly offs, offs not taken, a holiday on an off day). Both "Regular Leave" and "Paid Leave" count as a paid day. Payment amounts are not part of this report.</div>
       <div class="att-empty" id="reportEmpty" style="display:none">Select a date range and click Generate</div>
     </div>
 
@@ -419,7 +420,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=39"></script>
+<script src="/js/app.js?v=40"></script>
 <script>
 if (!App.initAdmin('admin-attendance')) throw '';
 App.initNotifications(App.apiFetch);
@@ -741,6 +742,7 @@ function fraudFlagLabel(flag) {
 // day can still be running and "Not recorded" afterwards. A finish nobody recorded is counted to
 // the end of the work shift and shown as that time with "(assumed)".
 function finishLabel(r, lOut, now) {
+  if (r.status === 'ABSENT' || r.status === 'LEAVE') return lOut; // not at work, whatever clock-in the day holds
   var HOUR = 60 * 60 * 1000;
   var atWork = '<span style="color:#10b981">At work</span>';
   if (r.finishAssumed && r.lastOut) {
@@ -993,6 +995,11 @@ async function loadReport() {
 
   // Calendar breakdown
   var cal = data.calendar;
+  // Offs are spoken of only where the hospital's months count them (not "as before").
+  var offsCounted = !!(cal && cal.offsCounted), dr = data.dateRange || {};
+  var lastOfMonth = dr.to ? new Date(Date.UTC(+dr.to.slice(0, 4), +dr.to.slice(5, 7), 0)).toISOString().slice(0, 10) : '';
+  $('rptPayNote').style.display = offsCounted ? '' : 'none';
+  $('rptPartMonth').style.display = offsCounted && dr.from && (dr.from.slice(8) !== '01' || dr.to !== lastOfMonth) ? '' : 'none';
   if (cal) {
     $('rptCalDays').textContent = cal.totalCalendarDays || 0;
     $('rptSundays').textContent = cal.sundays || 0;
@@ -1064,8 +1071,8 @@ async function loadReport() {
     html += '<td style="color:var(--text-muted);font-weight:600">' + (w.unmarked || 0) + '</td>';
     // Work on an off or on a holiday is paid on top and shown apart, for the payment model.
     var onTop = [];
-    if (w.offDaysWorked) onTop.push(w.offDaysWorked + ' off day' + (w.offDaysWorked !== 1 ? 's' : '') + ' worked');
-    if (w.holidaysWorked) onTop.push(w.holidaysWorked + ' holiday' + (w.holidaysWorked !== 1 ? 's' : '') + ' worked');
+    if (offsCounted && w.offDaysWorked) onTop.push(w.offDaysWorked + ' off day' + (w.offDaysWorked !== 1 ? 's' : '') + ' worked');
+    if (offsCounted && w.holidaysWorked) onTop.push(w.holidaysWorked + ' holiday' + (w.holidaysWorked !== 1 ? 's' : '') + ' worked');
     html += '<td style="color:var(--primary);font-weight:700;font-size:.88rem">' + payable
       + (onTop.length ? '<div style="font-size:.6rem;font-weight:500;color:var(--text-muted);white-space:nowrap">incl. ' + onTop.join(', ') + '</div>' : '') + '</td>';
     html += '<td><div class="att-pct-bar"><div class="att-pct-fill ' + pctCls + '" style="width:' + Math.max(pct, 8) + '%"><span class="att-pct-label">' + pct + '%</span></div></div></td>';
@@ -1202,7 +1209,7 @@ function renderIndividualReport(d) {
     emp.workShift ? 'Work Shift: ' + esc(emp.workShift.name) : null,
     'Period: ' + esc(d.period.from) + ' to ' + esc(d.period.to),
     'Business Days: ' + (c.totalBusinessDays || 0) + ' (weekly offs ' + (c.sundays || 0) + ', holidays ' + (c.fullHolidays || 0) + ')',
-    s.offsAllowed != null ? 'Offs: <b>' + (s.offsTaken || 0) + '</b> taken of ' + s.offsAllowed + (s.offsPlanned ? ' (' + s.offsPlanned + ' noted in advance)' : '') : null,
+    c.offsCounted && s.offsAllowed != null ? 'Offs: <b>' + (s.offsTaken || 0) + '</b> taken of ' + s.offsAllowed + (s.offsPlanned ? ' (' + s.offsPlanned + ' noted in advance)' : '') : null,
     s.weeklyOffDaysWorked ? 'Off days worked: <b>' + s.weeklyOffDaysWorked + '</b>' : null,
     s.holidaysWorked ? 'Holidays worked: <b>' + s.holidaysWorked + '</b>' : null,
     // A supervisor's hand-entered clock times in the period: nobody approves them, the admin sees how often.

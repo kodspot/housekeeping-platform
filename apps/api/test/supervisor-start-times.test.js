@@ -15,7 +15,7 @@ const NINA = 'aaaaaaaa-0000-4000-8000-000000000003';
 const ASHA = 'aaaaaaaa-0000-4000-8000-000000000001';
 const DAY = '2026-09-17';
 
-async function saveWith(rows, { checked = {}, pick, mode = true } = {}) {
+async function saveWith(rows, { checked = {}, pick, mode = true, clockTimes = mode } = {}) {
   const p = openPage('supervisor-attendance.html', {
     answer: (req) => (req.url === '/attendance/bulk' ? { body: { success: true } } : null)
   });
@@ -30,6 +30,7 @@ async function saveWith(rows, { checked = {}, pick, mode = true } = {}) {
   };
   p.$('dateSelect').value = DAY;
   p.page.advancedMode = mode;
+  p.page.clockTimes = clockTimes; // a hospital that keeps clock times (Settings)
   p.page.workShifts = [{ id: 'ws-day', name: 'Day 9-5', startHour: 9, startMin: 0, endHour: 17, endMin: 0, graceMinutes: 10 }];
   p.page.selectedTopWorkShiftId = 'ws-day';
   p.page.workers = rows;
@@ -79,6 +80,7 @@ test('night work shift: a start time after midnight belongs to the next morning'
   p.page.document.querySelector = (sel) => (/^input\[name="att_/.test(sel) ? { value: 'PRESENT' } : null);
   p.$('dateSelect').value = DAY;
   p.page.advancedMode = true;
+  p.page.clockTimes = true; // the hospital keeps clock times (Settings)
   p.page.workShifts = [{ id: 'ws-night', name: 'Night', startHour: 22, startMin: 0, endHour: 6, endMin: 0, graceMinutes: 10 }];
   p.page.selectedTopWorkShiftId = 'ws-night';
   p.page.workers = [fresh(RAVI, 'Ravi'), fresh(NINA, 'Nina')];
@@ -103,4 +105,11 @@ test('the supervisor\'s own mark: when the admin\'s mark was kept, she is told a
   await p.page.markSelfPresent();
   const said = p.toasts.map((t) => t.msg);
   assert.deepEqual(said, ['Your attendance was set to Absent by the admin. Ask the admin to change it.']);
+});
+
+// The live hospital, 31 Dec 2026: Advanced mode, but nobody uses clock times.
+test('a hospital that does not keep clock times is never asked for a start time, however late the Save', async () => {
+  const r = await saveWith([fresh(RAVI, 'Ravi')], { clockTimes: false });
+  assert.deepEqual(r.asked, []);
+  assert.deepEqual(r.records, [[RAVI, 'PRESENT', null]], 'saved at once, with no time');
 });

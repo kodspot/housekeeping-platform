@@ -29,6 +29,12 @@ What it is: a person's working hours, breaks and grace time; decides late, overt
 - Tests: golden screens (attendance-day/today/report/csv, employee360), phone journey (clock-in,
   breaks, clock-out), wall tests (S4 known hole).
 
+- CLOCK TIMES are asked, kept and shown only where the hospital setting `attendance.clockTimes` is on
+  (keepsClockTimes in services/settings.js; `org.clockTimes` in /auth/me, App.getClockTimes in pages; off for
+  hospitals from before 31 Dec 2026). In Semi and Advanced an attendance photo always leaves a clock-in
+  (TimePunch IN); without the setting `Attendance.firstIn` stays empty and nothing reads it.
+  Tests: live-hospital-advanced.int.test.js, e2e live-hospital.spec.js.
+
 ## 3. Attendance BUCKET (code: `Attendance.shift`, `DutyRoster.shift`, `TimePunch.shift`; usually GENERAL)
 What it is: part of the unique key of attendance, roster and punch rows. Not a real shift.
 - Server: routes/attendance.js, routes/duty-roster.js, routes/time-punch.js, routes/analytics.js,
@@ -123,7 +129,8 @@ asked again (15 min) and each change kept in AuditLog (`setting_changed`) for hi
 
 ## 8. FLOOR ROSTER (code: `DutyRoster` + `DutyRosterWorker`)
 What it is: the workers a supervisor added to one floor for one day. One roster per supervisor,
-floor and day: switching floors opens or starts that floor's roster, never moves one (bug A23).
+floor and day: switching floors opens or starts that floor's roster, never moves one (bug A23);
+a new floor's empty list offers the team she was with, ticked (31 Dec 2026).
 A worker is marked once a day and counts as present on every floor a supervisor added them to,
 and on the floor where they were marked (owner rule 2026-12-07).
 - Server: routes/duty-roster.js, routes/attendance.js (present-workers, GET /attendance?rosterId,

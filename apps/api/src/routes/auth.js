@@ -11,6 +11,7 @@ const { strictRateLimit, loginRateLimit } = require('../middleware/rateLimits');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { APP_URL } = require('../config/env');
 const { photoTokenFields } = require('../lib/photo-token');
+const { keepsClockTimes } = require('../services/settings');
 
 // ── Audit helpers ──
 function getClientIp(request) {
@@ -267,6 +268,7 @@ async function authRoutes(fastify, opts) {
     if (user.role === 'SUPER_ADMIN' && request.user.orgId) {
       user.org = await prisma.organization.findUnique({ where: { id: request.user.orgId }, select: ME_ORG_FIELDS });
     }
+    if (user.org) user.org.clockTimes = await keepsClockTimes(user.org.id);
     return { ...user, ...photoTokenFields(request.user.id, request.user.orgId, request.signInExp, request.signInIat) };
   });
 

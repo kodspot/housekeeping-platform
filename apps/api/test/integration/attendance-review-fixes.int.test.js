@@ -29,7 +29,7 @@ let prisma, app, h, other;
 
 async function hospital(name) {
   const tag = crypto.randomUUID().slice(0, 8).toLowerCase();
-  const org = await prisma.organization.create({ data: { name, slug: `${name.toLowerCase()}-${tag}`, attendanceMode: 'semi' } });
+  const org = await prisma.organization.create({ data: { name, slug: `${name.toLowerCase()}-${tag}`, attendanceMode: 'semi', settings: { create: [{ key: 'attendance.clockTimes', value: true }] } } }); // a hospital that keeps clock times
   const orgId = org.id;
   const jwt = require('jsonwebtoken');
   const user = async (userName, role) => {
@@ -127,6 +127,8 @@ test('the clock status can be asked for the people still clocked in only; anothe
   assert.ok(roster.id);
   const punch = (w, punchType, hhmm) => prisma.timePunch.create({ data: { orgId: h.orgId, workerId: w.id, date, shift: 'GENERAL', punchType, punchTime: at(YESTERDAY, hhmm), markedById: h.sup.id, source: 'supervisor' } });
   await punch(kiran, 'IN', '09:00'); await punch(lata, 'IN', '09:00'); await punch(lata, 'OUT', '17:00');
+  // The day shows the clock-in, as a Save or Punch IN leaves it where clock times are kept.
+  await prisma.attendance.create({ data: { orgId: h.orgId, workerId: kiran.id, markedById: h.sup.id, date, shift: 'GENERAL', status: 'PRESENT', source: 'supervisor', firstIn: at(YESTERDAY, '09:00') } });
   const all = await call('GET', `/time-punch/status?date=${YESTERDAY}&shift=GENERAL`, h.sup);
   assert.deepEqual(all.json().workers.map(w => w.name).sort(), ['Kiran', 'Lata'], 'as before');
   const open = await call('GET', `/time-punch/status?date=${YESTERDAY}&shift=GENERAL&open=1`, h.sup);

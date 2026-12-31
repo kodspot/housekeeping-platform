@@ -20,6 +20,7 @@ const seed = (extra = {}) => execFileSync(process.execPath, [script], {
 test.use({ extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.3' } });
 
 test('demo hospitals for the dev server', async ({ page, request }) => {
+  test.setTimeout(180_000); // four hospitals, built and checked again several times: over a minute on CI
   // The script expects the server owner to exist already, as on dev.
   const boot = await request.post('/api/auth/bootstrap', { data: { adminKey: appEnv.ADMIN_KEY, name: 'E2E Owner', email: 'owner@example.invalid', password: PASSWORD } });
   if (boot.status() !== 409) await ok(boot);

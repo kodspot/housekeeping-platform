@@ -11,6 +11,7 @@ const { emailAdmins, escHtml } = require('../lib/email');
 const crypto = require('crypto');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { getISTDateStr, IST_OFFSET_MS } = require('../services/attendance-calendar');
+const { settingOf, keepsClockTimes } = require('../services/settings');
 
 // Minutes since midnight in India, whatever zone the server's own clock is set to (bug C11).
 const indiaMinutes = (now) => Math.floor(((now.getTime() + IST_OFFSET_MS) % 86400000) / 60000);
@@ -1074,6 +1075,10 @@ async function publicRoutes(fastify, opts) {
     }
 
     const orgId = location.orgId;
+    if (!(await settingOf(orgId, 'attendance.workerQr'))) {
+      auditPublicAttendance(orgId, 'public_attendance_workers_failed', { reason: 'worker_qr_off', locationCode: code }, 'Attendance', null, request);
+      return reply.code(403).send({ error: 'Your supervisor marks attendance here' });
+    }
 
     // Work-shift driven public attendance (never cleaning shift driven).
     const workShifts = await prisma.workShift.findMany({
@@ -1266,6 +1271,10 @@ async function publicRoutes(fastify, opts) {
     }
 
     const orgId = location.orgId;
+    if (!(await settingOf(orgId, 'attendance.workerQr'))) {
+      auditPublicAttendance(orgId, 'public_attendance_mark_failed', { reason: 'worker_qr_off', locationCode, workerId }, 'Attendance', null, request);
+      return reply.code(403).send({ error: 'Your supervisor marks attendance here' });
+    }
 
     // Idempotency check by clientRequestId (scoped to org)
     if (clientRequestId && clientRequestId.length >= 10) {
@@ -1328,6 +1337,10 @@ async function publicRoutes(fastify, opts) {
 
     const dateStr = getISTDateStr(); // the India date, whatever the server clock's zone (bug C11)
     const dateObj = new Date(dateStr + 'T00:00:00Z');
+
+    // A mark already made by a supervisor or the admin stays as it is, whatever is sent here.
+    const decided = await prisma.attendance.findFirst({ where: { orgId, workerId: worker.id, date: dateObj, OR: [{ source: { not: 'self' } }, { source: null }] }, select: { id: true, status: true } });
+    if (decided) return { success: true, attendanceId: decided.id, duplicate: true, status: decided.status, message: 'Attendance already marked' };
 
     // Handle photo
     let photoUrl = null, photoHash = null;
@@ -1458,6 +1471,7 @@ async function publicRoutes(fastify, opts) {
           };
           if (effectiveWorkShiftId) punchData.workShiftId = effectiveWorkShiftId;
           await prisma.timePunch.create({ data: punchData });
+          if (await keepsClockTimes(orgId)) await prisma.attendance.updateMany({ where: { id: attendance.id, orgId, firstIn: null }, data: { firstIn: punchData.punchTime } });
         }
       }
 

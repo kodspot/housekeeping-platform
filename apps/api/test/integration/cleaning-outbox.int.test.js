@@ -118,12 +118,12 @@ test('a record pressed inside its round is on time even if it arrives after the 
   assert.equal(plain.json().code, 'SHIFT_MISMATCH');
 });
 
-test('setting the phone clock back does not make a record earlier; waits over 24 h are not used', { skip }, async () => {
+test('setting the phone clock back does not make a record earlier; waits over a week are not used', { skip }, async () => {
   // Phone clock set back 4 hours just before Submit, sent at once: still "now".
   const now = Date.now();
   const setBack = await submit({ shift: 'GENERAL', clientRef: ref(), submittedAt: String(now - 4 * HOUR), sentAt: String(now - 4 * HOUR) });
   assert.equal(new Date(setBack.json().cleanedAt).getTime(), now);
-  for (const [pressedAt, sentAt] of [[now - 25 * HOUR, now], [now + HOUR, now], [now - HOUR, undefined]]) {
+  for (const [pressedAt, sentAt] of [[now - 169 * HOUR, now], [now + HOUR, now], [now - HOUR, undefined]]) {
     const res = await submit({ shift: 'GENERAL', clientRef: ref(), submittedAt: String(pressedAt), ...(sentAt ? { sentAt: String(sentAt) } : {}) });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(new Date(res.json().cleanedAt).getTime(), Date.now());

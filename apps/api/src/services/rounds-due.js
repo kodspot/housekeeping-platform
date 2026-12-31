@@ -9,7 +9,7 @@
 
 const { prisma } = require('../lib/prisma');
 const { toISTDateKey, IST_OFFSET_MS } = require('./attendance-calendar');
-const { orgRoundTimes, roundState, roundOccurrence } = require('./round-times');
+const { orgRoundTimes, roundState, roundOccurrence, nightOf } = require('./round-times');
 const { vacantRounds } = require('./room-vacancy');
 const { weeklyRounds } = require('./weekly-rounds');
 
@@ -18,7 +18,11 @@ const indiaDayStart = (key) => new Date(Date.parse(key + 'T00:00:00Z') - IST_OFF
 
 // placesByDay: Map(India date => Set of location ids she worked from: floors, or any place a
 // roster was opened on). Gives Map(date => [{ room, floor, round }]) for the days that have any.
-async function roomsDueNotDone(orgId, placesByDay, now = new Date()) {
+// hours: { from, to } minutes of the day she works, or null: with it only rounds that overlap them
+// are hers (a 9 to 5 supervisor is not shown the night round's rooms). A round she cleaned in that
+// day is hers too; when she cleaned only outside those hours (a night supervisor with no work shift
+// of her own), only those rounds are.
+async function roomsDueNotDone(orgId, placesByDay, now = new Date(), hours = null, supervisorId = null) {
   const out = new Map();
   const dates = [...placesByDay.keys()].sort();
   if (!dates.length) return out;
@@ -47,16 +51,20 @@ async function roomsDueNotDone(orgId, placesByDay, now = new Date()) {
   // A day more at the end: a night round is one night, and its cleaning after midnight belongs to the day it started on.
   const from = indiaDayStart(dates[0]), to = new Date(indiaDayStart(dates[dates.length - 1]).getTime() + 2 * DAY_MS - 1);
   const [records, times, vac, weekly] = await Promise.all([
-    prisma.cleaningRecord.findMany({ where: { orgId, extraReason: null, locationId: { in: [...ids] }, cleanedAt: { gte: from, lte: to } }, select: { locationId: true, shift: true, cleanedAt: true } }), // an extra cleaning (extraReason set) never counts as the round's cleaning
-    orgRoundTimes(prisma, orgId), vacantRounds(orgId, from, to), weeklyRounds(orgId, from, to)
+    prisma.cleaningRecord.findMany({ where: { orgId, extraReason: null, locationId: { in: [...ids] }, cleanedAt: { gte: from, lte: to } }, select: { locationId: true, shift: true, cleanedAt: true, supervisorId: true } }), // an extra cleaning (extraReason set) never counts as the round's cleaning
+    orgRoundTimes(prisma, orgId), vacantRounds(orgId, from, to, true), weeklyRounds(orgId, from, to)
   ]);
-  const done = new Set(records.map((r) => r.locationId + '|' + toISTDateKey(roundOccurrence(times, r.shift, r.cleanedAt).from) + '|' + r.shift));
+  const dayOf = (r) => toISTDateKey(roundOccurrence(times, r.shift, r.cleanedAt).from);
+  const done = new Set(records.map((r) => r.locationId + '|' + dayOf(r) + '|' + r.shift));
   for (const [dk, list] of hers) {
     const missed = [];
+    const cleanedIn = new Set(supervisorId ? records.filter((r) => r.supervisorId === supervisorId && dayOf(r) === dk).map((r) => r.shift) : []);
+    const otherHours = cleanedIn.size > 0 && ![...cleanedIn].some((s) => inHours(times[s], hours));
+    const isHers = (s) => cleanedIn.has(s) || (!otherHours && inHours(times[s], hours));
     for (const { loc, place } of list) {
       for (const round of loc.cleaningSchedules[0].shifts) {
-        if (done.has(loc.id + '|' + dk + '|' + round)) continue;
-        if (roundState(times, round, dk, now) !== 'ended') continue; // still to come or running: not missed
+        if (done.has(loc.id + '|' + dk + '|' + round) || !isHers(round)) continue;
+        if (roundState(times, round, dk, now) !== 'ended' || now < nightOf(times, round, dk)?.to) continue; // still to come or running: not missed
         if (vac.isVacant(loc.id, dk, round) || weekly.notDue(loc.id, dk, round)) continue;
         missed.push({ room: loc.name, floor: place.name, round });
       }
@@ -67,4 +75,12 @@ async function roomsDueNotDone(orgId, placesByDay, now = new Date()) {
   return out;
 }
 
-module.exports = { roomsDueNotDone };
+// Does a round (hours of the day, possibly over midnight) overlap her working hours?
+function inHours(round, hours) {
+  if (!round || !hours) return true;
+  const span = (from, to) => (to > from ? [[from, to]] : [[from, 1440], [0, to]]);
+  const a = span(round.startHour * 60 + (round.startMin || 0), round.endHour * 60 + (round.endMin || 0)), b = span(hours.from, hours.to);
+  return a.some(([f, t]) => b.some(([g, u]) => f < u && g < t));
+}
+
+module.exports = { roomsDueNotDone, inHours };
