@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#1a7f64">
+<title>Weekly offs — Kodspot</title>
+<link rel="stylesheet" href="/css/design-system.css?v=21">
+<style>
+.wo-intro{font-size:.8rem;color:var(--text-muted);margin:-.25rem 0 1rem;max-width:720px}
+.wo-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);margin-bottom:1rem}
+.wo-card h3{font-size:.9rem;margin:0;padding:.75rem 1rem;border-bottom:1px solid var(--border-light)}
+.wo-row{padding:.8rem 1rem;border-bottom:1px solid var(--border-light);font-size:.84rem}
+.wo-row:last-child{border-bottom:0}
+.wo-now{font-weight:600}
+.wo-help{font-size:.76rem;color:var(--text-muted);margin-top:.2rem;max-width:640px}
+.wo-wait{background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:.5rem .7rem;margin-top:.5rem;font-size:.8rem}
+.wo-choice{display:block;margin:.35rem 0;cursor:pointer}
+.wo-choice input{margin-right:.4rem}
+.wo-days{display:flex;gap:.3rem;flex-wrap:wrap;margin:.4rem 0}
+.wo-days label{border:1px solid var(--border);border-radius:var(--radius);padding:.3rem .55rem;font-size:.78rem;cursor:pointer}
+.wo-days input{margin-right:.25rem}
+.wo-label{font-weight:600;font-size:.8rem;margin-top:.7rem}
+.wo-people{max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:var(--radius);margin:.4rem 0}
+.wo-people label{display:block;padding:.3rem .6rem;font-size:.8rem;cursor:pointer;border-bottom:1px solid var(--border-light)}
+.wo-person{display:flex;gap:.6rem;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:.35rem 0}
+.wo-table{width:100%;border-collapse:collapse;font-size:.76rem;margin-top:.5rem}
+.wo-table th,.wo-table td{text-align:left;padding:.25rem .4rem;border-bottom:1px solid var(--border-light)}
+.wo-modal .modal{max-width:560px;max-height:90vh;overflow:auto}
+.wo-change{background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:.6rem .75rem;font-size:.82rem;margin:.5rem 0 .75rem}
+.wo-hist div{padding:.2rem 0;font-size:.76rem}
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="topbar-left">
+    <button class="nav-toggle" id="nav-toggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg></button>
+    <span class="topbar-brand">Kodspot</span>
+    <div class="topbar-nav" id="topbar-nav"></div>
+  </div>
+  <div class="topbar-right">
+    <span class="topbar-user" id="userName"></span>
+    <button class="btn btn-sm btn-ghost" onclick="App.logout()">Logout</button>
+  </div>
+</nav>
+<div class="sa-banner" id="sa-banner"></div>
+
+<main class="container">
+  <div class="toolbar"><h2 class="toolbar-title">Weekly offs</h2><a class="btn btn-ghost btn-sm" id="woBack">← Settings</a></div>
+  <p class="wo-intro">Which days of the week are off: one rule for the hospital, and a different one only for the people who need it. Work shifts keep only the timings. Before a change is saved you see what it means for the staff; it asks for your password, starts with the month you choose and never changes earlier months.</p>
+  <div id="woError" class="error-msg" style="display:none"></div>
+
+  <section class="wo-card">
+    <h3>For the hospital</h3>
+    <div class="wo-row"><div class="wo-now" id="hNow">Loading…</div><div id="hWait"></div></div>
+    <div class="wo-row">
+      <div class="wo-label" style="margin-top:0">Change it</div>
+      <label class="wo-choice"><input type="radio" name="hMode" value="FIXED">The same days are off for everyone <span class="wo-help">(for example Sunday, or Saturday and Sunday)</span></label>
+      <label class="wo-choice"><input type="radio" name="hMode" value="FLEXIBLE">The hospital works every day and each person takes their offs on any day <span class="wo-help">(rotating offs)</span></label>
+      <label class="wo-choice" id="hClassicWrap" style="display:none"><input type="radio" name="hMode" value="CLASSIC">As before <span class="wo-help">(the old counting: every weekly off day and holiday is paid to everyone, also before a person joined)</span></label>
+      <div class="wo-label" id="hDaysLabel">Off days</div>
+      <div class="wo-days" id="hDays"></div>
+      <div class="wo-help" id="hDaysHelp"></div>
+      <div class="wo-label">Starts</div>
+      <div id="hFrom"></div>
+      <button type="button" class="btn btn-primary btn-sm" id="hSave" style="margin-top:.7rem">Check and save</button>
+    </div>
+  </section>
+
+  <section class="wo-card">
+    <h3>People with a different weekly off</h3>
+    <div class="wo-row"><div id="pOwn">Loading…</div></div>
+    <div class="wo-row">
+      <button type="button" class="btn btn-outline btn-sm" id="pOpen">Give people their own weekly off</button>
+      <div class="wo-help" id="pAsBefore" style="display:none">While the hospital counts "as before", everyone is counted the same way. Choose "the same days for everyone" or "offs on any day" for the hospital first; a person's own weekly off can start in the same month.</div>
+      <div id="pForm" style="display:none">
+        <div class="wo-label">Who</div>
+        <input class="form-input" id="pSearch" placeholder="Search by name or ID" maxlength="60">
+        <div class="wo-people" id="pList"></div>
+        <div class="wo-label">Their weekly off</div>
+        <label class="wo-choice"><input type="radio" name="pMode" value="FIXED" checked>Always the same days</label>
+        <label class="wo-choice"><input type="radio" name="pMode" value="FLEXIBLE">Any day <span class="wo-help">(rotating offs)</span></label>
+        <label class="wo-choice"><input type="radio" name="pMode" value="NONE">The hospital's rule <span class="wo-help">(takes their own rule away)</span></label>
+        <div class="wo-days" id="pDays"></div>
+        <div class="wo-help" id="pDaysHelp"></div>
+        <div class="wo-label">Starts</div>
+        <div id="pFrom"></div>
+        <button type="button" class="btn btn-primary btn-sm" id="pSave" style="margin-top:.7rem">Check and save</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="wo-card">
+    <h3>Offs noted for the coming days</h3>
+    <div class="wo-row wo-hist" id="woComing">Loading…</div>
+  </section>
+
+  <section class="wo-card">
+    <h3>Other rules of the paid days</h3>
+    <div class="wo-row">A holiday that falls on a Sunday, offs that were not taken by the end of the month, and whether weekly offs are paid days at all: each hospital chooses these on <a id="woSettings">Settings › Attendance</a>. Left alone, they count as they always have.</div>
+  </section>
+
+  <section class="wo-card">
+    <h3>Changes</h3>
+    <div class="wo-row wo-hist" id="woHist">Loading…</div>
+  </section>
+</main>
+
+<div class="modal-overlay wo-modal" id="woModal">
+  <div class="modal">
+    <h3 style="margin:0 0 .25rem;font-size:1rem">Save this change?</h3>
+    <div class="wo-change" id="woChange"></div>
+    <div id="woPwWrap">
+      <label class="form-label" for="woPassword" id="woPwLabel">Your password</label>
+      <input type="password" class="form-input" id="woPassword" autocomplete="current-password">
+      <div class="wo-help">Asked once; then changes for the next 15 minutes do not ask again.</div>
+    </div>
+    <div id="woModalError" class="error-msg" style="display:none;margin-top:.5rem"></div>
+    <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:1rem">
+      <button type="button" class="btn btn-ghost" id="woCancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="woSave">Save change</button>
+    </div>
+  </div>
+</div>
+
+<script src="/js/app.js?v=41"></script>
+<script>
+if (!App.initAdmin('settings')) throw '';
+App.initNotifications(App.apiFetch);
+var esc = App.esc, $ = App.$;
+if ((App.getUser() || {}).role === 'SUPER_ADMIN') $('woPwLabel').textContent = 'Your admin key';
+$('woBack').href = App.orgPath('admin-settings');
+$('woSettings').href = App.orgPath('admin-settings');
+var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+var data = null;            // GET /settings/weekly-offs
+var confirmToken = null, confirmUntil = 0;
+var pending = null;         // { url, body } waiting for Save in the dialog
+
+function join(list) { return list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]; }
+function dayNames(days, plural) { return join(days.map(function(d) { return DAYS[d] + (plural ? 's' : ''); })); }
+function monthName(m) { return new Date(m + '-01T00:00:00Z').toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }); }
+function when(d) { return new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }); }
+// A rule in words. who: 'everyone' for the hospital, '' for a person.
+function ruleText(rule, who) {
+  if (!rule) return 'the hospital\'s rule';
+  if (rule.mode === 'FLEXIBLE') return 'offs on any day: as many in a month as it has ' + dayNames(rule.days, true);
+  return dayNames(rule.days) + ' off' + (who ? ' for ' + who : '') + (rule.mode === 'CLASSIC' ? ' (counted as before)' : '');
+}
+function daysHtml(id, days) {
+  return DAYS.map(function(name, i) {
+    return '<label><input type="checkbox" name="' + id + '" value="' + i + '"' + (days.indexOf(i) !== -1 ? ' checked' : '') + '>' + name.slice(0, 3) + '</label>';
+  }).join('');
+}
+function fromHtml(name, checked) {
+  return '<label class="wo-choice"><input type="radio" name="' + name + '" value="this"' + (checked === 'this' ? ' checked' : '') + '>This month (1 ' + esc(monthName(data.thisMonth)) + '): its days so far are counted again by the new rule</label>' +
+    '<label class="wo-choice"><input type="radio" name="' + name + '" value="next"' + (checked === 'next' ? ' checked' : '') + '>Next month (1 ' + esc(monthName(data.nextMonth)) + ')</label>';
+}
+function checked(name) { var el = document.querySelector('input[name=' + name + ']:checked'); return el ? el.value : null; }
+function checkedDays(name) {
+  return Array.prototype.map.call(document.querySelectorAll('input[name=' + name + ']:checked'), function(cb) { return parseInt(cb.value, 10); });
+}
+function daysHelp(mode) {
+  return mode === 'FLEXIBLE'
+    ? 'Each person gets as many paid offs in a month as it has of the ticked days (Sunday: 4 or 5), taken on any day. A day not worked is an off first, and an absence only after the month\'s offs are used.'
+    : 'The ticked days are paid days off. Work on one of them is counted on top and shown as "off day worked".';
+}
+
+async function load() {
+  var res = await App.apiFetch('/settings/weekly-offs');
+  if (!res || !res.ok) { App.showError('woError', 'Could not load the weekly offs.'); return; }
+  data = await res.json();
+  var h = data.hospital;
+  $('hNow').textContent = 'Now: ' + ruleText(h, 'everyone') + '.';
+  $('hWait').innerHTML = h.next ? '<div class="wo-wait">From 1 ' + esc(monthName(h.next.from)) + ': <b>' + esc(ruleText(h.next, 'everyone')) + '</b>. To take this back, save the current rule again from this month.</div>' : '';
+  // The form starts from the rule chosen last (a change waiting for next month, else this
+  // month's), so changing one part of it does not put the other part back.
+  var f = formRule();
+  // "As before" is offered to a hospital that counts so, or did: a change can be taken back.
+  $('hClassicWrap').style.display = data.hadClassic || h.mode === 'CLASSIC' || f.mode === 'CLASSIC' ? '' : 'none';
+  document.querySelectorAll('input[name=hMode]').forEach(function(r) { r.checked = r.value === f.mode; });
+  $('hDays').innerHTML = daysHtml('hDay', f.days);
+  $('hFrom').innerHTML = fromHtml('hFrom', 'next');
+  $('pDays').innerHTML = daysHtml('pDay', h.days);
+  $('pFrom').innerHTML = fromHtml('pFrom', 'next');
+  hints();
+  var own = data.people.filter(function(p) { return p.own || p.next; });
+  $('pOwn').innerHTML = own.length ? own.map(function(p) {
+    return '<div class="wo-person"><span><b>' + esc(p.name) + '</b>' + (p.employeeId ? ' (' + esc(p.employeeId) + ')' : '') + ': ' + esc(ruleText(p.own)) +
+      (p.next ? ' · from 1 ' + esc(monthName(p.next.from)) + ': ' + esc(ruleText(p.next.own)) : '') + '</span>' +
+      (p.own || (p.next && p.next.own) ? '<button type="button" class="btn btn-ghost btn-sm" data-back="' + esc(p.id) + '">Back to the hospital\'s rule</button>' : '') + '</div>';
+  }).join('') : 'Nobody: everyone follows the hospital\'s rule.';
+  renderPeople();
+  // Own rules rest while the hospital counts "as before" (the server refuses them too).
+  var asBefore = h.mode === 'CLASSIC' && !(h.next && h.next.mode !== 'CLASSIC');
+  $('pOpen').disabled = asBefore;
+  $('pAsBefore').style.display = asBefore ? '' : 'none';
+  if (asBefore) $('pForm').style.display = 'none';
+  $('woHist').innerHTML = data.history.length ? data.history.map(function(r) {
+    var what = r.what === 'person' ? esc(r.person) + ': ' + esc(ruleText(r.oldValue)) + ' → ' + esc(ruleText(r.newValue))
+      : r.what === 'days' ? 'Hospital\'s off days: ' + esc(dayNames(r.oldValue || [])) + ' → ' + esc(dayNames(r.newValue || []))
+      : 'Hospital\'s counting: ' + esc(modeText(r.oldValue)) + ' → ' + esc(modeText(r.newValue));
+    return '<div>' + esc(when(r.at)) + ' · ' + esc(r.by) + ' · ' + what + (r.from ? ' · from ' + esc(monthName(r.from)) : '') + '</div>';
+  }).join('') : 'No changes yet.';
+}
+// Offs the supervisors noted for today and the next two weeks, day by day with the count, so
+// a day with too many people off is seen before it comes. Nothing is limited: the staffing is
+// the supervisors' and the admin's call.
+async function loadComing() {
+  var today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  var to = new Date(new Date(today + 'T00:00:00Z').getTime() + 14 * 86400000).toISOString().slice(0, 10);
+  var res = await App.apiFetch('/attendance/planned-offs?from=' + today + '&to=' + to).catch(function(e) { console.warn('weekly offs: noted offs not loaded', e); return null; });
+  if (!res || !res.ok) { $('woComing').textContent = 'Could not load the noted offs.'; return; }
+  var rows = (await res.json()).plannedOffs || [], byDay = {}, order = [];
+  rows.forEach(function(r) { if (!byDay[r.date]) { byDay[r.date] = []; order.push(r.date); } byDay[r.date].push(r.worker.name); });
+  $('woComing').innerHTML = order.length ? order.map(function(d) {
+    var day = new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    return '<div><b>' + esc(day) + (d === today ? ' (today)' : '') + ' · ' + byDay[d].length + ' off:</b> ' + esc(byDay[d].join(', ')) + '</div>';
+  }).join('') : (data && data.hospital.mode === 'CLASSIC' && !(data.hospital.next && data.hospital.next.mode !== 'CLASSIC')
+    ? 'None. Offs can be noted once the hospital no longer counts weekly offs "as before".'
+    : 'None noted for the next two weeks. Supervisors note an off on their Attendance screen ("Note an off" or "Swapped off").');
+}
+function formRule() { var h = data.hospital; return h.next ? { mode: h.next.mode, days: h.next.days } : { mode: h.mode, days: h.days }; }
+function modeText(m) { return m === 'FLEXIBLE' ? 'offs on any day' : m === 'FIXED' ? 'the same days for everyone' : 'as before'; }
+function hints() {
+  var hm = checked('hMode');
+  $('hDaysLabel').textContent = hm === 'FLEXIBLE' ? 'As many offs in a month as it has' : 'Off days';
+  $('hDaysHelp').textContent = hm === 'CLASSIC' ? 'Every ticked day and every holiday of the period is paid to everyone. Offs on any day are not known to this counting: a weekday not worked is an absence.' : daysHelp(hm);
+  $('pDaysHelp').textContent = checked('pMode') === 'NONE' ? 'They follow the hospital\'s rule again; the days below are not used.' : daysHelp(checked('pMode'));
+}
+function renderPeople() {
+  var q = $('pSearch').value.trim().toLowerCase();
+  var keep = {};
+  document.querySelectorAll('input[name=pWho]:checked').forEach(function(cb) { keep[cb.value] = true; });
+  $('pList').innerHTML = data.people.filter(function(p) {
+    return keep[p.id] || !q || p.name.toLowerCase().indexOf(q) !== -1 || (p.employeeId || '').toLowerCase().indexOf(q) !== -1;
+  }).map(function(p) {
+    return '<label><input type="checkbox" name="pWho" value="' + esc(p.id) + '"' + (keep[p.id] ? ' checked' : '') + '> ' + esc(p.name) +
+      (p.employeeId ? ' (' + esc(p.employeeId) + ')' : '') + (p.type === 'SUPERVISOR' ? ' · supervisor' : '') + (p.own ? ' · now: ' + esc(ruleText(p.own)) : '') + '</label>';
+  }).join('') || '<div class="wo-help" style="padding:.5rem">No one matches.</div>';
+}
+
+// Asks the server what the change would mean, shows it with the password field, and saves on Save.
+async function check(url, body, title) {
+  App.hideError('woError');
+  var res = await App.apiFetch('/settings/weekly-offs/preview', { method: 'POST', body: JSON.stringify(body) });
+  if (!res) { App.showError('woError', 'No connection. Try again.'); return; }
+  var pv = await res.json().catch(function(e) { console.error('weekly offs: bad answer', e); return {}; });
+  if (!res.ok) { App.showError('woError', pv.error || 'Could not check this change.'); return; }
+  var html = '<b>' + title + '</b><br>From 1 ' + esc(monthName(pv.month)) + '.';
+  if (pv.offDaysInMonth) {
+    html += '<br>' + esc(monthName(pv.month)) + ' has ' + pv.offDaysInMonth.after + ' such day' + (pv.offDaysInMonth.after === 1 ? '' : 's') +
+      ': ' + (body.mode === 'FLEXIBLE' ? 'that many offs for each person, on any day' : 'that many paid off days for each person') + ' (now ' + pv.offDaysInMonth.before + ').';
+  }
+  if (!pv.started) html += '<br>Nobody has attendance in that month yet, so nothing already recorded changes.';
+  else if (!pv.people.length) html += '<br>Counted with this month\'s attendance so far: nobody\'s absences, paid leave or payable days change.';
+  else {
+    html += '<br>Counted with this month\'s attendance so far, <b>' + pv.people.length + ' of ' + pv.checked + '</b> ' + (pv.checked === 1 ? 'person changes' : 'people change') + ':' +
+      '<table class="wo-table"><tr><th>Person</th><th>Absent</th><th>Paid leave</th><th>Payable days</th></tr>' +
+      pv.people.slice(0, 30).map(function(p) {
+        var cell = function(k) { return p.before[k] === p.after[k] ? String(p.after[k]) : p.before[k] + ' → <b>' + p.after[k] + '</b>'; };
+        return '<tr><td>' + esc(p.name) + '</td><td>' + cell('absent') + '</td><td>' + cell('leave') + '</td><td>' + cell('payableDays') + '</td></tr>';
+      }).join('') + '</table>' + (pv.people.length > 30 ? '<div class="wo-help">and ' + (pv.people.length - 30) + ' more.</div>' : '') +
+      '<div class="wo-help">To leave this month as it is, choose "Next month".</div>';
+  }
+  // Saved for the month this dialog shows, also when it stays open past the end of the month.
+  body.month = pv.month;
+  pending = { url: url, body: body };
+  $('woChange').innerHTML = html;
+  var needPw = !confirmToken || Date.now() > confirmUntil;
+  $('woPwWrap').style.display = needPw ? '' : 'none';
+  $('woPassword').value = '';
+  App.hideError('woModalError');
+  $('woModal').classList.add('show');
+  if (needPw) $('woPassword').focus();
+}
+function closeModal() { $('woModal').classList.remove('show'); pending = null; }
+
+async function save() {
+  var p = pending; // Cancel may clear `pending` while the save is on its way (slow 3G)
+  if (!p) return;
+  $('woSave').disabled = true;
+  try {
+    if (!confirmToken || Date.now() > confirmUntil) {
+      $('woPwWrap').style.display = ''; // also when the 15 minutes ran out while this dialog was open
+      var pw = $('woPassword').value;
+      if (!pw) { App.showError('woModalError', 'Enter your password.'); return; }
+      var cres = await App.apiFetch('/settings/confirm-password', { method: 'POST', body: JSON.stringify({ password: pw }) });
+      if (!cres) { App.showError('woModalError', 'No connection. Try again.'); return; }
+      var cdata = await cres.json().catch(function(e) { console.error('weekly offs: bad answer', e); return {}; });
+      if (!cres.ok) { App.showError('woModalError', cdata.error || 'Password check failed.'); return; }
+      confirmToken = cdata.confirmToken;
+      confirmUntil = Date.now() + (cdata.expiresInSec - 30) * 1000;
+    }
+    var res = await App.apiFetch(p.url, { method: 'PUT', body: JSON.stringify(p.body), headers: { 'X-Confirm-Token': confirmToken } });
+    if (!res) { App.showError('woModalError', 'No connection. Try again.'); return; }
+    var out = await res.json().catch(function(e) { console.error('weekly offs: bad answer', e); return {}; });
+    if (res.status === 403 && out.code === 'CONFIRM_REQUIRED') {
+      confirmToken = null;
+      $('woPwWrap').style.display = '';
+      App.showError('woModalError', 'Please enter your password again.');
+      return;
+    }
+    if (!res.ok) { App.showError('woModalError', out.error || 'Could not save.'); return; }
+    App.toast(out.changed === false || out.changed === 0 ? 'Nothing to change: it is already so.' : 'Weekly offs saved', 'success');
+    closeModal();
+    $('pForm').style.display = 'none';
+    $('pSearch').value = '';
+    $('pList').innerHTML = ''; // nobody stays ticked for the next change
+    load();
+  } finally {
+    $('woSave').disabled = false;
+  }
+}
+
+$('hSave').onclick = function() {
+  var body = { mode: checked('hMode'), days: checkedDays('hDay'), from: checked('hFrom') };
+  if (!body.mode) { App.toast('Choose how the offs work.', 'error'); return; }
+  if (!body.days.length || body.days.length > 6) { App.toast('Tick at least one day, and not all seven.', 'error'); return; }
+  check('/settings/weekly-offs', body, 'For the hospital: ' + esc(ruleText(body, 'everyone')));
+};
+$('pOpen').onclick = function() { $('pForm').style.display = $('pForm').style.display === 'none' ? '' : 'none'; };
+$('pSearch').addEventListener('input', renderPeople);
+$('pSave').onclick = function() {
+  var ids = Array.prototype.map.call(document.querySelectorAll('input[name=pWho]:checked'), function(cb) { return cb.value; });
+  var rule = checked('pMode') === 'NONE' ? null : { mode: checked('pMode'), days: checkedDays('pDay') };
+  if (!ids.length) { App.toast('Tick at least one person.', 'error'); return; }
+  if (rule && (!rule.days.length || rule.days.length > 6)) { App.toast('Tick at least one day, and not all seven.', 'error'); return; }
+  check('/settings/weekly-offs/people', { workerIds: ids, rule: rule, from: checked('pFrom') }, ids.length + (ids.length === 1 ? ' person: ' : ' people: ') + esc(rule ? ruleText(rule) : 'back to the hospital\'s rule'));
+};
+$('pOwn').addEventListener('click', function(e) {
+  var id = e.target.getAttribute('data-back');
+  if (!id) return;
+  var p = data.people.filter(function(x) { return x.id === id; })[0];
+  // From this month when the person's own rule only starts next month (it takes that back); else from next month.
+  check('/settings/weekly-offs/people', { workerIds: [id], rule: null, from: p.own ? 'next' : 'this' }, esc(p.name) + ': back to the hospital\'s rule');
+});
+document.addEventListener('change', function(e) { if (e.target.name === 'hMode' || e.target.name === 'pMode') hints(); });
+$('woCancel').onclick = closeModal;
+$('woSave').onclick = save;
+$('woPassword').addEventListener('keydown', function(e) { if (e.key === 'Enter') save(); });
+load().then(loadComing);
+</script>
+</body>
+</html>

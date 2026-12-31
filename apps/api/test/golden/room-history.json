@@ -1,0 +1,310 @@
+{
+  "activeTickets": [],
+  "dailyStatus": [
+    {
+      "completedShifts": [
+        "MORNING"
+      ],
+      "date": "2026-09-17",
+      "done": 1,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "CLEANED"
+    },
+    {
+      "completedShifts": [],
+      "date": "2026-09-16",
+      "done": 0,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "NOT_CLEANED"
+    },
+    {
+      "completedShifts": [
+        "MORNING"
+      ],
+      "date": "2026-09-15",
+      "done": 1,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "CLEANED"
+    },
+    {
+      "completedShifts": [],
+      "date": "2026-09-14",
+      "done": 0,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "NOT_CLEANED"
+    },
+    {
+      "completedShifts": [
+        "MORNING"
+      ],
+      "date": "2026-09-13",
+      "done": 1,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "CLEANED"
+    },
+    {
+      "completedShifts": [
+        "MORNING"
+      ],
+      "date": "2026-09-12",
+      "done": 1,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "CLEANED"
+    },
+    {
+      "completedShifts": [
+        "MORNING"
+      ],
+      "date": "2026-09-11",
+      "done": 1,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "CLEANED"
+    },
+    {
+      "completedShifts": [
+        "MORNING"
+      ],
+      "date": "2026-09-10",
+      "done": 1,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "CLEANED"
+    },
+    {
+      "completedShifts": [
+        "MORNING"
+      ],
+      "date": "2026-09-09",
+      "done": 1,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "CLEANED"
+    },
+    {
+      "completedShifts": [
+        "MORNING"
+      ],
+      "date": "2026-09-08",
+      "done": 1,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "CLEANED"
+    },
+    {
+      "completedShifts": [
+        "MORNING"
+      ],
+      "date": "2026-09-07",
+      "done": 1,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "CLEANED"
+    },
+    {
+      "completedShifts": [
+        "MORNING"
+      ],
+      "date": "2026-09-06",
+      "done": 1,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "CLEANED"
+    },
+    {
+      "completedShifts": [
+        "MORNING"
+      ],
+      "date": "2026-09-05",
+      "done": 1,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "CLEANED"
+    },
+    {
+      "completedShifts": [],
+      "date": "2026-09-04",
+      "done": 0,
+      "required": 1,
+      "requiredShifts": [
+        "MORNING"
+      ],
+      "status": "NOT_CLEANED"
+    }
+  ],
+  "days": 14,
+  "location": {
+    "id": "<room11>",
+    "name": "Room 101",
+    "parentName": "Floor 1",
+    "schedule": {
+      "frequency": "ONCE_DAILY",
+      "shifts": [
+        "MORNING"
+      ]
+    },
+    "type": "ROOM"
+  },
+  "recentRecords": [
+    {
+      "cleanedAt": "2026-09-17T02:42:00.000Z",
+      "id": "<record104>",
+      "imageCount": 1,
+      "notes": null,
+      "shift": "MORNING",
+      "status": "SUBMITTED",
+      "supervisor": "Supervisor 1",
+      "workers": [
+        "Worker 1",
+        "Worker 5"
+      ]
+    },
+    {
+      "cleanedAt": "2026-09-15T03:23:00.000Z",
+      "id": "<record90>",
+      "imageCount": 1,
+      "notes": null,
+      "shift": "MORNING",
+      "status": "SUBMITTED",
+      "supervisor": "Supervisor 1",
+      "workers": [
+        "Worker 2",
+        "Worker 3"
+      ]
+    },
+    {
+      "cleanedAt": "2026-09-13T05:22:00.000Z",
+      "id": "<record78>",
+      "imageCount": 1,
+      "notes": null,
+      "shift": "MORNING",
+      "status": "SUBMITTED",
+      "supervisor": "Supervisor 1",
+      "workers": [
+        "Worker 1"
+      ]
+    },
+    {
+      "cleanedAt": "2026-09-12T01:30:00.000Z",
+      "id": "<record71>",
+      "imageCount": 1,
+      "notes": null,
+      "shift": "MORNING",
+      "status": "SUBMITTED",
+      "supervisor": "Supervisor 2",
+      "workers": [
+        "Worker 1",
+        "Worker 2",
+        "Worker 5"
+      ]
+    },
+    {
+      "cleanedAt": "2026-09-11T05:17:00.000Z",
+      "id": "<record63>",
+      "imageCount": 1,
+      "notes": null,
+      "shift": "MORNING",
+      "status": "SUBMITTED",
+      "supervisor": "Supervisor 2",
+      "workers": [
+        "Worker 3"
+      ]
+    },
+    {
+      "cleanedAt": "2026-09-10T02:31:00.000Z",
+      "id": "<record55>",
+      "imageCount": 1,
+      "notes": null,
+      "shift": "MORNING",
+      "status": "SUBMITTED",
+      "supervisor": "Supervisor 2",
+      "workers": [
+        "Worker 3"
+      ]
+    },
+    {
+      "cleanedAt": "2026-09-09T07:23:00.000Z",
+      "id": "<record47>",
+      "imageCount": 1,
+      "notes": null,
+      "shift": "MORNING",
+      "status": "SUBMITTED",
+      "supervisor": "Supervisor 2",
+      "workers": [
+        "Worker 1",
+        "Worker 2",
+        "Worker 5"
+      ]
+    },
+    {
+      "cleanedAt": "2026-09-08T03:35:00.000Z",
+      "id": "<record39>",
+      "imageCount": 1,
+      "notes": null,
+      "shift": "MORNING",
+      "status": "SUBMITTED",
+      "supervisor": "Supervisor 2",
+      "workers": [
+        "Worker 4"
+      ]
+    },
+    {
+      "cleanedAt": "2026-09-07T01:43:00.000Z",
+      "id": "<record34>",
+      "imageCount": 1,
+      "notes": null,
+      "shift": "MORNING",
+      "status": "SUBMITTED",
+      "supervisor": "Supervisor 1",
+      "workers": [
+        "Worker 4"
+      ]
+    },
+    {
+      "cleanedAt": "2026-09-06T02:24:00.000Z",
+      "id": "<record29>",
+      "imageCount": 1,
+      "notes": null,
+      "shift": "MORNING",
+      "status": "SUBMITTED",
+      "supervisor": "Supervisor 2",
+      "workers": [
+        "Worker 1",
+        "Worker 2",
+        "Worker 4"
+      ]
+    }
+  ]
+}

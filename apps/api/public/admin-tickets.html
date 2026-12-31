@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Tickets — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 /* ── Summary bar ── */
 .tk-summary{display:flex;gap:1rem;flex-wrap:wrap;padding:.6rem 0 .5rem;border-bottom:1px solid var(--border-light);margin-bottom:.75rem}
@@ -359,7 +359,7 @@
 </div>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=41"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('tickets')) throw '';
@@ -463,6 +463,7 @@ function renderSummary(total, tickets) {
   if (urgent) html += '<span class="tk-summary-item" style="color:var(--danger)">Urgent on page: <b>' + urgent + '</b></span>';
   if (unassigned) html += '<span class="tk-summary-item" style="color:var(--warning-text)">Unassigned on page: <b>' + unassigned + '</b></span>';
   html += '<span class="tk-summary-item">Page <b>' + currentPage + '</b> of <b>' + totalPages + '</b></span>';
+  if (!$('filterStatus').value && !$('filterFrom').value && !$('filterTo').value) html += '<span class="tk-summary-item">Open tickets of any age, and finished ones raised in the last 30 days. Choose dates for older ones.</span>';
   $('summaryBar').innerHTML = html;
 }
 
@@ -710,7 +711,7 @@ if (_urlTicketId) {
 }
 
 // ── Adaptive Polling & Alert Chime ──
-var _lastKnownId = null;
+var _lastKnownId; // unknown until a check answers; null = no open ticket then, so the first one pops up (bug T10)
 var _lastKnownAt = null;
 var _alertQueue = [];
 var _alertVisible = false;
@@ -732,7 +733,7 @@ async function pollCheck() {
     var res = await App.apiFetch('/tickets/poll-check');
     if (!res || !res.ok) return;
     var data = await res.json();
-    if (_lastKnownId && data.latestId && data.latestId !== _lastKnownId) {
+    if (_lastKnownId !== undefined && data.latestId && data.latestId !== _lastKnownId) {
       // New ticket — fetch recent ones for alert details
       var fullRes = await App.apiFetch('/tickets?page=1&limit=10&status=OPEN,IN_PROGRESS');
       if (fullRes && fullRes.ok) {

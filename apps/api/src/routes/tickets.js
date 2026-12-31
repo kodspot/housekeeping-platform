@@ -66,6 +66,14 @@ async function ticketRoutes(fastify, opts) {
     const orgId = request.user.orgId;
     let data, imageUrl = null;
 
+    // Same rules with or without a photo (bug S12).
+    const schema = z.object({
+      locationId: z.string().uuid(),
+      title: z.string().min(1).max(200).trim(),
+      description: z.string().max(1000).optional(),
+      priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).default('NORMAL')
+    });
+
     if (request.isMultipart()) {
       const fv = (f) => {
         if (f == null) return undefined;
@@ -75,9 +83,12 @@ async function ticketRoutes(fastify, opts) {
       data = {
         locationId: fv(request.body.locationId),
         title: fv(request.body.title)?.trim(),
-        description: fv(request.body.description)?.trim() || null,
+        description: fv(request.body.description)?.replace(/\r\n/g, '\n').trim() || null, // a line break counts once, as in the box
         priority: fv(request.body.priority) || 'NORMAL'
       };
+      // Empty fields are simply absent; the stored values stay as they were.
+      schema.parse(Object.fromEntries(Object.entries(data).filter(([, v]) => v != null)));
+
       // Validate priority from multipart before proceeding
       const validPrioritiesMp = ['LOW', 'NORMAL', 'HIGH', 'URGENT'];
       if (!validPrioritiesMp.includes(data.priority)) {
@@ -87,12 +98,6 @@ async function ticketRoutes(fastify, opts) {
         return reply.code(400).send({ error: e.message });
       }
     } else {
-      const schema = z.object({
-        locationId: z.string().uuid(),
-        title: z.string().min(1).max(200).trim(),
-        description: z.string().max(1000).optional(),
-        priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).default('NORMAL')
-      });
       data = schema.parse(request.body);
     }
 
@@ -172,13 +177,14 @@ async function ticketRoutes(fastify, opts) {
       if (from) where.createdAt.gte = new Date(from + 'T00:00:00+05:30');
       if (to) where.createdAt.lte = new Date(to + 'T23:59:59+05:30');
     } else if (!status) {
-      // Default visibility window: last 30 days. Matches photo retention policy.
+      // Default visibility window: last 30 days, to keep the default list light.
       // SKIPPED when caller passes ?status= (e.g. dashboard fetching
       // status=OPEN,IN_PROGRESS) so live/active work is never hidden, regardless
       // of how old the ticket is. Explicit ?from/?to also bypasses this.
       const thirty = new Date();
       thirty.setDate(thirty.getDate() - 30);
-      where.createdAt = { gte: thirty };
+      // The window only trims finished tickets: OPEN/IN_PROGRESS stay listed at any age (bug T2).
+      where.AND = [...(where.AND || []), { OR: [{ createdAt: { gte: thirty } }, { status: { in: ['OPEN', 'IN_PROGRESS'] } }] }];
     }
 
     const take = Math.min(parseInt(limit) || 50, 100);
@@ -285,7 +291,9 @@ async function ticketRoutes(fastify, opts) {
     if (!ticket) return reply.code(404).send({ error: 'Ticket not found' });
 
     let assigneeEmail = null;
-    if (data.assignedToId) {
+    // Only a new assignee is checked: the Edit form sends the current one back with every
+    // save, and a deactivated supervisor's tickets could not be edited at all (bug T4).
+    if (data.assignedToId && data.assignedToId !== ticket.assignedToId) {
       const assignee = await prisma.user.findFirst({
         where: { id: data.assignedToId, orgId: request.user.orgId, role: 'SUPERVISOR', isActive: true },
         select: { id: true, email: true }
@@ -294,12 +302,23 @@ async function ticketRoutes(fastify, opts) {
       assigneeEmail = assignee.email;
     }
 
+    // Supervisors see and pick up only Open tickets nobody holds: an In Progress ticket
+    // the admin un-assigns goes back to that pool, or no supervisor could find it (bug T3).
+    if (ticket.assignedToId && data.assignedToId === null && (data.status || ticket.status) === 'IN_PROGRESS') {
+      data.status = 'OPEN';
+    }
+
     const updateData = { ...data };
     if (data.status === 'RESOLVED' && !ticket.resolvedAt) {
       updateData.resolvedAt = new Date();
     }
     if (data.status === 'CLOSED' && !ticket.resolvedAt) {
       updateData.resolvedAt = new Date();
+    }
+    // The admin took the resolution back: its review window ends with it, or the ticket would
+    // close itself as "confirmed by the guest" and the old review link could close it (bug T1).
+    if ((data.status === 'OPEN' || data.status === 'IN_PROGRESS') && ticket.reviewStatus === 'PENDING') {
+      Object.assign(updateData, { reviewStatus: null, reviewToken: null, reviewExpiresAt: null });
     }
 
     const updated = await prisma.ticket.update({
@@ -352,7 +371,7 @@ async function ticketRoutes(fastify, opts) {
           orgId: request.user.orgId,
           entityId: id,
           isRead: false,
-          type: { in: ['public_complaint', 'ticket_assigned'] },
+          type: { in: ['public_complaint', 'ticket_assigned', 'nursing_complaint'] },
           user: { role: 'SUPERVISOR' }
         },
         data: { isRead: true }
@@ -484,6 +503,7 @@ async function ticketRoutes(fastify, opts) {
         workerIdList = typeof workerIdsRaw === 'string' ? JSON.parse(workerIdsRaw) : (Array.isArray(workerIdsRaw) ? workerIdsRaw : []);
       } catch { /* ignore parse error */ }
     }
+    if (!Array.isArray(workerIdList)) workerIdList = []; // valid JSON that is not a list ('{}', '5') is ignored, as before
 
     // Validate workers belong to same org if provided
     if (workerIdList.length > 0) {
@@ -506,9 +526,9 @@ async function ticketRoutes(fastify, opts) {
       resolvedImageUrl,
       resolvedNote
     };
-    if (workerIdList.length > 0) {
-      updateData.resolvedWorkers = { connect: workerIdList.map(id => ({ id })) };
-    }
+    // This resolution's crew replaces the old one, like its photo and note: the crew of a
+    // fix the guest rejected did not resolve the ticket (bug T7).
+    updateData.resolvedWorkers = { set: workerIdList.map(id => ({ id })) };
 
     // Generate review token for PUBLIC tickets (including re-resolves after rejection)
     // Nursing tickets skip review — resolve directly to CLOSED
@@ -557,7 +577,7 @@ async function ticketRoutes(fastify, opts) {
         orgId,
         entityId: id,
         isRead: false,
-        type: { in: ['public_complaint', 'ticket_assigned'] },
+        type: { in: ['public_complaint', 'ticket_assigned', 'nursing_complaint'] },
         user: { role: 'SUPERVISOR' }
       },
       data: { isRead: true }

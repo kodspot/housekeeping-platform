@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Attendance — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 /* ── Today's Overview ── */
 .att-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.65rem;margin-bottom:1.25rem}
@@ -90,6 +90,7 @@
 }
 
 /* ── Photo thumbnail + source badge ── */
+.att-no-photo{display:inline-block;max-width:170px;white-space:normal;line-height:1.25}
 .att-photo-thumb{width:36px;height:36px;border-radius:var(--radius-sm);object-fit:cover;cursor:pointer;border:1px solid var(--border);transition:transform .15s}
 .att-photo-thumb:hover{transform:scale(1.1)}
 .att-photo-overlay{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;gap:.8rem}
@@ -268,10 +269,13 @@
 
       <div class="att-scroll" id="reportScroll">
         <table class="report-tbl">
-          <thead><tr><th style="width:2.5rem">#</th><th>Worker</th><th>ID</th><th style="font-size:.65rem">Type</th><th style="font-size:.65rem">Total<br>Days</th><th style="font-size:.65rem">Working<br>Days</th><th style="font-size:.65rem;color:#dc2626">Sun +<br>Holidays</th><th style="color:#10b981">Present</th><th style="color:#ef4444">Absent</th><th style="color:#f59e0b">Leave</th><th style="color:#3b82f6">Half</th><th>Unmarked</th><th style="font-size:.65rem;color:var(--primary)">Payable<br>Days</th><th>Att %</th></tr></thead>
+          <thead><tr><th style="width:2.5rem">#</th><th>Worker</th><th>ID</th><th style="font-size:.65rem">Type</th><th style="font-size:.65rem">Total<br>Days</th><th style="font-size:.65rem">Working<br>Days</th><th style="font-size:.65rem;color:#dc2626">Offs +<br>Holidays</th><th style="color:#10b981">Present</th><th style="color:#ef4444">Absent</th><th style="color:#f59e0b">Leave</th><th style="color:#3b82f6">Half</th><th>Unmarked</th><th style="font-size:.65rem;color:var(--primary)">Payable<br>Days</th><th>Att %</th></tr></thead>
           <tbody id="reportBody"></tbody>
         </table>
       </div>
+      <!-- What the payable-days number stands for, so no rule is applied without being said (owner 2026-12-30) -->
+      <div id="rptPartMonth" style="display:none;font-size:.78rem;margin-top:.4rem;color:#b45309">Offs are counted per whole month. For pay, choose the full month: in a part of a month some offs can read as absences.</div>
+      <div id="rptPayNote" style="display:none;font-size:.72rem;color:var(--text-muted);margin-top:.4rem;line-height:1.45">Payable days = days worked (a half day is half) + holidays + leave + the weekly offs that are paid by the hospital's own rules (Settings: weekly offs, offs not taken, a holiday on an off day). Both "Regular Leave" and "Paid Leave" count as a paid day. Payment amounts are not part of this report.</div>
       <div class="att-empty" id="reportEmpty" style="display:none">Select a date range and click Generate</div>
     </div>
 
@@ -416,7 +420,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=41"></script>
 <script>
 if (!App.initAdmin('admin-attendance')) throw '';
 App.initNotifications(App.apiFetch);
@@ -451,15 +455,17 @@ var _editShiftOptions = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
   await loadDaily();
 })();
 
+// India's date (YYYY-MM-DD), offsetDays from today, whatever the computer's time zone (bug A12).
+function istDay(offsetDays) {
+  return new Date(Date.now() + 330 * 60000 + (offsetDays || 0) * 86400000).toISOString().slice(0, 10);
+}
+
 function setDefaults() {
-  var d = new Date();
-  var iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  var iso = istDay(0);
   $('dailyDate').value = iso;
 
   // Report defaults: last 7 days
-  var from = new Date(d);
-  from.setDate(from.getDate() - 6);
-  $('reportFrom').value = from.getFullYear() + '-' + String(from.getMonth() + 1).padStart(2, '0') + '-' + String(from.getDate()).padStart(2, '0');
+  $('reportFrom').value = istDay(-6);
   $('reportTo').value = iso;
 }
 
@@ -602,7 +608,8 @@ async function loadFloors() {
   try {
   var date = $('dailyDate').value, shift = $('dailyShift').value;
   var url = '/attendance/floors';
-  if (date && shift) url += '?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift);
+  // The chosen day, also with "All Day Rounds" (bug A18: the list added up every day).
+  if (date) url += '?date=' + encodeURIComponent(date) + (shift ? '&shift=' + encodeURIComponent(shift) : '');
 
   var res = await App.apiFetch(url);
   if (!res || !res.ok) return;
@@ -720,7 +727,34 @@ function switchTab(tab) {
 }
 var _settingsLoaded = false;
 
+// Readable label for an attendance warning code "CODE:detail:detail" (bug A21: the worker QR's
+// code was shown raw). Plain text: the caller escapes it (it carries a work shift's name).
+function fraudFlagLabel(flag) {
+  var p = String(flag).split(':');
+  if (p[0].startsWith('DUPLICATE_PHOTO')) return '⚠ Duplicate Photo';
+  if (p[0] === 'OUT_OF_WORK_SHIFT_WINDOW') return '⚠ Marked outside work-shift hours' + (p.length > 2 ? ' (' + p.slice(1, -1).join(':') + ', ' + p[p.length - 1] + ')' : '');
+  if (p[0].startsWith('OUT_OF_SHIFT')) return '⚠ Off-hours';
+  return '⚠ ' + p[0].charAt(0) + p[0].slice(1).toLowerCase().replace(/_/g, ' ');
+}
+
 // ── Daily View ──
+// The Last Out cell (owner 2026-12-30). A clock-in with no clock-out reads "At work" while the
+// day can still be running and "Not recorded" afterwards. A finish nobody recorded is counted to
+// the end of the work shift and shown as that time with "(assumed)".
+function finishLabel(r, lOut, now) {
+  if (r.status === 'ABSENT' || r.status === 'LEAVE') return lOut; // not at work, whatever clock-in the day holds
+  var HOUR = 60 * 60 * 1000;
+  var atWork = '<span style="color:#10b981">At work</span>';
+  if (r.finishAssumed && r.lastOut) {
+    return now < new Date(r.lastOut).getTime() + 6 * HOUR ? atWork
+      : lOut + ' <span style="color:#f59e0b" title="No clock-out was recorded: the day is counted to the end of the work shift">(assumed)</span>';
+  }
+  if (r.firstIn && !r.lastOut) {
+    return now < new Date(r.firstIn).getTime() + 18 * HOUR ? atWork : '<span style="color:#f59e0b" title="No clock-out was recorded">Not recorded</span>';
+  }
+  return lOut;
+}
+
 async function loadDaily() {
   var date = $('dailyDate').value;
   var shift = $('dailyShift').value;
@@ -810,6 +844,18 @@ async function loadDaily() {
     var statusCls = shownStatus ? shownStatus.toLowerCase().replace('_', '-') : 'unmarked';
     var statusTxt = shownStatus ? shownStatus.replace('_', ' ') : 'UNMARKED';
     if (r.isAutoAbsent) statusTxt = 'ABSENT <span style="font-size:.55rem;opacity:.75">(not marked)</span>';
+    // Flexible offs: a day not worked counts as one of the person's offs of the month.
+    // An off noted in advance by a supervisor says who noted it; the others nobody announced.
+    var offNoted = r.offToday === 'planned' ? ' <span style="font-size:.55rem;opacity:.75">· noted' + (r.offNotedBy ? ' by ' + esc(r.offNotedBy) : ' in advance') + '</span>' : '';
+    if (r.isOff) {
+      var offOf = ' <span style="font-size:.55rem;opacity:.75">(' + (r.offSwapped ? 'in place of an off day worked' : r.offNumber + ' of ' + r.offsAllowed) + ')</span>';
+      if (r.status) statusTxt += ' <span style="font-size:.55rem;opacity:.75">· counts as off' + offOf + '</span>' + offNoted;
+      else { statusTxt = 'OFF' + offOf + offNoted; statusCls = 'leave'; }
+    } else if (!shownStatus && r.offToday) {
+      // Not marked, and off that day: the person's fixed weekly off, or an off noted for it.
+      statusTxt = r.offToday === 'weekly' ? 'WEEKLY OFF' : 'OFF' + offNoted;
+      statusCls = 'leave';
+    }
     if (r.status === 'HALF_DAY' && r.halfDayType) {
       statusTxt = r.halfDayType === 'FIRST_HALF' ? 'HALF DAY (1st)' : 'HALF DAY (2nd)';
     }
@@ -817,7 +863,7 @@ async function loadDaily() {
       statusTxt = '💰 PAID LEAVE';
     }
     var markedBy = r.markedBy ? esc(r.markedBy.name) : '—';
-    var time = r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+    var time = r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
 
     html += '<tr' + (r.fraudFlags && r.fraudFlags.length ? ' style="background:rgba(239,68,68,.04)"' : '') + '>';
     html += '<td style="font-size:.72rem;color:var(--text-muted);text-align:center">' + rowNum + '</td>';
@@ -826,16 +872,17 @@ async function loadDaily() {
     if (r.fraudFlags && r.fraudFlags.length) {
       for (var f = 0; f < r.fraudFlags.length; f++) {
         var flag = r.fraudFlags[f];
-        var flagLabel = flag.startsWith('DUPLICATE_PHOTO') ? '⚠ Duplicate Photo' : flag.startsWith('OUT_OF_SHIFT') ? '⚠ Off-hours' : '⚠ ' + flag.split(':')[0];
-        html += ' <span class="att-fraud" title="' + esc(flag) + '">' + flagLabel + '</span>';
+        html += ' <span class="att-fraud" title="' + esc(flag) + '">' + esc(fraudFlagLabel(flag)) + '</span>';
       }
     }
     html += '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + esc(r.worker.employeeId || '—') + '</td>';
     if (r.photoUrl) {
-      html += '<td><img class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src, \'' + esc(r.worker.name).replace(/'/g, "\\'") + '\', \'' + esc(r.worker.employeeId || '').replace(/'/g, "\\'") + '\')"></td>';
+      html += '<td><img loading="lazy" class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src, \'' + esc(App.escJs(r.worker.name)) + '\', \'' + esc(App.escJs(r.worker.employeeId || '')) + '\')"></td>';
     } else {
-      html += '<td style="font-size:.75rem;color:var(--text-muted)">—</td>';
+      // No photo: the supervisor's written reason, when there is one (owner review 29 Dec 2026).
+      var noPhotoWhy = /No-selfie reason: ([^|]+)/.exec(r.note || '');
+      html += '<td style="font-size:.75rem;color:var(--text-muted)">' + (noPhotoWhy ? '<span class="att-no-photo" title="' + esc(noPhotoWhy[1].trim()) + '">No photo: ' + esc(noPhotoWhy[1].trim()) + '</span>' : '—') + '</td>';
     }
     html += '<td><span class="att-status ' + statusCls + '">' + statusTxt + '</span></td>';
     if (allShifts) {
@@ -849,8 +896,9 @@ async function loadDaily() {
       html += '<td><span class="att-source ' + srcCls + '">' + srcTxt + '</span></td>';
     }
     // Time-tracking columns
-    var fIn = r.firstIn ? new Date(r.firstIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
-    var lOut = r.lastOut ? new Date(r.lastOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+    var fIn = r.firstIn ? new Date(r.firstIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
+    var lOut = r.lastOut ? new Date(r.lastOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
+    lOut = finishLabel(r, lOut, Date.now());
     var workStr = '—';
     if (r.totalWorkMins != null) {
       var hrs = Math.floor(r.totalWorkMins / 60), mins = r.totalWorkMins % 60;
@@ -947,6 +995,11 @@ async function loadReport() {
 
   // Calendar breakdown
   var cal = data.calendar;
+  // Offs are spoken of only where the hospital's months count them (not "as before").
+  var offsCounted = !!(cal && cal.offsCounted), dr = data.dateRange || {};
+  var lastOfMonth = dr.to ? new Date(Date.UTC(+dr.to.slice(0, 4), +dr.to.slice(5, 7), 0)).toISOString().slice(0, 10) : '';
+  $('rptPayNote').style.display = offsCounted ? '' : 'none';
+  $('rptPartMonth').style.display = offsCounted && dr.from && (dr.from.slice(8) !== '01' || dr.to !== lastOfMonth) ? '' : 'none';
   if (cal) {
     $('rptCalDays').textContent = cal.totalCalendarDays || 0;
     $('rptSundays').textContent = cal.sundays || 0;
@@ -1016,7 +1069,12 @@ async function loadReport() {
     html += '<td style="color:#f59e0b;font-weight:600">' + w.leave + '</td>';
     html += '<td style="color:#3b82f6;font-weight:600">' + w.halfDay + '</td>';
     html += '<td style="color:var(--text-muted);font-weight:600">' + (w.unmarked || 0) + '</td>';
-    html += '<td style="color:var(--primary);font-weight:700;font-size:.88rem">' + payable + '</td>';
+    // Work on an off or on a holiday is paid on top and shown apart, for the payment model.
+    var onTop = [];
+    if (offsCounted && w.offDaysWorked) onTop.push(w.offDaysWorked + ' off day' + (w.offDaysWorked !== 1 ? 's' : '') + ' worked');
+    if (offsCounted && w.holidaysWorked) onTop.push(w.holidaysWorked + ' holiday' + (w.holidaysWorked !== 1 ? 's' : '') + ' worked');
+    html += '<td style="color:var(--primary);font-weight:700;font-size:.88rem">' + payable
+      + (onTop.length ? '<div style="font-size:.6rem;font-weight:500;color:var(--text-muted);white-space:nowrap">incl. ' + onTop.join(', ') + '</div>' : '') + '</td>';
     html += '<td><div class="att-pct-bar"><div class="att-pct-fill ' + pctCls + '" style="width:' + Math.max(pct, 8) + '%"><span class="att-pct-label">' + pct + '%</span></div></div></td>';
     html += '</tr>';
   }
@@ -1151,7 +1209,12 @@ function renderIndividualReport(d) {
     emp.workShift ? 'Work Shift: ' + esc(emp.workShift.name) : null,
     'Period: ' + esc(d.period.from) + ' to ' + esc(d.period.to),
     'Business Days: ' + (c.totalBusinessDays || 0) + ' (weekly offs ' + (c.sundays || 0) + ', holidays ' + (c.fullHolidays || 0) + ')',
-    s.weeklyOffDaysWorked ? 'Weekly offs worked: <b>' + s.weeklyOffDaysWorked + '</b>' : null
+    c.offsCounted && s.offsAllowed != null ? 'Offs: <b>' + (s.offsTaken || 0) + '</b> taken of ' + s.offsAllowed + (s.offsPlanned ? ' (' + s.offsPlanned + ' noted in advance)' : '') : null,
+    s.weeklyOffDaysWorked ? 'Off days worked: <b>' + s.weeklyOffDaysWorked + '</b>' : null,
+    s.holidaysWorked ? 'Holidays worked: <b>' + s.holidaysWorked + '</b>' : null,
+    // A supervisor's hand-entered clock times in the period: nobody approves them, the admin sees how often.
+    d.hours && d.hours.startTimesEntered ? 'Start times entered by hand: <b>' + d.hours.startTimesEntered + '</b>' : null,
+    d.hours && d.hours.finishTimesEntered ? 'Finish times entered later: <b>' + d.hours.finishTimesEntered + '</b>' : null
   ].filter(Boolean).join(' &nbsp;•&nbsp; ');
 
   if (d.cleaning && d.cleaning.truncated) {
@@ -1184,8 +1247,11 @@ function renderIndividualReport(d) {
     if (x.status === 'HALF_DAY' && x.halfDayType) {
       statusTxt = x.halfDayType === 'FIRST_HALF' ? 'HALF DAY (1st)' : 'HALF DAY (2nd)';
     }
+    if (x.isOff && !x.status) { statusTxt = 'OFF'; statusCls = 'leave'; }
     var remarks = [];
     if (x.note) remarks.push(esc(x.note));
+    if (x.isOff) remarks.push(x.offSwapped ? 'off in place of an off day worked' : 'off ' + x.offNumber + ' of the month' + (x.offPlanned ? ', noted in advance' : ''));
+    if (x.floors && x.floors.length) remarks.push('floors: ' + x.floors.map(function (f) { return esc(f.floor); }).join(', '));
     if (x.isAutoAbsent) remarks.push('not marked');
     if (x.holiday) remarks.push(x.holiday === 'half' ? 'half holiday' : 'holiday');
     if (x.leave && x.leave.length) remarks.push('leave: ' + esc(x.leave.map(function (l) { return l.code || l.type; }).join(',')));
@@ -1303,11 +1369,12 @@ async function downloadCSV() {
 }
 
 // ── Admin attendance edit modal ──
+// India time: the server reads these boxes as India time, whatever the computer's zone (bug A13).
 function toTimeInputValue(ts) {
   if (!ts) return '';
-  var d = new Date(ts);
+  var d = new Date(new Date(ts).getTime() + 330 * 60000);
   if (isNaN(d.getTime())) return '';
-  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
 }
 
 function setEditShiftOptions(selectedShift) {
@@ -1378,17 +1445,46 @@ async function loadEditTimingFields() {
     var lunchOut = null;
     var lunchIn = null;
 
+    // Break punches: the two old names, or any break set up in the hospital's work shifts (A7, bug A28).
+    var breakNames = ['Tea Break', 'Lunch Break'];
+    for (var wi = 0; wi < _workShiftCache.length; wi++) {
+      var wBreaks = Array.isArray(_workShiftCache[wi].breaks) ? _workShiftCache[wi].breaks : [];
+      for (var wb = 0; wb < wBreaks.length; wb++) {
+        if (wBreaks[wb] && typeof wBreaks[wb].name === 'string') breakNames.push(wBreaks[wb].name);
+      }
+    }
+    // The break name each box shows. The server files the Tea box before the Lunch box, so two breaks
+    // go in time order (punches are sorted); "Tea Break" + "Lunch Break" keep their own boxes as before.
+    // A lone break takes the box its name suggests. A third break name has no box.
+    var dayBreaks = [];
+    for (var bn = 0; bn < punches.length; bn++) {
+      var bNote = (punches[bn].note || '').trim();
+      if (bNote && breakNames.indexOf(bNote) !== -1 && dayBreaks.indexOf(bNote) === -1) dayBreaks.push(bNote);
+    }
+    var boxName = { tea: dayBreaks[0] || null, lunch: dayBreaks[1] || null };
+    if (dayBreaks.indexOf('Tea Break') !== -1 && dayBreaks.indexOf('Lunch Break') !== -1) {
+      boxName = { tea: 'Tea Break', lunch: 'Lunch Break' };
+    } else if (dayBreaks.length === 1 && /lunch/i.test(dayBreaks[0])) {
+      boxName = { tea: null, lunch: dayBreaks[0] };
+    }
+    var breakBox = function(name) {
+      if (boxName.tea === name) return 'tea';
+      if (boxName.lunch === name) return 'lunch';
+      return null;
+    };
+
     for (var i = 0; i < punches.length; i++) {
       var p = punches[i];
       var note = (p.note || '').trim();
-      if (note === 'Tea Break') {
-        if (p.punchType === 'OUT' && !teaOut) teaOut = p;
-        if (p.punchType === 'IN') teaIn = p;
-        continue;
-      }
-      if (note === 'Lunch Break') {
-        if (p.punchType === 'OUT' && !lunchOut) lunchOut = p;
-        if (p.punchType === 'IN') lunchIn = p;
+      if (note && breakNames.indexOf(note) !== -1) {
+        var box = breakBox(note);
+        if (box === 'tea') {
+          if (p.punchType === 'OUT' && !teaOut) teaOut = p;
+          if (p.punchType === 'IN') teaIn = p;
+        } else if (box === 'lunch') {
+          if (p.punchType === 'OUT' && !lunchOut) lunchOut = p;
+          if (p.punchType === 'IN') lunchIn = p;
+        }
         continue;
       }
       if (p.punchType === 'IN' && !mainIn) mainIn = p;
@@ -1492,6 +1588,8 @@ async function saveAttendanceEdit() {
   var teaBreakEnd = timingChanged ? (timingInputs.teaBreakEnd || null) : null;
   var lunchBreakStart = timingChanged ? (timingInputs.lunchBreakStart || null) : null;
   var lunchBreakEnd = timingChanged ? (timingInputs.lunchBreakEnd || null) : null;
+  // Every time box emptied: the server only replaces times, it never removes them (bug A20).
+  var timesKept = timingChanged && !(checkInTime || checkOutTime || teaBreakStart || teaBreakEnd || lunchBreakStart || lunchBreakEnd);
   var reason = $('editAttReason').value.trim();
 
   if (!targetShift) {
@@ -1561,7 +1659,9 @@ async function saveAttendanceEdit() {
 
     closeAttendanceEditModal();
     await Promise.all([loadDaily(), loadTodayStats()]);
-    App.toast(out && out.created ? 'Attendance created and updated' : 'Attendance updated');
+    var savedMsg = out && out.created ? 'Attendance created and updated' : 'Attendance updated';
+    if (timesKept) App.toast(savedMsg + '. The times were NOT removed: this box can change times but cannot clear them.', 'warning', 8000);
+    else App.toast(savedMsg);
   } catch (e) {
     App.toast('Failed to update attendance', 'error');
   }
@@ -1716,11 +1816,20 @@ async function loadHolidays(year) {
   $('holList').innerHTML = html;
 }
 
+// A holiday on a day that has passed changes that month's attendance reports and payable days
+// for everyone: the admin is told before it is saved (the change is kept in the history).
+async function confirmPastHoliday(date, doing) {
+  var todayIST = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+  if (!date || date >= todayIST) return true;
+  return App.confirmDialog(doing + ' a holiday on a day that has passed (' + date + ') changes that month\'s attendance report and payable days for everyone.\n\nGo on?');
+}
+
 async function addHoliday() {
   var date = $('holDate').value;
   var name = $('holName').value.trim();
   var type = $('holType').value;
   if (!date || !name) { App.toast('Date and name required', 'error'); return; }
+  if (!(await confirmPastHoliday(date, 'Adding'))) return;
   var res = await App.apiFetch('/holidays', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: date, name: name, type: type }) });
   if (res && res.ok) {
     $('holDate').value = ''; $('holName').value = '';
@@ -1733,7 +1842,7 @@ async function addHoliday() {
 }
 
 async function deleteHoliday(id) {
-  if (!confirm('Remove this holiday?')) return;
+  if (!(await App.confirmDialog('Remove this holiday?\n\nIf its date has passed, that month\'s attendance report and payable days change for everyone.'))) return;
   var res = await App.apiFetch('/holidays/' + id, { method: 'DELETE' });
   if (res && res.ok) { App.toast('Holiday removed'); loadHolidays(); }
   else App.toast('Failed to remove holiday', 'error');
@@ -1743,16 +1852,15 @@ async function addIndiaPreset() {
   var y = holCurrentYear;
   var holidays = [
     { date: y + '-01-26', name: 'Republic Day', type: 'full' },
-    { date: y + '-03-14', name: 'Holi', type: 'full' },
     { date: y + '-04-14', name: 'Dr. Ambedkar Jayanti', type: 'full' },
     { date: y + '-05-01', name: 'May Day', type: 'full' },
     { date: y + '-08-15', name: 'Independence Day', type: 'full' },
     { date: y + '-10-02', name: 'Gandhi Jayanti', type: 'full' },
-    { date: y + '-10-12', name: 'Dussehra', type: 'full' },
-    { date: y + '-11-01', name: 'Diwali', type: 'full' },
     { date: y + '-12-25', name: 'Christmas', type: 'full' }
   ];
-  if (!confirm('Add ' + holidays.length + ' India public holidays for ' + y + '?\n(Existing duplicates will be skipped)')) return;
+  // Only holidays that fall on the same date every year. Holi, Dussehra, Diwali, Eid and other
+  // festivals move each year: a fixed date here made paid holidays on the wrong days (BUGS.md A17).
+  if (!(await App.confirmDialog('Add ' + holidays.length + ' India public holidays for ' + y + '?\n(Existing duplicates will be skipped)\n\nFestivals whose date changes every year (Holi, Dussehra, Diwali, Eid and others) are not in this list. Add each of them yourself with this year\'s date.'))) return;
   var res = await App.apiFetch('/holidays/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ holidays: holidays }) });
   if (res && res.ok) {
     var data = await res.json();

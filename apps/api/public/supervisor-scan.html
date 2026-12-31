@@ -10,7 +10,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Scan QR — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 .sv-shell{max-width:480px;margin:0 auto;padding:1.25rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -144,7 +144,8 @@
 
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=41"></script>
+<script src="/js/outbox.js?v=13"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -165,9 +166,8 @@ async function startCamera() {
     // iOS Safari requires explicit play() call
     await videoEl.play().catch(function(){});
     scanning = true;
-    if ('BarcodeDetector' in window) {
-      var detector = new BarcodeDetector({ formats: ['qr_code'] });
-      scanLoop(detector);
+    if (await _detectorReadsQr()) {
+      scanLoop(new BarcodeDetector({ formats: ['qr_code'] }));
     } else if (typeof jsQR === 'function') {
       scanLoopJsQR();
     } else {
@@ -183,6 +183,13 @@ async function startCamera() {
   }
 }
 
+// The phone's own QR detector only when it says it reads QR codes; otherwise jsQR (supervisor-phone-03).
+async function _detectorReadsQr() {
+  if (!('BarcodeDetector' in window)) return false;
+  try { return (await BarcodeDetector.getSupportedFormats()).indexOf('qr_code') !== -1; }
+  catch (e) { console.warn('scan: the phone\'s QR detector is not usable', e); return false; }
+}
+
 async function scanLoop(detector) {
   while (scanning) {
     try {
@@ -191,7 +198,10 @@ async function scanLoop(detector) {
         var code = barcodes[0].rawValue;
         if (code) { scanning = false; stopCamera(); lookupCode(code); return; }
       }
-    } catch(e) {}
+    } catch(e) {
+      console.error('scan: the phone\'s QR detector failed, reading with jsQR instead', e);
+      if (typeof jsQR === 'function') { scanLoopJsQR(); return; }
+    }
     await new Promise(function(r) { setTimeout(r, 300); });
   }
 }
@@ -228,12 +238,47 @@ var _lookingUp = false;
 // `attendance` (work-shift driven) is intentionally kept separate from cleaning-shift logic.
 var currentLoc = null;
 var myWorker = null;
+var _checkIn = null;      // floor check-in: { rules, checkIns } from /floor-check-ins/mine
+var _myAttMarked = false; // own attendance marked today (asked before the first check-in)
+var _checkInLoad = null;  // the running /floor-check-ins/mine request of this scan
+var _roomNeeds = null;    // the scanned room's floor is not checked in: the answer of /floor-check-ins/needed
 var workShifts = [];
-var todayStr = (function() {
+// India's date when it is used, not when the page loaded: an installed app or a page kept open
+// past midnight (back/forward cache) otherwise marks and reads yesterday.
+function todayStr() { return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); }
+// Between midnight and 5:30 am a supervisor marked on the evening before is still on that night:
+// she is not asked for a second mark, dated the new day.
+async function _markedLastEvening() {
+  var now = new Date(Date.now() + 330 * 60000);
+  if (now.getUTCHours() * 60 + now.getUTCMinutes() >= 330) return null;
+  await _checkInLoad;
+  if (_checkIn && _checkIn.rules && _checkIn.rules.required) return null; // floor check-in has its own rule for the night (below)
+  var res = await App.supFetch('/attendance/my-worker?date=' + new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  var data = res && res.ok ? await res.json() : null;
+  return data && data.attendance && ['PRESENT', 'HALF_DAY'].indexOf(data.attendance.status) !== -1 ? data.attendance : null;
+}
+
+// She worked yesterday and starts early today (before 5:30): today's own mark.
+function startNewDay() { _myAttMarked = false; renderAttendanceSection(false, null); renderCheckIn(); }
+
+// A night supervisor marks attendance before midnight, dated that day; after midnight the
+// phone's date has moved on. Yesterday's own row counts for floor check-in while its work
+// shift crosses midnight and is still running (as checkInEndsAt, services/floor-check-in.js).
+// Which date a night belongs to is not decided here (owner question N6).
+async function _yesterdayNightRunning() {
   var d = new Date();
+  var y = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
   var pad = function(n) { return n < 10 ? '0' + n : '' + n; };
-  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-})();
+  var data = null;
+  try {
+    var res = await App.supFetch('/attendance/my-worker?date=' + y.getFullYear() + '-' + pad(y.getMonth() + 1) + '-' + pad(y.getDate()));
+    data = res && res.ok ? await res.json() : null;
+  } catch (e) { console.warn('floor check-in: yesterday\'s attendance not loaded', e); }
+  var ws = data && data.attendance && data.attendance.status && data.attendance.workShift;
+  if (!ws) return false;
+  var start = ws.startHour * 60 + (ws.startMin || 0), end = ws.endHour * 60 + (ws.endMin || 0);
+  return end <= start && d.getHours() * 60 + d.getMinutes() < end;
+}
 
 function lookupManual() {
   var code = $('manualCode').value.trim();
@@ -246,8 +291,8 @@ async function lookupCode(raw) {
   _lookingUp = true;
   try {
   var code = raw;
-  // Extract code from full URL patterns: /s/CODE, /scan/CODE, or just the code
-  var urlMatch = raw.match(/\/s(?:can)?\/([A-Za-z0-9_-]+)/i);
+  // Extract code from full URL patterns: /s/CODE, /scan/CODE, /a/CODE (floor poster), or just the code
+  var urlMatch = raw.match(/\/(?:s|scan|a)\/([A-Za-z0-9_-]+)/i);
   if (urlMatch) code = urlMatch[1];
   code = code.toUpperCase().trim();
   $('manualCode').value = code;
@@ -259,21 +304,47 @@ async function lookupCode(raw) {
   var res = await App.supFetch('/locations/qr/' + encodeURIComponent(code) + '?_t=' + Date.now(), { cache: 'no-store' });
   if (!res) { $('locationCard').classList.remove('show'); return; }
   if (!res.ok) {
-    App.toast(res.status === 410 ? 'This location has been deactivated' : 'Location not found for: ' + code, 'error');
+    var notFound = 'Location not found for: ' + code;
+    if (res.status === 404) notFound = (await _otherHospital(code)) || notFound;
+    App.toast(res.status === 410 ? 'This location has been deactivated' : notFound, 'error');
     $('locationCard').classList.remove('show');
     return;
   }
   var loc = await res.json();
   currentLoc = loc;
+  _roomNeeds = null;
   // Render the location header + a placeholder for the attendance section while we load context.
   renderLocationCard();
   App.toast('Location found!', 'success');
+  _checkInLoad = loadCheckIn();
   // Load supervisor's worker record + active work shifts in parallel for the self-attendance flow.
   loadAttendanceContext();
   } catch(e) {
-    $('locationCard').classList.remove('show');
-    App.toast('Failed to look up location', 'error');
+    var rules = null;
+    try { rules = JSON.parse(localStorage.getItem('floorCheckInRules') || 'null'); } catch (e2) { console.warn('floor check-in: rules unreadable', e2); }
+    if (rules && rules.required && code && typeof Outbox !== 'undefined') {
+      // No network: a floor poster can still be checked in on the phone (sent later).
+      $('locationCard').innerHTML =
+        '<div style="padding:1rem;font-size:.82rem;text-align:center">No network, so this code (' + esc(code) + ') could not be looked up.' +
+        '<br>If it is a floor\'s check-in poster, save the check-in on this phone; it is sent when the network is back.</div>' +
+        '<button type="button" class="att-mark-btn" onclick="queueCheckInByCode(\'' + esc(App.escJs(code)) + '\')">Save floor check-in on this phone</button>';
+      $('locationCard').classList.add('show');
+    } else {
+      $('locationCard').classList.remove('show');
+      App.toast('Failed to look up location', 'error');
+    }
   } finally { _lookingUp = false; }
+}
+
+// The room lookup above sees only this hospital's rooms (the hospital wall). For a code it does not
+// know, the public lookup (the one a visitor's scan makes) says whether another hospital has it.
+async function _otherHospital(code) {
+  try {
+    var res = await fetch('/api/public/location/' + encodeURIComponent(code), { cache: 'no-store' });
+    var loc = res.ok ? await res.json() : null;
+    if (loc && loc.orgSlug !== App.getOrgSlug()) return 'This QR is for ' + loc.orgName + ', not this hospital. Sign out to work there.';
+  } catch (e) { console.warn('scan: public lookup failed', e); }
+  return null;
 }
 
 function _cleanHref(loc) {
@@ -293,12 +364,148 @@ function renderLocationCard(attBodyHtml) {
     '</div>' +
     '<p class="loc-result-type">' + esc(loc.type + (loc.parent ? ' in ' + loc.parent.name : '')) + '</p>' +
     attHtml +
+    '<div class="att-section" id="checkInSection" style="display:none"></div>' +
     '<div class="att-action-row">' +
       '<a href="' + _cleanHref(loc) + '" class="btn btn-success" style="text-decoration:none;display:flex;align-items:center;justify-content:center;gap:.3rem">' +
         '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h4L20.06 7.94a1.5 1.5 0 00-2.12-2.12L4.88 18.88H3v2.12z"/></svg> Cleaning Record' +
       '</a>' +
     '</div>';
 }
+
+// ── Floor check-in (shown only when the hospital asks for it) ──
+async function loadCheckIn() {
+  try {
+    var res = await App.supFetch('/floor-check-ins/mine?_t=' + Date.now(), { cache: 'no-store' });
+    _checkIn = res && res.ok ? await res.json() : null;
+    if (_checkIn) try { localStorage.setItem('floorCheckInRules', JSON.stringify(_checkIn.rules)); } catch (e2) { console.warn('floor check-in: rules not kept', e2); }
+  } catch (e) {
+    console.warn('floor check-in: could not load', e);
+    _checkIn = null;
+    // No network, but the place was found from what this phone kept (service worker): a floor's
+    // check-in can still be saved on the phone, as when the code cannot be looked up at all.
+    var rules = null;
+    try { rules = JSON.parse(localStorage.getItem('floorCheckInRules') || 'null'); } catch (e2) { console.warn('floor check-in: rules unreadable', e2); }
+    if (rules) _checkIn = { rules: rules, checkIns: [], offline: true };
+  }
+  renderCheckIn();
+  roomCheckInHint();
+}
+
+// A room scanned where only the floor's poster checks in: its card says when that check-in is
+// still missing, before the cleaning record stops the supervisor. One small question, asked
+// only when this phone does not already show a check-in on the room's floor.
+async function roomCheckInHint() {
+  var loc = currentLoc, r = _checkIn && _checkIn.rules;
+  if (!loc || !r || !r.required || r.roomQrChecksIn || _checkIn.offline || loc.type === 'FLOOR') return;
+  var parentId = loc.parent && loc.parent.id;
+  if ((_checkIn.checkIns || []).some(function(c) { return c.active && c.locationId === parentId; })) return;
+  try {
+    if (typeof Outbox !== 'undefined') { // a check-in waiting on this phone counts, as on the cleaning screen
+      var me = (App.getSupUser() || {}).id;
+      var waiting = (await Outbox.all()).filter(function(i) { return i.kind === 'checkin' && i.status === 'waiting' && i.supervisorId === me; });
+      if (waiting.length) return;
+    }
+    var res = await App.supFetch('/floor-check-ins/needed?locationId=' + encodeURIComponent(loc.id));
+    var n = res && res.ok ? await res.json() : null;
+    if (currentLoc !== loc || !n || !n.needed) return;
+    _roomNeeds = n;
+    renderCheckIn();
+  } catch (e) { console.warn('floor check-in: could not check this room', e); }
+}
+
+function _istTime(iso) {
+  return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+}
+
+function renderCheckIn() {
+  var box = $('checkInSection');
+  if (!box || !currentLoc) return;
+  var r = _checkIn && _checkIn.rules;
+  var isFloor = currentLoc.type === 'FLOOR';
+  var onFloor = currentLoc.parent && currentLoc.parent.type === 'FLOOR';
+  if (!r || !r.required || !(isFloor || (r.roomQrChecksIn && onFloor))) {
+    if (r && r.required && _roomNeeds) {
+      box.innerHTML = '<div class="att-section-label">Floor Check-in</div>' +
+        '<div style="font-size:.78rem;font-weight:600;text-align:center;padding:.3rem 0">Not checked in on ' + esc(_roomNeeds.floorName) + ' yet. Scan that floor\'s check-in poster first, then scan this room again.</div>';
+      box.style.display = '';
+      return;
+    }
+    box.style.display = 'none'; return;
+  }
+  var floorId = isFloor ? currentLoc.id : currentLoc.parent.id;
+  var active = (_checkIn.checkIns || []).filter(function(c) { return c.active && c.locationId === floorId; })[0];
+  var label = '<div class="att-section-label">Floor Check-in</div>';
+  box.style.display = '';
+  if (_checkIn.offline) {
+    box.innerHTML = label + '<button type="button" class="att-mark-btn" onclick="queueCheckIn({ locationId: currentLoc.id, locationName: currentLoc.name })">Save floor check-in on this phone</button>';
+    return;
+  }
+  if (active) {
+    box.innerHTML = label + '<div class="att-status-msg">✓ Checked in on ' + esc(active.floorName) + ' until ' + esc(_istTime(active.endsAt)) + '</div>';
+    return;
+  }
+  box.innerHTML = label +
+    (_myAttMarked ? '' : '<div style="font-size:.75rem;color:var(--text-muted);text-align:center;margin-bottom:.4rem">Mark your own attendance above first.</div>') +
+    '<button type="button" class="att-mark-btn" id="checkInBtn"' + (_myAttMarked ? '' : ' disabled') + ' onclick="checkInHere()">' +
+      (r.selfie === 'EVERY_FLOOR' ? 'Take selfie & ' : '') + (isFloor ? 'Check in on this floor' : 'Check in on this room\'s floor') +
+    '</button>';
+}
+
+window.checkInHere = async function() {
+  if (!currentLoc) return;
+  if (!_myAttMarked) { App.toast('Mark your own attendance first', 'warning'); return; }
+  var btn = $('checkInBtn');
+  var selfie = null;
+  if (_checkIn && _checkIn.rules && _checkIn.rules.selfie === 'EVERY_FLOOR') {
+    selfie = await openSelfieCamera(); // hospital setting: a selfie with every floor check-in
+    if (!selfie) { App.toast('A selfie is needed to check in on a floor', 'error'); return; }
+  }
+  if (btn) btn.disabled = true;
+  try {
+    var res = await App.supFetch('/floor-check-ins', { method: 'POST', body: JSON.stringify({ locationId: currentLoc.id }) });
+    var data = res ? await res.json().catch(function() { return {}; }) : {};
+    if (!res || !res.ok) {
+      App.toast((data && data.error) || 'Could not check in', 'error');
+      if (btn) btn.disabled = false;
+      return;
+    }
+    App.toast('Checked in on ' + data.checkIn.floorName, 'success');
+    if (selfie) {
+      var form = new FormData();
+      form.append('photo', selfie, 'selfie.jpg');
+      var up = await App.supFetch('/floor-check-ins/' + encodeURIComponent(data.checkIn.id) + '/photo', { method: 'POST', body: form }).catch(function(e) { console.warn('check-in selfie upload failed', e); return null; });
+      if (!up || !up.ok) App.toast('Checked in, but the selfie did not upload.', 'warning');
+      selfie = null;
+    }
+    await loadCheckIn();
+  } catch (e) {
+    console.warn('floor check-in: no network, saving on the phone', e);
+    // shortcut: the selfie needs the network and is not kept with an offline check-in; the
+    // admin list shows "no photo" for it. Keep it in the outbox if hospitals ask for it.
+    await queueCheckIn({ locationId: currentLoc.id, locationName: currentLoc.name });
+  }
+};
+
+// No network: the check-in is kept in the phone's outbox with its scan time and sent first
+// when the network is back (before the cleaning records pressed after it).
+async function queueCheckIn(item) {
+  try {
+    item.kind = 'checkin';
+    item.submittedAt = Date.now();
+    await Outbox.add(item);
+    App.toast('No network: check-in saved on this phone. It is sent when the network is back.', 'success');
+    var box = $('checkInSection');
+    if (box) box.innerHTML = '<div class="att-section-label">Floor Check-in</div><div class="att-status-msg">⏳ Check-in saved on this phone</div>';
+  } catch (e) {
+    console.error('floor check-in: phone storage unavailable', e);
+    App.toast('Could not save the check-in on this phone. Try again with network.', 'error');
+  }
+}
+
+window.queueCheckInByCode = function(code) {
+  queueCheckIn({ qrCode: code, locationName: code });
+  $('locationCard').classList.remove('show');
+};
 
 async function loadAttendanceContext() {
   try {
@@ -309,7 +516,7 @@ async function loadAttendanceContext() {
     // as 'already marked' so the QR-scan screen never re-prompts a supervisor
     // who's already done attendance for the day (PRESENT, HALF_DAY, LEAVE or
     // ABSENT all count).
-    var meRes = App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+    var meRes = App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr()));
     var wsRes = App.supFetch('/attendance/work-shifts');
     var meR = await meRes;
     var wsR = await wsRes;
@@ -318,7 +525,22 @@ async function loadAttendanceContext() {
     myWorker = meData && meData.worker ? meData.worker : null;
     workShifts = (wsData && Array.isArray(wsData.shifts)) ? wsData.shifts : [];
     var alreadyMarked = !!(meData && meData.attendance && meData.attendance.status);
-    renderAttendanceSection(alreadyMarked, meData && meData.attendance);
+    var lastEvening = !alreadyMarked && myWorker ? await _markedLastEvening() : null;
+    _myAttMarked = alreadyMarked || !!lastEvening;
+    if (lastEvening) {
+      $('attSection').innerHTML = '<div class="att-section-label">My Attendance</div><div class="att-status-msg">✓ Your attendance for this night is marked</div>'
+        + '<button type="button" class="btn btn-outline btn-block" style="font-size:.78rem;margin-top:.5rem" onclick="startNewDay()">Starting a new day? Mark today</button>';
+    } else renderAttendanceSection(alreadyMarked, meData && meData.attendance);
+    renderCheckIn();
+    // Only where floor check-in is asked for, and after the attendance box is shown: one more
+    // request for yesterday's row (a night shift still running after midnight).
+    if (!alreadyMarked && !lastEvening && myWorker) {
+      await _checkInLoad;
+      if (_checkIn && !_checkIn.offline && _checkIn.rules && _checkIn.rules.required && await _yesterdayNightRunning()) {
+        _myAttMarked = true;
+        renderCheckIn();
+      }
+    }
   } catch (e) {
     renderAttendanceSection(false, null, 'Could not load shifts. Please retry.');
   }
@@ -354,9 +576,8 @@ function renderAttendanceSection(alreadyMarked, attendance, errorMsg) {
     // upserts on (workerId, date, shift) so re-submission updates in place.
     holder.innerHTML = '<div class="att-section-label">My Attendance</div>' +
       '<div class="att-status-msg">' + label + '</div>' + wsLine +
-      '<div style="text-align:center;margin-top:.4rem">' +
-        '<button type="button" class="btn btn-outline" style="font-size:.72rem;padding:.3rem .65rem" onclick="reopenSelfAttendance()">✎ Change my attendance</button>' +
-      '</div>';
+      (attendance && attendance.source === 'admin' ? '<div style="font-size:.72rem;color:var(--text-muted);text-align:center;margin-top:.3rem">Set by the admin. Ask the admin to change it.</div>'
+        : '<div style="text-align:center;margin-top:.4rem"><button type="button" class="btn btn-outline" style="font-size:.72rem;padding:.3rem .65rem" onclick="reopenSelfAttendance()">✎ Change my attendance</button></div>');
     return;
   }
   if (!workShifts.length) {
@@ -412,7 +633,7 @@ var _selfHalf = 'FIRST_HALF';
 // flow updates in place (no duplicate row).
 window.reopenSelfAttendance = async function() {
   try {
-    var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+    var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr()));
     var meData = meRes && meRes.ok ? await meRes.json() : null;
     var att = meData && meData.attendance ? meData.attendance : null;
     // Render the picker UI (alreadyMarked=false branch)
@@ -480,7 +701,7 @@ function onShiftChange() {
 var selfieStream = null;
 var selfieDone = null; // Promise resolver for the active capture flow
 var selfieCaptureInProgress = false;
-var SELFIE_CAPTURE_MAX_DIM = 1280;
+var SELFIE_CAPTURE_MAX_DIM = 800; // the size the server keeps (lib/r2.js); owner OK 2026-12-07
 
 function getSelfieCaptureSize(srcW, srcH) {
   var w = srcW || 0;
@@ -582,6 +803,7 @@ async function startSelfAttendance() {
   var workShiftId = sel.value;
   var status = _selfStatus || 'PRESENT';
   var halfDayType = (status === 'HALF_DAY') ? (_selfHalf || 'FIRST_HALF') : null;
+  var day = todayStr(); // the mark and its selfie, one date
 
   btn.disabled = true;
   var originalLabel = btn.innerHTML;
@@ -612,7 +834,7 @@ async function startSelfAttendance() {
     };
     if (halfDayType) record.halfDayType = halfDayType;
     var payload = {
-      date: todayStr,
+      date: day,
       shift: 'GENERAL',
       locationId: currentLoc.id,
       records: [record]
@@ -628,6 +850,15 @@ async function startSelfAttendance() {
       btn.innerHTML = originalLabel;
       return;
     }
+    // The admin has already set this supervisor's mark for the day: the server kept it.
+    var savedMark = null; try { savedMark = await res.clone().json(); } catch (e) { console.warn('self check-in: unreadable answer', e); }
+    if (savedMark && savedMark.kept && savedMark.kept.length) {
+      var keptWords = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', HALF_DAY: 'Half day' };
+      App.toast('Your attendance was set to ' + (keptWords[savedMark.kept[0].status] || savedMark.kept[0].status) + ' by the admin. Ask the admin to change it.', 'error');
+      btn.disabled = false;
+      btn.innerHTML = originalLabel;
+      return;
+    }
 
     // For PRESENT, attach the selfie. For other statuses there's no selfie.
     if (blob) {
@@ -638,7 +869,7 @@ async function startSelfAttendance() {
       // Filtering by shift=GENERAL would then return null and the selfie
       // would silently fail to attach. Letting /attendance/my-worker pick
       // the freshest row across shifts mirrors the consolidation logic.
-      var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(todayStr));
+      var meRes = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(day));
       var meData = meRes && meRes.ok ? await meRes.json() : null;
       var attId = meData && meData.attendance && meData.attendance.id;
       if (attId) {
@@ -668,6 +899,15 @@ async function startSelfAttendance() {
     btn.innerHTML = originalLabel;
   }
 }
+
+// Opened from a floor poster (attendance.html, the phone camera): look the code up once, as if
+// scanned, and drop it from the address so a reload or the installed app does not repeat it.
+(function() {
+  var qr = new URLSearchParams(location.search).get('qr');
+  if (!qr) return;
+  history.replaceState(null, '', location.pathname);
+  lookupCode(qr);
+})();
 
 window.addEventListener('pagehide', function() {
   if (selfieStream) {

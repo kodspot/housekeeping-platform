@@ -4,23 +4,33 @@ const crypto = require('crypto');
 const { z } = require('zod');
 const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
+const { heavyGate } = require('../lib/heavy-gate');
+const { forgetRoundTimes } = require('../services/round-times');
 const { uploadToR2, getFromR2 } = require('../lib/r2');
 const { validateImageBuffer } = require('../errors');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { audit, auditCtx } = require('../lib/audit');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
-const { recalculateAndPersist } = require('../services/attendance-calc');
+const { recalculateAndPersist, shiftToAbsoluteTimes, closeOpenDays } = require('../services/attendance-calc');
+const { keepsClockTimes } = require('../services/settings');
 // Calendar + effective-status business rules live in one place so the monthly
 // report, the individual report, the daily grid and Employee 360 can never drift.
 const {
   calculateCalendar,
-  splitUnmarkedBusinessDates,
+  hospitalOffRuleByMonth,
+  summarisePeriod,
+  flexOffDays,
+  flexOffDaysByWorker,
+  offsByDay,
   deriveEffectiveStatus,
   toDateKey,
   getISTDateStr,
+  IST_OFFSET_MS,
   STATUS_PRIO: SHARED_STATUS_PRIO
 } = require('../services/attendance-calendar');
+const { offInfoForDay } = require('../services/weekly-offs');
+const { joinDate } = require('../lib/join-date');
 // Per-employee day-by-day data, shared with Employee 360.
 const {
   resolveEmployee,
@@ -339,6 +349,8 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
 
       const remarkParts = [];
       if (d.note) remarkParts.push(d.note);
+      // An off of the month, as the page says it: which one, noted in advance, or taken in place of an off day worked.
+      if (d.isOff) remarkParts.push(d.offSwapped ? 'off in place of an off day worked' : 'off ' + d.offNumber + ' of the month' + (d.offPlanned ? ', noted in advance' : ''));
       if (d.isAutoAbsent) remarkParts.push('not marked');
       if (d.holiday) remarkParts.push(d.holiday === 'half' ? 'half holiday' : 'holiday');
       if (d.leave && d.leave.length) remarkParts.push('leave: ' + d.leave.map(l => l.code || l.type).join(','));
@@ -346,7 +358,7 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
       if (d.breakMins) remarkParts.push('break ' + formatWorkMins(d.breakMins));
       const remarks = remarkParts.length ? remarkParts.join(' · ') : '-';
 
-      const statusLabel = (d.status || '-') + (d.halfDayType ? (d.halfDayType === 'FIRST_HALF' ? ' (1st)' : ' (2nd)') : '');
+      const statusLabel = (d.status || (d.isOff ? 'OFF' : '-')) + (d.halfDayType ? (d.halfDayType === 'FIRST_HALF' ? ' (1st)' : ' (2nd)') : '');
       const vals = [
         d.date, d.dow, statusLabel, d.workShift || '-', d.cleaningShift || '-',
         formatClockIST(d.clockIn), formatClockIST(d.clockOut), formatWorkMins(d.workMins || 0),
@@ -390,7 +402,7 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
     doc.fontSize(6.5).font('Helvetica').fillColor('#777777').text(
       'Absent includes business days that ended without any attendance being marked. Weekly offs, holidays, days before joining, and — for an ' +
       'inactive employee — days after their last recorded day are excluded. Shaded rows are non-business days. ' +
-      'Payable Days = Present + Half×0.5 + Leave + Weekly Offs + Holidays, so a day worked on a weekly off counts towards both.',
+      'Payable Days = Present + Half×0.5 + Leave + Holidays + the paid Weekly Offs, by the hospital\'s rules for weekly offs (Settings); a day worked on a paid weekly off counts towards both.',
       L, y, { width: pageW }
     );
     y += 18;
@@ -403,7 +415,7 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
       doc.fontSize(11).font('Helvetica-Bold').fillColor('#0f766e').text('Cleaning & Room Details', L, y);
       y += 15;
       doc.fontSize(7).font('Helvetica').fillColor('#777777')
-        .text('Rooms/areas worked on each day with photo-evidence counts. Photos are retained for 30 days.', L, y, { width: pageW });
+        .text('Rooms/areas worked on each day with photo-evidence counts.', L, y, { width: pageW });
       y += 10;
       if (report.cleaning && report.cleaning.truncated) {
         doc.fontSize(7).font('Helvetica-Bold').fillColor('#92400e').text(
@@ -449,7 +461,8 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
       (sum.autoAbsent ? (' (incl. ' + sum.autoAbsent + ' unmarked)') : '') +
       '   Leave ' + sum.leave + '   Half ' + sum.halfDay +
       '   Payable ' + num(sum.payableDays) + ' days (of ' + (sum.calendarDays || cal.totalCalendarDays) + ' calendar days)' +
-      (sum.weeklyOffDaysWorked ? ('   Weekly offs worked ' + sum.weeklyOffDaysWorked) : '') +
+      (sum.weeklyOffDaysWorked ? ('   Off days worked ' + sum.weeklyOffDaysWorked) : '') +
+      (sum.holidaysWorked ? ('   Holidays worked ' + sum.holidaysWorked) : '') +
       '   Worked ' + formatWorkMins(report.hours.totalWorkMins) +
       '   Overtime ' + formatWorkMins(report.hours.overtimeMins) +
       '   Late days ' + report.punctuality.lateDays +
@@ -724,6 +737,7 @@ async function attendanceRoutes(fastify, opts) {
       }
       if (r.overtimeMins != null) agg.overtimeMins += r.overtimeMins;
       if (r.shortfallMins != null) agg.shortfallMins += r.shortfallMins;
+      if (r.finishAssumed) agg.finishAssumed = true; // no clock-out recorded: counted to the shift's end
 
       workerTimeAgg[r.workerId] = agg;
     }
@@ -750,6 +764,7 @@ async function attendanceRoutes(fastify, opts) {
           totalWorkMins: agg ? (agg.hasTotalWorkMins ? agg.totalWorkMins : null) : (r.totalWorkMins ?? null),
           overtimeMins: agg ? agg.overtimeMins : (r.overtimeMins || 0),
           shortfallMins: agg ? agg.shortfallMins : (r.shortfallMins || 0),
+          finishAssumed: agg ? !!agg.finishAssumed : !!r.finishAssumed,
           createdAt: r.createdAt
         });
       } else {
@@ -797,9 +812,18 @@ async function attendanceRoutes(fastify, opts) {
           totalWorkMins: agg ? (agg.hasTotalWorkMins ? agg.totalWorkMins : null) : (r.totalWorkMins ?? null),
           overtimeMins: agg ? agg.overtimeMins : (r.overtimeMins || 0),
           shortfallMins: agg ? agg.shortfallMins : (r.shortfallMins || 0),
+          finishAssumed: agg ? !!agg.finishAssumed : !!r.finishAssumed,
           createdAt: r.createdAt
         });
       }
+    }
+
+    // A mark set by the admin is the admin's to change (the Save keeps it): the supervisor's page says so at the first tap.
+    if (request.user.role === 'SUPERVISOR') {
+      const byAdmin = new Set((await prisma.attendance.findMany({
+        where: { orgId, id: { in: result.filter(r => r.attendanceId && r.source === 'admin').map(r => r.attendanceId) }, markedBy: { role: { in: ['ADMIN', 'SUPER_ADMIN'] } } }, select: { id: true }
+      })).map(a => a.id));
+      for (const r of result) if (byAdmin.has(r.attendanceId)) r.adminLocked = true;
     }
 
     // ── Effective status overlay (display only) ──
@@ -810,15 +834,14 @@ async function attendanceRoutes(fastify, opts) {
     // would cause a supervisor's next save to persist ABSENT for everyone.
     // Read-only consumers (the admin daily grid) use `effectiveStatus` instead.
     const todayISTStr = getISTDateStr();
-    let autoAbsentCount = 0;
+    let autoAbsentCount = 0, offCount = 0, offMarkedAbsent = 0;
     if (date < todayISTStr) {
       const dayCal = await calculateCalendar(orgId, date, date);
-      const businessDateSet = new Set(dayCal.businessDates);
       for (const r of result) {
         const eff = deriveEffectiveStatus({
           status: r.status,
           dateKey: date,
-          businessDateSet,
+          businessDateSet: dayCal.forWorker(r.worker.id).businessSet, // the person's own weekly off
           dateOfJoin: r.worker && r.worker.dateOfJoin,
           todayStr: todayISTStr
         });
@@ -826,12 +849,38 @@ async function attendanceRoutes(fastify, opts) {
         r.isAutoAbsent = eff.isAutoAbsent;
         if (eff.isAutoAbsent) autoAbsentCount++;
       }
+      // Flexible offs (owner 2026-12-30): a day not worked reads "Off" while the person still
+      // has offs left that month, as the monthly report counts it; only later ones are Absent.
+      if (result.some(r => offsByDay(dayCal.forWorker(r.worker.id)))) {
+        const whole = await flexOffDaysByWorker(orgId, date, date, result.map(r => ({ workerId: r.worker.id, dateOfJoin: r.worker.dateOfJoin })), todayISTStr);
+        for (const r of result) {
+          const offs = whole.offs.get(r.worker.id);
+          if (!offs || !offs.has(date)) continue;
+          if (r.isAutoAbsent) autoAbsentCount--;
+          if (r.status === 'ABSENT') offMarkedAbsent++;
+          offCount++;
+          r.isOff = true;
+          if (offs.get(date) === 'swap') r.offSwapped = true; // fixed off days: taken in place of an off day worked
+          else {
+            r.offNumber = offs.get(date);
+            r.offsAllowed = summarisePeriod(whole.calendar.forWorker(r.worker.id), whole.marks.get(r.worker.id), r.worker.dateOfJoin, todayISTStr, null).offsAllowed;
+          }
+          r.isAutoAbsent = false;
+          r.effectiveStatus = r.status;
+        }
+      }
     } else {
       for (const r of result) {
         r.effectiveStatus = r.status;
         r.isAutoAbsent = false;
       }
     }
+
+    // Weekly offs on the list (owner 2026-12-30): who is off today (a fixed off day, or an off
+    // noted in advance) and, for offs on any day, how many the person has left this month.
+    // Nothing is added in a hospital that counts as before.
+    const offInfo = await offInfoForDay(orgId, date, result.filter(r => r.worker).map(r => ({ workerId: r.worker.id, dateOfJoin: r.worker.dateOfJoin })), todayISTStr);
+    for (const r of result) { if (r.worker && offInfo.has(r.worker.id)) Object.assign(r, offInfo.get(r.worker.id)); }
 
     // Summary stats. Existing fields keep their exact meaning (the supervisor
     // screen reads `unmarked` as its work queue); effective* are additive.
@@ -844,13 +893,23 @@ async function attendanceRoutes(fastify, opts) {
       else if (r.status === 'HALF_DAY') halfDay++;
     }
 
+    // A holiday on the list's day (owner 2026-12-30): on a full holiday the supervisor's page
+    // starts with nobody ticked, so one quick Save cannot mark the whole team as working. Not in a
+    // hospital counting "as before": it starts with everyone Present on every day, as always.
+    const countsAsBefore = ((await hospitalOffRuleByMonth(orgId))(date.slice(0, 7))).mode === 'CLASSIC';
+    const dayHoliday = countsAsBefore ? null : await prisma.holiday.findFirst({
+      where: { orgId, date: new Date(date + 'T00:00:00Z'), type: { in: ['full', 'half'] } }, select: { name: true, type: true }
+    });
+
     return {
       records: result,
+      ...(dayHoliday ? { holiday: dayHoliday } : {}),
       summary: {
         present, absent, leave, halfDay, unmarked, total: result.length,
         autoAbsent: autoAbsentCount,
-        effectiveAbsent: absent + autoAbsentCount,
-        effectiveUnmarked: unmarked - autoAbsentCount
+        effectiveAbsent: absent + autoAbsentCount - offMarkedAbsent,
+        effectiveUnmarked: unmarked - autoAbsentCount,
+        off: offCount // flexible offs: days not worked that count as the person's offs
       }
     };
   });
@@ -870,8 +929,15 @@ async function attendanceRoutes(fastify, opts) {
         status: z.enum(VALID_STATUSES),
         workShiftId: z.string().uuid().optional().nullable(),
         note: z.string().max(500).optional().nullable(),
-        halfDayType: z.enum(['FIRST_HALF', 'SECOND_HALF']).optional().nullable()
-      })).min(1).max(200)
+        halfDayType: z.enum(['FIRST_HALF', 'SECOND_HALF']).optional().nullable(),
+        // What the page last showed for this worker (null = no mark). A mark changed by someone
+        // else since then is kept, not overwritten. Pages from before this field do not send it.
+        was: z.enum(VALID_STATUSES).nullable().optional(),
+        // When the worker really started, as the supervisor states it (she may arrive after
+        // them): becomes the clock-in for a worker marked Present. Left out: the moment of saving.
+        startTime: z.string().datetime().optional()
+      })).min(1).max(200),
+      reason: z.string().max(500).optional() // why saved marks are being changed (a supervisor's correction)
     });
 
     let data;
@@ -910,8 +976,7 @@ async function attendanceRoutes(fastify, opts) {
 
     // Only allow today or yesterday (admins can override)
     const dateObj = new Date(data.date + 'T00:00:00Z');
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
+    const today = new Date(getISTDateStr() + 'T00:00:00Z'); // today in India (UTC midnight is still yesterday until 05:30 IST)
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
 
@@ -1049,53 +1114,159 @@ async function attendanceRoutes(fastify, opts) {
 
     // Upsert all records in a transaction for atomicity
     const source = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
+    // A mark sent again exactly as it is saved is left alone: who recorded it, its source and
+    // its time of change stay (owner 2026-12-30, bug A9). The page sends only new or changed
+    // marks; an older page kept on a phone still sends every worker on the list.
+    const savedRows = await prisma.attendance.findMany({
+      where: { orgId, date: dateObj, workerId: { in: data.records.map(r => r.workerId) } },
+      select: {
+        id: true, workerId: true, shift: true, status: true, workShiftId: true, halfDayType: true, note: true,
+        source: true, updatedAt: true, markedById: true, markedBy: { select: { name: true, role: true } }
+      }
+    });
+    const savedByKey = new Map(savedRows.map(r => [r.workerId + '|' + r.shift, r]));
+    // One day, one row: a mark saved under another round's name (an admin edit asks for one) is the
+    // person's mark of the day. The supervisor's list writes to it, not a second row beside it.
+    if (request.user.role === 'SUPERVISOR') {
+      for (const rec of data.records) {
+        const bucket = rec.shift || data.shift;
+        const own = savedRows.filter(r => r.workerId === rec.workerId);
+        if (own.length === 1 && own[0].shift !== bucket) rec.shift = own[0].shift;
+      }
+    }
+    const leftAlone = new Set(); // "workerId|bucket" of marks sent again unchanged
+    // Marks this save must not overwrite (owner 2026-12-30): one set by the admin is locked for
+    // supervisors, and one changed by someone else since the page was loaded is the newer one
+    // (an old page still shows the worker unsaved, with the default Present). They are kept
+    // and named in the answer, so the page can tell the supervisor.
+    const isSupervisor = request.user.role === 'SUPERVISOR';
+    const kept = new Map(); // "workerId|bucket" -> { saved, locked }
+    const corrected = []; // saved marks whose status this save changes: the history keeps the old value
+    // What a record writes: its bucket and the row's fields.
+    const markOf = (rec) => {
+      const recShift = rec.shift || data.shift;
+      // Explicit per-record workShiftId wins (e.g. supervisor selects a work shift on QR scan);
+      // otherwise fall back to the worker's default workShiftId, then org default.
+      const recWorkShiftId = (rec.workShiftId !== undefined && rec.workShiftId !== null)
+        ? rec.workShiftId
+        : (workerShiftMap[rec.workerId] || orgDefaultWorkShiftId || null);
+      const fields = {
+        status: rec.status,
+        workShiftId: recWorkShiftId,
+        halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
+        note: rec.note?.trim() || null,
+        markedById: request.user.id,
+        source
+      };
+      if (rosterLocationId) fields.locationId = rosterLocationId;
+      const key = rec.workerId + '|' + recShift;
+      const saved = savedByKey.get(key);
+      const locked = !!saved && isSupervisor && saved.source === 'admin' && ['ADMIN', 'SUPER_ADMIN'].includes(saved.markedBy?.role);
+      // Changed by someone else since her page was loaded. Her own mark is never "someone else's":
+      // when the answer of her first Save was lost, her page still shows the person unsaved.
+      const byOther = !!saved && rec.was !== undefined && rec.was !== saved.status && saved.markedById !== request.user.id;
+      // Two people saying the same (Present and Present) is no conflict: the saved mark stays, a photo is still
+      // added. When her page did show the mark, a change of the half, leave type or work shift is a real change.
+      const same = !!saved && saved.status === fields.status && (byOther || (locked && rec.was !== saved.status)
+        || (saved.workShiftId === fields.workShiftId && saved.halfDayType === fields.halfDayType && saved.note === fields.note));
+      return { recShift, fields, key, saved, same, locked, byOther };
+    };
+    for (const rec of data.records) {
+      const { key, saved, same, locked, byOther } = markOf(rec);
+      if (!saved || same) continue; // a new mark, or the same mark again (left alone below)
+      if (locked || byOther) kept.set(key, { saved, locked });
+      else if (saved.status !== rec.status) corrected.push({ rec, saved });
+    }
+    const correctionReason = data.reason?.trim() || null;
+    if (isSupervisor && !correctionReason && corrected.some(c => c.rec.was)) { // a mark her page showed as saved
+      auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', { reason: 'correction_without_reason', date: data.date, shift: data.shift });
+      return reply.code(400).send({ error: 'A reason is needed to change a saved mark' });
+    }
+
+    // Clock-in with the mark (owner 2026-12-30; W7). Where the hospital keeps clock times, a
+    // worker newly marked Present is clocked in by the same Save: at the start time the
+    // supervisor states, else at this moment. Before, only a photo upload did it, so a worker
+    // saved with a reason had no clock-in. Who entered a stated time and when stays on the
+    // punch (markedById, createdAt next to punchTime). Nobody approves it.
+    const now = new Date();
+    const dayStart = new Date(dateObj.getTime() - IST_OFFSET_MS); // midnight in India
+    for (const rec of data.records) {
+      if (!rec.startTime) continue;
+      const t = new Date(rec.startTime);
+      if (t < dayStart || t >= new Date(dayStart.getTime() + 36 * 3600000) || t > new Date(now.getTime() + 60000)) {
+        auditFailure(request, 'attendance_mark_failed_validation', 'Attendance', { reason: 'start_time_out_of_range', date: data.date, shift: data.shift, workerId: rec.workerId });
+        return reply.code(400).send({ error: 'The start time must be on the attendance day and not in the future' });
+      }
+    }
+    const clockIns = [];
+    const clockedInAt = new Map(); // "workerId|bucket" -> a clock-in made before this Save
+    const timesKept = ['semi', 'advanced'].includes((await prisma.organization.findUnique({ where: { id: orgId }, select: { attendanceMode: true } }))?.attendanceMode)
+      && await keepsClockTimes(orgId);
+    if (timesKept) {
+      const present = data.records.filter(rec => rec.status === 'PRESENT' && !kept.has(markOf(rec).key) && !markOf(rec).same);
+      const punches = present.length ? await prisma.timePunch.findMany({
+        where: { orgId, date: dateObj, workerId: { in: present.map(r => r.workerId) }, isAutoBreak: false },
+        select: { workerId: true, shift: true, punchType: true, punchTime: true }, orderBy: { punchTime: 'asc' }
+      }) : [];
+      const punched = new Set(punches.map(p => p.workerId + '|' + p.shift));
+      for (const p of punches) if (p.punchType === 'IN' && !clockedInAt.has(p.workerId + '|' + p.shift)) clockedInAt.set(p.workerId + '|' + p.shift, p.punchTime);
+      for (const rec of present) {
+        const { recShift, fields, key } = markOf(rec);
+        if (punched.has(key)) continue; // already has clock times that day
+        // No stated time: "now" is right only for a supervisor (she is with the worker) marking today.
+        if (!rec.startTime && (!isSupervisor || data.date !== getISTDateStr())) continue;
+        clockIns.push({
+          orgId, workerId: rec.workerId, punchTime: rec.startTime ? new Date(rec.startTime) : now, punchType: 'IN',
+          date: dateObj, shift: recShift, source, markedById: request.user.id, locationId: rosterLocationId,
+          workShiftId: fields.workShiftId, note: rec.startTime ? 'Start time entered with attendance' : 'Clocked in with attendance'
+        });
+      }
+    }
+    // A mark corrected from Present to Absent or Leave (review finding, 30 Dec): the clock-in
+    // that a Save or a photo made for it is not work. When it is the day's only clock time it
+    // goes with the correction (the history row says so); real clock times are never touched.
+    const AUTO_CLOCK_IN = ['Clocked in with attendance', 'Start time entered with attendance', 'Auto punch-in from attendance photo'];
+    // Only where clock times are kept: elsewhere no clock-in is shown, and old ones stay as they are.
+    const undone = !timesKept ? [] : corrected.filter(c => c.saved.status === 'PRESENT' && (c.rec.status === 'ABSENT' || c.rec.status === 'LEAVE'));
+    const loneClockIns = new Map(); // "workerId|bucket" -> punch id
+    if (undone.length) {
+      const punches = await prisma.timePunch.findMany({
+        where: { orgId, date: dateObj, workerId: { in: undone.map(c => c.rec.workerId) }, isAutoBreak: false },
+        select: { id: true, workerId: true, shift: true, punchType: true, note: true }
+      });
+      for (const c of undone) {
+        const key = markOf(c.rec).key;
+        const own = punches.filter(p => p.workerId + '|' + p.shift === key);
+        if (own.length === 1 && own[0].punchType === 'IN' && AUTO_CLOCK_IN.includes(own[0].note)) { loneClockIns.set(key, own[0].id); c.clockInRemoved = true; }
+      }
+    }
+    const before = [
+      ...(clockIns.length ? [prisma.timePunch.createMany({ data: clockIns })] : []),
+      ...(loneClockIns.size ? [prisma.timePunch.deleteMany({ where: { orgId, id: { in: [...loneClockIns.values()] } } })] : [])
+    ];
     let results;
     try {
-      results = await prisma.$transaction(
-        data.records.map(rec => {
-          const recShift = rec.shift || data.shift;
-          // Explicit per-record workShiftId wins (e.g. supervisor selects a work shift on QR scan);
-          // otherwise fall back to the worker's default workShiftId, then org default.
-          const recWorkShiftId = (rec.workShiftId !== undefined && rec.workShiftId !== null)
-            ? rec.workShiftId
-            : (workerShiftMap[rec.workerId] || orgDefaultWorkShiftId || null);
-          const createData = {
-            orgId,
-            workerId: rec.workerId,
-            markedById: request.user.id,
-            date: dateObj,
-            shift: recShift,
-            status: rec.status,
-            workShiftId: recWorkShiftId,
-            halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
-            note: rec.note?.trim() || null,
-            source
-          };
-          if (rosterLocationId) createData.locationId = rosterLocationId;
-
-          const updateData = {
-            status: rec.status,
-            workShiftId: recWorkShiftId,
-            halfDayType: rec.status === 'HALF_DAY' ? (rec.halfDayType || null) : null,
-            note: rec.note?.trim() || null,
-            markedById: request.user.id,
-            source
-          };
-          if (rosterLocationId) updateData.locationId = rosterLocationId;
-
+      results = (await prisma.$transaction([
+        ...before,
+        ...data.records.map(rec => {
+          const { recShift, fields, key, saved, same } = markOf(rec);
+          if (kept.has(key)) return prisma.attendance.findUniqueOrThrow({ where: { id: saved.id } });
+          if (same) {
+            leftAlone.add(key);
+            return prisma.attendance.findUniqueOrThrow({ where: { id: saved.id } });
+          }
+          // A clock-in shows on the day's attendance at once ("at work since").
+          const clockIn = clockIns.find(c => c.workerId === rec.workerId && c.shift === recShift);
+          if (clockIn) fields.firstIn = clockIn.punchTime;
+          else if (clockedInAt.has(key) && !saved?.firstIn) fields.firstIn = clockedInAt.get(key);
+          if (loneClockIns.has(key)) fields.firstIn = null;
           return prisma.attendance.upsert({
-          where: {
-            workerId_date_shift: {
-              workerId: rec.workerId,
-              date: dateObj,
-              shift: recShift
-            }
-          },
-          create: createData,
-          update: updateData
-        });
+            where: { workerId_date_shift: { workerId: rec.workerId, date: dateObj, shift: recShift } },
+            create: { orgId, workerId: rec.workerId, date: dateObj, shift: recShift, ...fields },
+            update: fields
+          });
         })
-      );
+      ])).slice(before.length);
     } catch (err) {
       auditFailure(request, 'attendance_mark_failed_system', 'Attendance', {
         reason: 'transaction_failed',
@@ -1107,7 +1278,19 @@ async function attendanceRoutes(fastify, opts) {
       throw err;
     }
 
-    prisma.auditLog.create({
+    // Earlier days these workers left without a clock-out are closed as "finish assumed" (W6):
+    // they have started a new day. The Save itself is not failed by it.
+    if (clockIns.length) {
+      try {
+        await closeOpenDays(orgId, clockIns.map(c => c.workerId), data.date, request.user.id);
+      } catch (err) {
+        request.log.error({ err, date: data.date }, 'attendance save: closing earlier days without a clock-out failed');
+      }
+    }
+
+    // The history lists the marks this save wrote, not the ones it left alone.
+    const written = data.records.filter(r => !leftAlone.has(r.workerId + '|' + (r.shift || data.shift)) && !kept.has(r.workerId + '|' + (r.shift || data.shift)));
+    if (written.length) prisma.auditLog.create({
       data: {
         orgId,
         actorType: request.user.role === 'ADMIN' ? 'admin' : 'supervisor',
@@ -1116,11 +1299,13 @@ async function attendanceRoutes(fastify, opts) {
         entityType: 'Attendance',
         ipAddress: request.ip || null,
         userAgent: request.headers['user-agent'] || null,
+        ...(corrected.length ? { oldValue: { records: corrected.map(c => ({ workerId: c.rec.workerId, status: c.saved.status, halfDayType: c.saved.halfDayType, note: c.saved.note, markedBy: c.saved.markedBy?.name || null, ...(c.clockInRemoved ? { clockInRemoved: true } : {}) })) } } : {}),
         newValue: {
           date: data.date,
           shift: data.shift,
-          count: data.records.length,
-          records: data.records.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, workShiftId: (r.workShiftId !== undefined && r.workShiftId !== null) ? r.workShiftId : (workerShiftMap[r.workerId] || orgDefaultWorkShiftId || null), status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
+          count: written.length,
+          ...(correctionReason ? { reason: correctionReason } : {}),
+          records: written.map(r => ({ workerId: r.workerId, shift: r.shift || data.shift, workShiftId: (r.workShiftId !== undefined && r.workShiftId !== null) ? r.workShiftId : (workerShiftMap[r.workerId] || orgDefaultWorkShiftId || null), status: r.status, halfDayType: r.halfDayType || null, note: r.note || null }))
         }
       }
     }).catch(() => {});
@@ -1129,12 +1314,18 @@ async function attendanceRoutes(fastify, opts) {
     for (let i = 0; i < data.records.length; i++) {
       const rec = data.records[i];
       const out = results[i];
-      if (rec && rec.workerId && out && out.id) {
+      if (rec && rec.workerId && out && out.id && !kept.has(rec.workerId + '|' + (rec.shift || data.shift))) {
         attendanceIdsByWorker[rec.workerId] = out.id;
       }
     }
 
-    return { success: true, count: results.length, attendanceIdsByWorker };
+    return {
+      success: true, count: results.length, attendanceIdsByWorker,
+      kept: [...kept.values()].map(k => ({
+        workerId: k.saved.workerId, status: k.saved.status, halfDayType: k.saved.halfDayType,
+        by: k.saved.markedBy?.name || null, at: k.saved.updatedAt, locked: k.locked
+      }))
+    };
   });
 
   // ── Update single attendance record ──
@@ -1155,9 +1346,18 @@ async function attendanceRoutes(fastify, opts) {
     const record = await prisma.attendance.findFirst({ where: { id, orgId } });
     if (!record) return reply.code(404).send({ error: 'Attendance record not found' });
 
-    // Supervisors can only edit their own markings
-    if (request.user.role === 'SUPERVISOR' && record.markedById !== request.user.id) {
-      return reply.code(403).send({ error: 'You can only edit attendance you marked' });
+    // Supervisors correct a mark made by a supervisor (their own or another's), for today or
+    // yesterday, as on the Save; a mark set by the admin is locked for them (owner 2026-12-30).
+    if (request.user.role === 'SUPERVISOR') {
+      const marker = await prisma.user.findUnique({ where: { id: record.markedById }, select: { role: true } });
+      if (record.source === 'admin' && ['ADMIN', 'SUPER_ADMIN'].includes(marker?.role)) {
+        return reply.code(403).send({ error: 'This mark was set by the admin. Ask the admin to change it.' });
+      }
+      const yesterday = new Date(getISTDateStr() + 'T00:00:00Z');
+      yesterday.setDate(yesterday.getDate() - 1);
+      if (record.date < yesterday) {
+        return reply.code(400).send({ error: 'Supervisors can only change attendance for today or yesterday' });
+      }
     }
 
     // Resolve the effective status (incoming or unchanged) so we can keep
@@ -1394,34 +1594,46 @@ async function attendanceRoutes(fastify, opts) {
 
     let synthesizedPunches = [];
     if (hasTimingEdit) {
-      const checkInAt = parseISTTimeToUtc(data.date, normalizedTimes.checkInTime, null);
+      let checkInAt = parseISTTimeToUtc(data.date, normalizedTimes.checkInTime, null);
       if (!checkInAt) {
         return reply.code(400).send({ error: 'Invalid check-in time' });
+      }
+      // Overnight shift (22:00-06:00): a check-in whose time tomorrow is still before the shift ends goes on the
+      // next day when that is nearer this row's earliest stored punch (the worker QR files a 00:30 mark under that
+      // morning's date), or with none, nearer the shift start (bug N2). The shift is the one the recalculation reads.
+      const calcWorkShiftId = effectiveWorkShiftId || orgDefaultWorkShiftId;
+      const dayShift = calcWorkShiftId
+        ? await prisma.workShift.findFirst({ where: { id: calcWorkShiftId, orgId } })
+        : await prisma.shiftConfig.findFirst({ where: { orgId, shift: data.targetShift, isActive: true } });
+      if (dayShift) {
+        const { start, end } = shiftToAbsoluteTimes(dayShift, data.date);
+        const near = oldPunches.length ? oldPunches[0].punchTime : start;
+        const nextDayIn = new Date(checkInAt.getTime() + 24 * 60 * 60000);
+        if (nextDayIn < end && Math.abs(nextDayIn - near) < Math.abs(checkInAt - near)) checkInAt = nextDayIn;
       }
 
       const events = [{ punchType: 'IN', punchTime: checkInAt, note: null }];
       let cursor = checkInAt;
 
-      if (normalizedTimes.teaBreakStart && normalizedTimes.teaBreakEnd) {
-        const teaOutAt = parseISTTimeToUtc(data.date, normalizedTimes.teaBreakStart, cursor);
-        const teaInAt = parseISTTimeToUtc(data.date, normalizedTimes.teaBreakEnd, teaOutAt);
-        if (!teaOutAt || !teaInAt || teaInAt <= teaOutAt) {
-          return reply.code(400).send({ error: 'Invalid tea break timing' });
-        }
-        events.push({ punchType: 'OUT', punchTime: teaOutAt, note: 'Tea Break' });
-        events.push({ punchType: 'IN', punchTime: teaInAt, note: 'Tea Break' });
-        cursor = teaInAt;
+      // The two breaks go in the order they happen after the check-in, whichever box holds them: a Tea
+      // Break later than the Lunch Break must not push lunch and the check-out to the next day (bug A28a).
+      const breaks = [
+        { start: normalizedTimes.teaBreakStart, end: normalizedTimes.teaBreakEnd, note: 'Tea Break', error: 'Invalid tea break timing' },
+        { start: normalizedTimes.lunchBreakStart, end: normalizedTimes.lunchBreakEnd, note: 'Lunch Break', error: 'Invalid lunch break timing' }
+      ].filter((b) => b.start && b.end);
+      if (breaks.length === 2 && parseISTTimeToUtc(data.date, breaks[1].start, checkInAt) < parseISTTimeToUtc(data.date, breaks[0].start, checkInAt)) {
+        breaks.reverse();
       }
 
-      if (normalizedTimes.lunchBreakStart && normalizedTimes.lunchBreakEnd) {
-        const lunchOutAt = parseISTTimeToUtc(data.date, normalizedTimes.lunchBreakStart, cursor);
-        const lunchInAt = parseISTTimeToUtc(data.date, normalizedTimes.lunchBreakEnd, lunchOutAt);
-        if (!lunchOutAt || !lunchInAt || lunchInAt <= lunchOutAt) {
-          return reply.code(400).send({ error: 'Invalid lunch break timing' });
+      for (const b of breaks) {
+        const outAt = parseISTTimeToUtc(data.date, b.start, cursor);
+        const inAt = parseISTTimeToUtc(data.date, b.end, outAt);
+        if (!outAt || !inAt || inAt <= outAt) {
+          return reply.code(400).send({ error: b.error });
         }
-        events.push({ punchType: 'OUT', punchTime: lunchOutAt, note: 'Lunch Break' });
-        events.push({ punchType: 'IN', punchTime: lunchInAt, note: 'Lunch Break' });
-        cursor = lunchInAt;
+        events.push({ punchType: 'OUT', punchTime: outAt, note: b.note });
+        events.push({ punchType: 'IN', punchTime: inAt, note: b.note });
+        cursor = inAt;
       }
 
       const checkOutAt = parseISTTimeToUtc(data.date, normalizedTimes.checkOutTime, cursor);
@@ -1580,9 +1792,11 @@ async function attendanceRoutes(fastify, opts) {
       throw err;
     }
 
+    // Without clock times nothing is worked out from a photo's hidden clock-in when the admin only
+    // changes the mark: an Absent day used to get hours. A day with a real clock-out is.
     let recalcResult = null;
     try {
-      recalcResult = await recalculateAndPersist(orgId, data.workerId, data.date, data.targetShift, request.user.id, effectiveWorkShiftId);
+      if (hasTimingEdit || oldPunches.some(p => p.punchType === 'OUT') || await keepsClockTimes(orgId)) recalcResult = await recalculateAndPersist(orgId, data.workerId, data.date, data.targetShift, request.user.id, effectiveWorkShiftId);
     } catch (recalcErr) {
       fastify.log.error({ err: recalcErr, workerId: data.workerId, date: data.date, shift: data.targetShift }, 'recalculateAndPersist failed (admin full edit)');
     }
@@ -1693,15 +1907,18 @@ async function attendanceRoutes(fastify, opts) {
 
     const photoHash = crypto.createHash('md5').update(buffer).digest('hex');
 
-    // Fraud check: detect same photo used for different workers
+    // Fraud check: the same photo used before, for another worker or for this worker on another
+    // day (only other workers were compared: owner review 29 Dec 2026). A record's own photo sent
+    // again is a retry, not a repeat. Flagged for the admin, never refused (owner's decision).
     const duplicatePhoto = await prisma.attendance.findFirst({
       where: {
         photoHash,
         orgId,
-        workerId: { not: record.workerId },
+        OR: [{ workerId: { not: record.workerId } }, { date: { not: record.date } }],
         date: { gte: new Date(new Date().setDate(new Date().getDate() - 7)) }
       },
-      select: { id: true, worker: { select: { name: true } }, date: true }
+      orderBy: { date: 'asc' },
+      select: { id: true, workerId: true, worker: { select: { name: true } }, date: true }
     });
 
     let photoUrl;
@@ -1739,11 +1956,14 @@ async function attendanceRoutes(fastify, opts) {
       });
       if (!lastPunch || lastPunch.punchType === 'OUT') {
         try {
+          const clockedInAt = new Date();
+          // "At work since" shows at once, where the hospital keeps clock times. Elsewhere the clock-in stays in the background, as always.
+          if (await keepsClockTimes(orgId)) await prisma.attendance.updateMany({ where: { id, firstIn: null }, data: { firstIn: clockedInAt } });
           await prisma.timePunch.create({
             data: {
               orgId,
               workerId: record.workerId,
-              punchTime: new Date(),
+              punchTime: clockedInAt,
               punchType: 'IN',
               date: record.date,
               shift: record.shift,
@@ -1779,7 +1999,9 @@ async function attendanceRoutes(fastify, opts) {
     return {
       success: true,
       photoUrl,
-      warning: duplicatePhoto ? 'This photo matches another worker (' + duplicatePhoto.worker.name + ')' : undefined
+      warning: !duplicatePhoto ? undefined
+        : duplicatePhoto.workerId === record.workerId ? 'This photo was already used for ' + duplicatePhoto.worker.name + ' on ' + duplicatePhoto.date.toISOString().slice(0, 10)
+          : 'This photo matches another worker (' + duplicatePhoto.worker.name + ')'
     };
   });
 
@@ -1854,9 +2076,26 @@ async function attendanceRoutes(fastify, opts) {
     return { workers };
   });
 
+  // Report rows carry only workerId, date and status (M25): a year of a 300-person hospital
+  // is ~110,000 rows, ~345 MB with every column and the worker on each row, ~37 MB like this.
+  // People with rows who are not in the report's worker list (deactivated since) are
+  // loaded here, once.
+  const REPORT_ROW_SELECT = { workerId: true, date: true, status: true };
+  async function workersOnlyInRows(orgId, records, listedWorkers) {
+    const listed = new Set(listedWorkers.map(w => w.id));
+    const ids = new Set();
+    for (const r of records) if (!listed.has(r.workerId)) ids.add(r.workerId);
+    if (!ids.size) return new Map();
+    const workers = await prisma.worker.findMany({
+      where: { orgId, id: { in: [...ids] } },
+      select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true }
+    });
+    return new Map(workers.map(w => [w.id, w]));
+  }
+
   // ── Attendance report (aggregated stats) ──
   fastify.get('/attendance/report', {
-    preHandler: [requireRole('ADMIN')]
+    preHandler: [requireRole('ADMIN'), heavyGate.enter], onResponse: heavyGate.leave, onRequestAbort: heavyGate.leave
   }, async (request, reply) => {
     const orgId = request.user.orgId;
     const { from, to, workerId, workerIds, workerType, locationId, shift, workShiftId } = request.query;
@@ -1885,7 +2124,8 @@ async function attendanceRoutes(fastify, opts) {
     const selectedWorkShiftId = ws.id;
 
     // ── Calculate business days from calendar ──
-    const { totalCalendarDays, sundays, fullHolidays, halfHolidays, businessDates, totalBusinessDays, effectiveWorkingDays, holidayList } = await calculateCalendar(orgId, from, to);
+    const reportCal = await calculateCalendar(orgId, from, to);
+    const { totalCalendarDays, sundays, fullHolidays, halfHolidays, totalBusinessDays, effectiveWorkingDays, holidayList } = reportCal;
 
     const { workerIdFilter, normalizedType } = await resolveReportWorkerIds(orgId, fromDate, toDate, {
       workerId,
@@ -1942,7 +2182,7 @@ async function attendanceRoutes(fastify, opts) {
 
     const records = await prisma.attendance.findMany({
       where,
-      include: { worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true } } },
+      select: REPORT_ROW_SELECT,
       orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }]
     });
 
@@ -1956,6 +2196,7 @@ async function attendanceRoutes(fastify, opts) {
       where: workerWhere,
       select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true }
     });
+    const rowWorkers = await workersOnlyInRows(orgId, records, allWorkers);
 
     // ── Initialize stats for all workers ──
     const workerStats = {};
@@ -1976,7 +2217,7 @@ async function attendanceRoutes(fastify, opts) {
     for (const r of records) {
       if (!workerStats[r.workerId]) {
         workerStats[r.workerId] = {
-          worker: r.worker, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
+          worker: rowWorkers.get(r.workerId), present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
           calendarDays: totalCalendarDays,
           workingDays: totalBusinessDays,
           sundays,
@@ -2010,25 +2251,13 @@ async function attendanceRoutes(fastify, opts) {
     // Ended business days with no attendance row are reported as ABSENT.
     // payableDays and attendancePercent are unaffected by this (neither formula
     // references absent/unmarked) — only the absent/unmarked split changes.
+    // One shared counting for this screen, its CSV, its PDF and the individual report, by each
+    // month's own rule (services/attendance-calendar.js summarisePeriod; owner 2026-12-30).
     const todayISTStr = getISTDateStr();
-    const workerSummaries = Object.values(workerStats).map(s => {
-      const wd = s.workingDays;
-      const { pastUnmarked, openUnmarked } = splitUnmarkedBusinessDates(
-        businessDates, workerDayBest[s.worker.id], s.worker.dateOfJoin, todayISTStr,
-        lastSeenKey(s.worker, workerDayBest[s.worker.id])
-      );
-      const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
-      // Payable = present + half*0.5 + leave (paid) + sundays + paid holidays + half holidays*0.5
-      const payableDays = s.present + (s.halfDay * 0.5) + s.leave + s.sundays + s.paidHolidays + (s.halfHolidays * 0.5);
-      return {
-        ...s,
-        absent: s.absent + pastUnmarked,
-        autoAbsent: pastUnmarked,
-        unmarked: openUnmarked,
-        attendancePercent: Math.min(pct, 100),
-        payableDays
-      };
-    });
+    const workerSummaries = Object.values(workerStats).map(s => ({
+      ...s,
+      ...summarisePeriod(reportCal.forWorker(s.worker.id), workerDayBest[s.worker.id], s.worker.dateOfJoin, todayISTStr, lastSeenKey(s.worker, workerDayBest[s.worker.id]))
+    }));
     workerSummaries.sort(supervisorFirstSort);
 
     let totP = 0, totA = 0, totL = 0, totH = 0, totWD = 0, totU = 0, totPay = 0, totAutoA = 0;
@@ -2067,7 +2296,9 @@ async function attendanceRoutes(fastify, opts) {
         halfHolidays,
         totalBusinessDays,
         effectiveWorkingDays,
-        holidays: holidayList
+        holidays: holidayList,
+        // Offs are counted (a month not "as before"): only then does the page speak of offs taken and worked.
+        ...(reportCal.days.some(d => d.mode !== 'CLASSIC') ? { offsCounted: true } : {})
       },
       dateRange: { from, to },
       appliedFilters: {
@@ -2082,7 +2313,7 @@ async function attendanceRoutes(fastify, opts) {
 
   // ── Download attendance report as CSV ──
   fastify.get('/attendance/report/csv', {
-    preHandler: [requireRole('ADMIN')]
+    preHandler: [requireRole('ADMIN'), heavyGate.enter], onResponse: heavyGate.leave, onRequestAbort: heavyGate.leave
   }, async (request, reply) => {
     const orgId = request.user.orgId;
     const { from, to, workerId, workerIds, workerType, locationId, shift, workShiftId } = request.query;
@@ -2106,6 +2337,7 @@ async function attendanceRoutes(fastify, opts) {
     const ws = await resolveReportWorkShift(orgId, workShiftId, reply);
     if (!ws.ok) return;
     const selectedWorkShiftId = ws.id;
+    audit({ ...auditCtx(request), action: 'attendance_report_csv_exported', newValue: { from, to, workerId, workerIds } });
 
     const { workerIdFilter, normalizedType } = await resolveReportWorkerIds(orgId, fromDate, toDate, {
       workerId,
@@ -2118,8 +2350,12 @@ async function attendanceRoutes(fastify, opts) {
 
     // ── Calendar calculations ──
     const csvCal = await calculateCalendar(orgId, from, to);
-    const csvSundays = csvCal.sundays, csvFullHolidays = csvCal.fullHolidays, csvHalfHolidays = csvCal.halfHolidays;
-    const csvCalendarDays = csvCal.totalCalendarDays, csvTotalBusinessDays = csvCal.totalBusinessDays;
+    const csvCalendarDays = csvCal.totalCalendarDays;
+    // A hospital that counts "as before" and keeps no clock times gets the file it always had.
+    const csvOffs = csvCal.days.some(d => d.mode !== 'CLASSIC'), csvTimes = await keepsClockTimes(orgId);
+    // New columns go at the end, so a hospital's own sheet that reads the first columns keeps working.
+    const CSV_HEADER = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %'
+      + (csvOffs ? ',Offs Allowed,Offs Taken,Off Days Worked,Holidays Worked' : '') + (csvTimes ? ',Overtime Minutes,Assumed Finishes' : '');
 
     // ── Attendance + roster filtering ──
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
@@ -2127,7 +2363,7 @@ async function attendanceRoutes(fastify, opts) {
     applyAttendanceWorkShiftFilter(where, selectedWorkShiftId);
     if (workerIdFilter !== null) {
       if (!workerIdFilter.length) {
-        const csv = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %';
+        const csv = CSV_HEADER;
         return reply
           .header('content-type', 'text/csv; charset=utf-8')
           .header('content-disposition', `attachment; filename="attendance-${from}-to-${to}.csv"`)
@@ -2136,11 +2372,12 @@ async function attendanceRoutes(fastify, opts) {
       where.workerId = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
     }
 
+    // Every row of the period, as on the screen: a 10,000-row cap here silently turned the
+    // later days into Absent (bug A6). Lean rows keep a year of 300 people at ~37 MB.
     const records = await prisma.attendance.findMany({
       where,
-      include: { worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true } } },
-      orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }],
-      take: 10000
+      select: { ...REPORT_ROW_SELECT, overtimeMins: true, finishAssumed: true },
+      orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }]
     });
 
     // ── Get all workers (including those with zero attendance) ──
@@ -2152,6 +2389,7 @@ async function attendanceRoutes(fastify, opts) {
       where: csvWorkerWhere,
       select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true }
     });
+    const csvRowWorkers = await workersOnlyInRows(orgId, records, allCsvWorkers);
 
     // ── Deduplicate per worker per day ──
     const CSV_PRIO = SHARED_STATUS_PRIO; // shared: services/attendance-calendar.js
@@ -2177,9 +2415,14 @@ async function attendanceRoutes(fastify, opts) {
     for (const r of records) {
       if (!csvWorkerStats[r.workerId]) {
         csvWorkerStats[r.workerId] = {
-          worker: r.worker, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0
+          worker: csvRowWorkers.get(r.workerId), present: 0, absent: 0, leave: 0, halfDay: 0, total: 0
         };
       }
+    }
+    for (const r of records) { // for the payment model: overtime and finishes nobody recorded
+      const s = csvWorkerStats[r.workerId];
+      if (r.overtimeMins) s.overtimeMins = (s.overtimeMins || 0) + r.overtimeMins;
+      if (r.finishAssumed) s.assumedFinishes = (s.assumedFinishes || 0) + 1;
     }
     for (const [wid, days] of Object.entries(dayBest)) {
       if (!csvWorkerStats[wid]) continue;
@@ -2194,24 +2437,11 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     // Ended business days with no attendance row are reported as ABSENT (see
-    // splitUnmarkedBusinessDates). Payable days and attendance % are unchanged.
+    // summarisePeriod, services/attendance-calendar.js).
     const csvTodayISTStr = getISTDateStr();
     const csvRows = Object.values(csvWorkerStats).map(s => {
-      const wd = csvTotalBusinessDays;
-      const { pastUnmarked, openUnmarked } = splitUnmarkedBusinessDates(
-        csvCal.businessDates, dayBest[s.worker.id], s.worker.dateOfJoin, csvTodayISTStr,
-        lastSeenKey(s.worker, dayBest[s.worker.id])
-      );
-      const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
-      const payable = s.present + (s.halfDay * 0.5) + s.leave + csvSundays + csvFullHolidays + (csvHalfHolidays * 0.5);
-      const paidOffs = csvSundays + csvFullHolidays;
-      return {
-        ...s, workingDays: wd,
-        absent: s.absent + pastUnmarked,
-        autoAbsent: pastUnmarked,
-        unmarked: openUnmarked,
-        attendancePercent: Math.min(pct, 100), payableDays: payable, paidOffs
-      };
+      const c = summarisePeriod(csvCal.forWorker(s.worker.id), dayBest[s.worker.id], s.worker.dateOfJoin, csvTodayISTStr, lastSeenKey(s.worker, dayBest[s.worker.id]));
+      return { ...s, ...c, paidOffs: c.sundays + c.paidHolidays };
     });
     csvRows.sort(supervisorFirstSort);
 
@@ -2222,7 +2452,7 @@ async function attendanceRoutes(fastify, opts) {
       return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
 
-    const header = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %';
+    const header = CSV_HEADER;
     const lines = csvRows.map(r => [
       esc(r.worker.name),
       esc(r.worker.employeeId),
@@ -2236,7 +2466,9 @@ async function attendanceRoutes(fastify, opts) {
       r.halfDay,
       r.unmarked,
       r.payableDays % 1 === 0 ? r.payableDays : r.payableDays.toFixed(1),
-      r.attendancePercent + '%'
+      r.attendancePercent + '%',
+      ...(csvOffs ? [r.offsAllowed, r.offsTaken, r.offDaysWorked, r.holidaysWorked] : []),
+      ...(csvTimes ? [r.overtimeMins || 0, r.assumedFinishes || 0] : [])
     ].join(','));
 
     const csv = [header, ...lines].join('\n');
@@ -2250,7 +2482,7 @@ async function attendanceRoutes(fastify, opts) {
 
   // ── Download attendance report as PDF ──
   fastify.get('/attendance/report/pdf', {
-    preHandler: [requireRole('ADMIN')]
+    preHandler: [requireRole('ADMIN'), heavyGate.enter], onResponse: heavyGate.leave, onRequestAbort: heavyGate.leave
   }, async (request, reply) => {
     const orgId = request.user.orgId;
     const { from, to, workerId, workerIds, workerType, locationId, shift, workShiftId } = request.query;
@@ -2274,6 +2506,7 @@ async function attendanceRoutes(fastify, opts) {
     const ws = await resolveReportWorkShift(orgId, workShiftId, reply);
     if (!ws.ok) return;
     const selectedWorkShiftId = ws.id;
+    audit({ ...auditCtx(request), action: 'attendance_report_pdf_exported', newValue: { from, to, workerId, workerIds } });
     let reportSignatories = [];
     try {
       reportSignatories = await getOrgReportSignatories(prisma, orgId);
@@ -2296,9 +2529,8 @@ async function attendanceRoutes(fastify, opts) {
     const pdfHolidayMap = pdfCal.holidayMap;
     const pdfHolidayList = pdfCal.holidayList;
     const pdfSundays = pdfCal.sundays, pdfFullHolidays = pdfCal.fullHolidays, pdfHalfHolidays = pdfCal.halfHolidays;
-    const pdfBusinessDates = pdfCal.businessDates;
     const pdfTotalBusinessDays = pdfCal.totalBusinessDays;
-    const pdfWeeklyOffSet = pdfCal.weeklyOffSet || new Set([0]);
+    const pdfOffWeekday = new Set(pdfCal.days.filter(d => d.offWeekday).map(d => d.key)); // each month by its own weekly off days
 
     // ── Date-wise grid ──
     const dateStatusMap = {}; // workerId -> dateKey -> status
@@ -2335,7 +2567,7 @@ async function attendanceRoutes(fastify, opts) {
 
     const records = await prisma.attendance.findMany({
       where,
-      include: { worker: { select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true } } },
+      select: REPORT_ROW_SELECT,
       orderBy: [{ date: 'asc' }, { worker: { name: 'asc' } }]
     });
 
@@ -2360,9 +2592,16 @@ async function attendanceRoutes(fastify, opts) {
       where: pdfWorkerWhere,
       select: { id: true, name: true, employeeId: true, type: true, isActive: true, dateOfJoin: true }
     });
+    const pdfRowWorkers = await workersOnlyInRows(orgId, records, allPdfWorkers);
 
     // Aggregate per worker from deduplicated day-level statuses
-    const pdfCalendarDays = pdfBusinessDates.length + pdfSundays + pdfFullHolidays;
+    const pdfCalendarDays = pdfCal.totalCalendarDays; // (in a flexible month the off weekdays are working days too)
+    // A person's own weekly-off days that are days off (fixed), for the day grid.
+    const pdfFixedOffs = new Map();
+    const pdfFixedOffOf = (view) => {
+      if (!pdfFixedOffs.has(view)) pdfFixedOffs.set(view, new Set(view.days.filter(d => d.offWeekday && d.mode !== 'FLEXIBLE').map(d => d.key)));
+      return pdfFixedOffs.get(view);
+    };
     const workerStats = {};
     for (const w of allPdfWorkers) {
       workerStats[w.id] = {
@@ -2378,7 +2617,7 @@ async function attendanceRoutes(fastify, opts) {
     for (const r of records) {
       if (!workerStats[r.workerId]) {
         workerStats[r.workerId] = {
-          worker: r.worker, present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
+          worker: pdfRowWorkers.get(r.workerId), present: 0, absent: 0, leave: 0, halfDay: 0, total: 0,
           calendarDays: pdfCalendarDays,
           workingDays: pdfTotalBusinessDays,
           sundays: pdfSundays,
@@ -2402,25 +2641,16 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     // Ended business days with no attendance row are reported as ABSENT (see
-    // splitUnmarkedBusinessDates). Payable days and attendance % are unchanged.
+    // summarisePeriod, services/attendance-calendar.js).
     const pdfTodayISTStr = getISTDateStr();
-    const pdfBusinessSet = new Set(pdfBusinessDates);
     const rows = Object.values(workerStats).map(s => {
-      const wd = s.workingDays;
       const rowLastSeen = lastSeenKey(s.worker, dateStatusMap[s.worker.id]);
-      const { pastUnmarked, openUnmarked } = splitUnmarkedBusinessDates(
-        pdfBusinessDates, dateStatusMap[s.worker.id], s.worker.dateOfJoin, pdfTodayISTStr,
-        rowLastSeen
-      );
-      const pct = wd > 0 ? Math.round(((s.present + s.halfDay * 0.5) / wd) * 100) : 0;
-      const payableDays = s.present + (s.halfDay * 0.5) + s.leave + s.sundays + s.paidHolidays + (s.halfHolidays * 0.5);
+      const view = pdfCal.forWorker(s.worker.id); // the hospital's weekly off, or the person's own
       return {
-        ...s, workingDays: wd, lastSeen: rowLastSeen,
-        absent: s.absent + pastUnmarked,
-        autoAbsent: pastUnmarked,
-        unmarked: openUnmarked,
-        attendancePercent: Math.min(pct, 100),
-        payableDays
+        ...s, lastSeen: rowLastSeen, fixedOffs: pdfFixedOffOf(view), businessSet: view.businessSet,
+        // Flexible months: the days that count as this person's offs (shown as O in the day grid)
+        offDays: offsByDay(view) ? flexOffDays(view, dateStatusMap[s.worker.id], s.worker.dateOfJoin, pdfTodayISTStr, rowLastSeen) : null,
+        ...summarisePeriod(view, dateStatusMap[s.worker.id], s.worker.dateOfJoin, pdfTodayISTStr, rowLastSeen)
       };
     });
     rows.sort(supervisorFirstSort);
@@ -2472,7 +2702,7 @@ async function attendanceRoutes(fastify, opts) {
     doc.moveDown(0.5);
 
     // Calendar breakdown line
-    let calLine = 'Calendar Days: ' + (pdfBusinessDates.length + pdfSundays + pdfFullHolidays) + '   |   Sundays: ' + pdfSundays + '   |   Holidays: ' + pdfFullHolidays;
+    let calLine = 'Calendar Days: ' + pdfCalendarDays + '   |   Weekly offs: ' + pdfSundays + '   |   Holidays: ' + pdfFullHolidays;
     if (pdfHalfHolidays > 0) calLine += '   |   Half Holidays: ' + pdfHalfHolidays;
     calLine += '   |   Business Days: ' + pdfTotalBusinessDays;
     doc.fontSize(8).fillColor('#555555').text(calLine, { align: 'center' });
@@ -2492,8 +2722,8 @@ async function attendanceRoutes(fastify, opts) {
     // Row 1: Calendar breakdown (Total → Sundays → Holidays → Business Days)
     const row1Y = boxY + 8;
     const calItems = [
-      ['Total Days', String(pdfBusinessDates.length + pdfSundays + pdfFullHolidays)],
-      ['Sundays', String(pdfSundays)],
+      ['Total Days', String(pdfCalendarDays)], // (business days + offs + holidays counted the offs of an any-day month twice)
+      ['Weekly Offs', String(pdfSundays)],
       ['Holidays', String(pdfFullHolidays)]
     ];
     if (pdfHalfHolidays > 0) calItems.push(['Half Holidays', String(pdfHalfHolidays)]);
@@ -2677,7 +2907,7 @@ async function attendanceRoutes(fastify, opts) {
             const day = String(dd.getUTCDate());
             const mon = dd.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }).substring(0, 3);
             // Highlight weekly offs and holidays
-            const isWeeklyOff = pdfWeeklyOffSet.has(dd.getUTCDay());
+            const isWeeklyOff = pdfOffWeekday.has(chunkDates[i]);
             const isHol = pdfHolidayMap[chunkDates[i]];
             if (isWeeklyOff || isHol) {
               doc.save();
@@ -2709,9 +2939,9 @@ async function attendanceRoutes(fastify, opts) {
           for (let i = 0; i < chunkDates.length; i++) {
             const x = 40 + fixedW + i * dateColW;
             const dk = chunkDates[i];
-            const dd = new Date(dk + 'T00:00:00Z');
-            const isWeeklyOff = pdfWeeklyOffSet.has(dd.getUTCDay());
+            const isWeeklyOff = row.fixedOffs.has(dk); // flexible: a working day
             const isHol = pdfHolidayMap[dk] === 'full';
+            const isOff = !!(row.offDays && row.offDays.has(dk));
             // Grey background for weekly offs / holidays
             if (isWeeklyOff || isHol) {
               doc.save();
@@ -2719,11 +2949,15 @@ async function attendanceRoutes(fastify, opts) {
               doc.restore();
             }
             const status = dateStatusMap[row.worker.id]?.[dk];
-            if (status) {
+            if (isOff) {
+              // One of the person's offs of the month (also when someone marked the day Absent or Leave)
+              doc.fontSize(fs).font('Helvetica-Bold').fillColor('#64748b');
+              doc.text('O', x, startY + (rowH - fs) / 2, { width: dateColW, align: 'center' });
+            } else if (status) {
               doc.fontSize(fs).font('Helvetica-Bold').fillColor(statusColors[status] || '#334155');
               doc.text(statusLabels[status] || '?', x, startY + (rowH - fs) / 2, { width: dateColW, align: 'center' });
             } else if (
-              pdfBusinessSet.has(dk) &&
+              row.businessSet.has(dk) &&
               dk < pdfTodayISTStr &&
               !(toDateKey(row.worker.dateOfJoin) && dk < toDateKey(row.worker.dateOfJoin)) &&
               !(row.lastSeen && dk > row.lastSeen)
@@ -2755,7 +2989,7 @@ async function attendanceRoutes(fastify, opts) {
           gridY += 10;
           doc.text('(blank) = Not a business day, still open, before the employee joined, or after an inactive employee’s last recorded day', 40, gridY, { width: pageW });
           gridY += 10;
-          doc.text('(S) = Supervisor    (I) = Inactive employee    Highlighted columns = Sundays / Holidays (not counted as business days)', 40, gridY, { width: pageW });
+          doc.text('(S) = Supervisor    (I) = Inactive employee    Highlighted columns = weekly offs / holidays (not counted as business days)' + (rows.some(r => r.offDays) ? '    O = one of the person\'s offs of the month' : ''), 40, gridY, { width: pageW });
         }
       }
     }
@@ -2833,22 +3067,22 @@ async function attendanceRoutes(fastify, opts) {
 
     const data = await buildEmployeeDays(orgId, ctx, from, to);
     const calendar = data.calendar;
+    const view = ctx.worker ? calendar.forWorker(ctx.worker.id) : calendar; // the person's own weekly off
     const k = data.kpis;
 
     // Payroll framing — identical formulas to /attendance/report.
     const markedDays = {};
-    for (const d of data.days) if (d.status) markedDays[d.date] = d.status;
+    for (const d of data.days) if (d.status && !d.isAutoAbsent) markedDays[d.date] = d.status;
     const todayISTStr = getISTDateStr();
-    const { openUnmarked } = splitUnmarkedBusinessDates(
-      calendar.businessDates, markedDays, ctx.worker && ctx.worker.dateOfJoin, todayISTStr
-    );
-
-    const workingDays = calendar.totalBusinessDays;
-    const payableDays = k.present + (k.halfDay * 0.5) + k.leave
-      + calendar.sundays + calendar.fullHolidays + (calendar.halfHolidays * 0.5);
-    const attendancePercent = workingDays > 0
-      ? Math.min(Math.round(((k.present + k.halfDay * 0.5) / workingDays) * 100), 100)
-      : 0;
+    // The same counting as /attendance/report (summarisePeriod), so the two always agree.
+    // A supervisor with no staff record has no attendance to expect: no absences, as before.
+    const c = summarisePeriod(view, markedDays, ctx.worker && ctx.worker.dateOfJoin, todayISTStr,
+      ctx.worker ? lastSeenKey(ctx.worker, markedDays) : '0000-00-00');
+    // Days still open are counted without the "last seen" bound, as this report always did.
+    c.unmarked = summarisePeriod(view, markedDays, ctx.worker && ctx.worker.dateOfJoin, todayISTStr, null).unmarked;
+    const workingDays = c.workingDays;
+    const payableDays = c.payableDays;
+    const attendancePercent = c.attendancePercent;
 
     // Informational only — attendancePercent intentionally keeps the same
     // denominator as /attendance/report so the two reports always agree.
@@ -2856,32 +3090,27 @@ async function attendanceRoutes(fastify, opts) {
     // on the payroll for, which matters for mid-period joiners.
     const joinKey = toDateKey(ctx.worker && ctx.worker.dateOfJoin);
     const businessDaysInService = joinKey
-      ? calendar.businessDates.filter(d => d >= joinKey).length
+      ? view.businessDates.filter(d => d >= joinKey).length
       : workingDays;
 
     // Payable days can exceed the business-day count because weekly offs and
     // holidays are added, and a day worked ON a weekly off is counted as both.
     // Surfacing that count makes the payable figure self-explanatory and
     // pre-empts payroll queries. Purely informational — no formula change.
-    const businessDateSet = new Set(calendar.businessDates);
-    let weeklyOffDaysWorked = 0;
-    for (const d of data.days) {
-      if (d.status !== 'PRESENT' && d.status !== 'HALF_DAY') continue;
-      if (businessDateSet.has(d.date)) continue;              // ordinary business day
-      if (calendar.holidayMap && calendar.holidayMap[d.date]) continue; // holiday, not weekly off
-      weeklyOffDaysWorked++;
-    }
+    const weeklyOffDaysWorked = c.offDaysWorked;
 
     return {
       employee: ctx.employee,
       period: { from, to },
       calendar: {
         totalCalendarDays: calendar.totalCalendarDays,
-        sundays: calendar.sundays,
-        fullHolidays: calendar.fullHolidays,
-        halfHolidays: calendar.halfHolidays,
-        totalBusinessDays: calendar.totalBusinessDays,
-        effectiveWorkingDays: calendar.effectiveWorkingDays,
+        // By the person's own weekly off where they have one (else these are the hospital's).
+        sundays: view.sundays,
+        fullHolidays: view.fullHolidays,
+        halfHolidays: view.halfHolidays,
+        totalBusinessDays: view.totalBusinessDays,
+        effectiveWorkingDays: view.effectiveWorkingDays,
+        ...(view.days.some(d => d.mode !== 'CLASSIC') ? { offsCounted: true } : {}),
         holidays: calendar.holidayList
       },
       // Payroll-consistent summary (matches /attendance/report for this worker)
@@ -2890,22 +3119,32 @@ async function attendanceRoutes(fastify, opts) {
         businessDaysInService,
         weeklyOffDaysWorked,
         calendarDays: calendar.totalCalendarDays,
-        present: k.present,
-        absent: k.absent,
-        leave: k.leave,
-        halfDay: k.halfDay,
-        autoAbsent: k.autoAbsentDays,
-        unmarked: openUnmarked,
+        present: c.present,
+        absent: c.absent,
+        leave: c.leave,
+        halfDay: c.halfDay,
+        autoAbsent: c.autoAbsent,
+        unmarked: c.unmarked,
         payableDays,
-        attendancePercent
+        attendancePercent,
+        offsAllowed: c.offsAllowed,
+        offsTaken: c.offsTaken,
+        offsPlanned: data.days.filter(d => d.offPlanned).length, // of the offs, how many a supervisor noted in advance
+        offDaysWorked: c.offDaysWorked,
+        holidaysWorked: c.holidaysWorked
       },
       hours: {
         totalWorkMins: k.totalWorkMins,
         overtimeMins: k.overtimeMins,
         shortfallMins: k.shortfallMins,
         avgWorkMins: k.avgWorkMins,
-        daysWithHours: k.daysWithHours
+        daysWithHours: k.daysWithHours,
+        // Clock times this supervisor entered by hand in the period (nobody approves them)
+        startTimesEntered: k.startTimesEntered || 0,
+        finishTimesEntered: k.finishTimesEntered || 0
       },
+      // A supervisor's period: records refused, and rounds due on her floors that were not done.
+      ...(data.supervisorWork ? { supervisorWork: data.supervisorWork } : {}),
       punctuality: { lateDays: k.lateDays, earlyOutDays: k.earlyOutDays },
       cleaning: data.cleaning,
       tickets: data.tickets,
@@ -2959,6 +3198,8 @@ async function attendanceRoutes(fastify, opts) {
       orgId, employeeId, type === 'supervisor' ? 'supervisor' : 'worker', from, to
     );
     if (!report) return reply.code(404).send({ error: 'Employee not found' });
+    // Person kept in newValue, not entityId: Employee 360 reads rows by the worker's id as attendance edits.
+    audit({ ...auditCtx(request), action: 'attendance_individual_pdf_exported', newValue: { from, to, employeeId, type: type === 'supervisor' ? 'supervisor' : 'worker' } });
 
     let reportSignatories = [];
     try {
@@ -3026,7 +3267,7 @@ async function attendanceRoutes(fastify, opts) {
           employeeId: user.employeeId, department: user.department,
           designation: user.designation || 'Supervisor',
           gender: user.gender, bloodGroup: user.bloodGroup,
-          dateOfBirth: user.dateOfBirth, dateOfJoin: user.dateOfJoin,
+          dateOfBirth: user.dateOfBirth, dateOfJoin: joinDate(user.dateOfJoin),
           address: user.address, aadharNo: user.aadharNo
         },
         select: { id: true, name: true, employeeId: true }
@@ -3118,9 +3359,11 @@ async function attendanceRoutes(fastify, opts) {
     const { date, shift } = request.query;
     const isAdmin = request.user.role !== 'SUPERVISOR';
 
-    // Get roster data for the date/shift
+    // Get roster data for the date/shift. An admin always gets one day (today in India when no
+    // date is given), never every roster in history (bug A18).
     const rosterWhere = { orgId };
     if (date && isValidDateStr(date)) rosterWhere.date = new Date(date + 'T00:00:00Z');
+    else if (isAdmin) rosterWhere.date = new Date(getISTDateStr() + 'T00:00:00Z');
     if (shift && VALID_SHIFTS.includes(shift)) rosterWhere.shift = shift;
     if (!isAdmin) rosterWhere.supervisorId = request.user.id;
 
@@ -3129,23 +3372,26 @@ async function attendanceRoutes(fastify, opts) {
       select: {
         id: true,
         locationId: true,
+        supervisorId: true,
         location: {
           select: { id: true, name: true, type: true, parent: { select: { name: true } } }
         },
         supervisor: { select: { name: true } },
-        _count: { select: { workers: true } }
+        _count: { select: { workers: true } },
+        workers: isAdmin && { select: { workerId: true } } // admin list: each worker once per floor
       },
       orderBy: [{ location: { parent: { name: 'asc' } } }, { location: { name: 'asc' } }]
     });
 
-    // Build roster map keyed by locationId (aggregate across multiple supervisors)
+    // Build roster map keyed by locationId (aggregate across supervisors and rounds): each
+    // supervisor and each worker counted once per floor (bug A18)
     const rosterByLoc = {};
     for (const r of rosters) {
       if (!rosterByLoc[r.locationId]) {
-        rosterByLoc[r.locationId] = { supervisors: [], totalWorkers: 0 };
+        rosterByLoc[r.locationId] = { supervisors: new Map(), workerIds: new Set() };
       }
-      rosterByLoc[r.locationId].supervisors.push(r.supervisor.name);
-      rosterByLoc[r.locationId].totalWorkers += r._count.workers;
+      rosterByLoc[r.locationId].supervisors.set(r.supervisorId, r.supervisor.name);
+      for (const w of r.workers || []) rosterByLoc[r.locationId].workerIds.add(w.workerId);
     }
 
     // For admin: get floor-level locations (direct children of buildings) grouped by building
@@ -3182,8 +3428,8 @@ async function attendanceRoutes(fastify, opts) {
               id: f.id,
               name: f.name,
               type: f.type,
-              supervisorName: info ? info.supervisors.join(', ') : null,
-              workerCount: info ? info.totalWorkers : 0
+              supervisorName: info ? [...info.supervisors.values()].join(', ') : null,
+              workerCount: info ? info.workerIds.size : 0
             };
           })
         });
@@ -3287,10 +3533,8 @@ async function attendanceRoutes(fastify, opts) {
       results.push(result);
     }
 
-    // Invalidate cleaning module's shift cache for this org
-    if (typeof fastify.clearShiftCache === 'function') {
-      fastify.clearShiftCache(orgId);
-    }
+    // The cleaning check must use the new times at once (bug C2)
+    forgetRoundTimes(orgId);
 
     prisma.auditLog.create({
       data: {
@@ -3670,17 +3914,19 @@ async function attendanceRoutes(fastify, opts) {
       }
       const uniqueRosterWorkerIds = [...new Set(rosterWorkerIds)];
 
+      // Marked on this floor, or added to this floor's roster by any supervisor today (a worker
+      // is marked once a day and shows on every floor they were added to; owner 2026-12-07).
       where.OR = [{ locationId }];
       if (uniqueRosterWorkerIds.length > 0) {
-        // Backward-compat fallback for older rows that missed locationId storage.
-        where.OR.push({ locationId: null, workerId: { in: uniqueRosterWorkerIds } });
+        where.OR.push({ workerId: { in: uniqueRosterWorkerIds } });
       }
     }
 
     const records = await prisma.attendance.findMany({
       where,
       select: {
-        worker: { select: { id: true, name: true, employeeId: true } }
+        // type: the cleaning form lists a supervisor's own record but does not tick it (W3)
+        worker: { select: { id: true, name: true, employeeId: true, type: true } }
       }
     });
     // Deduplicate by worker ID

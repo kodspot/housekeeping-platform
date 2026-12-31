@@ -17,7 +17,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .loc-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1rem 1.15rem;margin-bottom:1.25rem;box-shadow:var(--shadow)}
 .loc-name{font-size:1.05rem;font-weight:700;color:var(--text);line-height:1.3}
 .loc-meta{font-size:.75rem;color:var(--text-muted);margin-top:.1rem}
-.loc-org{display:inline-flex;align-items:center;gap:.3rem;font-size:.68rem;color:var(--text-light);margin-top:.4rem;padding:.15rem .5rem;border-radius:20px;background:rgba(14,165,164,.06);border:1px solid rgba(14,165,164,.1)}
+.loc-org{display:inline-flex;align-items:center;gap:.3rem;font-size:.72rem;color:var(--text-light);margin-top:.4rem;padding:.15rem .5rem;border-radius:20px;background:rgba(14,165,164,.06);border:1px solid rgba(14,165,164,.1)}
 .state-loading{text-align:center;padding:3rem 1rem;color:var(--text-muted)}
 .skeleton{height:14px;border-radius:6px;background:linear-gradient(90deg,#e5e7eb 25%,#f1f3f5 50%,#e5e7eb 75%);background-size:400% 100%;animation:shimmer 1.5s infinite}
 @keyframes shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
@@ -37,13 +37,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .btn-submit:active:not(:disabled){background:var(--pri-dark)}
 .btn-submit:disabled{opacity:.5;cursor:default}
 .form-error{color:var(--danger);font-size:.78rem;text-align:center;margin-top:.5rem;display:none}
-.footer{margin-top:auto;text-align:center;padding:1rem 0 .25rem;font-size:.62rem;color:var(--text-light);letter-spacing:.02em}
+.footer{margin-top:auto;text-align:center;padding:1rem 0 .25rem;font-size:.72rem;color:var(--text-light);letter-spacing:.02em}
 .footer a{color:var(--text-light);text-decoration:none}
 .sv-banner{background:linear-gradient(135deg,#0d8e8e 0%,#0ea5a4 100%);border-radius:var(--radius-lg);padding:.85rem 1rem;margin-bottom:.85rem;color:#fff;display:flex;align-items:center;gap:.65rem;box-shadow:0 2px 12px rgba(14,165,164,.25)}
 .sv-banner-icon{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:1.1rem}
 .sv-banner-info{flex:1;min-width:0}
 .sv-banner-title{font-size:.82rem;font-weight:700;line-height:1.2}
-.sv-banner-sub{font-size:.68rem;opacity:.85;margin-top:.1rem}
+.sv-banner-sub{font-size:.72rem;opacity:.85;margin-top:.1rem}
 .sv-banner-btn{display:inline-flex;align-items:center;gap:.25rem;padding:.4rem .75rem;background:rgba(255,255,255,.95);color:#0d8e8e;font-size:.75rem;font-weight:700;border:none;border-radius:var(--radius);cursor:pointer;white-space:nowrap;text-decoration:none;transition:background .15s}
 .sv-banner-btn:active{background:#fff}
 .att-card{background:var(--surface);border:1.5px solid rgba(14,165,164,.25);border-radius:var(--radius-lg);padding:1rem 1.15rem;margin-bottom:.85rem;box-shadow:var(--shadow)}
@@ -56,8 +56,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .att-worker.selected{border-color:var(--pri);background:rgba(14,165,164,.06)}
 .att-worker.marked{border-color:#10b981;background:rgba(16,185,129,.06);opacity:.7;pointer-events:none}
 .att-worker-name{font-size:.84rem;font-weight:600;color:var(--text);flex:1}
-.att-worker-id{font-size:.68rem;color:var(--text-muted)}
-.att-worker-status{font-size:.65rem;font-weight:700;padding:.1rem .35rem;border-radius:4px}
+.att-worker-id{font-size:.72rem;color:var(--text-muted)}
+.att-worker-status{font-size:.72rem;font-weight:700;padding:.1rem .35rem;border-radius:4px}
 .att-worker-status.done{background:rgba(16,185,129,.12);color:#10b981}
 .att-camera-wrap{position:relative;width:100%;border-radius:var(--radius);overflow:hidden;background:#000;margin-bottom:.65rem;display:none}
 .att-camera-wrap video{width:100%;display:block;transform:scaleX(-1)}
@@ -67,7 +67,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .att-snap-btn:active{transform:scale(.9)}
 .att-preview{width:100%;border-radius:var(--radius);border:1px solid var(--border);margin-bottom:.65rem;display:none}
 .att-preview img{width:100%;border-radius:var(--radius);display:block}
-.att-offline-badge{font-size:.68rem;padding:.15rem .5rem;border-radius:20px;background:#fef3c7;color:#92400e;display:none}
+.att-offline-badge{font-size:.72rem;padding:.15rem .5rem;border-radius:20px;background:#fef3c7;color:#92400e;display:none}
 @media(max-width:380px){.wrap{padding:.75rem .6rem 1.5rem}}
 </style>
 </head>
@@ -95,7 +95,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
   if (!qrCode) { showError('Invalid QR Code', 'Please scan the attendance QR code again.'); return; }
 
-  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML.replace(/"/g, '&quot;'); } // " too: names go inside attributes (S1)
 
   function showError(title, sub) {
     root.innerHTML =
@@ -117,10 +117,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       }
       var loc = await res.json();
 
-      if (loc.attendanceMode !== 'advanced') {
+      if (loc.attendanceMode === 'off' || !loc.attendanceMode) {
         showError('Attendance Not Available', 'Self-service attendance is not enabled for this location.');
         return;
       }
+      // basic / semi: the poster is the supervisors' floor check-in, not worker self-attendance.
+      if (loc.attendanceMode !== 'advanced') { showSupervisorPoster(loc, code); return; }
 
       showAttendanceFlow(loc, code);
     } catch(e) {
@@ -128,19 +130,63 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     }
   }
 
+  // This phone's supervisor sign-in, against the poster's own hospital: links always go to the
+  // poster's hospital; a sign-in of another hospital is named (it cannot work there).
+  function supervisorHere(loc) {
+    var s = { here: false, elsewhere: '', mod: '' };
+    try {
+      if (!localStorage.getItem('sup_token')) return s;
+      var u = JSON.parse(localStorage.getItem('sup_user') || '{}');
+      var mine = u.orgSlug || localStorage.getItem('orgSlug') || ''; // older sign-ins keep only orgSlug
+      if (mine && mine !== loc.orgSlug) { s.elsewhere = u.orgName || mine; return s; }
+      s.here = true; // no saved address: the poster's hospital (C10)
+      s.mod = localStorage.getItem('activeModule') || '';
+    } catch (e) { console.warn('attendance: storage unavailable', e); }
+    return s;
+  }
+
+  function elsewhereNote(sv) {
+    return sv.elsewhere ? '<div class="sv-banner-sub" style="margin:.25rem 0 .6rem;color:#92400e">This phone is signed in to ' + esc(sv.elsewhere) + '; sign out there to work here.</div>' : '';
+  }
+
+  function showSupervisorPoster(loc, code) {
+    var parentInfo = loc.parentName ? esc(loc.parentName) + ' → ' + esc(loc.name) : esc(loc.name);
+    var sv = supervisorHere(loc);
+    var mod = sv.mod || (loc.enabledModules && loc.enabledModules[0]) || 'hk';
+    var base = '/' + encodeURIComponent(loc.orgSlug) + '/' + encodeURIComponent(mod) + '/';
+    // The check-in is made on the Scan screen (supervisor-scan ?qr=); the roster page makes none.
+    var action = sv.here
+      ? '<a class="sv-banner-btn" href="' + base + 'supervisor-scan?qr=' + encodeURIComponent(code) + '">Check in on this floor →</a>'
+      : '<a class="sv-banner-btn" href="' + base + 'supervisor-login">Supervisor sign in →</a>';
+    root.innerHTML =
+      '<div class="loc-card"><div class="loc-name">' + parentInfo + '</div>' +
+      '<div class="loc-meta">' + esc(loc.type.replace(/_/g, ' ')) + '</div>' +
+      '<div class="loc-org">' + esc(loc.orgName) + '</div></div>' +
+      '<div class="sv-banner">' +
+        '<div class="sv-banner-icon">👤</div>' +
+        '<div class="sv-banner-info">' +
+          '<div class="sv-banner-title">Supervisor floor check-in</div>' +
+          '<div class="sv-banner-sub">' + (sv.here ? 'Check in on this floor on the Scan screen.' : 'This poster is for supervisors. Sign in, then scan it again.') + '</div>' +
+        '</div>' + action +
+      '</div>' +
+      elsewhereNote(sv) +
+      (sv.here ? '<div style="text-align:center;font-size:.8rem"><a href="' + base + 'supervisor-attendance?qr=' + encodeURIComponent(code) + '">Open this floor\'s attendance roster →</a></div>' : '') +
+      '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
+  }
+
   function showAttendanceFlow(loc, code) {
     var parentInfo = loc.parentName ? esc(loc.parentName) + ' → ' + esc(loc.name) : esc(loc.name);
 
     // ── Supervisor detection: check if logged-in supervisor ──
     var svBannerHtml = '';
+    var sv = supervisorHere(loc);
+    if (sv.elsewhere) svBannerHtml = elsewhereNote(sv);
     try {
-      var svToken = localStorage.getItem('sup_token');
-      if (svToken) {
-        var orgSlug = localStorage.getItem('orgSlug') || '';
-        var mod = localStorage.getItem('activeModule') || 'hk';
-        var svUrl = orgSlug ? '/' + orgSlug + '/' + mod + '/supervisor-attendance?qr=' + encodeURIComponent(code) : '/supervisor-attendance?qr=' + encodeURIComponent(code);
+      if (sv.here) {
+        var svBase = '/' + encodeURIComponent(loc.orgSlug) + '/' + encodeURIComponent(sv.mod || 'hk') + '/';
+        var svUrl = svBase + 'supervisor-attendance?qr=' + encodeURIComponent(code);
         var svUser = {};
-        try { svUser = JSON.parse(localStorage.getItem('sup_user') || '{}'); } catch(e2) {}
+        try { svUser = JSON.parse(localStorage.getItem('sup_user') || '{}'); } catch(e2) { console.warn('attendance: sign-in unreadable', e2); }
         var svName = svUser.name || 'Supervisor';
         svBannerHtml =
           '<div class="sv-banner">' +
@@ -150,9 +196,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
               '<div class="sv-banner-sub">Open supervisor panel to mark for all workers</div>' +
             '</div>' +
             '<a href="' + svUrl + '" class="sv-banner-btn">Supervisor Panel →</a>' +
-          '</div>';
+          '</div>' +
+          // The floor check-in is made on the Scan screen, not the panel. Only where the hospital uses it.
+          (!floorCheckInOn() ? '' : '<div style="text-align:center;font-size:.8rem;margin:-.4rem 0 .8rem"><a href="' + svBase + 'supervisor-scan?qr=' + encodeURIComponent(code) + '">Check in on this floor →</a></div>');
       }
-    } catch(e) {}
+    } catch(e) { console.warn('attendance: supervisor banner not shown', e); }
 
     root.innerHTML =
       '<div class="loc-card"><div class="loc-name">' + parentInfo + '</div>' +
@@ -189,7 +237,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     var capturedBlob = null;
     var attCaptureInProgress = false;
     var attPreviewObjectUrl = null;
-    var ATT_CAPTURE_MAX_DIM = 1280;
+    var ATT_CAPTURE_MAX_DIM = 800; // the size the server keeps (lib/r2.js); owner OK 2026-12-07
     var cameraStream = null;
     var video = document.getElementById('attVideo');
     var canvas = document.getElementById('attCanvas');
@@ -433,20 +481,25 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
       try {
         var res = await fetch('/api/public/attendance/mark', { method: 'POST', body: form });
-        var result = await res.json();
-        if (!res.ok) throw new Error(result.error || 'Failed to mark attendance');
+        // Only the app answers in JSON: a proxy's page must not show a raw parser message (M57).
+        var isJson = (res.headers.get('content-type') || '').includes('application/json');
+        var result = isJson ? await res.json() : {};
+        if (!res.ok || !isJson) throw new Error(result.error || 'Failed to mark attendance');
 
         stopCamera();
-        showAttSuccess(selectedWorker.name, loc, code);
+        showAttSuccess(selectedWorker.name, loc, code, result.duplicate && result.status);
       } catch(e) {
         if (!navigator.onLine) {
-          saveAttOffline({ locationCode: code, workerId: selectedWorker.id, workerName: selectedWorker.name, workShiftId: selectedWorkShiftId || null, clientRequestId: clientReqId, savedAt: Date.now() });
-          document.getElementById('attOffline').style.display = 'inline-block';
-          attError.style.color = 'var(--success)';
-          attError.textContent = 'Saved offline. Will submit automatically when connected.';
-          attError.style.display = 'block';
-          submitBtn.textContent = 'Saved Offline ✓';
-          return;
+          if (saveAttOffline({ locationCode: code, workerId: selectedWorker.id, workerName: selectedWorker.name, workShiftId: selectedWorkShiftId || null, clientRequestId: clientReqId, savedAt: Date.now() })) {
+            document.getElementById('attOffline').style.display = 'inline-block';
+            attError.style.color = 'var(--success)';
+            attError.textContent = 'Saved offline. Will submit automatically when connected.';
+            attError.style.display = 'block';
+            submitBtn.textContent = 'Saved Offline ✓';
+            return;
+          }
+          // The phone could not keep it (store full): say so (D8).
+          e = new Error('Could not save on this phone. Try again with network.');
         }
         attError.textContent = e.message || 'Something went wrong.';
         attError.style.display = 'block';
@@ -456,15 +509,17 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     });
   }
 
-  function showAttSuccess(workerName, loc, code) {
+  // savedAs: the mark a supervisor or the admin had already made, which stays.
+  function showAttSuccess(workerName, loc, code, savedAs) {
+    var other = savedAs && savedAs !== 'PRESENT' ? { ABSENT: 'Absent', LEAVE: 'Leave', HALF_DAY: 'Half day' }[savedAs] || savedAs : '';
     if (typeof _attCaptureCleanup === 'function') _attCaptureCleanup();
     _attCaptureCleanup = null;
     root.innerHTML =
       '<div style="flex:1;display:flex;align-items:center;justify-content:center">' +
       '<div class="status-wrap">' +
-        '<div class="success-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>' +
-        '<div class="status-title">Attendance Marked!</div>' +
-        '<div class="status-sub">' + esc(workerName) + ' marked as <b>Present</b></div>' +
+        (other ? '' : '<div class="success-check"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>') +
+        '<div class="status-title">' + (other ? 'Already marked' : 'Attendance Marked!') + '</div>' +
+        '<div class="status-sub">' + esc(workerName) + (other ? ' is already marked <b>' + esc(other) + '</b>. If this is wrong, tell your supervisor.' : ' marked as <b>Present</b>') + '</div>' +
         '<div style="font-size:.75rem;color:var(--text-muted);margin-top:.35rem">' + esc(loc.name) + ' • ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '</div>' +
         '<div class="sec-actions">' +
           '<button class="btn-outline" onclick="window._markAnother()">📸 Mark Another</button>' +
@@ -481,16 +536,37 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       var q = JSON.parse(localStorage.getItem(ATT_OFFLINE_KEY) || '[]');
       q.push(data);
       localStorage.setItem(ATT_OFFLINE_KEY, JSON.stringify(q));
-    } catch(e) {}
+      return true;
+    } catch(e) {
+      console.error('attendance: could not save the mark on the phone', e);
+      return false;
+    }
   }
 
-  // Flush offline queue when online
-  window.addEventListener('online', function() {
+  // Send what was saved offline: when the phone comes back online, and when this page opens
+  // (bug D3: a worker who had put the phone away was never marked).
+  // Marks whose resend is still waiting for its answer: an 'online' event in the meantime must not
+  // send them again (two copies at the same moment can both pass the server's repeat check).
+  var _attSending = {};
+  // The rule as the Scan screen last loaded it on this phone (supervisor-scan.html).
+  function floorCheckInOn() {
+    try { return !!(JSON.parse(localStorage.getItem('floorCheckInRules') || '{}').required); } catch(e) { console.warn('attendance: check-in rule not read', e); return false; }
+  }
+  var indiaDay = function(ms) { return new Date(ms + 330 * 60000).toISOString().slice(0, 10); };
+  function flushAttOffline() {
     try {
       var q = JSON.parse(localStorage.getItem(ATT_OFFLINE_KEY) || '[]');
-      if (!q.length) return;
-      localStorage.removeItem(ATT_OFFLINE_KEY);
+      // Each mark stays on the phone until its own answer comes (bug D7: Chrome closed mid-send lost
+      // the list). A later page open may send it again; the server ignores a repeated clientRequestId.
       q.forEach(function(item) {
+        // The server files a mark under the day it arrives: one saved on an earlier day would mark the wrong day.
+        if (item.savedAt && indiaDay(item.savedAt) !== indiaDay(Date.now())) {
+          showNotSent(item);
+          return;
+        }
+        var sendKey = item.clientRequestId || JSON.stringify(item);
+        if (_attSending[sendKey]) return;
+        _attSending[sendKey] = true;
         var form = new FormData();
         form.append('locationCode', item.locationCode);
         form.append('workerId', item.workerId);
@@ -498,17 +574,50 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         form.append('status', 'PRESENT');
         if (item.clientRequestId) form.append('clientRequestId', item.clientRequestId);
         fetch('/api/public/attendance/mark', { method: 'POST', body: form })
-          .catch(function() {
-            // Re-queue failed items
-            try {
-              var rq = JSON.parse(localStorage.getItem(ATT_OFFLINE_KEY) || '[]');
-              rq.push(item);
-              localStorage.setItem(ATT_OFFLINE_KEY, JSON.stringify(rq));
-            } catch(e2) {}
-          });
+          .then(function(res) {
+            // Server error or rate limit: not taken, try again later (M19, as the nursing queue).
+            if (res.status >= 500 || res.status === 429) throw new Error('server ' + res.status);
+            // Only the app answers in JSON: a Wi-Fi sign-in page's 200 is not a delivery (D8, as M57).
+            if (!(res.headers.get('content-type') || '').includes('application/json')) throw new Error('not the app ' + res.status);
+            // A refusal (worker or room switched off…) cannot succeed later.
+            if (!res.ok) console.error('attendance: a mark saved offline was refused, not kept', res.status);
+            dropAttOffline(item);
+          })
+          .catch(function(err) {
+            console.error('attendance: a mark saved offline could not be sent, kept on the phone', err);
+          })
+          .then(function() { delete _attSending[sendKey]; }); // answered (or failed): may be sent again
       });
-    } catch(e) {}
-  });
+    } catch(e) { console.error('attendance: could not send what was saved offline', e); }
+  }
+
+  // A mark saved offline on an earlier day: said on the page, and taken off the phone only when read.
+  function showNotSent(item) {
+    var id = 'notSent-' + (item.clientRequestId || item.savedAt);
+    if (document.getElementById(id)) return;
+    var box = document.createElement('div');
+    box.id = id;
+    box.setAttribute('role', 'alert');
+    box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:200;padding:12px;border-radius:12px;background:#7f1d1d;color:#fff;font-size:.88rem;line-height:1.4';
+    box.textContent = 'The attendance of ' + (item.workerName || 'a worker') + ' saved on ' + new Date(item.savedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }) + ' without network was not sent. Tell your supervisor. ';
+    var ok = document.createElement('button');
+    ok.type = 'button';
+    ok.textContent = 'OK, I will tell';
+    ok.style.cssText = 'display:block;width:100%;margin-top:8px;padding:10px;border:0;border-radius:8px;font-weight:600';
+    ok.onclick = function() { dropAttOffline(item); box.remove(); };
+    box.appendChild(ok);
+    document.body.appendChild(box);
+  }
+
+  function dropAttOffline(item) {
+    var key = JSON.stringify(item);
+    try {
+      var rq = JSON.parse(localStorage.getItem(ATT_OFFLINE_KEY) || '[]');
+      localStorage.setItem(ATT_OFFLINE_KEY, JSON.stringify(rq.filter(function(x) { return JSON.stringify(x) !== key; })));
+    } catch(e) { console.error('attendance: could not take a sent mark off the phone', e); }
+  }
+  window.addEventListener('online', flushAttOffline);
+  if (navigator.onLine) flushAttOffline();
 
   // Clean up camera on page unload/navigation
   window.addEventListener('pagehide', function() {

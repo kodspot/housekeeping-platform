@@ -2,6 +2,7 @@
 
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
+const { getISTDateStr } = require('../services/attendance-calendar');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
@@ -334,8 +335,7 @@ async function leaveRoutes(fastify, opts) {
     }
 
     // Check backdated
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
+    const today = new Date(getISTDateStr() + 'T00:00:00Z'); // today in India (UTC midnight is still yesterday until 05:30 IST)
     if (!policy.allowBackdated && fromDateObj < today) {
       return reply.code(400).send({ error: 'Backdated leave is not allowed for this policy' });
     }
@@ -449,7 +449,8 @@ async function leaveRoutes(fastify, opts) {
             status: 'LEAVE',
             halfDayType: isHalfDayLeave ? data.halfDayType : null,
             note: data.reason?.trim() || null,
-            markedById: request.user.id
+            markedById: request.user.id,
+            source: request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin' // whose mark it now is (the admin's is locked for supervisors)
           }
         });
         dt.setDate(dt.getDate() + 1);
@@ -653,7 +654,8 @@ async function leaveRoutes(fastify, opts) {
           update: {
             status: 'LEAVE',
             halfDayType: leaveReq.halfDayType || null,
-            markedById: request.user.id
+            markedById: request.user.id,
+            source: 'admin' // an approved leave is the admin's mark (locked for supervisors)
           }
         });
         dt.setDate(dt.getDate() + 1);

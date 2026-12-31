@@ -3,9 +3,11 @@
 const crypto = require('crypto');
 const QRCode = require('qrcode');
 const { z } = require('zod');
+const { audit, auditInTransaction, auditCtx } = require('../lib/audit');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
-const { uploadToR2, deleteFromR2 } = require('../lib/r2');
+const { isUnsafeSvg, UNSAFE_SVG_ERROR, replaceOrgLogo } = require('../lib/org-logo');
+const { confirmed, CONFIRM_REQUIRED } = require('../lib/settings-confirm');
 const { APP_URL } = require('../config/env');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 
@@ -22,6 +24,23 @@ async function generateUniqueQrCode(maxAttempts = 10) {
     if (!existing) return code;
   }
   throw new Error('Failed to generate unique QR code');
+}
+
+// n codes at once for a bulk add: random codes, those already in use dropped, until n are found.
+async function generateUniqueQrCodes(n) {
+  const codes = new Set();
+  for (let round = 0; round < 10 && codes.size < n; round++) {
+    const batch = new Set();
+    while (batch.size < n - codes.size) {
+      let code = '';
+      for (let j = 0; j < 8; j++) code += QR_CHARS[crypto.randomInt(36)];
+      if (!codes.has(code)) batch.add(code);
+    }
+    const taken = new Set((await prisma.location.findMany({ where: { qrCode: { in: [...batch] } }, select: { qrCode: true } })).map((l) => l.qrCode));
+    for (const code of batch) if (!taken.has(code)) codes.add(code);
+  }
+  if (codes.size < n) throw new Error('Failed to generate unique QR codes');
+  return [...codes];
 }
 
 // One-time startup: fix any existing QR codes that contain _ or - (from old base64url generation)
@@ -58,29 +77,37 @@ async function locationRoutes(fastify, opts) {
     if (parentId !== undefined) where.parentId = parentId || null;
     if (type) where.type = type;
     if (active !== undefined) where.isActive = active === 'true';
+    // active=true also drops switched-off floors and rooms; otherwise children stay as they are
+    const childWhere = active === 'true' ? { isActive: true } : undefined;
 
     const locations = await prisma.location.findMany({
       where,
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       include: {
         children: tree === 'true' ? {
+          where: childWhere,
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
           include: {
             children: {
+              where: childWhere,
               orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
             }
           }
         } : false,
-        cleaningSchedules: true,
-        _count: { select: { cleaningRecords: true, tickets: true } }
+        cleaningSchedules: true
       }
     });
+    const list = tree === 'true' && parentId === undefined ? locations.filter(l => l.parentId === null) : locations;
 
-    if (tree === 'true' && parentId === undefined) {
-      return locations.filter(l => l.parentId === null);
-    }
-
-    return locations;
+    // Prisma's _count counts every hospital's rows on each call (load check): count only the listed locations.
+    const ids = list.map(l => l.id);
+    const [records, tickets] = await Promise.all([
+      prisma.cleaningRecord.groupBy({ by: ['locationId'], where: { orgId, locationId: { in: ids } }, _count: { _all: true } }),
+      prisma.ticket.groupBy({ by: ['locationId'], where: { orgId, locationId: { in: ids } }, _count: { _all: true } })
+    ]);
+    const recordCount = new Map(records.map(r => [r.locationId, r._count._all]));
+    const ticketCount = new Map(tickets.map(t => [t.locationId, t._count._all]));
+    return list.map(l => ({ ...l, _count: { cleaningRecords: recordCount.get(l.id) || 0, tickets: ticketCount.get(l.id) || 0 } }));
   });
 
   // Get single location
@@ -166,6 +193,7 @@ async function locationRoutes(fastify, opts) {
 
     reply.header('Content-Type', 'image/svg+xml');
     reply.header('Cache-Control', 'public, max-age=86400');
+    reply.header('X-QR-Url', qrData); // printed on the Locations page card (bug C5)
     return svg;
   });
 
@@ -212,10 +240,12 @@ async function locationRoutes(fastify, opts) {
 
     const prefix = type === 'attendance' ? '/a/' : '/s/';
     const svgs = {};
+    const urls = {}; // the address each QR encodes, printed on the card (bug C5)
     for (const loc of locations) {
-      svgs[loc.id] = await QRCode.toString(`${APP_URL}${prefix}${loc.qrCode}`, qrSvgOpts);
+      urls[loc.id] = `${APP_URL}${prefix}${loc.qrCode}`;
+      svgs[loc.id] = await QRCode.toString(urls[loc.id], qrSvgOpts);
     }
-    return { svgs };
+    return { svgs, urls };
   });
 
   // Create location (Admin only)
@@ -278,6 +308,70 @@ async function locationRoutes(fastify, opts) {
     });
 
     return location;
+  });
+
+  // Add a list of locations under one parent in one go (master audit M44: a new hospital's rooms
+  // were added one by one, hundreds of saves before day 1). The same checks as a single add, all or
+  // nothing.
+  fastify.post('/locations/bulk', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const schema = z.object({
+      type: z.enum(LOCATION_TYPES),
+      parentId: z.string().uuid().optional().nullable(),
+      names: z.array(z.string().trim().min(1).max(200)).min(1).max(300)
+    });
+    const data = schema.parse(request.body);
+    const orgId = request.user.orgId;
+    const parentId = data.parentId || null;
+
+    if (parentId) {
+      const parent = await prisma.location.findFirst({ where: { id: parentId, orgId } });
+      if (!parent) return reply.code(400).send({ error: 'Parent location not found' });
+      if (!CONTAINER_TYPES.includes(parent.type)) {
+        return reply.code(400).send({ error: 'Locations can only be placed inside a Building or Floor' });
+      }
+    }
+    const seen = new Set();
+    const repeated = data.names.filter((n) => { const k = n.toLowerCase(); if (seen.has(k)) return true; seen.add(k); return false; });
+    if (repeated.length) return reply.code(400).send({ error: 'The same name is in the list more than once: ' + [...new Set(repeated)].slice(0, 10).join(', ') });
+    const existing = await prisma.location.findMany({
+      where: { orgId, parentId, isActive: true, name: { in: data.names } }, select: { name: true }
+    });
+    if (existing.length) {
+      return reply.code(409).send({ error: 'Already in this parent: ' + existing.map((l) => l.name).slice(0, 10).join(', '), existing: existing.map((l) => l.name) });
+    }
+
+    let created;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const codes = await generateUniqueQrCodes(data.names.length);
+      try {
+        // The rooms and their audit row are saved together, or nothing is.
+        created = await prisma.$transaction(async (tx) => {
+          const rows = [];
+          for (let i = 0; i < data.names.length; i++) {
+            rows.push(await tx.location.create({
+              data: { orgId, name: data.names[i], type: data.type, parentId, qrCode: codes[i] },
+              select: { id: true, name: true, qrCode: true }
+            }));
+          }
+          await auditInTransaction(tx, {
+            ...auditCtx(request),
+            action: 'location_bulk_created',
+            entityType: 'Location',
+            entityId: parentId,
+            newValue: { count: rows.length, type: data.type, parentId, names: rows.slice(0, 50).map((l) => l.name) }
+          });
+          return rows;
+        }, { timeout: 30000 });
+        break;
+      } catch (err) {
+        if (err.code === 'P2002' && attempt === 0) continue; // a code taken at the same moment: new codes
+        throw err;
+      }
+    }
+
+    return { count: created.length, created };
   });
 
   // Update location (Admin only)
@@ -522,6 +616,9 @@ async function locationRoutes(fastify, opts) {
       include: { location: { select: { id: true, name: true, type: true } } }
     });
     if (!schedule || schedule.orgId !== request.user.orgId) {
+      // A room without a schedule is normal: the cleaning screen asks with ?optional=1 and gets null, not a 404
+      // every phone logs as an error (bug C9). Without the flag (older cached screens) the answer is unchanged.
+      if (request.query.optional === '1') return reply.send(null);
       return reply.code(404).send({ error: 'No schedule found for this location' });
     }
     return schedule;
@@ -544,6 +641,7 @@ async function locationRoutes(fastify, opts) {
     });
 
     const data = schema.parse(request.body);
+    const before = await prisma.cleaningSchedule.findFirst({ where: { locationId: id, orgId }, select: { frequency: true, shifts: true, isActive: true } });
 
     const schedule = await prisma.cleaningSchedule.upsert({
       where: { locationId: id },
@@ -551,6 +649,12 @@ async function locationRoutes(fastify, opts) {
       update: data,
       include: { location: { select: { id: true, name: true, type: true } } }
     });
+
+    // Reports count past days by today's schedule, so who changed it, when, and from what is kept.
+    const now = { frequency: schedule.frequency, shifts: schedule.shifts, isActive: schedule.isActive };
+    if (JSON.stringify(before) !== JSON.stringify(now)) {
+      audit({ ...auditCtx(request), action: 'cleaning_schedule_changed', entityType: 'Location', entityId: id, oldValue: before, newValue: { locationName: location.name, ...now } });
+    }
 
     return schedule;
   });
@@ -628,6 +732,8 @@ async function locationRoutes(fastify, opts) {
   fastify.post('/locations/org-logo', {
     preHandler: [requireRole('ADMIN')]
   }, async (request, reply) => {
+    // Changed on the Settings page, so the password is asked again as for every setting.
+    if (!(await confirmed(request))) return reply.code(403).send(CONFIRM_REQUIRED);
     if (!request.isMultipart()) return reply.code(400).send({ error: 'Multipart form data required' });
 
     const file = request.body.file;
@@ -639,24 +745,10 @@ async function locationRoutes(fastify, opts) {
     const buffer = await file.toBuffer();
     if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) return reply.code(400).send({ error: 'File too large (' + MAX_IMAGE_UPLOAD_MB + ' MB max)' });
 
-    // Reject SVG with embedded scripts (XSS prevention)
-    if (file.mimetype === 'image/svg+xml') {
-      const svgStr = buffer.toString('utf8').toLowerCase();
-      if (svgStr.includes('<script') || svgStr.includes('javascript:') || svgStr.includes('onerror') || svgStr.includes('onload')) {
-        return reply.code(400).send({ error: 'SVG files must not contain scripts or event handlers' });
-      }
-    }
+    if (isUnsafeSvg(file.mimetype, buffer)) return reply.code(400).send({ error: UNSAFE_SVG_ERROR });
 
     const orgId = request.user.orgId;
-    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { logoUrl: true } });
-
-    // Delete old logo if exists
-    if (org && org.logoUrl) {
-      try { await deleteFromR2(org.logoUrl); } catch (e) { fastify.log.warn('Failed to delete old logo:', e.message); }
-    }
-
-    const logoPath = await uploadToR2(buffer, file.mimetype, orgId);
-    await prisma.organization.update({ where: { id: orgId }, data: { logoUrl: logoPath } });
+    const logoPath = await replaceOrgLogo({ orgId, buffer, mimetype: file.mimetype });
 
     await prisma.auditLog.create({
       data: { orgId, actorType: 'admin', actorId: request.user.id, action: 'organization_logo_updated', entityType: 'Organization', entityId: orgId }

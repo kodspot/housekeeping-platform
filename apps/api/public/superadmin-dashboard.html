@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Super Admin — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <script src="/js/modules.js?v=1"></script>
 <style>
 :root { --sa: #4338CA; --sa-hover: #3730A3; --sa-light: #EEF2FF; --sa-border: #C7D2FE; }
@@ -416,22 +416,13 @@
         <small style="color:#666">Basic = manual marking. Semi = IN/OUT with auto-break. Advanced = QR + camera photo verification.</small>
       </div>
       <div class="form-group" id="attSettingsGroup" style="display:none">
-        <label class="form-label">Weekly Off Days</label>
-        <div style="display:flex;gap:.35rem;flex-wrap:wrap" id="weeklyOffDays">
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="0" checked> Sun</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="1"> Mon</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="2"> Tue</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="3"> Wed</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="4"> Thu</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="5"> Fri</label>
-          <label style="font-size:.78rem;display:flex;align-items:center;gap:3px"><input type="checkbox" value="6"> Sat</label>
-        </div>
-        <div style="display:flex;gap:.75rem;margin-top:.5rem">
+        <div style="display:flex;gap:.75rem">
           <div><label class="form-label" style="font-size:.72rem">Present Threshold</label><input type="number" class="form-input" id="orgPresentThreshold" value="0.75" min="0" max="1" step="0.05" style="width:80px"></div>
           <div><label class="form-label" style="font-size:.72rem">Half-Day Threshold</label><input type="number" class="form-input" id="orgHalfDayThreshold" value="0.40" min="0" max="1" step="0.05" style="width:80px"></div>
         </div>
         <small style="color:#666">Thresholds as ratio of expected hours (0–1). Used in semi/advanced mode only.</small>
       </div>
+      <div class="form-group"><small style="color:#666">A new hospital starts with Sunday off, floor check-in on (print the floor posters) and vacant rooms on. Its admin changes these in Settings.</small></div>
       <div class="form-group">
         <label class="form-label" style="display:flex;align-items:center;gap:.6rem;cursor:pointer">
           <label class="ai-toggle" style="margin:0">
@@ -703,7 +694,7 @@
 <div class="modal-overlay" id="pwModal">
   <div class="modal" style="max-width:400px">
     <h2 class="modal-title">Reset Password</h2>
-    <p style="font-size:.82rem;color:var(--text-muted);margin-bottom:.75rem">Set a new password for <b id="pwUserName"></b></p>
+    <p style="font-size:.82rem;color:var(--text-muted);margin-bottom:.75rem">Set a new password for <b id="pwUserName"></b>. At the next sign-in they are asked to choose their own.</p>
     <div id="pwError" class="error-msg"></div>
     <form id="pwForm">
       <input type="hidden" id="pwUserId">
@@ -739,7 +730,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=41"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 var esc = App.esc, $ = App.$, fmtDate = App.fmtDate;
@@ -747,11 +738,11 @@ var esc = App.esc, $ = App.$, fmtDate = App.fmtDate;
 // Auth check
 var token = App.getToken();
 var user = App.getUser();
-if (!token || user.role !== 'SUPER_ADMIN') { App.logoutSA(); throw ''; }
+// Not signed in as the super admin: its sign-in page. Nothing is signed out here: this page used to
+// sign out whoever it found, and a hospital admin's or supervisor's sign-in on this browser is theirs
+// (owner review 29 Dec 2026). app.js ends this tab's "Enter" on the super admin pages.
+if (!token || user.role !== 'SUPER_ADMIN') { location.href = '/superadmin-login'; throw ''; }
 App.buildUserMenu(user, 'superadmin');
-localStorage.removeItem('selectedOrgId');
-localStorage.removeItem('selectedOrgName');
-localStorage.removeItem('selectedOrgLogoUrl');
 
 var allOrgs = [];
 var _orgSearchTimer = null;
@@ -834,12 +825,12 @@ async function loadOrgs() {
       '<td class="hide-mobile">' + ((o._count && o._count.users) || 0) + '</td>' +
       '<td class="hide-mobile">' + ((o._count && o._count.workers) || 0) + '</td>' +
       '<td class="actions-cell">' +
-        '<button class="btn btn-sm btn-sa" onclick="enterOrg(\'' + o.id + '\',\'' + esc(o.name).replace(/'/g, "\\'") + '\',\'' + esc(o.slug || '').replace(/'/g, "\\'") + '\')">Enter</button>' +
+        '<button class="btn btn-sm btn-sa" onclick="enterOrg(\'' + o.id + '\',\'' + esc(App.escJs(o.name)) + '\',\'' + esc(App.escJs(o.slug || '')) + '\')">Enter</button>' +
         '<button class="btn btn-sm btn-outline" onclick="editOrg(\'' + o.id + '\')">Edit</button>' +
-        '<button class="btn btn-sm btn-outline" onclick="openAiConfig(\'' + o.id + '\',\'' + esc(o.name).replace(/'/g, "\\'") + '\')" title="AI Assistant Config">🤖</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="openAiConfig(\'' + o.id + '\',\'' + esc(App.escJs(o.name)) + '\')" title="AI Assistant Config">🤖</button>' +
         '<button class="btn btn-sm btn-outline" onclick="showLoginQR(\'' + o.id + '\')" title="Login QR Codes">QR</button>' +
-        (o.status === 'ACTIVE' ? '<button class="btn btn-sm btn-outline" style="color:#c62828;border-color:#c62828" onclick="openResetDataModal(\'' + o.id + '\',\'' + esc(o.name).replace(/'/g, "\\'") + '\',\'' + esc(o.slug || '').replace(/'/g, "\\'") + '\')" title="Reset all operational data">Reset</button>' : '') +
-        (o.status !== 'DELETED' ? '<button class="btn btn-sm btn-danger" onclick="deleteOrg(\'' + o.id + '\')">Delete</button>' : '') +
+        (o.status === 'ACTIVE' ? '<button class="btn btn-sm btn-outline" style="color:#c62828;border-color:#c62828" onclick="openResetDataModal(\'' + o.id + '\',\'' + esc(App.escJs(o.name)) + '\',\'' + esc(App.escJs(o.slug || '')) + '\')" title="Reset all operational data">Reset</button>' : '') +
+        (o.status !== 'DELETED' ? '<button class="btn btn-sm btn-danger" onclick="deleteOrg(\'' + o.id + '\')">Delete</button>' : '<button class="btn btn-sm btn-outline" onclick="restoreOrg(\'' + o.id + '\')">Restore</button>') +
       '</td></tr>';
   }).join('');
 }
@@ -861,14 +852,9 @@ function populateOrgSelects() {
 function enterOrg(orgId, orgName, orgSlug) {
   var org = allOrgs.find(function(o) { return o.id === orgId; });
   var logoUrl = org && org.logoUrl ? org.logoUrl : '';
-  localStorage.setItem('selectedOrgId', orgId);
-  localStorage.setItem('selectedOrgName', orgName);
-  if (logoUrl) localStorage.setItem('selectedOrgLogoUrl', logoUrl);
-  else localStorage.removeItem('selectedOrgLogoUrl');
-  localStorage.setItem('orgName', orgName);
-  if (logoUrl) localStorage.setItem('orgLogoUrl', logoUrl);
-  else localStorage.removeItem('orgLogoUrl');
-  if (orgSlug) localStorage.setItem('orgSlug', orgSlug);
+  // Enter marks this tab only (app.js reads saOrg): other tabs stay where they are, and the
+  // hospital's own admin or supervisor signed in on this browser keep their name, logo and address.
+  sessionStorage.setItem('saOrg', JSON.stringify({ id: orgId, name: orgName, logoUrl: logoUrl, slug: orgSlug || '' }));
   location.href = orgSlug ? '/' + orgSlug + '/admin-dashboard' : '/admin-dashboard';
 }
 
@@ -927,6 +913,11 @@ document.querySelectorAll('input[name=attMode]').forEach(function(r) {
 });
 
 async function editOrg(id) {
+  // The form is filled from the hospital as it is now: its admin may have changed phone, e-mail or
+  // address on Settings since the list was loaded, and Save sends them all back (review 28 Dec 2026).
+  var shown = allOrgs;
+  await loadOrgs();
+  if (allOrgs === shown) { App.toast('Could not load the latest details. Try again.', 'error'); return; }
   var org = allOrgs.find(function(o) { return o.id === id; });
   if (!org) return;
   $('orgModalTitle').textContent = 'Edit Organization';
@@ -953,11 +944,6 @@ async function editOrg(id) {
   setModuleCheckboxes(org.enabledModules || ['hk']);
   var attMode = org.attendanceMode || 'basic';
   document.querySelectorAll('input[name=attMode]').forEach(function(r) { r.checked = r.value === attMode; });
-  // Populate weekly off days
-  var offDays = org.weeklyOffDays || [0];
-  document.querySelectorAll('#weeklyOffDays input[type=checkbox]').forEach(function(cb) {
-    cb.checked = offDays.indexOf(parseInt(cb.value)) !== -1;
-  });
   $('orgPresentThreshold').value = org.presentThreshold != null ? org.presentThreshold : 0.75;
   $('orgHalfDayThreshold').value = org.halfDayThreshold != null ? org.halfDayThreshold : 0.40;
   $('orgNabhEnabled').checked = org.nabhEnabled !== false; // default ON
@@ -971,10 +957,7 @@ $('orgForm').addEventListener('submit', async function(e) {
   var id = $('orgId').value;
   var attMode = document.querySelector('input[name=attMode]:checked');
   var body = { name: $('orgName').value.trim(), slug: $('orgSlug').value.trim().toLowerCase(), type: $('orgType').value, enabledModules: getModuleCheckboxes(), attendanceMode: attMode ? attMode.value : 'basic' };
-  // Weekly off days + thresholds
-  var offDays = [];
-  document.querySelectorAll('#weeklyOffDays input[type=checkbox]:checked').forEach(function(cb) { offDays.push(parseInt(cb.value)); });
-  body.weeklyOffDays = offDays;
+  // Thresholds (weekly off days are the hospital admin's: Settings > Weekly offs)
   body.presentThreshold = parseFloat($('orgPresentThreshold').value) || 0.75;
   body.halfDayThreshold = parseFloat($('orgHalfDayThreshold').value) || 0.40;
   body.nabhEnabled = !!$('orgNabhEnabled').checked;
@@ -998,18 +981,39 @@ $('orgForm').addEventListener('submit', async function(e) {
     var fd = new FormData();
     fd.append('file', logoFile);
     var lr = await App.apiFetch('/superadmin/organizations/' + orgId + '/logo', { method: 'POST', body: fd });
-    if (lr && !lr.ok) { App.toast('Org saved but logo upload failed', 'error'); }
+    if (!lr || !lr.ok) {
+      var why = lr ? ((await lr.json().catch(function (err) { console.warn('logo answer is not JSON', err); return {}; })).error || 'error ' + lr.status) : 'no connection';
+      // The hospital is saved: Save again edits it (never a second hospital) and retries the logo.
+      $('orgId').value = orgId;
+      App.showError('orgError', 'Saved, but the logo was not uploaded: ' + why + '. Press Save to try again, or choose another file.');
+      loadOrgs(); loadStats();
+      return;
+    }
   }
   App.closeModal('orgModal'); App.toast(id ? 'Organization updated' : 'Organization created', 'success');
   loadOrgs(); loadStats();
 });
 
+// Delete only switches the hospital off and hides it; nothing is purged. The typed slug, as for Reset, stops a wrong row.
 async function deleteOrg(id) {
-  if (!await App.confirmDialog('Delete this organization? It will be purged after 30 days.')) return;
+  var org = allOrgs.find(function(o) { return o.id === id; });
+  if (!org) return;
+  var typed = await App.promptDialog('Delete ' + org.name + '?\n\nThe hospital is switched off and hidden: its staff cannot sign in, and its pages and QR codes stop working. Nothing is deleted; you can restore it from this list.\n\nType its slug "' + org.slug + '" to confirm:', 'Type slug here');
+  if (typed === null) return;
+  if (typed.trim().toLowerCase() !== String(org.slug).toLowerCase()) { App.toast('The slug does not match. Nothing was changed.', 'error'); return; }
   var res = await App.apiFetch('/superadmin/organizations/' + id, { method: 'DELETE' });
   if (!res) return;
   if (!res.ok) { App.toast('Failed to delete', 'error'); return; }
   App.toast('Organization deleted', 'success'); loadOrgs(); loadStats();
+}
+
+async function restoreOrg(id) {
+  var org = allOrgs.find(function(o) { return o.id === id; });
+  if (!org || !await App.confirmDialog('Restore ' + org.name + '?\n\nIt comes back with all its data, still switched off (Suspended). To let its staff sign in again, open Edit and set it to Active.')) return;
+  var res = await App.apiFetch('/superadmin/organizations/' + id, { method: 'PATCH', body: JSON.stringify({ status: 'SUSPENDED' }) });
+  if (!res) return;
+  if (!res.ok) { App.toast('Failed to restore', 'error'); return; }
+  App.toast('Organization restored (Suspended)', 'success'); loadOrgs(); loadStats();
 }
 
 // ─── Data Reset ───
@@ -1091,11 +1095,11 @@ async function loadUsers(role) {
       '<td class="name-cell"><b>' + esc(u.name) + '</b></td>' +
       '<td>' + esc(u.email) + '</td>' +
       '<td class="hide-mobile">' + esc(u.phone || '—') + '</td>' +
-      '<td class="hide-mobile">' + esc(u.organization ? u.organization.name : '—') + '</td>' +
+      '<td class="hide-mobile">' + esc(u.org ? u.org.name : '—') + '</td>' +
       '<td><span class="status-badge ' + statusCls + '">' + statusText + '</span></td>' +
       '<td class="actions-cell">' +
-        '<button class="btn btn-sm btn-outline" onclick="openEditUser(\'' + u.id + '\',\'' + esc(u.name).replace(/'/g, "\\'") + '\',\'' + esc(u.email).replace(/'/g, "\\'") + '\',\'' + esc(u.phone || '').replace(/'/g, "\\'") + '\',\'' + role + '\',\'' + (u.orgId || '') + '\')">Edit</button>' +
-        '<button class="btn btn-sm btn-outline" onclick="openPwReset(\'' + u.id + '\',\'' + esc(u.name).replace(/'/g, "\\'") + '\')">Reset PW</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="openEditUser(\'' + u.id + '\',\'' + esc(App.escJs(u.name)) + '\',\'' + esc(App.escJs(u.email)) + '\',\'' + esc(App.escJs(u.phone || '')) + '\',\'' + role + '\',\'' + (u.orgId || '') + '\')">Edit</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="openPwReset(\'' + u.id + '\',\'' + esc(App.escJs(u.name)) + '\')">Reset PW</button>' +
         (u.isActive !== false ?
           '<button class="btn btn-sm btn-danger" onclick="toggleUserActive(\'' + u.id + '\',false,\'' + role + '\')">Deactivate</button>' :
           '<button class="btn btn-sm btn-success" onclick="toggleUserActive(\'' + u.id + '\',true,\'' + role + '\')">Activate</button>') +
@@ -1106,7 +1110,11 @@ async function loadUsers(role) {
 function openEditUser(id, name, email, phone, role, orgId) {
   $('euId').value = id; $('euName').value = name; $('euEmail').value = email; $('euPhone').value = phone; $('euRole').value = role;
   // Populate org select from cached allOrgs
-  var active = allOrgs.filter(function(o) { return o.status === 'ACTIVE'; });
+  // The user's own hospital is always in the list and selected, even when it is not active or
+  // not loaded: otherwise the first hospital would be sent and the user moved there (bug S3).
+  var active = allOrgs.filter(function(o) { return o.status === 'ACTIVE' || o.id === orgId; });
+  if (orgId && !active.some(function(o) { return o.id === orgId; })) active.unshift({ id: orgId, name: 'Current hospital (unchanged)' });
+  $('euOrg').setAttribute('data-own', orgId || '');
   $('euOrg').innerHTML = active.map(function(o) { return '<option value="' + o.id + '"' + (o.id === orgId ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('');
   App.hideError('editUserError');
   App.openModal('editUserModal');
@@ -1117,7 +1125,13 @@ $('editUserForm').addEventListener('submit', async function(e) {
   var id = $('euId').value;
   var body = { name: $('euName').value.trim(), email: $('euEmail').value.trim() };
   var phone = $('euPhone').value.trim(); if (phone) body.phone = phone; else body.phone = '';
-  var orgId = $('euOrg').value; if (orgId) body.orgId = orgId;
+  var orgId = $('euOrg').value; var ownOrg = $('euOrg').getAttribute('data-own');
+  if (orgId && orgId !== ownOrg) {
+    // A move to another hospital is asked for explicitly, never sent by accident.
+    var target = $('euOrg').options[$('euOrg').selectedIndex].text;
+    if (!(await App.confirmDialog('Move this user to another hospital?\n\n' + body.name + ' → ' + target + '\n\nThey will no longer see their current hospital.'))) return;
+    body.orgId = orgId; body.confirmTransfer = true;
+  }
   var btn = $('euSubmitBtn'); btn.disabled = true; btn.textContent = 'Saving…';
   var res = await App.apiFetch('/superadmin/users/' + id, { method: 'PATCH', body: JSON.stringify(body) });
   btn.disabled = false; btn.textContent = 'Save Changes';
@@ -1213,7 +1227,7 @@ async function loadWorkers() {
       '<td class="hide-mobile">' + esc(w.department || '—') + '</td>' +
       '<td>' + ((w._count && w._count.cleaningRecords) || 0) + '</td>' +
       '<td class="actions-cell">' +
-        '<button class="btn btn-sm btn-outline" onclick="openWorkerEdit(\'' + w.id + '\',\'' + esc(w.name).replace(/'/g, "\\'") + '\',\'' + esc(w.employeeId || '').replace(/'/g, "\\'") + '\',\'' + esc(w.phone || '').replace(/'/g, "\\'") + '\',\'' + esc(w.email || '').replace(/'/g, "\\'") + '\',\'' + esc(w.department || '').replace(/'/g, "\\'") + '\',\'' + esc(w.designation || '').replace(/'/g, "\\'") + '\')">Edit</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="openWorkerEdit(\'' + w.id + '\',\'' + esc(App.escJs(w.name)) + '\',\'' + esc(App.escJs(w.employeeId || '')) + '\',\'' + esc(App.escJs(w.phone || '')) + '\',\'' + esc(App.escJs(w.email || '')) + '\',\'' + esc(App.escJs(w.department || '')) + '\',\'' + esc(App.escJs(w.designation || '')) + '\')">Edit</button>' +
         (w.isActive !== false ?
           '<button class="btn btn-sm btn-danger" onclick="toggleWorker(\'' + w.id + '\',false)">Deactivate</button>' :
           '<button class="btn btn-sm btn-success" onclick="toggleWorker(\'' + w.id + '\',true)">Activate</button>') +

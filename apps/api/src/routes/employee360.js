@@ -16,7 +16,9 @@
 
 const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
+const { heavyGate } = require('../lib/heavy-gate');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { audit, auditCtx } = require('../lib/audit');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 // Shared with routes/attendance.js — see services/employee-days.js
 const {
@@ -165,7 +167,7 @@ function renderEmployeePdf(emp, period, data, orgName, signatories) {
       doc.fontSize(11).font('Helvetica-Bold').fillColor('#0f766e').text('Cleaning & Room Details', 28, y);
       y += 6;
       doc.fontSize(7).font('Helvetica').fillColor('#777777')
-        .text('Rooms/areas worked on each day, with photo evidence counts. Photos are retained for 30 days.', 28, y + 8, { width: pageW });
+        .text('Rooms/areas worked on each day, with photo evidence counts.', 28, y + 8, { width: pageW });
       y += 18;
       if (data.cleaning && data.cleaning.truncated) {
         doc.fontSize(7).font('Helvetica-Bold').fillColor('#92400e').text(
@@ -505,13 +507,15 @@ async function employee360Routes(fastify) {
   });
 
   // ── Detailed day-by-day employee PDF (read-only) ──
-  fastify.get('/employee360/:id/report.pdf', async (request, reply) => {
+  fastify.get('/employee360/:id/report.pdf', heavyGate.routeOptions, async (request, reply) => {
     const orgId = request.user.orgId;
     const type = (request.query.type === 'supervisor') ? 'supervisor' : 'worker';
     const range = resolveRange(request.query);
     if (range.err) return reply.code(400).send({ error: range.err });
     const ctx = await resolveEmployee(orgId, request.params.id, type);
     if (!ctx) return reply.code(404).send({ error: 'Employee not found' });
+    // Person kept in newValue, not entityId: the days list reads rows by the worker's id as attendance edits.
+    audit({ ...auditCtx(request), action: 'employee360_pdf_exported', newValue: { from: range.fromStr, to: range.toStr, employeeId: request.params.id, type } });
     const data = await buildEmployeeDays(orgId, ctx, range.fromStr, range.toStr);
     const [org, signatories] = await Promise.all([
       prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }),

@@ -13,12 +13,18 @@
 
 const PDFDocument = require('pdfkit');
 const { prisma } = require('../lib/prisma');
+const { heavyGate } = require('../lib/heavy-gate');
 const { getFromR2 } = require('../lib/r2');
+const { safeErrorMessage, safeStackFrames } = require('../lib/redact');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { audit, auditCtx } = require('../lib/audit');
 const { normalizeReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
 const { getReportActivity } = require('../services/report-activity');
+const { vacantRounds } = require('../services/room-vacancy');
+const { weeklyRounds } = require('../services/weekly-rounds');
+const { orgRoundTimes, notStartedToday, todaysRounds } = require('../services/round-times');
 const sharp = require('sharp');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -88,7 +94,7 @@ async function streamBodyToBuffer(body) {
   return null;
 }
 
-async function loadOrgLogoBuffer(logoPath) {
+async function loadOrgLogoBuffer(logoPath, log) {
   const key = extractR2KeyFromImagePath(logoPath);
   if (!key) return null;
   try {
@@ -96,12 +102,14 @@ async function loadOrgLogoBuffer(logoPath) {
     const rawBuffer = await streamBodyToBuffer(response && response.Body);
     if (!rawBuffer || !rawBuffer.length) return null;
     // Convert to PNG so PDFKit can reliably embed uploaded logos (uploads are often WebP).
-    return sharp(rawBuffer)
+    return await sharp(rawBuffer)
       .rotate()
       .resize(320, 320, { fit: 'inside', withoutEnlargement: true })
       .png({ quality: 92 })
       .toBuffer();
-  } catch (_) {
+  } catch (err) {
+    // The report is still made, without the logo.
+    log.warn({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'report logo could not be loaded');
     return null;
   }
 }
@@ -557,7 +565,9 @@ function renderTitleBlock(doc, data, fromStr, toStr, meta) {
 
 // ── Data gatherers (read-only) ─────────────────────────────────────────────
 
-async function gatherReportData(orgId, fromDate, toDate) {
+// A failed section stays empty, as before, and the error is logged (bug R17). The route passes
+// request.log; direct callers (tests) get the console.
+async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, msg) => console.error(msg, obj.reason) }) {
   const todayStr = istToday();
   const todayStart = istDayStart(todayStr);
   const todayEnd = istDayEnd(todayStr);
@@ -594,20 +604,21 @@ async function gatherReportData(orgId, fromDate, toDate) {
   ]);
 
   // Daily cleaning trend across the period (capped at 31 rows displayed).
+  // The column holds UTC without a zone: say so first, then move to India time (bug R14).
   const trendRows = await prisma.$queryRaw`
-    SELECT DATE("cleanedAt" AT TIME ZONE 'Asia/Kolkata') as date, COUNT(*)::int as count
+    SELECT DATE(("cleanedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata') as date, COUNT(*)::int as count
     FROM "CleaningRecord"
     WHERE "orgId"::text = ${orgId}
       AND "cleanedAt" >= ${fromDate}
       AND "cleanedAt" <= ${toDate}
-    GROUP BY DATE("cleanedAt" AT TIME ZONE 'Asia/Kolkata')
+    GROUP BY DATE(("cleanedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')
     ORDER BY date DESC
   `;
 
   // Worker, supervisor and location counts, aggregated in SQL (each list is
   // in name order, so the stable sorts below break ties by name).
   const activity = await getReportActivity(prisma, orgId, fromDate, toDate);
-  const locationLabel = l => (l.parentName !== null ? l.parentName + ' → ' : '') + safe(l.name, 28);
+  const locationLabel = l => (l.parentName !== null ? l.parentName + ' > ' : '') + safe(l.name, 28); // not an arrow: the PDF font has none (bug R15)
 
   // Top workers by cleaning count + flag count in period.
   const workerRows = activity.workers.map(w => ({
@@ -649,7 +660,7 @@ async function gatherReportData(orgId, fromDate, toDate) {
         _count: true
       })
     ]);
-  } catch (_) { /* schema variations — gracefully degrade */ }
+  } catch (err) { log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.ticketGroups failed'); }
 
   // Attendance summary in period (gracefully degrade if table absent).
   //
@@ -666,51 +677,67 @@ async function gatherReportData(orgId, fromDate, toDate) {
       { status: 'LEAVE', _count: eff.totals.leave },
       { status: 'HALF_DAY', _count: eff.totals.halfDay }
     ].filter(g => g._count > 0);
-  } catch (_) { /* attendance optional */ }
+  } catch (err) { log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.attendance failed'); }
 
   // Shift progress (today): how many scheduled vs completed per shift.
   let shiftProgress = null;
   try {
+    // Only rounds that have started count today (bug R2); a night round is the night running now (bug N5).
+    const times = await orgRoundTimes(prisma, orgId);
+    const now = new Date();
+    const rounds = todaysRounds(times, now, todayStart);
     const [schedules, todayRecs] = await Promise.all([
       prisma.cleaningSchedule.findMany({
         where: { orgId, isActive: true },
         select: { locationId: true, shifts: true }
       }),
       prisma.cleaningRecord.findMany({
-        where: { orgId, cleanedAt: { gte: todayStart, lte: todayEnd } },
-        select: { locationId: true, shift: true }
+        where: { orgId, extraReason: null, cleanedAt: { gte: rounds.from, lte: todayEnd } }, // an extra cleaning (extraReason set) never counts as the round's cleaning
+        select: { locationId: true, shift: true, cleanedAt: true }
       })
     ]);
-    const completed = new Set(todayRecs.map(r => r.locationId + '|' + r.shift));
+    const completed = new Set(todayRecs.filter(rounds.counts).map(r => r.locationId + '|' + r.shift));
     const req = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
     const done = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
+    // Vacant rooms: a round is not required when the room was vacant at its start and was
+    // not cleaned. No vacancies: { req, done } exactly as before.
+    const vac = await vacantRounds(orgId, todayStart, todayEnd);
+    const weekly = await weeklyRounds(orgId, todayStart, todayEnd);
+    const vacant = { MORNING: 0, AFTERNOON: 0, EVENING: 0, NIGHT: 0, GENERAL: 0 };
+    let upcoming = 0;
     for (const s of schedules) {
       for (const sh of s.shifts) {
+        const isDone = completed.has(s.locationId + '|' + sh);
+        if (!isDone && notStartedToday(times, sh, todayStr, now)) { upcoming++; continue; }
+        if (!isDone && weekly.notDue(s.locationId, todayStr, sh)) continue; // weekly room cleaned this week (bug R4)
+        if (!isDone && vac.isVacant(s.locationId, todayStr, sh)) { vacant[sh] = (vacant[sh] || 0) + 1; continue; }
         req[sh] = (req[sh] || 0) + 1;
-        if (completed.has(s.locationId + '|' + sh)) done[sh] = (done[sh] || 0) + 1;
+        if (isDone) done[sh] = (done[sh] || 0) + 1;
       }
     }
-    shiftProgress = { req, done };
-  } catch (_) { /* optional */ }
+    // upcoming: rounds not started yet, only when there are some (the PDF's empty-table line).
+    shiftProgress = { req, done, ...(vac.any ? { vacant } : {}), ...(upcoming ? { upcoming } : {}) };
+  } catch (err) { log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.shiftProgress failed'); }
 
   // Overdue cleanings today (locations × shifts whose window has passed without a record).
   let overdueToday = 0;
   try {
     if (shiftProgress) {
-      // Coarse approximation: required − done across all shifts. Accurate enough
-      // for a one-line KPI; the dashboard endpoint does the time-window filtering.
+      // Rounds that have started and are not done yet (required − done).
       const reqTotal = Object.values(shiftProgress.req).reduce((s, n) => s + n, 0);
       const doneTotal = Object.values(shiftProgress.done).reduce((s, n) => s + n, 0);
       overdueToday = Math.max(0, reqTotal - doneTotal);
     }
-  } catch (_) { /* optional */ }
+  } catch (err) { log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.overdue failed'); }
 
   // Problem locations: combine ticket count + flagged count per location across the period.
   let problemLocations = [];
   try {
+    // Every ticket has a room (locationId is required): a "not null" filter here was
+    // refused by Prisma, the error was swallowed and this section was always empty (bug R9).
     const ticketGroups = await prisma.ticket.groupBy({
       by: ['locationId'],
-      where: { orgId, createdAt: { gte: fromDate, lte: toDate }, locationId: { not: null } },
+      where: { orgId, createdAt: { gte: fromDate, lte: toDate } },
       _count: true
     });
     const ticketByLoc = new Map(ticketGroups.map(g => [g.locationId, g._count]));
@@ -726,7 +753,7 @@ async function gatherReportData(orgId, fromDate, toDate) {
         score
       };
     }).filter(r => r.score > 0).sort((a, b) => b.score - a.score);
-  } catch (_) { /* optional */ }
+  } catch (err) { log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.problemLocations failed'); }
 
   return {
     orgName: org?.name || 'Organization',
@@ -813,6 +840,7 @@ function buildReportPDF(data, fromStr, toStr, meta) {
         const pct = req > 0 ? Math.round((done / req) * 100) : 0;
         return { shift: k, required: req, completed: done, percentValue: pct, percent: pct + '%' };
       });
+    const vacantToday = sp.vacant ? Object.values(sp.vacant).reduce((s, n) => s + n, 0) : 0;
     if (progressRows.length) {
       // Chart by % done per shift.
       barChart(doc, progressRows.map(r => ({ label: r.shift.slice(0, 3), value: r.percentValue })), {
@@ -828,11 +856,13 @@ function buildReportPDF(data, fromStr, toStr, meta) {
         { key: 'percent', label: 'Done %', width: 1, align: 'right' }
       ], progressRows);
       doc.fontSize(7).font('Helvetica-Oblique').fillColor('#94a3b8')
-        .text('Overdue (required - completed) so far today: ' + fmtInt(data.overdueToday));
+        .text('Not done yet today (rounds that have started): ' + fmtInt(data.overdueToday));
+      if (vacantToday > 0) doc.text('Rounds not required today because the room is vacant (no patient): ' + fmtInt(vacantToday));
       doc.fillColor('#0f172a');
     } else {
       doc.fontSize(8).font('Helvetica-Oblique').fillColor('#94a3b8')
-        .text('No active cleaning schedules configured.');
+        .text(vacantToday > 0 ? 'No cleaning required today: every scheduled room is vacant (' + fmtInt(vacantToday) + ' rounds).'
+          : sp.upcoming ? 'No round has started yet today.' : 'No active cleaning schedules configured.');
       doc.fillColor('#0f172a');
     }
   } else {
@@ -964,7 +994,7 @@ async function reportsRoutes(fastify, _opts) {
       });
       return { signatories: normalizeReportSignatories(org?.reportSignatories || []) };
     } catch (err) {
-      request.log.error({ err }, 'reports.signatories.get failed');
+      request.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.signatories.get failed');
       return reply.code(500).send({ error: 'SIGNATORIES_FETCH_FAILED', message: 'Failed to load signatories' });
     }
   });
@@ -984,14 +1014,14 @@ async function reportsRoutes(fastify, _opts) {
       });
       return { ok: true, signatories };
     } catch (err) {
-      request.log.error({ err }, 'reports.signatories.put failed');
+      request.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.signatories.put failed');
       return reply.code(500).send({ error: 'SIGNATORIES_SAVE_FAILED', message: 'Failed to save signatories' });
     }
   });
 
   // GET /reports/full?from=YYYY-MM-DD&to=YYYY-MM-DD
   // Returns an organization-wide multi-section PDF.
-  fastify.get('/reports/full', async (request, reply) => {
+  fastify.get('/reports/full', heavyGate.routeOptions, async (request, reply) => {
     try {
       const orgId = request.user.orgId;
       const todayStr = istToday();
@@ -1008,14 +1038,22 @@ async function reportsRoutes(fastify, _opts) {
       if (fromStr > toStr) {
         return reply.code(400).send({ error: 'INVALID_RANGE', message: 'from must be on or before to' });
       }
-
       const fromDate = istDayStart(fromStr);
       const toDate = istDayEnd(toStr);
+      if (isNaN(fromDate.getTime()) || isNaN(toDate.getTime())) {
+        return reply.code(400).send({ error: 'INVALID_RANGE', message: 'Choose dates that exist.' });
+      }
+      // The longest period, as for the other reports (it had none; the page now offers the
+      // period: owner review 29 Dec 2026). One report at a time per hospital is heavyGate's job.
+      if ((toDate - fromDate) / 86400000 > 366) { // toDate is the end of its day: 366 days, both ends counted
+        return reply.code(400).send({ error: 'INVALID_RANGE', message: 'Choose a period of up to 366 days.' });
+      }
+      audit({ ...auditCtx(request), action: 'full_report_exported', newValue: { from: fromStr, to: toStr } });
 
-      const data = await gatherReportData(orgId, fromDate, toDate);
+      const data = await gatherReportData(orgId, fromDate, toDate, request.log);
       const generatedAt = new Date();
       const reportRef = buildReportReference(data.orgName, generatedAt);
-      const logoBuffer = await loadOrgLogoBuffer(data.orgLogoUrl);
+      const logoBuffer = await loadOrgLogoBuffer(data.orgLogoUrl, request.log);
       const buffer = await buildReportPDF(data, fromStr, toStr, {
         generatedAt,
         reportRef,
@@ -1029,10 +1067,14 @@ async function reportsRoutes(fastify, _opts) {
         .header('Cache-Control', 'no-store')
         .send(buffer);
     } catch (err) {
-      request.log.error({ err }, 'reports.full failed');
+      request.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'reports.full failed');
       return reply.code(500).send({ error: 'REPORT_FAILED', message: 'Failed to generate report' });
     }
   });
 }
 
 module.exports = reportsRoutes;
+// For the saved-answer test (test/integration/golden-screens.int.test.js).
+module.exports.gatherReportData = gatherReportData;
+// For test/report-logo-failure-logged.test.js.
+module.exports.loadOrgLogoBuffer = loadOrgLogoBuffer;

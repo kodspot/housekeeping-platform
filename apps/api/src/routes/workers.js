@@ -4,7 +4,9 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII } = require('../lib/crypto');
-const { audit, auditCtx } = require('../lib/audit');
+const { audit, auditCtx, auditInTransaction } = require('../lib/audit');
+const { joinDate } = require('../lib/join-date');
+const { getISTDateStr, dateKeyToUtcMidnight } = require('../services/attendance-calendar');
 
 // IST timezone helpers (server runs in UTC on Docker)
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -43,10 +45,11 @@ async function workerRoutes(fastify, opts) {
       'dept': { department: 'asc' },
       'cleanings': { cleaningRecords: { _count: 'desc' } }
     };
-    const orderBy = sortMap[sort] || { name: 'asc' };
+    const orderBy = [sortMap[sort] || { name: 'asc' }, { id: 'asc' }]; // equal entries keep one order across pages (H40 L7)
 
     const pageNum = Math.max(1, parseInt(page) || 1);
-    const take = Math.min(100, Math.max(1, parseInt(limit) || 25));
+    // Up to 1000: the cleaning worker picker and Assign Workers ask for 500 at once (bug A15).
+    const take = Math.min(1000, Math.max(1, parseInt(limit) || 25));
     const skip = (pageNum - 1) * take;
 
     const baseSelect = {
@@ -65,10 +68,18 @@ async function workerRoutes(fastify, opts) {
       select = baseSelect;
     }
 
-    const [workers, total, activeCount, departments] = await Promise.all([
-      prisma.worker.findMany({ where, orderBy, select, skip, take }),
+    // Prisma's _count counts every hospital's cleanings on each call (load check): count only this page's workers.
+    const [rows, total, activeCount, noJoinDate, departments] = await Promise.all([
+      prisma.worker.findMany({ where, orderBy, select: { ...select, _count: undefined }, skip, take }),
       prisma.worker.count({ where }),
       prisma.worker.count({ where: { orgId, type: 'WORKER', isActive: true } }),
+      // People (workers and supervisors' staff records) added this month with no joining date: the
+      // month counts them from the 1st. Anyone added earlier needs none: their months are full, and a
+      // date filled in for them would change past months' reports (owner 2026-12-31).
+      prisma.worker.findMany({
+        where: { orgId, isActive: true, dateOfJoin: null, createdAt: { gte: new Date(dateKeyToUtcMidnight(getISTDateStr().slice(0, 8) + '01').getTime() - IST_OFFSET_MS) } },
+        select: { name: true }, orderBy: { name: 'asc' }
+      }),
       prisma.worker.findMany({
         where: { orgId, type: 'WORKER' },
         select: { department: true },
@@ -76,6 +87,12 @@ async function workerRoutes(fastify, opts) {
       })
     ]);
     const deptList = departments.map(d => d.department).filter(Boolean).sort();
+    const counts = new Map((await prisma.$queryRaw`
+      SELECT "B" AS id, COUNT(*)::int AS n FROM "_CleaningRecordToWorker"
+      WHERE "B" = ANY(${rows.map(w => w.id)}) GROUP BY "B"`).map(c => [c.id, c.n]));
+    // Same keys in the same order as before (_count sits between createdAt and workShiftId).
+    const workers = rows.map(w => Object.fromEntries(Object.keys(select).map(k =>
+      [k, k === '_count' ? { cleaningRecords: counts.get(w.id) || 0 } : w[k]])));
 
     return {
       workers,
@@ -84,6 +101,8 @@ async function workerRoutes(fastify, opts) {
       limit: take,
       total,
       activeCount,
+      withoutJoinDate: noJoinDate.length,
+      withoutJoinDateNames: noJoinDate.slice(0, 20).map((w) => w.name),
       totalPages: Math.ceil(total / take)
     };
   });
@@ -125,6 +144,11 @@ async function workerRoutes(fastify, opts) {
     const data = schema.parse(request.body);
     const orgId = request.user.orgId;
 
+    // The work shift must be this hospital's own (bug S4).
+    if (data.workShiftId && !(await prisma.workShift.findFirst({ where: { id: data.workShiftId, orgId }, select: { id: true } }))) {
+      return reply.code(400).send({ error: 'Work shift not found' });
+    }
+
     // Check duplicate name within org (scoped to WORKER type only)
     const dupName = await prisma.worker.findFirst({ where: { orgId, name: data.name, type: 'WORKER' } });
     if (dupName) return reply.code(409).send({ error: 'A worker with this name already exists' });
@@ -144,7 +168,7 @@ async function workerRoutes(fastify, opts) {
         department: data.department || null,
         designation: data.designation || null,
         dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
-        dateOfJoin: data.dateOfJoin ? new Date(data.dateOfJoin) : null,
+        dateOfJoin: joinDate(data.dateOfJoin), // none given: today
         gender: data.gender || null,
         bloodGroup: data.bloodGroup || null,
         aadharNo: data.aadharNo || null,
@@ -169,6 +193,62 @@ async function workerRoutes(fastify, opts) {
     });
 
     return decryptWorkerPII(worker);
+  });
+
+  // Add a list of workers in one go (master audit M44: day-1 onboarding of a hospital's staff).
+  // The same checks as a single add, all or nothing; personal details are added later per worker.
+  fastify.post('/workers/bulk', {
+    preHandler: [requireRole('ADMIN')]
+  }, async (request, reply) => {
+    const schema = z.object({
+      workShiftId: z.string().uuid().optional().nullable(),
+      workers: z.array(z.object({
+        name: z.string().trim().min(1).max(100),
+        employeeId: z.string().trim().max(50).optional(),
+        phone: z.string().trim().max(20).optional()
+      })).min(1).max(500)
+    });
+    const data = schema.parse(request.body);
+    const orgId = request.user.orgId;
+
+    // The work shift must be this hospital's own (bug S4).
+    if (data.workShiftId && !(await prisma.workShift.findFirst({ where: { id: data.workShiftId, orgId }, select: { id: true } }))) {
+      return reply.code(400).send({ error: 'Work shift not found' });
+    }
+    const repeated = (values) => { const seen = new Set(); return [...new Set(values.filter((v) => { const k = v.toLowerCase(); if (seen.has(k)) return true; seen.add(k); return false; }))]; };
+    const names = data.workers.map((w) => w.name);
+    const ids = data.workers.map((w) => w.employeeId).filter(Boolean);
+    const twiceNames = repeated(names);
+    if (twiceNames.length) return reply.code(400).send({ error: 'The same name is in the list more than once: ' + twiceNames.slice(0, 10).join(', ') });
+    const twiceIds = repeated(ids);
+    if (twiceIds.length) return reply.code(400).send({ error: 'The same employee ID is in the list more than once: ' + twiceIds.slice(0, 10).join(', ') });
+
+    const [nameClash, idClash] = await Promise.all([
+      prisma.worker.findMany({ where: { orgId, type: 'WORKER', name: { in: names } }, select: { name: true } }),
+      ids.length ? prisma.worker.findMany({ where: { orgId, employeeId: { in: ids } }, select: { employeeId: true } }) : []
+    ]);
+    if (nameClash.length) return reply.code(409).send({ error: 'A worker with this name already exists: ' + nameClash.map((w) => w.name).slice(0, 10).join(', ') });
+    if (idClash.length) return reply.code(409).send({ error: 'This employee ID is already used: ' + idClash.map((w) => w.employeeId).slice(0, 10).join(', ') });
+
+    // The workers and their audit row are saved together, or nothing is.
+    const created = await prisma.$transaction(async (tx) => {
+      const rows = [];
+      for (const w of data.workers) {
+        rows.push(await tx.worker.create({
+          data: { orgId, name: w.name, employeeId: w.employeeId || null, phone: w.phone || null, workShiftId: data.workShiftId || null, dateOfJoin: joinDate() },
+          select: { id: true, name: true, employeeId: true }
+        }));
+      }
+      await auditInTransaction(tx, {
+        ...auditCtx(request),
+        action: 'worker_bulk_created',
+        entityType: 'Worker',
+        newValue: { count: rows.length, workShiftId: data.workShiftId || null, names: rows.slice(0, 50).map((w) => w.name) }
+      });
+      return rows;
+    }, { timeout: 30000 });
+
+    return { count: created.length, created };
   });
 
   // Update worker
@@ -201,6 +281,11 @@ async function workerRoutes(fastify, opts) {
       where: { id, orgId: request.user.orgId }
     });
     if (!worker) return reply.code(404).send({ error: 'Worker not found' });
+
+    // The work shift must be this hospital's own (bug S4).
+    if (data.workShiftId && !(await prisma.workShift.findFirst({ where: { id: data.workShiftId, orgId: request.user.orgId }, select: { id: true } }))) {
+      return reply.code(400).send({ error: 'Work shift not found' });
+    }
 
     // Check duplicate name (scoped to WORKER type, exclude self)
     if (data.name && data.name !== worker.name) {
@@ -342,6 +427,21 @@ async function workerRoutes(fastify, opts) {
     if (!worker) return reply.code(404).send({ error: 'Worker not found' });
     if (worker.isActive) {
       return reply.code(400).send({ error: 'Worker must be deactivated before permanent deletion' });
+    }
+
+    // History stays: the database would delete the worker's attendance, punches and leave with
+    // them (onDelete: Cascade). Cleaning records are kept either way, only unlinked below.
+    const [attendance, timePunches, leaveRequests, leaveTransactions] = await Promise.all([
+      prisma.attendance.count({ where: { workerId: id } }),
+      prisma.timePunch.count({ where: { workerId: id } }),
+      prisma.leaveRequest.count({ where: { workerId: id } }),
+      prisma.leaveTransaction.count({ where: { workerId: id } })
+    ]);
+    if (attendance || timePunches || leaveRequests || leaveTransactions) {
+      return reply.code(409).send({
+        error: 'Cannot permanently delete worker with operational history. They will remain archived.',
+        attendance, timePunches, leaveRequests, leaveTransactions
+      });
     }
 
     // Disconnect many-to-many relations and delete dependent records, then delete worker — all in one transaction

@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
 <meta name="theme-color" content="#1a7f64">
 <title>Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <script src="/js/modules.js?v=1"></script>
 <style>
 .org-home{max-width:520px;margin:0 auto;padding:2rem 1rem;text-align:center}
@@ -92,7 +92,7 @@
     document.getElementById('root').innerHTML = '<div class="org-loading"><p style="color:var(--danger)">Network error</p></div>';
   });
 
-  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML.replace(/"/g, '&quot;'); } // " too: names go inside attributes (S1)
 })();
 </script>
 </body>

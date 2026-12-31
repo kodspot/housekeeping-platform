@@ -20,7 +20,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .loc-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1rem 1.15rem;margin-bottom:1.25rem;box-shadow:var(--shadow)}
 .loc-name{font-size:1.05rem;font-weight:700;color:var(--text);line-height:1.3}
 .loc-meta{font-size:.75rem;color:var(--text-muted);margin-top:.1rem}
-.loc-org{display:inline-flex;align-items:center;gap:.3rem;font-size:.68rem;color:var(--text-light);margin-top:.4rem;padding:.15rem .5rem;border-radius:20px;background:rgba(14,165,164,.06);border:1px solid rgba(14,165,164,.1)}
+.loc-org{display:inline-flex;align-items:center;gap:.3rem;font-size:.72rem;color:var(--text-light);margin-top:.4rem;padding:.15rem .5rem;border-radius:20px;background:rgba(14,165,164,.06);border:1px solid rgba(14,165,164,.1)}
 
 /* Form sections */
 .form-section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.15rem;margin-bottom:.85rem;box-shadow:var(--shadow)}
@@ -72,7 +72,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .success-check svg{width:28px;height:28px;stroke:var(--success);stroke-width:2.5;fill:none}
 .status-title{font-size:1.05rem;font-weight:700;color:var(--text)}
 .status-sub{font-size:.82rem;color:var(--text-muted);margin-top:.25rem}
-.status-ref{font-size:.68rem;color:var(--text-light);margin-top:.4rem;font-family:'SF Mono',Monaco,Consolas,monospace;letter-spacing:.03em}
+.status-ref{font-size:.72rem;color:var(--text-light);margin-top:.4rem;font-family:'SF Mono',Monaco,Consolas,monospace;letter-spacing:.03em}
 
 /* Timeline */
 .timeline{text-align:left;margin:1.5rem 0;padding:0 .25rem}
@@ -89,7 +89,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .tl-content{flex:1;padding-top:2px}
 .tl-label{font-size:.82rem;font-weight:600;color:var(--text)}
 .tl-step.inactive .tl-label{color:var(--text-light)}
-.tl-time{font-size:.68rem;color:var(--text-muted);margin-top:.1rem}
+.tl-time{font-size:.72rem;color:var(--text-muted);margin-top:.1rem}
 .tl-action{margin-top:.5rem}
 .tl-action a{display:inline-flex;align-items:center;gap:.3rem;padding:.4rem .75rem;border:1px solid var(--pri);border-radius:var(--radius);font-size:.78rem;font-weight:600;color:var(--pri);text-decoration:none;transition:all .15s}
 .tl-action a:active{background:rgba(14,165,164,.06)}
@@ -109,7 +109,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .mod-desc{font-size:.7rem;color:var(--text-muted);margin-top:.1rem}
 
 /* Footer */
-.footer{margin-top:auto;text-align:center;padding:1rem 0 .25rem;font-size:.62rem;color:var(--text-light);letter-spacing:.02em}
+.footer{margin-top:auto;text-align:center;padding:1rem 0 .25rem;font-size:.72rem;color:var(--text-light);letter-spacing:.02em}
 .footer a{color:var(--text-light);text-decoration:none}
 
 /* Form error */
@@ -142,6 +142,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 </div>
 
 <script src="/js/modules.js?v=1"></script>
+<script src="/js/photo-shrink.js?v=2" defer></script>
 <script>
 (function() {
   var root = document.getElementById('root');
@@ -160,12 +161,22 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   // Supervisor redirect
   var supToken = null;
   try { supToken = localStorage.getItem('sup_token'); } catch(e) {}
+  function toSupervisorClean(slug, mod) {
+    location.href = '/' + encodeURIComponent(slug) + '/' + encodeURIComponent(mod) + '/supervisor-clean?qr=' + encodeURIComponent(qrCode);
+  }
+  // The phone's camera opens this page for any hospital's card: the room is looked up first and the
+  // cleaning screen opens only for the hospital this phone is signed in to. No answer: as before.
+  var savedSlug = '', savedName = '', toSaved = null, fallback = null;
   if (supToken) {
-    var slug = localStorage.getItem('orgSlug') || '';
-    var mod = localStorage.getItem('activeModule') || 'hk';
-    var cleanPath = slug ? '/' + slug + '/' + mod + '/supervisor-clean' : '/supervisor-clean';
-    location.href = cleanPath + '?qr=' + encodeURIComponent(qrCode);
-    return;
+    var supUser = {};
+    try { supUser = JSON.parse(localStorage.getItem('sup_user') || '{}'); } catch (e) { console.warn('scan: sign-in unreadable', e); }
+    savedSlug = supUser.orgSlug || localStorage.getItem('orgSlug') || ''; // older sign-ins keep only orgSlug
+    savedName = supUser.orgName || localStorage.getItem('orgName') || savedSlug;
+    // No saved hospital address: the location lookup below gives it (BUGS.md C10).
+    if (savedSlug) {
+      toSaved = function() { toSupervisorClean(savedSlug, localStorage.getItem('activeModule') || 'hk'); };
+      fallback = setTimeout(toSaved, 8000); // a dead zone that never answers
+    }
   }
 
   // Check if there's a recent ticket we can show status for
@@ -179,7 +190,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   async function loadLocation(code) {
     try {
       var res = await fetch('/api/public/location/' + encodeURIComponent(code) + '?_t=' + Date.now(), { cache: 'no-store' });
+      if (fallback) clearTimeout(fallback);
       if (!res.ok) {
+        if (toSaved) { toSaved(); return; } // the cleaning screen says why (deactivated, not found)
         var err = await res.json().catch(function() { return {}; });
         if (res.status === 404) showError('Location Not Found', 'This QR code is not linked to any active room.');
         else if (res.status === 410) showError('Unavailable', err.error || 'Facility not accepting feedback.');
@@ -187,6 +200,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         return;
       }
       var loc = await res.json();
+      if (supToken && (!savedSlug || loc.orgSlug === savedSlug)) {
+        if (toSaved) toSaved();
+        else toSupervisorClean(loc.orgSlug, (loc.enabledModules && loc.enabledModules[0]) || 'hk');
+        return;
+      }
+      if (supToken) { // another hospital's QR: say so above the visitor's page
+        toSaved = null;
+        var note = document.createElement('div');
+        note.style.cssText = 'max-width:480px;margin:.75rem auto 0;padding:.6rem .8rem;border-radius:8px;background:#fef3c7;color:#92400e;font-size:.8rem';
+        note.textContent = 'This QR is for ' + loc.orgName + '. This phone is signed in to ' + savedName + '; sign out to work there.';
+        document.body.insertBefore(note, root);
+      }
 
       // If there's a recent complaint for this location, show its status
       if (recentTicket) {
@@ -211,11 +236,21 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       try { localStorage.setItem('activeModule', availableModules[0]); } catch(e){}
       showComplaintForm(loc, code);
     } catch(e) {
+      if (fallback) clearTimeout(fallback);
+      if (toSaved) { toSaved(); return; } // no network: the cleaning screen works from what the phone kept
+      console.error('scan: location lookup failed', e);
       showError('Connection Error', 'Could not connect. Please check your internet.');
     }
   }
 
-  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  // One id per complaint or nursing report, sent with every try (and kept with an offline report),
+  // so a resend after a lost answer is saved once (M23). Same as the cleaning outbox's id.
+  function newRef() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML.replace(/"/g, '&quot;'); } // " too: names go inside attributes (S1)
 
   function showModulePicker(loc, code, modules) {
     var parentInfo = loc.parentName ? esc(loc.parentName) + ' → ' + esc(loc.name) : esc(loc.name);
@@ -251,7 +286,24 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       '<div class="footer">Powered by <a href="/">Kodspot</a></div>';
   }
 
+  // One number per report, sent with every try, so a resend after a lost answer is saved once.
+  // Changed since the last try (another room, problem, text or photo) it is another report: a new
+  // number, or the server would answer with the first one and drop the change.
+  function refKeeper() {
+    var ref = newRef(), last = null;
+    return function(form, files) {
+      var now = [];
+      form.forEach(function(v, k) { now.push(k + '=' + v); });
+      for (var i = 0; i < files.length; i++) now.push(files[i].name + ':' + files[i].size + ':' + files[i].lastModified);
+      now = now.join('|');
+      if (last !== null && now !== last) ref = newRef();
+      last = now;
+      return ref;
+    };
+  }
+
   function showComplaintForm(loc, code) {
+    var refFor = refKeeper();
     var parentInfo = loc.parentName ? esc(loc.parentName) + ' → ' + esc(loc.name) : esc(loc.name);
 
     var ISSUES = [
@@ -301,7 +353,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         '<div class="form-group">' +
           '<label class="form-label">Phone <span class="opt">(optional)</span></label>' +
           '<input type="tel" class="form-input" id="phoneField" placeholder="Phone number" maxlength="20">' +
-          '<div style="font-size:.68rem;color:var(--text-light);margin-top:.15rem">So we can follow up if needed</div>' +
+          '<div style="font-size:.72rem;color:var(--text-light);margin-top:.15rem">So we can follow up if needed</div>' +
         '</div>' +
         '<div class="form-group">' +
           '<label class="consent">' +
@@ -340,7 +392,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       if (!photoInput.files || !photoInput.files.length) return;
       var newFiles = Array.from(photoInput.files);
       var skipped = 0;
-      var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
+      var maxBytes = (typeof App !== 'undefined' && App.getImageUploadLimitBytes) ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
       // Validate each file
       for (var i = 0; i < newFiles.length; i++) {
         if (selectedFiles.length >= 5) { skipped += (newFiles.length - i); break; }
@@ -372,7 +424,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         '</div>';
       }).join('') +
       (selectedFiles.length < 5 ? '<label for="photoInput" style="width:52px;height:52px;border:1.5px dashed var(--border);border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:1.2rem;color:var(--text-light)">+</label>' : '') +
-      '<div style="width:100%;font-size:.68rem;color:var(--text-muted);margin-top:.15rem">' + selectedFiles.length + '/5 photos</div>';
+      '<div style="width:100%;font-size:.72rem;color:var(--text-muted);margin-top:.15rem">' + selectedFiles.length + '/5 photos</div>';
     }
 
     photoGrid.addEventListener('click', function(e) {
@@ -403,14 +455,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         }
         if (name) form.append('guestName', name);
         if (phone) form.append('guestPhone', phone);
+        form.append('clientRef', refFor(form, selectedFiles));
         // Append all selected photos as 'images' array
         for (var fi = 0; fi < selectedFiles.length; fi++) {
-          form.append('images', selectedFiles[fi]);
+          // Shrunk on the phone first, one at a time (weak networks, old phones).
+          form.append('images', (window.shrinkPhoto ? await window.shrinkPhoto(selectedFiles[fi]) : selectedFiles[fi]));
         }
 
         var res = await fetch('/api/public/complaint', { method: 'POST', body: form });
-        var result = await res.json();
-        if (!res.ok) throw new Error(result.error || 'Failed to submit');
+        // Only the app answers in JSON: a proxy's page must not show a raw parser message (M57).
+        var isJson = (res.headers.get('content-type') || '').includes('application/json');
+        var result = isJson ? await res.json() : {};
+        if (!res.ok || !isJson) throw new Error(result.error || 'Failed to submit');
 
         // Save ticket to localStorage for status tracking
         saveTicket({ id: result.ticket.id, qrCode: code, title: result.ticket.title, location: result.ticket.location, createdAt: result.ticket.createdAt, savedAt: Date.now() });
@@ -426,6 +482,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   }
 
   function showNursingForm(loc, code) {
+    var refFor = refKeeper(), clientRef;
     var NURSING_ISSUES = [
       { key: 'DIRTY_ROOM', icon: '🧹', label: 'Dirty Room' },
       { key: 'BIOHAZARD', icon: '☣️', label: 'Biohazard' },
@@ -543,7 +600,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       if (!nursingPhotoInput.files || !nursingPhotoInput.files.length) return;
       var newFiles = Array.from(nursingPhotoInput.files);
       var skipped = 0;
-      var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
+      var maxBytes = (typeof App !== 'undefined' && App.getImageUploadLimitBytes) ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
       for (var i = 0; i < newFiles.length; i++) {
         if (nursingFiles.length >= 5) { skipped += (newFiles.length - i); break; }
         if (newFiles[i].size > maxBytes) { skipped++; continue; }
@@ -570,7 +627,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         '</div>';
       }).join('') +
       (nursingFiles.length < 5 ? '<label for="nursingPhotoInput" style="width:52px;height:52px;border:1.5px dashed var(--border);border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:1.2rem;color:var(--text-light)">+</label>' : '') +
-      '<div style="width:100%;font-size:.68rem;color:var(--text-muted);margin-top:.15rem">' + nursingFiles.length + '/5 photos</div>';
+      '<div style="width:100%;font-size:.72rem;color:var(--text-muted);margin-top:.15rem">' + nursingFiles.length + '/5 photos</div>';
     }
 
     nursingPhotoGrid.addEventListener('click', function(e) {
@@ -603,31 +660,39 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         if (nurseId) form.append('nurseEmployeeId', nurseId);
         var desc = document.getElementById('nursingDesc').value.trim();
         if (desc) form.append('description', desc);
+        clientRef = refFor(form, nursingFiles);
+        form.append('clientRef', clientRef);
         for (var fi = 0; fi < nursingFiles.length; fi++) {
-          form.append('images', nursingFiles[fi]);
+          form.append('images', (window.shrinkPhoto ? await window.shrinkPhoto(nursingFiles[fi]) : nursingFiles[fi]));
         }
 
         var res = await fetch('/api/public/nursing-complaint', { method: 'POST', body: form });
-        var result = await res.json();
-        if (!res.ok) throw new Error(result.error || 'Failed to submit');
+        // Only the app answers in JSON: a proxy's page must not show a raw parser message (M57).
+        var isJson = (res.headers.get('content-type') || '').includes('application/json');
+        var result = isJson ? await res.json() : {};
+        if (!res.ok || !isJson) throw new Error(result.error || 'Failed to submit');
 
         saveTicket({ id: result.ticket.id, qrCode: code, title: result.ticket.title, location: result.ticket.location, createdAt: result.ticket.createdAt, savedAt: Date.now() });
         showStatusTracker({ id: result.ticket.id, title: result.ticket.title, location: result.ticket.location, createdAt: result.ticket.createdAt }, loc, true);
       } catch(e) {
         // Offline retry: save to queue if network error
         if (!navigator.onLine || (e.message && e.message.indexOf('fetch') !== -1)) {
-          saveOfflineNursingReport({
+          if (saveOfflineNursingReport({
             locationId: locSelect.value,
             issueType: selectedNursingIssue,
             nurseName: nurseName,
             nurseEmployeeId: document.getElementById('nurseIdField').value.trim(),
-            description: document.getElementById('nursingDesc').value.trim()
-          });
-          errEl.style.color = 'var(--success)';
-          errEl.textContent = 'Saved offline. Will retry when connection is restored.';
-          errEl.style.display = 'block';
-          nursingSubmitBtn.textContent = 'Saved Offline ✓';
-          return;
+            description: document.getElementById('nursingDesc').value.trim(),
+            clientRef: clientRef
+          })) {
+            errEl.style.color = 'var(--success)';
+            errEl.textContent = 'Saved offline. Will retry when connection is restored.';
+            errEl.style.display = 'block';
+            nursingSubmitBtn.textContent = 'Saved Offline ✓';
+            return;
+          }
+          // The phone could not keep it (store full): say so (D8).
+          e = new Error('Could not save on this phone. Try again with network.');
         }
         errEl.textContent = e.message || 'Something went wrong.';
         errEl.style.display = 'block';
@@ -643,25 +708,51 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       var queue = JSON.parse(localStorage.getItem('kodspot_nursing_queue') || '[]');
       queue.push({ data: data, savedAt: Date.now() });
       localStorage.setItem('kodspot_nursing_queue', JSON.stringify(queue));
-    } catch(e) {}
+      return true;
+    } catch(e) {
+      console.error('nursing report: could not save it on the phone', e);
+      return false;
+    }
   }
 
+  // Reports whose resend is still waiting for its answer: an 'online' event in the meantime must not
+  // send them again (as the QR attendance page, D7).
+  var _nursingSending = {};
   function retryOfflineNursingReports() {
     try {
       var queue = JSON.parse(localStorage.getItem('kodspot_nursing_queue') || '[]');
-      if (!queue.length) return;
-      var remaining = [];
+      // Each report stays on the phone until its own answer comes (D7n: Chrome closed mid-send lost
+      // the list). A later page open may send it again; the server saves one ticket per clientRef (M23).
       queue.forEach(function(item) {
         // Skip items older than 24h
-        if (Date.now() - item.savedAt > 86400000) return;
+        if (Date.now() - item.savedAt > 86400000) { dropOfflineNursingReport(item); return; }
+        var sendKey = (item.data && item.data.clientRef) || JSON.stringify(item);
+        if (_nursingSending[sendKey]) return;
+        _nursingSending[sendKey] = true;
         fetch('/api/public/nursing-complaint', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(item.data)
-        }).catch(function() { remaining.push(item); });
+        }).then(function(res) {
+          if (res.status >= 500 || res.status === 429) throw new Error('server ' + res.status);
+          // Only the app answers in JSON: a Wi-Fi sign-in page's 200 is not a delivery (D8, as M57).
+          if (!(res.headers.get('content-type') || '').includes('application/json')) throw new Error('not the app ' + res.status);
+          // A refusal (room or module switched off…) cannot succeed later.
+          if (!res.ok) console.error('nursing report: a report saved offline was refused, not kept', res.status);
+          dropOfflineNursingReport(item);
+        }).catch(function(err) {
+          console.error('nursing report: retry failed, kept on the phone', err);
+        }).then(function() { delete _nursingSending[sendKey]; }); // answered (or failed): may be sent again
       });
-      localStorage.setItem('kodspot_nursing_queue', JSON.stringify(remaining));
-    } catch(e) {}
+    } catch(e) { console.error('nursing report: retry could not start', e); }
+  }
+
+  function dropOfflineNursingReport(item) {
+    var key = JSON.stringify(item);
+    try {
+      var rq = JSON.parse(localStorage.getItem('kodspot_nursing_queue') || '[]');
+      localStorage.setItem('kodspot_nursing_queue', JSON.stringify(rq.filter(function(x) { return JSON.stringify(x) !== key; })));
+    } catch(e) { console.error('nursing report: could not take a sent report off the phone', e); }
   }
 
   // Retry offline queue when back online
@@ -758,7 +849,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       if (!res.ok) return;
       var data = await res.json();
       renderCb(data.status, data.reviewUrl || null, data.reviewStatus || null);
-    } catch(e) {}
+    } catch(e) { console.error('complaint status: could not load it', e); }
   }
 
   function fmtTime(dateStr) {
@@ -771,7 +862,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       if (mins < 60) return mins + ' min ago';
       var hrs = Math.floor(mins / 60);
       if (hrs < 24) return hrs + 'h ago';
-      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
     } catch(e) { return ''; }
   }
 
@@ -796,7 +887,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       arr.unshift(t);
       if (arr.length > 5) arr = arr.slice(0, 5);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
-    } catch(e) {}
+    } catch(e) { console.error('complaint: could not keep it on the phone for its status page', e); }
   }
 })();
 </script>

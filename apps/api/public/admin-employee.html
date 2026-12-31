@@ -8,7 +8,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Employee 360 — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 .e360{max-width:1180px;margin:0 auto;padding:1.1rem 1.25rem}
 .e360-back{display:inline-flex;align-items:center;gap:.35rem;font-size:.8rem;color:var(--text-muted);cursor:pointer;margin-bottom:.6rem}
@@ -164,7 +164,7 @@
   <div id="view"><div class="e360-loading">Loading employee 360…</div></div>
 </main>
 
-<script src="/js/app.js?v=19"></script>
+<script src="/js/app.js?v=41"></script>
 <script>
 if (!App.initAdmin()) throw '';
 var esc = App.esc, $ = App.$;
@@ -235,11 +235,27 @@ async function load(){
 /* ── Formatting ── */
 function fmtMins(m){ if(m==null) return '—'; var h=Math.floor(m/60), mm=m%60; return h+'h'+(mm?(' '+mm+'m'):''); }
 function fmtClock(ts){ if(!ts) return '—'; var d=new Date(new Date(ts).getTime()+5.5*3600*1000); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0'); }
+// Why the server refused a cleaning record, in words.
+function refusalText(code){
+  return ({CHECK_IN_REQUIRED:'no floor check-in',DUPLICATE_CLEANING:'already cleaned in that round',FUTURE_SHIFT:'round not started',SHIFT_MISMATCH:'outside the round, no reason given'})[code]||'refused';
+}
+// The person's weekly off in words: the hospital's rule or their own (set on Settings > Weekly offs).
+function weeklyOffText(w){
+  var names=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], days=(w.days||[]).map(function(d){return names[d];}).join(', ');
+  return (w.mode==='FLEXIBLE'?'Offs on any day (as many as '+days+')':'Weekly off: '+days)+(w.own?' · own rule':'');
+}
 function initials(n){ var p=(n||'').trim().split(/\s+/); return (p.length>1?(p[0][0]+p[p.length-1][0]):(p[0]||'?').slice(0,2)).toUpperCase(); }
 function stClass(s){ return s? s.toLowerCase(): 'none'; }
 function stLabel(s){ return s? s.replace('_',' '): 'Unmarked'; }
+// Flexible offs: a day not worked that counts as one of the person's offs of the month reads "Off".
+function dayStatus(d){ return d.isOff && !d.status ? 'LEAVE' : d.status; }
+function dayLabel(d){
+  if(!d.isOff) return stLabel(d.status);
+  var which=d.offSwapped?'in place of an off day worked':String(d.offNumber); // a swapped off has no number
+  return d.status ? stLabel(d.status)+' · counts as off '+which : 'Off '+which;
+}
 function shiftLabel(s){ return s? (s.charAt(0)+s.slice(1).toLowerCase()) : '—'; }
-function relTs(ts){ if(!ts) return ''; var d=new Date(ts); return d.toLocaleDateString('en-IN',{day:'2-digit',month:'short'})+' '+d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); }
+function relTs(ts){ return ts ? App.fmtWhen(ts) : ''; }
 function dateLong(dstr){ var d=new Date(dstr+'T00:00:00Z'); return d.toLocaleDateString('en-IN',{weekday:'long',day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}); }
 
 /* ── Hero ── */
@@ -251,6 +267,7 @@ function renderHero(){
   html+='<div class="e360-badges"><span class="e360-badge '+(e.active?'active':'inactive')+'">'+(e.active?'Active':'Inactive')+'</span>';
   if(e.isSupervisor) html+='<span class="e360-badge role">Supervisor</span>';
   if(e.workShift) html+='<span class="e360-badge shift">'+esc(e.workShift.name)+'</span>';
+  if(DATA.weeklyOff) html+='<span class="e360-badge" style="background:var(--bg);color:var(--text-muted)">'+esc(weeklyOffText(DATA.weeklyOff))+'</span>';
   if(e.joinDate) html+='<span class="e360-badge" style="background:var(--bg);color:var(--text-muted)">Joined '+new Date(e.joinDate).toLocaleDateString('en-IN',{month:'short',year:'numeric'})+'</span>';
   html+='</div></div>';
   html+='<div class="e360-actions">';
@@ -366,11 +383,13 @@ function renderDaily(){
     if(d.tickets.length) tags+='<span class="e360-tag ticket">🎫 '+d.tickets.length+'</span>';
     if(d.leave.length) tags+='<span class="e360-tag leave">🌴 '+d.leave.length+'</span>';
     if(d.audit.length) tags+='<span class="e360-tag edit">✎ '+d.audit.length+'</span>';
+    if(d.refused&&d.refused.length) tags+='<span class="e360-tag edit">⛔ '+d.refused.length+' refused</span>';
+    if(d.notDone&&d.notDone.length) tags+='<span class="e360-tag ticket">⚠ '+d.notDone.length+' not done</span>';
     if(d.attendancePhoto) tags+='<span class="e360-tag">📷</span>';
     html+='<div class="e360-day" id="day-'+esc(d.date)+'">';
     html+='<div class="e360-day-head" onclick="toggleDay(\''+esc(d.date)+'\')">';
     html+='<div class="e360-day-date"><div class="d">'+esc(d.date.slice(8)+' '+d.date.slice(5,7))+'</div><div class="w">'+esc(d.dow)+'</div></div>';
-    html+='<div class="e360-day-meta"><span class="st '+stClass(d.status)+'">'+esc(stLabel(d.status))+'</span>';
+    html+='<div class="e360-day-meta"><span class="st '+stClass(dayStatus(d))+'">'+esc(dayLabel(d))+'</span>';
     if(d.workShift) html+='<span>· <b>'+esc(d.workShift)+'</b></span>';
     if(d.clockIn||d.clockOut) html+='<span>· '+fmtClock(d.clockIn)+'–'+fmtClock(d.clockOut)+'</span>';
     if(d.workMins) html+='<span>· <b>'+fmtMins(d.workMins)+'</b></span>';
@@ -386,7 +405,7 @@ function dayDetailHtml(d){
   var h='';
   // Attendance
   h+='<div class="e360-sub-title">Attendance</div><div class="e360-kv">';
-  h+=kv('Status',stLabel(d.status)+(d.halfDayType?(' ('+d.halfDayType.replace('_',' ').toLowerCase()+')'):''));
+  h+=kv('Status',dayLabel(d)+(d.halfDayType?(' ('+d.halfDayType.replace('_',' ').toLowerCase()+')'):''));
   h+=kv('Work Shift',d.workShift||'—');
   h+=kv('Cleaning Round',shiftLabel(d.cleaningShift));
   h+=kv('Clock In',fmtClock(d.clockIn));
@@ -397,6 +416,11 @@ function dayDetailHtml(d){
   h+=kv('Late',d.lateByMins?(d.lateByMins+'m'):'—');
   h+=kv('Early Exit',d.earlyByMins?(d.earlyByMins+'m'):'—');
   h+=kv('Marked By',d.markedBy||'—');
+  // A supervisor's floor check-ins that day, in time order (not attendance: where she worked).
+  if(d.floors&&d.floors.length) h+=kv('Floors checked in',d.floors.map(function(f){ return f.floor+' ('+fmtClock(f.at)+')'; }).join(', ')); // kv() escapes
+  // What did not get recorded: records the server refused, and rounds due on her floors that ended with no record.
+  if(d.refused&&d.refused.length) h+=kv('Records refused',d.refused.map(function(r){ return r.room+(r.round?' · '+shiftLabel(r.round):'')+' ('+refusalText(r.code)+', '+fmtClock(r.at)+')'; }).join('; '));
+  if(d.notDone&&d.notDone.length) h+=kv('Due on her floors, not done',d.notDone.map(function(r){ return r.room+' · '+shiftLabel(r.round); }).join('; '));
   h+=kv('Source',d.source||'—');
   h+='</div>';
   if(d.note) h+='<div style="font-size:.74rem;margin-top:.4rem"><span class="e360-muted">Remarks:</span> '+esc(d.note)+'</div>';
@@ -419,7 +443,7 @@ function dayDetailHtml(d){
   return h;
 }
 function kv(k,v){ return '<div><div class="k">'+esc(k)+'</div><div class="v">'+esc(String(v))+'</div></div>'; }
-function photoImg(u,cap){ var url=App.imgUrl(u); return '<img class="e360-photo" src="'+esc(url)+'" alt="'+esc(cap)+'" onclick="openPhoto(\''+esc(url).replace(/'/g,"\\'")+'\')">'; }
+function photoImg(u,cap){ var url=App.imgUrl(u); return '<img loading="lazy" class="e360-photo" src="'+esc(url)+'" alt="'+esc(cap)+'" onclick="openPhoto(\''+esc(App.escJs(url))+'\')">'; }
 function openPhoto(u){ var ov=document.createElement('div'); ov.className='e360-photo-ov'; ov.innerHTML='<img src="'+esc(u)+'">'; ov.onclick=function(){document.body.removeChild(ov);}; document.body.appendChild(ov); }
 
 /* ── Table ── */
@@ -430,12 +454,12 @@ function renderTable(){
     ['Date','Day','Status','Work Shift','Round','In','Out','Hours','OT','Late','Photo','Clean','Cleaning Photos','Supervisor','Tickets','Remarks','Audit'].map(function(c){return '<th>'+c+'</th>';}).join('')+
     '</tr></thead><tbody>';
   days.forEach(function(d){
-    var photo = d.attendancePhoto? '<img class="e360-mini-photo" src="'+esc(App.imgUrl(d.attendancePhoto))+'">' : '—';
-    var cphotos = (d.cleaningImages&&d.cleaningImages.length)? d.cleaningImages.slice(0,3).map(function(u){return '<img class="e360-mini-photo" src="'+esc(App.imgUrl(u))+'">';}).join(' ') : '—';
+    var photo = d.attendancePhoto? '<img loading="lazy" class="e360-mini-photo" src="'+esc(App.imgUrl(d.attendancePhoto))+'">' : '—';
+    var cphotos = (d.cleaningImages&&d.cleaningImages.length)? d.cleaningImages.slice(0,3).map(function(u){return '<img loading="lazy" class="e360-mini-photo" src="'+esc(App.imgUrl(u))+'">';}).join(' ') : '—';
     var remarks = d.note || (d.leave.length?('leave: '+esc(d.leave.map(function(l){return l.code||l.type;}).join(','))):'—');
     h+='<tr class="r-'+stClass(d.status)+'" onclick="openDayModal(\''+esc(d.date)+'\')">'+
       '<td>'+esc(d.date)+'</td><td>'+esc(d.dow)+'</td>'+
-      '<td><span class="st '+stClass(d.status)+'">'+esc(stLabel(d.status))+'</span></td>'+
+      '<td><span class="st '+stClass(dayStatus(d))+'">'+esc(dayLabel(d))+'</span></td>'+
       '<td>'+esc(d.workShift||'—')+'</td><td>'+esc(shiftLabel(d.cleaningShift))+'</td>'+
       '<td>'+fmtClock(d.clockIn)+'</td><td>'+fmtClock(d.clockOut)+'</td>'+
       '<td>'+fmtMins(d.workMins)+'</td><td>'+(d.overtimeMins?('+'+fmtMins(d.overtimeMins)):'—')+'</td>'+

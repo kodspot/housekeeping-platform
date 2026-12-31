@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1a7f64">
 <meta name="referrer" content="no-referrer">
 <title>Review Resolution — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 body{background:var(--bg);min-height:100dvh}
 .rv-wrap{max-width:480px;margin:0 auto;padding:1.5rem 1rem}
@@ -80,6 +80,8 @@ body{background:var(--bg);min-height:100dvh}
   // Fetch review data
   fetch('/api/public/review/' + encodeURIComponent(token))
     .then(function(r) {
+      // Only the app answers in JSON: a proxy's page gets the plain message below, not a parser message (M57).
+      if (!(r.headers.get('content-type') || '').includes('application/json')) throw new Error('');
       if (!r.ok) return r.json().then(function(d) { throw new Error(d.error || 'Not found'); });
       return r.json();
     })
@@ -99,7 +101,7 @@ body{background:var(--bg);min-height:100dvh}
   function esc(s) {
     var d = document.createElement('div');
     d.textContent = s;
-    return d.innerHTML;
+    return d.innerHTML.replace(/"/g, '&quot;'); // " too: names go inside attributes (S1)
   }
 
   function timeAgo(date) {
@@ -121,15 +123,21 @@ body{background:var(--bg);min-height:100dvh}
 
   function showAlreadyReviewed(data) {
     var isConfirm = data.reviewStatus === 'CONFIRMED';
+    var when = data.reviewedAt ? ' (' + timeAgo(data.reviewedAt) + ')' : '';
+    // An accepted fix was accepted by the guest or, when the review time ran out, automatically;
+    // the answer does not say which, so the page must not say the guest sent a review (bug T11).
     root.innerHTML =
       '<div class="rv-header"><div class="rv-logo">🏥 Kodspot</div></div>' +
       '<div class="rv-result">' +
         '<div class="rv-result-icon info"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div>' +
-        '<div class="rv-result-title">Already Reviewed</div>' +
-        '<div class="rv-result-sub">You\'ve already submitted your review' +
-          (data.reviewedAt ? ' (' + timeAgo(data.reviewedAt) + ')' : '') +
-          '.<br>Status: <strong>' + (isConfirm ? '✅ Confirmed' : '❌ Rejected') + '</strong></div>' +
-        '<div style="margin-top:1rem;font-size:.75rem;color:var(--text-light)">Thank you for your feedback!</div>' +
+        (isConfirm
+          ? '<div class="rv-result-title">Resolution Accepted</div>' +
+            '<div class="rv-result-sub">This resolution has been accepted' + when + '.</div>' +
+            '<div style="margin-top:1rem;font-size:.75rem;color:var(--text-light)">If you still have concerns, please scan the QR code again to submit a new complaint.</div>'
+          : '<div class="rv-result-title">Already Reviewed</div>' +
+            '<div class="rv-result-sub">You\'ve already submitted your review' + when +
+              '.<br>Status: <strong>❌ Rejected</strong></div>' +
+            '<div style="margin-top:1rem;font-size:.75rem;color:var(--text-light)">Thank you for your feedback!</div>') +
       '</div>';
   }
 
@@ -191,6 +199,7 @@ body{background:var(--bg);min-height:100dvh}
         '<div class="rv-actions">' +
           '<button class="btn-confirm" id="btnConfirm" onclick="submitReview(\'CONFIRM\')">✅ Yes, Looks Good</button>' +
           '<button class="btn-reject" id="btnReject" onclick="showRejectNote()">❌ Not Resolved</button>' +
+          '<div id="rvSubmitError" role="alert" style="display:none;margin-top:.25rem;padding:.6rem .75rem;border:1px solid var(--danger);border-radius:var(--radius);color:var(--danger);font-size:.85rem;font-weight:600"></div>' +
         '</div>' +
       '</div>';
 
@@ -233,8 +242,8 @@ body{background:var(--bg);min-height:100dvh}
       rejectImgInput.addEventListener('change', function() {
         if (rejectImgInput.files && rejectImgInput.files[0]) {
           var file = rejectImgInput.files[0];
-          var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
-          var maxLabel = App.getImageUploadLimitLabel ? App.getImageUploadLimitLabel() : '20MB';
+          var maxBytes = (typeof App !== 'undefined' && App.getImageUploadLimitBytes) ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
+          var maxLabel = (typeof App !== 'undefined' && App.getImageUploadLimitLabel) ? App.getImageUploadLimitLabel() : '20MB';
           if (file.size > maxBytes) { rejectImgPreview.innerHTML = '<span style="color:var(--danger);font-size:.72rem">Too large (max ' + maxLabel + ')</span>'; rejectImgInput.value = ''; return; }
           rejectImgPreview.innerHTML = '<img src="' + URL.createObjectURL(file) + '" style="width:64px;height:64px;border-radius:6px;object-fit:cover;border:1px solid var(--border)">';
         }
@@ -278,6 +287,8 @@ body{background:var(--bg);min-height:100dvh}
 
     fetch('/api/public/review/' + encodeURIComponent(token), fetchOpts)
     .then(function(r) {
+      // Only the app answers in JSON: a proxy's page gets the plain message below, not a parser message (M57).
+      if (!(r.headers.get('content-type') || '').includes('application/json')) throw new Error('');
       if (!r.ok) return r.json().then(function(d) { throw new Error(d.error || 'Failed'); });
       return r.json();
     })
@@ -308,7 +319,9 @@ body{background:var(--bg);min-height:100dvh}
     .catch(function(err) {
       if (btnConfirm) { btnConfirm.disabled = false; btnConfirm.style.opacity = '1'; }
       if (btnReject) { btnReject.disabled = false; btnReject.style.opacity = '1'; }
-      alert(err.message || 'Something went wrong. Please try again.');
+      // On the page, under the buttons: a browser pop-up stopped the page until it was answered.
+      var problem = document.getElementById('rvSubmitError');
+      if (problem) { problem.textContent = err.message || 'Something went wrong. Please try again.'; problem.style.display = 'block'; }
     });
   };
 })();

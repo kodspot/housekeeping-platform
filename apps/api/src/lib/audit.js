@@ -1,6 +1,7 @@
 'use strict';
 
 const { prisma } = require('./prisma');
+const { safeErrorMessage, safeStackFrames } = require('./redact');
 
 /**
  * Fire-and-forget audit log helper.
@@ -36,7 +37,7 @@ function audit(opts) {
       deviceType: opts.deviceType || null,
       sessionId: opts.sessionId || null
     }
-  }).catch(err => { console.error('[audit] write failed:', err.message); });
+  }).catch(err => { console.error('[audit] write failed:', { reason: safeErrorMessage(err), stack: safeStackFrames(err) }); });
 }
 
 /**
@@ -53,4 +54,25 @@ function auditCtx(request) {
   };
 }
 
-module.exports = { audit, auditCtx };
+/**
+ * Same row as audit(), written inside the caller's transaction, for history that must never
+ * be missing a change (e.g. hospital settings, whose restore reads it). Fails with the transaction.
+ */
+function auditInTransaction(tx, opts) {
+  return tx.auditLog.create({
+    data: {
+      orgId: opts.orgId || null,
+      actorType: opts.actorType || 'system',
+      actorId: opts.actorId || null,
+      action: opts.action,
+      entityType: opts.entityType || null,
+      entityId: opts.entityId || null,
+      oldValue: opts.oldValue || null,
+      newValue: opts.newValue || null,
+      ipAddress: opts.ipAddress || null,
+      userAgent: opts.userAgent || null
+    }
+  });
+}
+
+module.exports = { audit, auditCtx, auditInTransaction };

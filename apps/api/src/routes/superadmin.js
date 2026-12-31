@@ -4,13 +4,28 @@ const bcrypt = require('bcrypt');
 const QRCode = require('qrcode');
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
+const { newHospitalSettings, indiaMonth } = require('../services/settings');
+const { setHospitalOffDays } = require('../services/weekly-offs');
+const { offDaysOf } = require('../services/attendance-calendar');
+const { joinDate } = require('../lib/join-date');
+const { auditCtx } = require('../lib/audit');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII, encryptField, decryptField } = require('../lib/crypto');
-const { uploadToR2, deleteFromR2, bulkDeleteByPrefix } = require('../lib/r2');
+const { bulkDeleteByPrefix } = require('../lib/r2');
+const { isUnsafeSvg, UNSAFE_SVG_ERROR, replaceOrgLogo } = require('../lib/org-logo');
 const { APP_URL } = require('../config/env');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { redactAuditValue } = require('../lib/redact');
+
+// A hospital's address is /<slug>: never one of the app's own top-level paths (M62). The app's
+// routes and public/ folders, plus "images" (stored photo paths start /images/). Kept complete
+// by test/reserved-slugs.test.js. Hospitals that already have one are left as they are.
+const RESERVED_SLUGS = new Set([
+  'api', 'health', 's', 'scan', 'a', 'review', 'privacy', 'terms', 'superadmin-login', 'superadmin-dashboard',
+  'css', 'js', 'images'
+]);
+const reservedSlugError = (slug) => ({ error: 'The address "' + slug + '" is used by the app itself. Choose a different one.', code: 'SLUG_RESERVED' });
 
 async function superadminRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
@@ -38,6 +53,9 @@ async function superadminRoutes(fastify, opts) {
     });
   });
 
+  // The stored AI key never goes back to the page (it reads only the id from these answers).
+  const withoutAiKey = (org) => { const answer = { ...org }; delete answer.aiApiKey; return answer; };
+
   fastify.post('/superadmin/organizations', async (request, reply) => {
     const VALID_MODULES = ['hk', 'ele', 'civil', 'asset', 'complaints', 'nursing'];
     const schema = z.object({
@@ -46,22 +64,31 @@ async function superadminRoutes(fastify, opts) {
       type: z.string().max(50).optional(),
       address: z.string().max(500).optional(),
       phone: z.string().max(20).optional(),
-      email: z.string().email().max(200).optional(),
-      enabledModules: z.array(z.enum(VALID_MODULES)).min(1).optional()
+      // The rest is checked as the edit route below checks it: one form sends both (BUGS.md G1).
+      email: z.string().email().max(200).optional().or(z.literal('')),
+      enabledModules: z.array(z.enum(VALID_MODULES)).min(1).optional(),
+      attendanceMode: z.enum(['off', 'basic', 'semi', 'advanced']).optional(),
+      weeklyOffDays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+      presentThreshold: z.number().min(0).max(1).optional(),
+      halfDayThreshold: z.number().min(0).max(1).optional(),
+      nabhEnabled: z.boolean().optional()
     });
 
     const data = schema.parse(request.body);
+    if (data.email === '') data.email = null;
     if (!data.enabledModules) data.enabledModules = ['hk'];
 
     // Use provided slug or auto-generate from name
     let slug = data.slug || data.name.toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').substring(0, 50);
     if (!slug) slug = 'org-' + Date.now().toString(36).slice(-6);
+    if (RESERVED_SLUGS.has(slug)) return reply.code(400).send(reservedSlugError(slug));
     // Ensure uniqueness
     const existing = await prisma.organization.findUnique({ where: { slug } });
     if (existing) return reply.code(409).send({ error: 'Slug "' + slug + '" is already taken. Choose a different one.' });
     data.slug = slug;
 
-    const org = await prisma.organization.create({ data });
+    // New hospitals start with the settings meant for them (services/settings.js).
+    const org = await prisma.organization.create({ data: { ...data, settings: { create: newHospitalSettings() } } });
 
     await prisma.auditLog.create({
       data: {
@@ -75,7 +102,7 @@ async function superadminRoutes(fastify, opts) {
       }
     });
 
-    return org;
+    return withoutAiKey(org);
   });
 
   fastify.patch('/superadmin/organizations/:id', async (request, reply) => {
@@ -101,17 +128,28 @@ async function superadminRoutes(fastify, opts) {
     if (data.email === '') data.email = null;
 
     const existing = await prisma.organization.findUnique({ where: { id } });
-    if (!existing || existing.status === 'DELETED') {
+    if (!existing || (existing.status === 'DELETED' && !data.status)) {
       return reply.code(404).send({ error: 'Organization not found' });
     }
+    // A deleted hospital was only switched off and hidden (nothing purges it): naming a status restores it.
+    if (existing.status === 'DELETED') Object.assign(data, { deletedAt: null, purgeAfter: null });
 
     // If slug is being changed, check uniqueness
     if (data.slug && data.slug !== existing.slug) {
+      if (RESERVED_SLUGS.has(data.slug)) return reply.code(400).send(reservedSlugError(data.slug));
       const slugTaken = await prisma.organization.findUnique({ where: { slug: data.slug } });
       if (slugTaken) return reply.code(409).send({ error: 'Slug "' + data.slug + '" is already taken.' });
     }
 
-    const updated = await prisma.organization.update({ where: { id }, data });
+    // Weekly off days start with this month: the months before keep theirs (services/weekly-offs.js).
+    const updated = await prisma.$transaction(async (tx) => {
+      // Only when the days differ from the ones this form loaded (the hospital record): an old
+      // page sends them with every save, and that must not disturb a change waiting for next month.
+      if (data.weeklyOffDays && offDaysOf(data.weeklyOffDays).join() !== offDaysOf(existing.weeklyOffDays).join()) {
+        await setHospitalOffDays(tx, { orgId: id, days: data.weeklyOffDays, month: indiaMonth(), actor: request.user, ctx: auditCtx(request) });
+      }
+      return tx.organization.update({ where: { id }, data });
+    });
 
     await prisma.auditLog.create({
       data: {
@@ -126,7 +164,7 @@ async function superadminRoutes(fastify, opts) {
       }
     });
 
-    return updated;
+    return withoutAiKey(updated);
   });
 
   fastify.delete('/superadmin/organizations/:id', async (request, reply) => {
@@ -176,14 +214,9 @@ async function superadminRoutes(fastify, opts) {
 
     const buffer = await file.toBuffer();
     if (buffer.length > MAX_IMAGE_UPLOAD_BYTES) return reply.code(400).send({ error: 'File too large (' + MAX_IMAGE_UPLOAD_MB + ' MB max)' });
+    if (isUnsafeSvg(file.mimetype, buffer)) return reply.code(400).send({ error: UNSAFE_SVG_ERROR });
 
-    // Delete old logo if exists
-    if (org.logoUrl) {
-      try { await deleteFromR2(org.logoUrl); } catch (e) { fastify.log.warn('Failed to delete old logo:', e.message); }
-    }
-
-    const logoPath = await uploadToR2(buffer, file.mimetype, id);
-    await prisma.organization.update({ where: { id }, data: { logoUrl: logoPath } });
+    const logoPath = await replaceOrgLogo({ orgId: id, buffer, mimetype: file.mimetype });
 
     await prisma.auditLog.create({
       data: { orgId: id, actorType: 'super_admin', actorId: request.user.id, action: 'organization_logo_updated', entityType: 'Organization', entityId: id }
@@ -228,7 +261,8 @@ async function superadminRoutes(fastify, opts) {
         email: normalizedEmail,
         phone: data.phone || null,
         passwordHash,
-        role: 'ADMIN'
+        role: 'ADMIN',
+        mustChangePassword: true // the owner typed it: the admin chooses their own at first sign-in (M35)
       },
       select: { id: true, name: true, email: true, phone: true, role: true, orgId: true, createdAt: true }
     });
@@ -272,14 +306,31 @@ async function superadminRoutes(fastify, opts) {
       phone: z.string().max(20).optional(),
       email: z.string().email().max(200).optional(),
       isActive: z.boolean().optional(),
-      orgId: z.string().uuid().optional()
+      orgId: z.string().uuid().optional(),
+      confirmTransfer: z.boolean().optional() // must be true to move the user to another hospital
     });
 
-    const data = schema.parse(request.body);
+    const { confirmTransfer, ...data } = schema.parse(request.body);
     if (data.email) data.email = data.email.toLowerCase().trim();
 
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) return reply.code(404).send({ error: 'User not found' });
+
+    // The owner's own row: switched off or tied to a hospital, nobody can sign in as owner again
+    // (key sign-in needs an active super admin; bootstrap refuses once one exists).
+    if (user.role === 'SUPER_ADMIN' && (data.isActive === false || data.orgId)) {
+      return reply.code(400).send({ error: 'The super admin account cannot be switched off or moved to a hospital.', code: 'SUPER_ADMIN_PROTECTED' });
+    }
+
+    // Moving a user to another hospital is never a side effect of saving the form (bug S3).
+    if (data.orgId && data.orgId !== user.orgId) {
+      if (user.role === 'SUPERVISOR') {
+        return reply.code(400).send({ error: 'A supervisor cannot be moved to another hospital: their staff record and attendance stay with their hospital. Create a new supervisor there instead.', code: 'SUPERVISOR_NOT_MOVED' });
+      }
+      if (confirmTransfer !== true) {
+        return reply.code(400).send({ error: 'This would move the user to another hospital. Confirm the move to continue.', code: 'CONFIRM_TRANSFER' });
+      }
+    }
 
     // If changing org, validate the target org exists and is active
     const targetOrgId = data.orgId || user.orgId;
@@ -338,7 +389,8 @@ async function superadminRoutes(fastify, opts) {
     if (!user) return reply.code(404).send({ error: 'User not found' });
 
     const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
-    await prisma.user.update({ where: { id }, data: { passwordHash, tokenInvalidBefore: new Date() } });
+    // A hospital user given a password by the owner chooses their own at the next sign-in (M35).
+    await prisma.user.update({ where: { id }, data: { passwordHash, tokenInvalidBefore: new Date(), mustChangePassword: user.role !== 'SUPER_ADMIN' } });
 
     await prisma.auditLog.create({
       data: {
@@ -382,7 +434,7 @@ async function superadminRoutes(fastify, opts) {
     const passwordHash = await bcrypt.hash(data.password, BCRYPT_COST);
 
     const supervisor = await prisma.user.create({
-      data: { orgId, name: data.name, email: normalizedEmail, phone: data.phone || null, passwordHash, role: 'SUPERVISOR' },
+      data: { orgId, name: data.name, email: normalizedEmail, phone: data.phone || null, passwordHash, role: 'SUPERVISOR', mustChangePassword: true },
       select: { id: true, name: true, email: true, phone: true, role: true, orgId: true, createdAt: true }
     });
 
@@ -408,6 +460,7 @@ async function superadminRoutes(fastify, opts) {
         phone: data.phone || null,
         email: normalizedEmail,
         designation: 'Supervisor',
+        dateOfJoin: joinDate()
       }
     });
 
@@ -418,16 +471,20 @@ async function superadminRoutes(fastify, opts) {
 
   fastify.get('/superadmin/organizations/:orgId/workers', async (request, reply) => {
     const { orgId } = request.params;
-    return prisma.worker.findMany({
+    const rows = await prisma.worker.findMany({
       where: { orgId },
       orderBy: { name: 'asc' },
       select: {
         id: true, employeeId: true, name: true, phone: true, email: true,
         department: true, designation: true, gender: true, dateOfJoin: true,
-        isActive: true, createdAt: true,
-        _count: { select: { cleaningRecords: true } }
+        isActive: true, createdAt: true
       }
     });
+    // Prisma's _count counts every hospital's cleanings on each call (load check): count only these workers.
+    const counts = new Map((await prisma.$queryRaw`
+      SELECT "B" AS id, COUNT(*)::int AS n FROM "_CleaningRecordToWorker"
+      WHERE "B" = ANY(${rows.map(w => w.id)}) GROUP BY "B"`).map(c => [c.id, c.n]));
+    return rows.map(w => ({ ...w, _count: { cleaningRecords: counts.get(w.id) || 0 } }));
   });
 
   fastify.post('/superadmin/organizations/:orgId/workers', async (request, reply) => {
@@ -442,7 +499,7 @@ async function superadminRoutes(fastify, opts) {
       employeeId: z.string().max(50).optional(),
       name: z.string().min(1).max(100).trim(),
       phone: z.string().max(20).optional(),
-      email: z.string().email().max(200).optional(),
+      email: z.string().email().max(200).optional().or(z.literal('')), // the form sends '' for none
       address: z.string().max(500).optional(),
       department: z.string().max(100).optional(),
       designation: z.string().max(100).optional(),
@@ -476,7 +533,7 @@ async function superadminRoutes(fastify, opts) {
       department: data.department || null,
       designation: data.designation || null,
       dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
-      dateOfJoin: data.dateOfJoin ? new Date(data.dateOfJoin) : null,
+      dateOfJoin: joinDate(data.dateOfJoin), // none given: today
       gender: data.gender || null,
       bloodGroup: data.bloodGroup || null,
       aadharNo: data.aadharNo || null,
@@ -539,6 +596,8 @@ async function superadminRoutes(fastify, opts) {
     }
 
     if (data.email === '') data.email = null;
+    // No employee ID is null, not '': a hospital allows each ID once, so a second '' was a "Duplicate entry".
+    if (data.employeeId === '') data.employeeId = null;
     if (data.dateOfBirth) data.dateOfBirth = new Date(data.dateOfBirth);
     if (data.dateOfJoin) data.dateOfJoin = new Date(data.dateOfJoin);
 
@@ -1174,16 +1233,16 @@ async function superadminRoutes(fastify, opts) {
       data: { dataResetInProgress: true, dataResetStartedAt: new Date() }
     });
 
-    // ── Step 2: Invalidate all tokens (force logout) ──
-    const tokenCutoff = new Date();
-    await prisma.user.updateMany({
-      where: { orgId: id },
-      data: { tokenInvalidBefore: tokenCutoff }
-    });
-
-    // ── Steps 3-10: Delete operational data ──
     const deleted = {};
     try {
+      // ── Step 2: Invalidate all tokens (force logout) ──
+      const tokenCutoff = new Date();
+      await prisma.user.updateMany({
+        where: { orgId: id },
+        data: { tokenInvalidBefore: tokenCutoff }
+      });
+
+      // ── Steps 3-10: Delete operational data ──
       // 3. AI usage logs
       const r3 = await prisma.aiUsageLog.deleteMany({ where: { orgId: id } });
       deleted.aiUsageLogs = r3.count;
@@ -1195,6 +1254,13 @@ async function superadminRoutes(fastify, opts) {
       // 5-6. Duty rosters (DutyRosterWorker cascades from DutyRoster)
       const r6 = await prisma.dutyRoster.deleteMany({ where: { orgId: id } });
       deleted.dutyRosters = r6.count;
+      const r6b = await prisma.floorCheckIn.deleteMany({ where: { orgId: id } });
+      deleted.floorCheckIns = r6b.count;
+      const r6c = await prisma.roomVacancy.deleteMany({ where: { orgId: id } });
+      deleted.roomVacancies = r6c.count;
+      // Offs noted in advance go with the attendance they belong to.
+      const r6d = await prisma.plannedOff.deleteMany({ where: { orgId: id } });
+      deleted.plannedOffs = r6d.count;
 
       // 7. Attendance
       const r7 = await prisma.attendance.deleteMany({ where: { orgId: id } });
@@ -1235,9 +1301,11 @@ async function superadminRoutes(fastify, opts) {
       });
 
     } catch (err) {
-      // If deletion fails mid-way, lock stays true (idempotent re-run is safe)
+      // Unlock: a hospital left locked shuts its users out (503) and refuses a new run for 10 minutes.
+      // Every step is safe to run again; the route's limit allows the next run from this address after 5 minutes.
       fastify.log.error(`[data-reset] Failed for org ${org.slug}: ${err.message}`);
-      return reply.code(500).send({ error: 'Data reset failed. The lock is preserved — you can safely retry.', details: err.message });
+      await prisma.organization.update({ where: { id }, data: { dataResetInProgress: false, dataResetStartedAt: null } });
+      return reply.code(500).send({ error: 'Data reset failed part way. The hospital is unlocked. Wait 5 minutes, then run the reset again to finish it.', details: err.message });
     }
 
     // ── Step 13: Unlock ──
@@ -1258,3 +1326,4 @@ async function superadminRoutes(fastify, opts) {
 }
 
 module.exports = superadminRoutes;
+module.exports.RESERVED_SLUGS = RESERVED_SLUGS;

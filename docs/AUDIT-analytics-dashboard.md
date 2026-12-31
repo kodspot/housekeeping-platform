@@ -166,7 +166,7 @@ Appends `?token=<jwt>` to image URLs starting with `/images/`. This passes the J
 **Verdict: ✅ Comprehensive.**
 
 #### 3.1.8 Empty States
-Every section has a dedicated empty state message (see 3.1.2 table). Icons and helpful text are included. The image gallery shows a retention notice ("Images are kept for 7 days").
+Every section has a dedicated empty state message (see 3.1.2 table). Icons and helpful text are included. The image gallery originally showed a retention notice; since 2026-12-05 photos are kept and any past day can be opened.
 
 **Verdict: ✅ Comprehensive.**
 

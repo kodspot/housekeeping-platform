@@ -3,14 +3,33 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { uploadToR2, getFromR2 } = require('../lib/r2');
+const { byIpAnd, fieldOf, perAddressLimit } = require('../middleware/rateLimits');
 const { validateImageBuffer } = require('../errors');
 const { audit } = require('../lib/audit');
 const { notifyAdmins, notifySupervisors, createNotification } = require('./notifications');
 const { emailAdmins, escHtml } = require('../lib/email');
 const crypto = require('crypto');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
+const { getISTDateStr, IST_OFFSET_MS } = require('../services/attendance-calendar');
+const { settingOf, keepsClockTimes } = require('../services/settings');
+
+// Minutes since midnight in India, whatever zone the server's own clock is set to (bug C11).
+const indiaMinutes = (now) => Math.floor(((now.getTime() + IST_OFFSET_MS) % 86400000) / 60000);
 
 const ISSUE_TYPES = ['NOT_CLEAN', 'BAD_SMELL', 'BROKEN_EQUIPMENT', 'WATER_ISSUE', 'PEST', 'LINEN', 'WASTE', 'OTHER'];
+// Issue type → readable ticket title (moved out of the complaint route, unchanged).
+const ISSUE_LABELS = {
+  NOT_CLEAN: 'Room Not Clean',
+  BAD_SMELL: 'Bad Smell / Odor',
+  BROKEN_EQUIPMENT: 'Broken Equipment',
+  WATER_ISSUE: 'Water / Plumbing Issue',
+  PEST: 'Pest Problem',
+  LINEN: 'Linen / Bedding Issue',
+  WASTE: 'Waste Not Cleared',
+  OTHER: 'Other Issue'
+};
+// The phone's id for one complaint or nursing report (M23), as for room vacancies.
+const CLIENT_REF_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const NURSING_ISSUE_TYPES = ['DIRTY_ROOM', 'BIOHAZARD', 'LINEN_SOILED', 'SPILL', 'BATHROOM_DIRTY', 'EQUIPMENT_DIRTY', 'WASTE_OVERFLOW', 'OTHER'];
 
 // Nursing issue type → priority mapping (hospital urgency)
@@ -26,19 +45,53 @@ const NURSING_PRIORITY_MAP = {
 };
 
 async function publicRoutes(fastify, opts) {
+  // Every route here is open to anyone: one allowance per address on top of each route's own
+  // limit (bug S13). Generous for a hospital Wi-Fi shared by many visitors and workers.
+  fastify.addHook('onRequest', perAddressLimit(300));
 
   function auditPublicAttendance(orgId, action, details, entityType, entityId, request) {
+    // No hospital identified (made-up or malformed code): there is no hospital's audit log to
+    // write to, and anyone can send these, so an info line only (production logs warnings and
+    // up, so a flood cannot push real errors out of the size-capped log either) (bug S13).
+    if (!orgId) {
+      request?.log?.info({ action, reason: details?.reason }, 'public attendance request refused');
+      return;
+    }
+    // Text the caller chose is cut, so one row stays small whatever was sent.
+    const cut = (v, n) => (typeof v === 'string' ? v.slice(0, n) : v);
     audit({
-      orgId: orgId || null,
+      orgId,
       actorType: 'public',
       actorId: null,
       action,
       entityType: entityType || null,
       entityId: entityId || null,
-      newValue: details || null,
+      newValue: details ? Object.fromEntries(Object.entries(details).map(([k, v]) => [k, cut(v, 64)])) : null,
       ipAddress: request?.ip || null,
-      userAgent: request?.headers?.['user-agent'] || null
+      userAgent: cut(request?.headers?.['user-agent'], 200) || null
     });
+  }
+
+  // A complaint or nursing report sent again after its answer was lost (M23): answered with the
+  // ticket already saved, so there is one ticket and one round of alerts. A clientRef used for
+  // another room or form is refused, so an anonymous sender is never shown someone else's ticket.
+  async function answeredSaved(reply, location, clientRef, source) {
+    const saved = await prisma.ticket.findUnique({
+      where: { orgId_clientRef: { orgId: location.orgId, clientRef } },
+      select: { id: true, title: true, status: true, priority: true, createdAt: true, locationId: true, source: true, location: { select: { name: true } } }
+    });
+    if (!saved) return false;
+    if (saved.locationId !== location.id || saved.source !== source) return reply.code(400).send({ error: 'Invalid clientRef' });
+    const ticket = { id: saved.id, title: saved.title, status: saved.status };
+    if (source === 'NURSING') ticket.priority = saved.priority;
+    ticket.location = saved.location.name;
+    ticket.createdAt = saved.createdAt;
+    return reply.send({ success: true, duplicate: true, ticket });
+  }
+  // Two copies of one complaint or report arrived at the same moment: the other copy was saved.
+  async function answeredOnRace(err, reply, location, clientRef, source) {
+    if (err && err.code === 'P2002' && clientRef && await answeredSaved(reply, location, clientRef, source)) return null;
+    throw err;
   }
 
   // ── Public: Get location info by QR code (no auth required) ──
@@ -110,12 +163,23 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 5,
         timeWindow: 900000,
-        keyGenerator: (req) => req.ip
+        hook: 'preHandler',
+        keyGenerator: byIpAnd((req) => fieldOf(req.body && req.body.locationId))
       }
     }
   }, async (request, reply) => {
     let data, imageUrl = null;
     let _pendingImages = []; // Array of { buffer, mimetype }
+
+    // Same rules with or without a photo (bug S12).
+    const schema = z.object({
+      locationId: z.string().uuid(),
+      issueType: z.enum(ISSUE_TYPES),
+      description: z.string().max(500).optional(),
+      guestName: z.string().max(100).optional(),
+      guestPhone: z.string().max(20).optional(),
+      clientRef: z.string().regex(CLIENT_REF_RE).optional()
+    });
 
     if (request.isMultipart()) {
       const fieldValue = (f) => {
@@ -127,10 +191,14 @@ async function publicRoutes(fastify, opts) {
       data = {
         locationId: fieldValue(request.body.locationId),
         issueType: fieldValue(request.body.issueType),
-        description: fieldValue(request.body.description)?.trim() || null,
+        description: fieldValue(request.body.description)?.replace(/\r\n/g, '\n').trim() || null, // a line break counts once, as in the box
         guestName: fieldValue(request.body.guestName)?.trim() || null,
-        guestPhone: fieldValue(request.body.guestPhone)?.trim() || null
+        guestPhone: fieldValue(request.body.guestPhone)?.trim() || null,
+        clientRef: fieldValue(request.body.clientRef) || null
       };
+      // Empty fields are simply absent; the stored values stay as they were.
+      schema.parse(Object.fromEntries(Object.entries(data).filter(([, v]) => v != null)));
+
 
       // Support multiple images: field name "images" (array) or legacy "image" (single)
       let imageFiles = request.body.images || request.body.image;
@@ -157,13 +225,6 @@ async function publicRoutes(fastify, opts) {
         }
       }
     } else {
-      const schema = z.object({
-        locationId: z.string().uuid(),
-        issueType: z.enum(ISSUE_TYPES),
-        description: z.string().max(500).optional(),
-        guestName: z.string().max(100).optional(),
-        guestPhone: z.string().max(20).optional()
-      });
       data = schema.parse(request.body);
     }
 
@@ -195,6 +256,8 @@ async function publicRoutes(fastify, opts) {
       return reply.code(410).send({ error: 'This facility is currently not accepting complaints' });
     }
 
+    if (data.clientRef && await answeredSaved(reply, location, data.clientRef, 'PUBLIC')) return reply;
+
     // Handle image uploads with proper orgId
     let imageUrls = [];
     if (_pendingImages.length > 0) {
@@ -203,18 +266,6 @@ async function publicRoutes(fastify, opts) {
     }
     // Set legacy imageUrl to first image for backward compat
     imageUrl = imageUrls.length > 0 ? imageUrls[0] : null;
-
-    // Map issue type to a readable title
-    const ISSUE_LABELS = {
-      NOT_CLEAN: 'Room Not Clean',
-      BAD_SMELL: 'Bad Smell / Odor',
-      BROKEN_EQUIPMENT: 'Broken Equipment',
-      WATER_ISSUE: 'Water / Plumbing Issue',
-      PEST: 'Pest Problem',
-      LINEN: 'Linen / Bedding Issue',
-      WASTE: 'Waste Not Cleared',
-      OTHER: 'Other Issue'
-    };
 
     const title = ISSUE_LABELS[data.issueType] + ' — ' + location.name;
 
@@ -230,7 +281,8 @@ async function publicRoutes(fastify, opts) {
         source: 'PUBLIC',
         guestName: data.guestName || null,
         guestPhone: data.guestPhone || null,
-        issueType: data.issueType
+        issueType: data.issueType,
+        clientRef: data.clientRef || null
       },
       select: {
         id: true,
@@ -240,9 +292,10 @@ async function publicRoutes(fastify, opts) {
         createdAt: true,
         location: { select: { name: true } }
       }
-    });
+    }).catch((err) => answeredOnRace(err, reply, location, data.clientRef, 'PUBLIC'));
+    if (!ticket) return reply;
 
-    // Audit log
+    // Audit log: the address and browser are the only trace of an anonymous sender (M56)
     await prisma.auditLog.create({
       data: {
         orgId: location.orgId,
@@ -251,6 +304,7 @@ async function publicRoutes(fastify, opts) {
         action: 'ticket_public_create',
         entityType: 'Ticket',
         entityId: ticket.id,
+        ipAddress: request.ip, userAgent: (request.headers['user-agent'] || '').slice(0, 200) || null,
         newValue: { issueType: data.issueType, locationName: location.name, guestName: data.guestName }
       }
     });
@@ -298,7 +352,7 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 30,
         timeWindow: 60000,
-        keyGenerator: (req) => req.ip
+        keyGenerator: byIpAnd((req) => req.params.id)
       }
     }
   }, async (request, reply) => {
@@ -352,7 +406,7 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 30,
         timeWindow: 60000,
-        keyGenerator: (req) => req.ip
+        keyGenerator: byIpAnd((req) => req.params.token)
       }
     }
   }, async (request, reply) => {
@@ -404,7 +458,7 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 10,
         timeWindow: 900000,
-        keyGenerator: (req) => req.ip
+        keyGenerator: byIpAnd((req) => req.params.token)
       }
     }
   }, async (request, reply) => {
@@ -483,7 +537,7 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 5,
         timeWindow: 900000,
-        keyGenerator: (req) => req.ip
+        keyGenerator: byIpAnd((req) => req.params.token)
       }
     }
   }, async (request, reply) => {
@@ -501,7 +555,11 @@ async function publicRoutes(fastify, opts) {
         return f;
       };
       action = fieldValue(request.body.action);
-      note = fieldValue(request.body.note)?.trim() || null;
+      note = fieldValue(request.body.note)?.replace(/\r\n/g, '\n').trim() || null; // a line break counts once, as in the box
+      // Same limit as without a photo and the page's maxlength (S12 family, M53).
+      if (note && note.length > 500) {
+        return reply.code(400).send({ error: 'Note must be 500 characters or fewer.' });
+      }
 
       // Handle optional rejection image
       const imageFile = request.body.reviewImage;
@@ -652,12 +710,13 @@ async function publicRoutes(fastify, opts) {
       entityId: ticket.id
     }).catch(() => {});
 
-    // Notify supervisors about the rejection
+    // Notify supervisors about the rejection (the one who fixed it gets the message below instead)
     notifySupervisors(ticket.orgId, {
       type: 'ticket_review_rejected',
       title: 'Guest rejected resolution' + escalationNote,
       body: ticket.title + (ticket.location ? ' — ' + ticket.location.name : ''),
-      entityId: ticket.id
+      entityId: ticket.id,
+      exceptUserId: ticket.assignedToId
     }).catch(() => {});
 
     // Notify the supervisor who resolved it
@@ -687,7 +746,7 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 20,
         timeWindow: 60000,
-        keyGenerator: (req) => req.ip
+        keyGenerator: byIpAnd((req) => req.params.code)
       }
     }
   }, async (request, reply) => {
@@ -739,11 +798,22 @@ async function publicRoutes(fastify, opts) {
       rateLimit: {
         max: 10,
         timeWindow: 900000,
-        keyGenerator: (req) => req.ip
+        hook: 'preHandler',
+        keyGenerator: byIpAnd((req) => fieldOf(req.body && req.body.locationId))
       }
     }
   }, async (request, reply) => {
     let data, _pendingImages = [];
+
+    // Same rules with or without a photo (bug S12).
+    const schema = z.object({
+      locationId: z.string().uuid(),
+      issueType: z.enum(NURSING_ISSUE_TYPES),
+      description: z.string().max(500).optional(),
+      nurseName: z.string().min(1).max(100),
+      nurseEmployeeId: z.string().max(50).optional(),
+      clientRef: z.string().regex(CLIENT_REF_RE).optional()
+    });
 
     if (request.isMultipart()) {
       const fieldValue = (f) => {
@@ -755,10 +825,14 @@ async function publicRoutes(fastify, opts) {
       data = {
         locationId: fieldValue(request.body.locationId),
         issueType: fieldValue(request.body.issueType),
-        description: fieldValue(request.body.description)?.trim() || null,
+        description: fieldValue(request.body.description)?.replace(/\r\n/g, '\n').trim() || null, // a line break counts once, as in the box
         nurseName: fieldValue(request.body.nurseName)?.trim() || null,
-        nurseEmployeeId: fieldValue(request.body.nurseEmployeeId)?.trim() || null
+        nurseEmployeeId: fieldValue(request.body.nurseEmployeeId)?.trim() || null,
+        clientRef: fieldValue(request.body.clientRef) || null
       };
+      // Empty fields are simply absent; the stored values stay as they were.
+      schema.parse(Object.fromEntries(Object.entries(data).filter(([, v]) => v != null)));
+
 
       // Support multiple images
       let imageFiles = request.body.images || request.body.image;
@@ -784,13 +858,6 @@ async function publicRoutes(fastify, opts) {
         }
       }
     } else {
-      const schema = z.object({
-        locationId: z.string().uuid(),
-        issueType: z.enum(NURSING_ISSUE_TYPES),
-        description: z.string().max(500).optional(),
-        nurseName: z.string().min(1).max(100),
-        nurseEmployeeId: z.string().max(50).optional()
-      });
       data = schema.parse(request.body);
     }
 
@@ -827,6 +894,8 @@ async function publicRoutes(fastify, opts) {
     if (!modules.includes('nursing')) {
       return reply.code(403).send({ error: 'Nursing module is not enabled for this facility' });
     }
+
+    if (data.clientRef && await answeredSaved(reply, location, data.clientRef, 'NURSING')) return reply;
 
     // Upload images
     let imageUrls = [];
@@ -866,7 +935,8 @@ async function publicRoutes(fastify, opts) {
         source: 'NURSING',
         issueType: data.issueType,
         nurseName: data.nurseName,
-        nurseEmployeeId: data.nurseEmployeeId || null
+        nurseEmployeeId: data.nurseEmployeeId || null,
+        clientRef: data.clientRef || null
       },
       select: {
         id: true,
@@ -877,7 +947,8 @@ async function publicRoutes(fastify, opts) {
         createdAt: true,
         location: { select: { name: true } }
       }
-    });
+    }).catch((err) => answeredOnRace(err, reply, location, data.clientRef, 'NURSING'));
+    if (!ticket) return reply;
 
     // Audit log with IP
     await prisma.auditLog.create({
@@ -888,7 +959,7 @@ async function publicRoutes(fastify, opts) {
         action: 'ticket_nursing_create',
         entityType: 'Ticket',
         entityId: ticket.id,
-        ipAddress: request.ip,
+        ipAddress: request.ip, userAgent: (request.headers['user-agent'] || '').slice(0, 200) || null,
         newValue: {
           issueType: data.issueType,
           locationName: location.name,
@@ -955,8 +1026,7 @@ async function publicRoutes(fastify, opts) {
 
   function detectCurrentWorkShift(workShifts) {
     if (!Array.isArray(workShifts) || workShifts.length === 0) return null;
-    const now = new Date();
-    const nowMins = now.getHours() * 60 + now.getMinutes();
+    const nowMins = indiaMinutes(new Date());
     let active = null;
     let activeStart = -1;
     for (const ws of workShifts) {
@@ -972,7 +1042,7 @@ async function publicRoutes(fastify, opts) {
 
   // ── Public: Get workers rostered at a QR location for attendance marking ──
   fastify.get('/public/attendance/workers', {
-    config: { rateLimit: { max: 30, timeWindow: 60000, keyGenerator: (req) => req.ip } }
+    config: { rateLimit: { max: 30, timeWindow: 60000, keyGenerator: byIpAnd((req) => req.query.locationCode) } }
   }, async (request, reply) => {
     const code = (request.query.locationCode || '').toUpperCase().trim();
     const requestedShiftToken = (request.query.shift || '').trim();
@@ -1005,6 +1075,10 @@ async function publicRoutes(fastify, opts) {
     }
 
     const orgId = location.orgId;
+    if (!(await settingOf(orgId, 'attendance.workerQr'))) {
+      auditPublicAttendance(orgId, 'public_attendance_workers_failed', { reason: 'worker_qr_off', locationCode: code }, 'Attendance', null, request);
+      return reply.code(403).send({ error: 'Your supervisor marks attendance here' });
+    }
 
     // Work-shift driven public attendance (never cleaning shift driven).
     const workShifts = await prisma.workShift.findMany({
@@ -1049,8 +1123,7 @@ async function publicRoutes(fastify, opts) {
     if (!selectedWorkShift) selectedWorkShift = detectCurrentWorkShift(workShifts);
 
     // Get today's date
-    const today = new Date();
-    const dateStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+    const dateStr = getISTDateStr(); // the India date, whatever the server clock's zone (bug C11)
     const dateObj = new Date(dateStr + 'T00:00:00Z');
 
     // Roster lookup is by location/date only. Cleaning shift buckets in rosters
@@ -1143,7 +1216,8 @@ async function publicRoutes(fastify, opts) {
 
   // ── Public: Mark attendance with photo (self-service) ──
   fastify.post('/public/attendance/mark', {
-    config: { rateLimit: { max: 20, timeWindow: 60000, keyGenerator: (req) => req.ip } }
+    config: { rateLimit: { max: 20, timeWindow: 60000, hook: 'preHandler',
+        keyGenerator: byIpAnd((req) => fieldOf(req.body && req.body.workerId)) } }
   }, async (request, reply) => {
     if (!request.isMultipart()) {
       auditPublicAttendance(null, 'public_attendance_mark_failed', { reason: 'multipart_required' }, 'Attendance', null, request);
@@ -1197,6 +1271,10 @@ async function publicRoutes(fastify, opts) {
     }
 
     const orgId = location.orgId;
+    if (!(await settingOf(orgId, 'attendance.workerQr'))) {
+      auditPublicAttendance(orgId, 'public_attendance_mark_failed', { reason: 'worker_qr_off', locationCode, workerId }, 'Attendance', null, request);
+      return reply.code(403).send({ error: 'Your supervisor marks attendance here' });
+    }
 
     // Idempotency check by clientRequestId (scoped to org)
     if (clientRequestId && clientRequestId.length >= 10) {
@@ -1257,9 +1335,12 @@ async function publicRoutes(fastify, opts) {
     }
     const shift = 'GENERAL';
 
-    const today = new Date();
-    const dateStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+    const dateStr = getISTDateStr(); // the India date, whatever the server clock's zone (bug C11)
     const dateObj = new Date(dateStr + 'T00:00:00Z');
+
+    // A mark already made by a supervisor or the admin stays as it is, whatever is sent here.
+    const decided = await prisma.attendance.findFirst({ where: { orgId, workerId: worker.id, date: dateObj, OR: [{ source: { not: 'self' } }, { source: null }] }, select: { id: true, status: true } });
+    if (decided) return { success: true, attendanceId: decided.id, duplicate: true, status: decided.status, message: 'Attendance already marked' };
 
     // Handle photo
     let photoUrl = null, photoHash = null;
@@ -1315,10 +1396,9 @@ async function publicRoutes(fastify, opts) {
 
     // Check if marking is outside selected WorkShift window.
     if (effectiveWorkShift) {
-      const now = new Date();
-      const nowMins = now.getHours() * 60 + now.getMinutes();
+      const nowMins = indiaMinutes(new Date());
       if (!isInWorkShiftWindow(effectiveWorkShift, nowMins)) {
-        fraudFlags.push('OUT_OF_WORK_SHIFT_WINDOW:' + effectiveWorkShift.name + ':' + now.getHours() + 'h');
+        fraudFlags.push('OUT_OF_WORK_SHIFT_WINDOW:' + effectiveWorkShift.name + ':' + Math.floor(nowMins / 60) + 'h');
       }
     }
 
@@ -1391,6 +1471,7 @@ async function publicRoutes(fastify, opts) {
           };
           if (effectiveWorkShiftId) punchData.workShiftId = effectiveWorkShiftId;
           await prisma.timePunch.create({ data: punchData });
+          if (await keepsClockTimes(orgId)) await prisma.attendance.updateMany({ where: { id: attendance.id, orgId, firstIn: null }, data: { firstIn: punchData.punchTime } });
         }
       }
 

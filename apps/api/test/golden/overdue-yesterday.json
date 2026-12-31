@@ -1,0 +1,54 @@
+{
+  "overdue": [
+    {
+      "date": "2026-09-16",
+      "lastCleaningAt": null,
+      "lastSupervisor": null,
+      "location": {
+        "id": "<room11>",
+        "isActive": true,
+        "name": "Room 101",
+        "parent": {
+          "id": "<floor1>",
+          "name": "Floor 1",
+          "type": "FLOOR"
+        },
+        "qrCode": "<volatile>",
+        "type": "ROOM"
+      },
+      "missingShift": "MORNING",
+      "scheduledFrequency": "ONCE_DAILY"
+    },
+    {
+      "date": "2026-09-16",
+      "lastCleaningAt": null,
+      "lastSupervisor": null,
+      "location": {
+        "id": "<room12>",
+        "isActive": true,
+        "name": "Room 102",
+        "parent": {
+          "id": "<floor1>",
+          "name": "Floor 1",
+          "type": "FLOOR"
+        },
+        "qrCode": "<volatile>",
+        "type": "ROOM"
+      },
+      "missingShift": "MORNING",
+      "scheduledFrequency": "ONCE_DAILY"
+    }
+  ],
+  "summary": {
+    "byShift": {
+      "AFTERNOON": 0,
+      "EVENING": 0,
+      "GENERAL": 0,
+      "MORNING": 2,
+      "NIGHT": 0
+    },
+    "checked": 6,
+    "date": "2026-09-16",
+    "total": 2
+  }
+}

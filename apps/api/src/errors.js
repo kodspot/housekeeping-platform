@@ -129,6 +129,7 @@ function responseStatus(error) {
   if (error.statusCode === 429) return 429;
   if (error.name === 'ZodError') return 400;
   if (error.code === 'P2002') return 409;
+  if (error.code === 'P2028') return 503;
   if (typeof error.code === 'string' && error.code.startsWith('P')) return 500;
   return error.statusCode || 500;
 }
@@ -314,6 +315,14 @@ function registerErrorHandlers(fastify) {
       });
     }
 
+    // A transaction found no database connection free in time (or ran out of time): busy, not
+    // broken, and rolled back. Pages and the phone outbox retry a 503; same answer as auth.js.
+    if (error.code === 'P2028') {
+      sendErrorAlert(error, request); // non-blocking alert: a full pool is still worth knowing
+      reply.header('Retry-After', '5');
+      return reply.status(503).send({ error: 'Service temporarily unavailable', message: 'Please try again in a moment.' });
+    }
+
     if (error.code?.startsWith('P')) {
       sendErrorAlert(error, request); // non-blocking alert
       return reply.status(500).send({
@@ -323,6 +332,10 @@ function registerErrorHandlers(fastify) {
     }
 
     const statusCode = error.statusCode || 500;
+    // An error written for the person (expose, as http-errors marks them): its own words, 4xx only.
+    if (error.expose === true && statusCode >= 400 && statusCode < 500) {
+      return reply.status(statusCode).send({ error: error.message });
+    }
     if (statusCode >= 500) {
       sendErrorAlert(error, request); // non-blocking alert
     }

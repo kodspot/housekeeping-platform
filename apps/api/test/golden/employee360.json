@@ -1,0 +1,257 @@
+{
+  "attendance": {
+    "absent": 0,
+    "attendancePercent": 92,
+    "halfDay": 2,
+    "hasWorkerRecord": true,
+    "leave": 0,
+    "markedDays": 13,
+    "present": 11
+  },
+  "cleaning": {
+    "byShift": {
+      "EVENING": 12,
+      "MORNING": 31
+    },
+    "flagged": 2,
+    "late": 2,
+    "topLocations": [
+      {
+        "count": 12,
+        "name": "Room 203"
+      },
+      {
+        "count": 10,
+        "name": "Room 103"
+      },
+      {
+        "count": 6,
+        "name": "Room 201"
+      },
+      {
+        "count": 5,
+        "name": "Room 101"
+      },
+      {
+        "count": 5,
+        "name": "Room 102"
+      }
+    ],
+    "total": 43
+  },
+  "employee": {
+    "active": true,
+    "department": null,
+    "designation": null,
+    "employeeId": "G-1",
+    "id": "<worker1>",
+    "isSupervisor": false,
+    "joinDate": "2026-09-01T00:00:00.000Z",
+    "linkedWorkerId": "<worker1>",
+    "name": "Worker 1",
+    "type": "worker",
+    "workShift": {
+      "id": "<workShift>",
+      "name": "Day 9-5"
+    }
+  },
+  "hours": {
+    "avgWorkMins": 0,
+    "daysWithHours": 0,
+    "overtimeMins": 0,
+    "shortfallMins": 0,
+    "totalWorkMins": 0
+  },
+  "leave": {
+    "balances": [],
+    "recent": [],
+    "year": 2026
+  },
+  "period": {
+    "days": 16,
+    "from": "2026-09-01",
+    "to": "2026-09-16"
+  },
+  "photos": [
+    {
+      "caption": "Room 203",
+      "kind": "cleaning",
+      "ts": "2026-09-16T13:38:00.000Z",
+      "url": "/images/uploads/<org>/golden-103.webp"
+    },
+    {
+      "caption": "Room 201",
+      "kind": "cleaning",
+      "ts": "2026-09-16T03:21:00.000Z",
+      "url": "/images/uploads/<org>/golden-100.webp"
+    },
+    {
+      "caption": "Room 202",
+      "kind": "cleaning",
+      "ts": "2026-09-15T03:33:00.000Z",
+      "url": "/images/uploads/<org>/golden-95.webp"
+    },
+    {
+      "caption": "Room 103",
+      "kind": "cleaning",
+      "ts": "2026-09-15T03:11:00.000Z",
+      "url": "/images/uploads/<org>/golden-92.webp"
+    },
+    {
+      "caption": "Room 203",
+      "kind": "cleaning",
+      "ts": "2026-09-15T02:30:00.000Z",
+      "url": "/images/uploads/<org>/golden-96.webp"
+    },
+    {
+      "caption": "Room 102",
+      "kind": "cleaning",
+      "ts": "2026-09-15T02:27:00.000Z",
+      "url": "/images/uploads/<org>/golden-91.webp"
+    },
+    {
+      "caption": "Room 201",
+      "kind": "cleaning",
+      "ts": "2026-09-14T03:50:00.000Z",
+      "url": "/images/uploads/<org>/golden-86.webp"
+    },
+    {
+      "caption": "Room 202",
+      "kind": "cleaning",
+      "ts": "2026-09-14T02:39:00.000Z",
+      "url": "/images/uploads/<org>/golden-87.webp"
+    }
+  ],
+  "punctuality": {
+    "earlyOutDays": 0,
+    "lateByMinsTotal": 0,
+    "lateDays": 0
+  },
+  "tickets": {
+    "assigned": 0,
+    "open": 0,
+    "resolved": 0
+  },
+  "timeline": [
+    {
+      "kind": "cleaning",
+      "subtitle": "Evening",
+      "title": "Cleaning · Room 203",
+      "ts": "2026-09-16T13:38:00.000Z"
+    },
+    {
+      "kind": "attendance",
+      "subtitle": "2026-09-16 · general",
+      "title": "PRESENT",
+      "ts": "2026-09-16T12:30:00.000Z"
+    },
+    {
+      "kind": "cleaning",
+      "subtitle": "Morning",
+      "title": "Cleaning · Room 201",
+      "ts": "2026-09-16T03:21:00.000Z"
+    },
+    {
+      "kind": "attendance",
+      "subtitle": "2026-09-15 · general",
+      "title": "PRESENT",
+      "ts": "2026-09-15T12:30:00.000Z"
+    },
+    {
+      "kind": "cleaning",
+      "subtitle": "Morning · flagged",
+      "title": "Cleaning · Room 202",
+      "ts": "2026-09-15T03:33:00.000Z"
+    },
+    {
+      "kind": "cleaning",
+      "subtitle": "Morning",
+      "title": "Cleaning · Room 103",
+      "ts": "2026-09-15T03:11:00.000Z"
+    },
+    {
+      "kind": "cleaning",
+      "subtitle": "Morning",
+      "title": "Cleaning · Room 203",
+      "ts": "2026-09-15T02:30:00.000Z"
+    },
+    {
+      "kind": "cleaning",
+      "subtitle": "Morning",
+      "title": "Cleaning · Room 102",
+      "ts": "2026-09-15T02:27:00.000Z"
+    },
+    {
+      "kind": "attendance",
+      "subtitle": "2026-09-14 · general",
+      "title": "HALF DAY",
+      "ts": "2026-09-14T12:30:00.000Z"
+    },
+    {
+      "kind": "cleaning",
+      "subtitle": "Morning",
+      "title": "Cleaning · Room 201",
+      "ts": "2026-09-14T03:50:00.000Z"
+    },
+    {
+      "kind": "cleaning",
+      "subtitle": "Morning",
+      "title": "Cleaning · Room 202",
+      "ts": "2026-09-14T02:39:00.000Z"
+    },
+    {
+      "kind": "attendance",
+      "subtitle": "2026-09-12 · general",
+      "title": "PRESENT",
+      "ts": "2026-09-12T12:30:00.000Z"
+    },
+    {
+      "kind": "attendance",
+      "subtitle": "2026-09-11 · general",
+      "title": "PRESENT",
+      "ts": "2026-09-11T12:30:00.000Z"
+    },
+    {
+      "kind": "attendance",
+      "subtitle": "2026-09-10 · general",
+      "title": "PRESENT",
+      "ts": "2026-09-10T12:30:00.000Z"
+    },
+    {
+      "kind": "attendance",
+      "subtitle": "2026-09-09 · general",
+      "title": "PRESENT",
+      "ts": "2026-09-09T12:30:00.000Z"
+    },
+    {
+      "kind": "attendance",
+      "subtitle": "2026-09-08 · general",
+      "title": "PRESENT",
+      "ts": "2026-09-08T12:30:00.000Z"
+    },
+    {
+      "kind": "attendance",
+      "subtitle": "2026-09-07 · general",
+      "title": "PRESENT",
+      "ts": "2026-09-07T12:30:00.000Z"
+    },
+    {
+      "kind": "attendance",
+      "subtitle": "2026-09-04 · general",
+      "title": "HALF DAY",
+      "ts": "2026-09-04T12:30:00.000Z"
+    }
+  ],
+  "trends": {
+    "months": [
+      {
+        "absent": 0,
+        "halfDay": 2,
+        "leave": 0,
+        "month": "2026-09",
+        "present": 11,
+        "workMins": 0
+      }
+    ]
+  }
+}

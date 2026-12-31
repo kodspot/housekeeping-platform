@@ -55,6 +55,7 @@ model Organization {
   status OrgStatus @default(ACTIVE)
 
   aiUsageLogs AiUsageLog[]
+  settings    OrgSetting[]
 
   users             User[]
   workers           Worker[]
@@ -69,7 +70,10 @@ model Organization {
   workerAssignments WorkerAssignment[]
   attendance        Attendance[]
   dutyRosters       DutyRoster[]
+  floorCheckIns     FloorCheckIn[]
+  roomVacancies     RoomVacancy[]
   holidays          Holiday[]
+  plannedOffs       PlannedOff[]
   timePunches       TimePunch[]
   leavePolicies     LeavePolicy[]
   leaveBalances     LeaveBalance[]
@@ -114,6 +118,7 @@ model User {
 
   isActive           Boolean   @default(true)
   tokenInvalidBefore DateTime?
+  mustChangePassword Boolean   @default(false) // password set by someone else: change it at the next sign-in (M35)
 
   cleaningRecords       CleaningRecord[] @relation("VerifiedBy")
   ticketsCreated        Ticket[]         @relation("TicketCreatedBy")
@@ -157,6 +162,9 @@ model Worker {
   type         String     @default("WORKER") // "WORKER" or "SUPERVISOR"
   defaultShift Shift? // Cleaning shift assignment (null = flexible/unassigned)
   workShiftId  String? // Work/attendance shift assignment
+  // The person's own weekly off, kept by month: [{ from: 'YYYY-MM' | null, value: { mode: 'FIXED' | 'FLEXIBLE', days: [0..6] } | null }].
+  // Null (or a null value for the month): the hospital's rule. services/weekly-offs.js writes it.
+  weeklyOff    Json?
   workShift    WorkShift? @relation(fields: [workShiftId], references: [id], onDelete: SetNull)
   linkedUserId String?    @unique // FK → User (for supervisor-linked Worker records)
   linkedUser   User?      @relation("LinkedWorkerProfile", fields: [linkedUserId], references: [id], onDelete: SetNull)
@@ -170,6 +178,7 @@ model Worker {
   leaveBalances         LeaveBalance[]
   leaveRequests         LeaveRequest[]
   leaveTransactions     LeaveTransaction[]
+  plannedOffs           PlannedOff[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -200,6 +209,8 @@ model Location {
   tickets           Ticket[]
   workerAssignments WorkerAssignment[]
   dutyRosters       DutyRoster[]
+  floorCheckIns     FloorCheckIn[]
+  roomVacancies     RoomVacancy[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -250,13 +261,21 @@ model CleaningRecord {
   expectedShift Shift? // Auto-detected shift based on server time
   isLate        Boolean @default(false) // Submitted outside the shift window
   lateReason    String? // Reason provided when submitting late/cross-shift
+  // Extra cleaning: the room was already cleaned in this round and was cleaned again (SPILL,
+  // DISCHARGE, COMPLAINT, OTHER). Null: the round's own record. An extra never counts as a round done.
+  extraReason   String?
 
   flagReason String? // Reason provided when admin flags the record
 
-  cleanedAt DateTime @default(now())
-  createdAt DateTime @default(now())
+  cleanedAt DateTime @default(now()) // when Submit was pressed on the phone (see clientRef)
+  createdAt DateTime @default(now()) // when the server received it
   updatedAt DateTime @updatedAt
 
+  // Number the phone gives each record, so a record sent again from the phone's outbox
+  // is saved once. Null for records from older pages.
+  clientRef String?
+
+  @@unique([orgId, clientRef])
   @@index([orgId, cleanedAt])
   @@index([orgId, locationId])
   @@index([supervisorId, cleanedAt])
@@ -317,9 +336,12 @@ model Ticket {
   rejectionCount  Int       @default(0) // Track how many times guest rejected resolution
   reviewImageUrl  String? // Guest image uploaded during rejection (shows what's wrong)
 
+  clientRef String? // phone's id for one public complaint or nursing report, so a resend is saved once
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([orgId, clientRef])
   @@index([orgId, status])
   @@index([orgId, locationId])
   @@index([assignedToId, status])
@@ -547,6 +569,7 @@ model Attendance {
   // Work shift reference (null = basic mode / legacy)
   workShiftId String?
   workShift   WorkShift? @relation(fields: [workShiftId], references: [id], onDelete: SetNull)
+  shiftRule   Json? // Copy of the work shift's rule this day was judged by (times, grace, breaks); null = not judged yet
 
   halfDayType String? // "FIRST_HALF" or "SECOND_HALF" — only when status is HALF_DAY
   note        String?
@@ -569,6 +592,7 @@ model Attendance {
   lateByMins       Int? // Minutes late for first IN
   earlyByMins      Int? // Minutes early on last OUT
   punchCount       Int? // Number of punches for sanity check
+  finishAssumed    Boolean? // True: no clock-out was recorded, hours are counted to the end of the work shift
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -614,6 +638,66 @@ model DutyRosterWorker {
   @@index([workerId])
 }
 
+// A supervisor's check-in on a floor (owner decisions 2026-12-23, floor check-in): while it
+// lasts, the supervisor may submit cleaning for rooms under that floor (when the hospital's
+// setting asks for it). Every check-in is kept; none is moved or overwritten. Supervisor and
+// "made by" are plain ids (no link), so deleting a login never deletes or blocks history.
+model FloorCheckIn {
+  id    String       @id @default(uuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  supervisorId String // User (SUPERVISOR) checked in
+  locationId   String // the FLOOR-type location; covers every location under it
+  location     Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  date         DateTime @db.Date // India date of scannedAt
+  scannedAt    DateTime // when the QR was scanned on the phone (may be earlier than createdAt when sent offline)
+  endsAt       DateTime // worked out once when made: end of work shift or midnight (setting)
+  method       String // FLOOR_QR | ROOM_QR | ADMIN
+  byUserId     String // who made it: the supervisor, or the admin for ADMIN
+  reason       String? // required for ADMIN
+  photoUrl     String? // selfie, when the hospital asks for one on every floor
+  clientRef    String? // phone's id for an offline check-in, so a resend is saved once
+
+  createdAt DateTime @default(now())
+
+  @@unique([orgId, clientRef])
+  @@index([orgId, supervisorId, endsAt])
+  @@index([orgId, date])
+}
+
+// A patient room with nobody in it (owner rules 2026-12-23). A round is not required when
+// the room was vacant at the round's start; a cleaning record always counts as cleaned.
+// Rows are never edited or deleted: a vacancy ends (occupiedAt) or is rejected by an admin
+// (rejectedAt; then the cleaning sums ignore it).
+model RoomVacancy {
+  id    String       @id @default(uuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  locationId String
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  vacantAt   DateTime // when "Room empty" was pressed on the phone (may be earlier than createdAt when sent offline)
+  vacantById String // User (SUPERVISOR)
+  photoUrl   String // one photo of the empty room (required)
+
+  occupiedAt   DateTime? // null = still vacant
+  occupiedById String? // the supervisor ("Patient is here now") or the admin who ended it
+  endReason    String? // given by an admin who ended it
+
+  rejectedAt   DateTime? // an admin judged it was never true
+  rejectedById String?
+  rejectReason String?
+
+  clientRef String? // phone's id for an offline mark, so a resend is saved once
+  createdAt DateTime @default(now())
+
+  @@unique([orgId, clientRef])
+  @@index([orgId, locationId, vacantAt])
+  @@index([orgId, occupiedAt])
+}
+
 model Holiday {
   id    String       @id @default(uuid())
   orgId String
@@ -628,6 +712,24 @@ model Holiday {
 
   @@unique([orgId, date])
   @@index([orgId])
+}
+
+// A note that a person with offs on any day takes an off on a day (owner 2026-12-30): told to
+// the supervisor in advance, or noted on the day. Only a label: the counting never depends on
+// it (a day not worked is an off first, noted or not); it says which days were planned.
+model PlannedOff {
+  id       String       @id @default(uuid())
+  orgId    String
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  workerId String
+  worker   Worker       @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  date      DateTime @db.Date // UTC midnight of the India date
+  notedById String // User who noted it
+  createdAt DateTime @default(now())
+
+  @@unique([workerId, date])
+  @@index([orgId, date])
 }
 
 model AiUsageLog {
@@ -866,4 +968,18 @@ model LoginSession {
 
   @@index([orgId, userId, loginAt])
   @@index([userId, loginAt])
+}
+
+// A hospital's own choice for one setting (services/settings.js lists every setting and its
+// default). No row = the default. Changes are kept in AuditLog (action setting_changed).
+model OrgSetting {
+  id          String       @id @default(uuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  key         String
+  value       Json
+  updatedById String?
+  updatedAt   DateTime     @updatedAt
+
+  @@unique([orgId, key])
 }

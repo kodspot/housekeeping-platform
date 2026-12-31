@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:22-alpine
 WORKDIR /app
 
 # Install system dependencies
@@ -35,6 +35,10 @@ RUN chown -R nodejs:nodejs /app
 # docker-compose mounts the app-logs volume here. Creating it owned by
 # nodejs lets an empty named volume inherit that ownership (not root:root).
 RUN mkdir -p /data/logs && chown nodejs:nodejs /data/logs
+# The commit this image was built from (set by the deploy); shown by /api/health/live.
+ARG GIT_SHA=""
+ENV GIT_SHA=$GIT_SHA
+
 USER nodejs
 
 EXPOSE 3000
@@ -43,5 +47,6 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD wget --quiet --tries=1 --spider http://localhost:3000/health || exit 1
 
-# Start with migration deploy (SAFE for production)
-CMD ["sh", "-c", "npx prisma migrate deploy && node index.js"]
+# Start with migration deploy (SAFE for production). `exec` makes node the main process, so Docker's
+# stop signal reaches the app and it shuts down gracefully (IMPROVEMENTS O7).
+CMD ["sh", "-c", "npx prisma migrate deploy && exec node index.js"]

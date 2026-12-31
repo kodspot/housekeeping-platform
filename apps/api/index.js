@@ -1,14 +1,15 @@
 ﻿// Load env + validate before anything else
 // Deployment: host networking + metadata auth for Vertex AI
 const { APP_URL } = require('./src/config/env');
-const { requestLogSerializer } = require('./src/lib/redact');
+const { requestLogSerializer, safeErrorMessage, safeStackFrames } = require('./src/lib/redact');
 
 const fastify = require('fastify')({
   trustProxy: true,
   ignoreTrailingSlash: true,
   genReqId: () => `req-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
   logger: {
-    level: process.env.NODE_ENV === 'production' ? 'warn' : 'info',
+    // LOG_LEVEL overrides; default: warn in production (no per-request lines), info elsewhere.
+    level: process.env.LOG_LEVEL || (process.env.NODE_ENV === 'production' ? 'warn' : 'info'),
     // Request logs without query strings (image URLs carry ?token=<JWT>).
     serializers: { req: requestLogSerializer },
     transport: process.env.NODE_ENV !== 'production' ? {
@@ -28,30 +29,7 @@ const { registerSecurityPlugins } = require('./src/plugins/security');
 const { registerContentPlugins } = require('./src/plugins/content');
 
 // Routes
-const healthRoutes = require('./src/routes/health');
-const authRoutes = require('./src/routes/auth');
-const superadminRoutes = require('./src/routes/superadmin');
-const locationRoutes = require('./src/routes/locations');
-const workerRoutes = require('./src/routes/workers');
-const supervisorRoutes = require('./src/routes/supervisors');
-const cleaningRoutes = require('./src/routes/cleaning');
-const ticketRoutes = require('./src/routes/tickets');
-const analyticsRoutes = require('./src/routes/analytics');
-const publicRoutes = require('./src/routes/public');
-const imageRoutes = require('./src/routes/images');
-const notificationRoutes = require('./src/routes/notifications');
-const auditLogRoutes = require('./src/routes/audit-logs');
-const attendanceRoutes = require('./src/routes/attendance');
-const dutyRosterRoutes = require('./src/routes/duty-roster');
-const holidayRoutes = require('./src/routes/holidays');
-const aiRoutes = require('./src/routes/ai');
-const timePunchRoutes = require('./src/routes/time-punch');
-const leaveRoutes = require('./src/routes/leave');
-const workShiftRoutes = require('./src/routes/work-shifts');
-const nabhRoutes = require('./src/routes/nabh');
-const reportsRoutes = require('./src/routes/reports');
-const employee360Routes = require('./src/routes/employee360');
-const pageRoutes = require('./src/routes/pages');
+const { registerRoutes } = require('./src/routes/register');
 
 // Services
 const { startCleanupScheduler } = require('./src/services/cleanup');
@@ -59,6 +37,7 @@ const { startCleanupScheduler } = require('./src/services/cleanup');
 // Error handling & logging
 const { logError, postToSlack, registerErrorHandlers } = require('./src/errors');
 const { startMemoryWatch } = require('./src/lib/memory-watch');
+const { checkEncryptionKey } = require('./src/services/encryption-key-check');
 
 //==================== LIFECYCLE ====================
 fastify.addHook('onClose', async () => {
@@ -77,38 +56,8 @@ async function start() {
     // are registered so its hooks apply to every route).
     startMemoryWatch(fastify, { alert: postToSlack });
 
-    // Health check at root (for Docker healthcheck)
-    fastify.register(healthRoutes);
-
-    // All API data routes under /api prefix
-    fastify.register(async function apiRoutes(api) {
-      api.register(healthRoutes);
-      api.register(authRoutes);
-      api.register(superadminRoutes);
-      api.register(locationRoutes);
-      api.register(workerRoutes);
-      api.register(supervisorRoutes);
-      api.register(cleaningRoutes);
-      api.register(ticketRoutes);
-      api.register(analyticsRoutes);
-      api.register(publicRoutes);
-      api.register(imageRoutes);
-      api.register(notificationRoutes);
-      api.register(auditLogRoutes);
-      api.register(attendanceRoutes);
-      api.register(dutyRosterRoutes);
-      api.register(holidayRoutes);
-      api.register(aiRoutes);
-      api.register(timePunchRoutes);
-      api.register(leaveRoutes);
-      api.register(workShiftRoutes);
-      api.register(nabhRoutes);
-      api.register(reportsRoutes);
-      api.register(employee360Routes);
-    }, { prefix: '/api' });
-
-    // Page-serving routes (org-scoped URLs, short QR, etc.)
-    fastify.register(pageRoutes);
+    // Health, /api data routes and page routes (one shared list, also used by the route-list test)
+    registerRoutes(fastify);
 
     await fastify.listen({
       port: parseInt(process.env.PORT) || 3000,
@@ -118,8 +67,19 @@ async function start() {
       host: '127.0.0.1'
     });
 
-    // Start image cleanup scheduler (30-day retention)
-    startCleanupScheduler(fastify.log);
+    // Start background jobs (idle logins, leave accrual; photos and guest details are kept).
+    // Their own logger writes info lines even when the app logs only warnings, so it is
+    // visible that they ran.
+    startCleanupScheduler(fastify.log.child({ job: 'background' }, { level: 'info' }));
+
+    // A wrong DATA_ENCRYPTION_KEY (server move, mistyped setting) would otherwise go unnoticed:
+    // stored Aadhaar numbers would show as scrambled text. Reported, never blocks the start.
+    checkEncryptionKey(prisma).then((result) => {
+      if (result === 'mismatch') {
+        fastify.log.error('[encryption] DATA_ENCRYPTION_KEY does not decrypt stored data: check the key in .env (it must be the one the data was saved with)');
+        logError(new Error('DATA_ENCRYPTION_KEY does not decrypt stored data (wrong key after a move or a settings change?)'));
+      }
+    }).catch((err) => fastify.log.error({ reason: safeErrorMessage(err) }, '[encryption] key check failed'));
 
     // Detect stale data-reset locks (crash recovery)
     try {
@@ -143,7 +103,7 @@ async function start() {
 }
 
 process.on('unhandledRejection', (reason, promise) => {
-  fastify.log.error('Unhandled Rejection at:', promise, 'reason:', reason);
+  fastify.log.error({ reason: safeErrorMessage(reason), stack: safeStackFrames(reason) }, 'Unhandled rejection');
   logError(reason instanceof Error ? reason : new Error(String(reason)));
 });
 
@@ -158,7 +118,7 @@ start();
       fastify.log.info('Server closed gracefully');
       process.exit(0);
     } catch (err) {
-      fastify.log.error('Error during shutdown:', err);
+      fastify.log.error({ reason: safeErrorMessage(err), stack: safeStackFrames(err) }, 'Error during shutdown');
       process.exit(1);
     }
   });

@@ -1,0 +1,18 @@
+{
+  "absent": 0,
+  "halfDay": 0,
+  "leave": 0,
+  "marked": 0,
+  "present": 0,
+  "supervisors": {
+    "absent": 0,
+    "halfDay": 0,
+    "leave": 0,
+    "marked": 0,
+    "present": 0,
+    "totalSupervisors": 2,
+    "unmarked": 2
+  },
+  "totalWorkers": 7,
+  "unmarked": 7
+}

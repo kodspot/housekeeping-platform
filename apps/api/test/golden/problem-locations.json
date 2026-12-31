@@ -1,0 +1,77 @@
+{
+  "locations": [
+    {
+      "flaggedCount": 1,
+      "location": {
+        "id": "<room13>",
+        "name": "Room 103",
+        "parent": {
+          "id": "<floor1>",
+          "name": "Floor 1",
+          "type": "FLOOR"
+        },
+        "qrCode": "<volatile>",
+        "type": "WASHROOM"
+      },
+      "overdueShifts": 1,
+      "score": 17,
+      "ticketCount": 1,
+      "urgentTickets": 0
+    },
+    {
+      "flaggedCount": 1,
+      "location": {
+        "id": "<room22>",
+        "name": "Room 202",
+        "parent": {
+          "id": "<floor2>",
+          "name": "Floor 2",
+          "type": "FLOOR"
+        },
+        "qrCode": "<volatile>",
+        "type": "ROOM"
+      },
+      "overdueShifts": 0,
+      "score": 7,
+      "ticketCount": 1,
+      "urgentTickets": 0
+    },
+    {
+      "flaggedCount": 0,
+      "location": {
+        "id": "<room21>",
+        "name": "Room 201",
+        "parent": {
+          "id": "<floor2>",
+          "name": "Floor 2",
+          "type": "FLOOR"
+        },
+        "qrCode": "<volatile>",
+        "type": "ROOM"
+      },
+      "overdueShifts": 0,
+      "score": 6,
+      "ticketCount": 1,
+      "urgentTickets": 1
+    },
+    {
+      "flaggedCount": 0,
+      "location": {
+        "id": "<room23>",
+        "name": "Room 203",
+        "parent": {
+          "id": "<floor2>",
+          "name": "Floor 2",
+          "type": "FLOOR"
+        },
+        "qrCode": "<volatile>",
+        "type": "WASHROOM"
+      },
+      "overdueShifts": 0,
+      "score": 2,
+      "ticketCount": 1,
+      "urgentTickets": 0
+    }
+  ],
+  "lookbackDays": 14
+}

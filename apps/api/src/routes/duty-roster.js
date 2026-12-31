@@ -2,6 +2,7 @@
 
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
+const { getISTDateStr } = require('../services/attendance-calendar');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { audit, auditCtx } = require('../lib/audit');
 
@@ -134,8 +135,7 @@ async function dutyRosterRoutes(fastify) {
 
     // Only allow today or yesterday for supervisors
     const dateObj = new Date(data.date + 'T00:00:00Z');
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
+    const today = new Date(getISTDateStr() + 'T00:00:00Z'); // today in India (UTC midnight is still yesterday until 05:30 IST)
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
 
@@ -239,8 +239,7 @@ async function dutyRosterRoutes(fastify) {
     }
 
     const dateObj = new Date(data.date + 'T00:00:00Z');
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
+    const today = new Date(getISTDateStr() + 'T00:00:00Z'); // today in India (UTC midnight is still yesterday until 05:30 IST)
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
 
@@ -538,10 +537,25 @@ async function dutyRosterRoutes(fastify) {
       return (a.name || '').localeCompare(b.name || '');
     });
 
+    // A supervisor opening an empty list for this floor: her people on the floor she was on last
+    // that day (each floor keeps its own list, but the team usually comes along).
+    let fromFloor = null;
+    if (request.user.role === 'SUPERVISOR' && isValidDateStr(request.query.date || '')) {
+      const last = await prisma.dutyRoster.findFirst({
+        where: { orgId, supervisorId: request.user.id, date: new Date(request.query.date + 'T00:00:00Z'), locationId: { not: locationId }, workers: { some: {} } },
+        orderBy: { updatedAt: 'desc' },
+        select: { location: { select: { name: true } }, workers: { select: { workerId: true } } }
+      });
+      const active = new Set(allWorkers.map((w) => w.id));
+      const ids = last ? last.workers.map((w) => w.workerId).filter((id) => active.has(id)) : [];
+      if (ids.length) fromFloor = { name: last.location.name, workerIds: ids };
+    }
+
     return {
       suggested,
       allWorkers: sortedWorkers,
-      prioritizedWorkerIds
+      prioritizedWorkerIds,
+      ...(fromFloor ? { fromFloor } : {})
     };
   });
 

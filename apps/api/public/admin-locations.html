@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Locations — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Playfair+Display:wght@700&display=swap">
 <style>
 /* ── Location Tree ── */
@@ -204,7 +204,7 @@
     <form id="locForm">
       <input type="hidden" id="locId">
       <div class="form-row">
-        <div class="form-group"><label class="form-label">Name</label><input class="form-input" type="text" id="locName" required maxlength="200"></div>
+        <div class="form-group" id="nameGroup"><label class="form-label">Name</label><input class="form-input" type="text" id="locName" required maxlength="200"></div>
         <div class="form-group"><label class="form-label">Type</label>
           <select class="form-select" id="locType" required>
             <option value="BUILDING">Building</option><option value="FLOOR">Floor</option><option value="ROOM">Room</option>
@@ -215,6 +215,8 @@
           </select>
         </div>
       </div>
+      <div class="form-group" id="bulkGroup" style="display:none"><label class="form-label">Names, one per line (up to 300)</label><textarea class="form-textarea" id="locNames" rows="8" placeholder="Room 101&#10;Room 102&#10;Room 103"></textarea></div>
+      <a href="#" id="bulkToggle" style="display:none;font-size:.8rem;margin:-.4rem 0 .6rem">Add several at once</a>
       <div class="form-group"><label class="form-label">Parent Location</label><select class="form-select" id="locParent"><option value="">— None (Top Level) —</option></select></div>
       <div class="form-row">
         <div class="form-group"><label class="form-label">Sort Order</label><input class="form-input" type="number" id="locSort" value="0"></div>
@@ -256,10 +258,9 @@
     <form id="schedForm">
       <input type="hidden" id="schedLocId">
       <p id="schedLocName" class="fw-bold mb-md"></p>
-      <div class="form-group"><label class="form-label">Frequency</label>
+      <div class="form-group"><label class="form-label" for="schedFreq">How often</label>
         <select class="form-select" id="schedFreq" required>
-          <option value="ONCE_DAILY">Once Daily</option><option value="TWICE_DAILY">Twice Daily</option>
-          <option value="THRICE_DAILY">Thrice Daily</option><option value="WEEKLY">Weekly</option><option value="CUSTOM">Custom</option>
+          <option value="DAILY">Every day, in each ticked round</option><option value="WEEKLY">Once a week, in each ticked round</option>
         </select>
       </div>
       <label class="form-label">Required Cleaning Rounds</label>
@@ -279,8 +280,8 @@
 </div>
 
 <script src="/js/modules.js?v=1"></script>
-<script src="/js/qr-card.js?v=17"></script>
-<script src="/js/app.js?v=23"></script>
+<script src="/js/qr-card.js?v=19"></script>
+<script src="/js/app.js?v=41"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 if (!App.initAdmin('locations')) throw '';
@@ -301,15 +302,9 @@ var ROOM_ICONS = {
 };
 var SHIFT_COLORS = {MORNING:'morning',AFTERNOON:'afternoon',EVENING:'evening',NIGHT:'night',GENERAL:'general'};
 
-// Open QR print page — navigate in same window (stays inside PWA)
+// Open QR print page — navigate in same window (stays inside PWA), like every other menu link.
 function openQRPrint() {
-  var sessionData = {};
-  ['token','user','orgSlug','orgName','activeModule','selectedOrgId','selectedOrgName'].forEach(function(key) {
-    var v = localStorage.getItem(key);
-    if (v) sessionData[key] = v;
-  });
-  var hash = '#s=' + btoa(JSON.stringify(sessionData));
-  location.href = App.orgPath('admin-qr-print') + hash;
+  location.href = App.orgPath('admin-qr-print');
 }
 
 App.showSkeletonRows('treeContainer');
@@ -610,9 +605,21 @@ function populateParentSelect() {
   sel.innerHTML = '<option value="">— None (Top Level) —</option>' + allLocations.filter(function(l) { return l.type === 'BUILDING' || l.type === 'FLOOR'; }).map(function(l) { return '<option value="' + l.id + '">' + esc(l.name) + ' (' + l.type + ')</option>'; }).join('');
 }
 
+// "Add several at once": a list of names, one per line, saved together (POST /locations/bulk).
+var bulkMode = false;
+function setBulkMode(on) {
+  bulkMode = on;
+  $('nameGroup').style.display = on ? 'none' : '';
+  $('locName').required = !on;
+  $('bulkGroup').style.display = on ? '' : 'none';
+  $('bulkToggle').textContent = on ? 'Add one at a time' : 'Add several at once';
+}
+$('bulkToggle').addEventListener('click', function(e) { e.preventDefault(); setBulkMode(!bulkMode); });
+
 function openAdd() {
   $('modalTitle').textContent = 'Add Location';
   $('locForm').reset(); $('locId').value = '';
+  $('bulkToggle').style.display = 'inline-block'; setBulkMode(false);
   $('statusGroup').style.display = 'none';
   App.hideError('modalError');
   App.openModal('modal');
@@ -620,6 +627,7 @@ function openAdd() {
 
 function openEdit(id, name, type, sort, notes, parentId, isActive) {
   $('modalTitle').textContent = 'Edit Location';
+  $('bulkToggle').style.display = 'none'; setBulkMode(false);
   $('locId').value = id; $('locName').value = name; $('locType').value = type;
   $('locSort').value = sort; $('locNotes').value = notes;
   $('locParent').value = parentId || '';
@@ -632,6 +640,20 @@ function openEdit(id, name, type, sort, notes, parentId, isActive) {
 $('locForm').addEventListener('submit', async function(e) {
   e.preventDefault();
   var id = $('locId').value;
+  if (!id && bulkMode) {
+    var names = $('locNames').value.split('\n').map(function(n) { return n.trim(); }).filter(Boolean);
+    if (!names.length) { App.showError('modalError', 'Type at least one name'); return; }
+    if (names.length > 300) { App.showError('modalError', 'Up to 300 names at once'); return; }
+    var bulkBody = { type: $('locType').value, names: names };
+    if ($('locParent').value) bulkBody.parentId = $('locParent').value;
+    var bres = await App.apiFetch('/locations/bulk', { method: 'POST', body: JSON.stringify(bulkBody) });
+    if (!bres) return;
+    var bdata = await bres.json().catch(function(){ return {}; });
+    if (!bres.ok) { App.showError('modalError', bdata.error || 'Failed'); return; }
+    App.closeModal('modal');
+    App.toast(bdata.count + ' locations added', 'success'); loadTree();
+    return;
+  }
   var body = { name: $('locName').value.trim(), type: $('locType').value, sortOrder: parseInt($('locSort').value) || 0, notes: $('locNotes').value.trim() || undefined };
   var parentId = $('locParent').value;
   if (id) {
@@ -657,10 +679,11 @@ function openScheduleModal(locId, locName) {
   $('schedLocId').value = locId; $('schedLocName').textContent = locName;
   App.hideError('schedError');
   $('sMorning').checked = false; $('sAfternoon').checked = false; $('sEvening').checked = false; $('sNight').checked = false; $('sGeneral').checked = false;
+  $('schedFreq').value = 'DAILY'; // not the previous room's
   App.apiFetch('/locations/' + locId + '/schedule').then(async function(res) {
     if (res && res.ok) {
       var sched = await res.json();
-      $('schedFreq').value = sched.frequency;
+      $('schedFreq').value = sched.frequency === 'WEEKLY' ? 'WEEKLY' : 'DAILY';
       for (var i = 0; i < sched.shifts.length; i++) {
         var s = sched.shifts[i];
         if (s === 'MORNING') $('sMorning').checked = true;
@@ -684,7 +707,9 @@ $('schedForm').addEventListener('submit', async function(e) {
   if ($('sNight').checked) shifts.push('NIGHT');
   if ($('sGeneral').checked) shifts.push('GENERAL');
   if (shifts.length === 0) { App.showError('schedError', 'Select at least one cleaning round'); return; }
-  var res = await App.apiFetch('/locations/' + locId + '/schedule', { method: 'PUT', body: JSON.stringify({ frequency: $('schedFreq').value, shifts: shifts }) });
+  // The ticked rounds decide how many cleanings a day; the stored word only follows them.
+  var frequency = $('schedFreq').value === 'WEEKLY' ? 'WEEKLY' : ['', 'ONCE_DAILY', 'TWICE_DAILY', 'THRICE_DAILY'][shifts.length] || 'CUSTOM';
+  var res = await App.apiFetch('/locations/' + locId + '/schedule', { method: 'PUT', body: JSON.stringify({ frequency: frequency, shifts: shifts }) });
   if (!res) return;
   if (!res.ok) { var d = await res.json(); App.showError('schedError', d.error || 'Failed'); return; }
   App.closeModal('scheduleModal'); App.toast('Schedule saved', 'success'); loadTree();
@@ -695,20 +720,18 @@ var currentQRName = '';
 var _currentQRBlob = null;
 var _currentQRBlobUrl = null;
 var _orgInfo = null;
-var _logoUrl = '';
 
-// Load org info once for card generation
-(async function loadOrgInfoOnce() {
+// The hospital's name and logo, read for each card: the logo may have changed since the page
+// opened (Settings in another tab, the super admin), and its photo address is built at card time
+// (review 28 Dec 2026). Keeps the last answer if this one fails.
+async function loadOrgInfo() {
   var slug = App.getOrgSlug();
   if (!slug) return;
   try {
     var res = await App.apiFetch('/org/' + slug);
-    if (res && res.ok) {
-      _orgInfo = await res.json();
-      if (_orgInfo.logoUrl) _logoUrl = App.imgUrl(_orgInfo.logoUrl);
-    }
-  } catch(e) {}
-})();
+    if (res && res.ok) _orgInfo = await res.json();
+  } catch (e) { console.warn('hospital details not loaded', e); }
+}
 
 async function showQR(id, name, qrCode) {
   currentQRName = name;
@@ -720,7 +743,7 @@ async function showQR(id, name, qrCode) {
   App.openModal('qrModal');
 
   try {
-    var res = await App.apiFetch('/locations/' + id + '/qr-image');
+    var res = (await Promise.all([App.apiFetch('/locations/' + id + '/qr-image'), loadOrgInfo()]))[0];
     if (!res || !res.ok) { $('qrCardPreview').innerHTML = '<span class="error-msg" style="display:block">Failed to load QR</span>'; return; }
     var svg = await res.text();
 
@@ -740,13 +763,14 @@ async function showQR(id, name, qrCode) {
         theme: 'cleanBlue',
         orgName: orgName,
         orgType: orgType,
-        logoUrl: _logoUrl || '',
+        logoUrl: (_orgInfo && _orgInfo.logoUrl) ? App.imgUrl(_orgInfo.logoUrl) : '',
         serviceTitle: isNursing ? 'Floor Hygiene' : 'Housekeeping',
         locationName: name,
         qrCode: qrCode,
         qrSvg: svg,
         features: features,
-        orgSlug: App.getOrgSlug()
+        orgSlug: App.getOrgSlug(),
+        ctaUrl: res.headers.get('X-QR-Url') || undefined
       });
       if (blob) {
         _currentQRBlob = blob;

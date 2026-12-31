@@ -20,7 +20,9 @@
  */
 
 const { prisma } = require('../lib/prisma');
-const { calculateCalendar, toDateKey } = require('./attendance-calendar');
+const { safeErrorMessage } = require('../lib/redact');
+const { calculateCalendar, toDateKey, flexOffDaysByWorker, offsByDay } = require('./attendance-calendar');
+const { roomsDueNotDone } = require('./rounds-due');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -44,6 +46,12 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // When the cap is reached the report MUST say so — silently truncating evidence
 // in a document used for NABH review is not acceptable.
 const CLEANING_RECORD_LIMIT = 500;
+
+// A failed optional read keeps its fallback, as before, and the error is logged (bug R17).
+// No request logger reaches this service: the console it is.
+function logged(what, fallback) {
+  return (err) => { console.error(`[employee-days] ${what} failed:`, safeErrorMessage(err)); return fallback(); }; // the redacted reason: a raw message can echo query values
+}
 
 function istDayKeyFromTs(ts) {
   return new Date(new Date(ts).getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
@@ -124,6 +132,28 @@ async function resolveEmployee(orgId, id, type) {
   return { employee, worker, user, workerId, supervisorUserId, type };
 }
 
+// Cleaning summary of the whole period, counted in the database. Used when the per-day
+// detail stopped at CLEANING_RECORD_LIMIT, so the numbers never stop there (bug R8).
+async function cleaningSummaryInDb(orgId, where) {
+  const groups = await prisma.cleaningRecord.groupBy({ by: ['shift', 'status', 'isLate'], where, _count: { _all: true } });
+  let flagged = 0, late = 0; const byShift = {};
+  for (const g of groups) {
+    byShift[g.shift] = (byShift[g.shift] || 0) + g._count._all;
+    if (g.status === 'FLAGGED') flagged += g._count._all;
+    if (g.isLate) late += g._count._all;
+  }
+  const rooms = await prisma.cleaningRecord.groupBy({ by: ['locationId'], where, _count: { _all: true } });
+  const locs = await prisma.location.findMany({
+    where: { orgId, id: { in: rooms.map(g => g.locationId) } },
+    select: { id: true, name: true, parent: { select: { name: true } } }
+  });
+  const labels = new Map(locs.map(l => [l.id, locationLabel(l)]));
+  const locCount = {};
+  for (const g of rooms) { const ln = labels.get(g.locationId) || 'Unknown'; locCount[ln] = (locCount[ln] || 0) + g._count._all; }
+  const topLocations = Object.entries(locCount).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([name, count]) => ({ name, count }));
+  return { flagged, late, byShift, topLocations };
+}
+
 // Bulk-read persisted data for the period and bucket it per calendar day.
 // No N+1 (fixed parallel query set), no recompute (reads persisted fields).
 async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
@@ -159,17 +189,39 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       ? prisma.ticket.findMany({ where: { orgId, assignedToId: supervisorUserId, updatedAt: { gte: cFrom, lte: cTo } }, orderBy: { updatedAt: 'desc' }, take: 300, select: { id: true, title: true, status: true, priority: true, updatedAt: true, location: { select: { name: true } } } })
       : (workerId ? prisma.ticket.findMany({ where: { orgId, resolvedWorkers: { some: { id: workerId } }, updatedAt: { gte: cFrom, lte: cTo } }, orderBy: { updatedAt: 'desc' }, take: 300, select: { id: true, title: true, status: true, priority: true, updatedAt: true, location: { select: { name: true } } } }) : []),
     (type === 'supervisor' && supervisorUserId) ? prisma.ticket.count({ where: { orgId, assignedToId: supervisorUserId, status: { in: ['OPEN', 'IN_PROGRESS'] } } }) : Promise.resolve(0),
-    workerId ? prisma.leaveTransaction.findMany({ where: { orgId, workerId, createdAt: { gte: cFrom, lte: cTo } }, orderBy: { createdAt: 'desc' }, take: 300, select: { type: true, amount: true, reason: true, date: true, createdAt: true, policy: { select: { code: true } } } }).catch(() => []) : [],
-    workerId ? prisma.leaveBalance.findMany({ where: { orgId, workerId, year: Number(toStr.slice(0, 4)) }, select: { balance: true, totalCredited: true, totalUsed: true, carriedOver: true, policy: { select: { name: true, code: true } } } }).catch(() => []) : []
+    workerId ? prisma.leaveTransaction.findMany({ where: { orgId, workerId, createdAt: { gte: cFrom, lte: cTo } }, orderBy: { createdAt: 'desc' }, take: 300, select: { type: true, amount: true, reason: true, date: true, createdAt: true, policy: { select: { code: true } } } }).catch(logged('leave transactions', () => [])) : [],
+    workerId ? prisma.leaveBalance.findMany({ where: { orgId, workerId, year: Number(toStr.slice(0, 4)) }, select: { balance: true, totalCredited: true, totalUsed: true, carriedOver: true, policy: { select: { name: true, code: true } } } }).catch(logged('leave balances', () => [])) : []
   ]);
 
   // Working calendar — single source of truth, shared with the monthly report.
   const calendar = await calculateCalendar(orgId, fromStr, toStr);
 
+  // A supervisor's day (owner 2026-12-30): the floors she checked in on, and how many clock
+  // times she entered by hand in the period (start times given with the Save, finish times
+  // entered later). Nobody approves those; the admin sees how often it happens.
+  const isSup = type === 'supervisor' && !!supervisorUserId;
+  const [floorCheckIns, startTimesEntered, finishTimesEntered, floorRosters, refusals] = isSup ? await Promise.all([
+    prisma.floorCheckIn.findMany({
+      where: { orgId, supervisorId: supervisorUserId, date: { gte: fromDate, lte: toDate } },
+      orderBy: { scannedAt: 'asc' },
+      select: { date: true, scannedAt: true, method: true, locationId: true, location: { select: { name: true } } }
+    }).catch(logged('floor check-ins', () => [])),
+    prisma.timePunch.count({ where: { orgId, markedById: supervisorUserId, date: { gte: fromDate, lte: toDate }, note: { startsWith: 'Start time entered' } } }).catch(logged('start times entered', () => 0)),
+    prisma.timePunch.count({ where: { orgId, markedById: supervisorUserId, date: { gte: fromDate, lte: toDate }, note: { startsWith: 'Finish entered later' } } }).catch(logged('finish times entered', () => 0)),
+    // What she handled (owner 2026-12-30): the floor rosters she held, and her cleaning records that were refused.
+    prisma.dutyRoster.findMany({ where: { orgId, supervisorId: supervisorUserId, date: { gte: fromDate, lte: toDate } }, select: { date: true, locationId: true } }).catch(logged('floor rosters', () => [])),
+    prisma.auditLog.findMany({
+      // Read by when the row was written, a week beyond the period's end: a record that waited on
+      // the phone is filed under the day she pressed, up to a week before it arrived.
+      where: { orgId, actorId: supervisorUserId, action: 'cleaning_record_refused', createdAt: { gte: cFrom, lte: new Date(cTo.getTime() + 7 * 24 * 60 * 60 * 1000) } },
+      orderBy: { createdAt: 'desc' }, take: 500, select: { createdAt: true, newValue: true }
+    }).then(rows => rows.reverse()).catch(logged('refused records', () => []))
+  ]) : [[], 0, 0, [], []];
+
   // Only count the full set when the cap was actually hit — no cost otherwise.
   const cleaningTruncated = cleaningWhere ? cleaning.length >= CLEANING_RECORD_LIMIT : false;
   const cleaningTotalCount = cleaningTruncated
-    ? await prisma.cleaningRecord.count({ where: cleaningWhere }).catch(() => cleaning.length)
+    ? await prisma.cleaningRecord.count({ where: cleaningWhere }).catch(logged('cleaning count', () => cleaning.length))
     : cleaning.length;
 
   // Resolve the floor/location stored on attendance rows into readable labels.
@@ -179,7 +231,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
     const locs = await prisma.location.findMany({
       where: { id: { in: attLocIds }, orgId },
       select: { id: true, name: true, parent: { select: { name: true } } }
-    }).catch(() => []);
+    }).catch(logged('attendance locations', () => []));
     for (const l of locs) attLocMap.set(l.id, locationLabel(l));
   }
 
@@ -194,7 +246,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       where: { orgId, createdAt: { gte: cFrom, lte: cTo }, OR: orCond },
       select: { actorId: true, actorType: true, action: true, entityType: true, entityId: true, oldValue: true, newValue: true, createdAt: true },
       orderBy: { createdAt: 'desc' }, take: 300
-    }).catch(() => []);
+    }).catch(logged('audit', () => []));
   }
   const actorIds = [...new Set(audit.filter(a => a.actorId).map(a => a.actorId))];
   const actorMap = new Map();
@@ -216,6 +268,32 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   for (const t of tickets) ensure(istDayKeyFromTs(t.updatedAt)).tickets.push(t);
   for (const lx of leaveTx) ensure(lx.date ? lx.date.toISOString().split('T')[0] : istDayKeyFromTs(lx.createdAt)).leave.push(lx);
   for (const au of audit) ensure(istDayKeyFromTs(au.createdAt)).audit.push(au);
+  for (const f of floorCheckIns) { const e = ensure(f.date.toISOString().split('T')[0]); (e.floors = e.floors || []).push({ floor: f.location ? f.location.name : 'Floor', at: f.scannedAt, method: f.method }); }
+  // A supervisor's refused records (when she pressed, also for a record that waited on the phone),
+  // and the rounds that were due on her floors of the day and ended with no record by anyone.
+  let refusedCount = 0, notDoneCount = 0;
+  for (const a of refusals) {
+    const v = a.newValue || {};
+    const at = v.at && !isNaN(Date.parse(v.at)) ? new Date(v.at) : a.createdAt;
+    const dk = istDayKeyFromTs(at);
+    if (dk < fromStr || dk > toStr) continue;
+    const e = ensure(dk);
+    (e.refused = e.refused || []).push({ room: v.locationName || 'Room', round: v.shift || null, code: v.code || null, at });
+    refusedCount++;
+  }
+  if (isSup) {
+    const placesByDay = new Map();
+    const addPlace = (date, id) => { const dk = date.toISOString().split('T')[0]; if (!placesByDay.has(dk)) placesByDay.set(dk, new Set()); placesByDay.get(dk).add(id); };
+    for (const f of floorCheckIns) addPlace(f.date, f.locationId);
+    for (const r of floorRosters) addPlace(r.date, r.locationId);
+    // Her work shift (her own, else the hospital's): the rounds outside it were not hers.
+    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { defaultWorkShiftId: true } });
+    const shiftId = (ctx.worker && ctx.worker.workShift && ctx.worker.workShift.id) || (org && org.defaultWorkShiftId);
+    const ws = shiftId ? await prisma.workShift.findFirst({ where: { id: shiftId, orgId }, select: { startHour: true, startMin: true, endHour: true, endMin: true } }) : null;
+    const hours = ws ? { from: ws.startHour * 60 + ws.startMin, to: ws.endHour * 60 + ws.endMin } : null;
+    const notDone = await roomsDueNotDone(orgId, placesByDay, new Date(), hours, supervisorUserId).catch(logged('rooms due and not done', () => new Map()));
+    for (const [dk, list] of notDone) { ensure(dk).notDone = list; notDoneCount += list.length; }
+  }
 
   // ── Auto-absent: ended business days with no attendance row ──
   // Uses the same calendar the monthly report uses, so the two can never drift.
@@ -231,17 +309,28 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       if (!lastSeenKey || dk > lastSeenKey) lastSeenKey = dk;
     }
   }
+  // Flexible offs (owner 2026-12-30): the days not worked that count as this person's offs,
+  // by the same rule as the monthly report. They read "Off", not Absent.
+  // Judged on whole calendar months, so a day reads the same here as on the daily list, whatever
+  // period this view shows (review finding, 30 Dec). Only the period's own days are listed.
+  const view = workerId ? calendar.forWorker(workerId) : calendar; // the person's own weekly off
+  const whole = workerId && offsByDay(view)
+    ? await flexOffDaysByWorker(orgId, fromStr, toStr, [{ workerId, dateOfJoin: ctx.worker && ctx.worker.dateOfJoin, endKey: lastSeenKey }], todayKey)
+    : null;
+  const offDays = new Map([...((whole && whole.offs.get(workerId)) || new Map())].filter(([dk]) => dk >= fromStr && dk <= toStr));
+  for (const dk of offDays.keys()) ensure(dk).isOff = true;
   if (workerId) {
-    for (const dk of calendar.businessDates) {
+    for (const dk of view.businessDates) {
       if (dk >= todayKey) continue;                 // day still open
       if (joinKey && dk < joinKey) continue;        // not employed yet
       if (lastSeenKey && dk > lastSeenKey) continue; // R4
       const entry = ensure(dk);
-      if (!entry.attendanceRows.length) entry.isAutoAbsent = true;
+      if (!entry.attendanceRows.length && !entry.isOff) entry.isAutoAbsent = true;
     }
   }
 
   const days = [];
+  let offDaysCount = 0;
   let present = 0, absent = 0, leaveC = 0, halfDay = 0, totalWorkMins = 0, overtimeMins = 0, shortfallMins = 0, daysWithHours = 0, lateDays = 0, earlyOutDays = 0, autoAbsentDays = 0;
   const monthMap = new Map();
 
@@ -269,7 +358,9 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
     const isAutoAbsent = !best && !!d.isAutoAbsent;
     if (isAutoAbsent) autoAbsentDays++;
     const status = best ? best.status : (isAutoAbsent ? 'ABSENT' : null);
-    if (status === 'PRESENT') present++; else if (status === 'ABSENT') absent++; else if (status === 'LEAVE') leaveC++; else if (status === 'HALF_DAY') halfDay++;
+    const isOff = !!d.isOff; // counted as an off: not an absence, and Leave marked on it is not a paid leave day
+    if (isOff) offDaysCount++;
+    else if (status === 'PRESENT') present++; else if (status === 'ABSENT') absent++; else if (status === 'LEAVE') leaveC++; else if (status === 'HALF_DAY') halfDay++;
     if (hasHours) { totalWorkMins += wm; daysWithHours++; }
     overtimeMins += ot; shortfallMins += sf;
     if (late > 0) lateDays++;
@@ -277,7 +368,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
 
     const mk = dk.slice(0, 7);
     let mm = monthMap.get(mk); if (!mm) { mm = { month: mk, present: 0, absent: 0, leave: 0, halfDay: 0, workMins: 0 }; monthMap.set(mk, mm); }
-    if (status === 'PRESENT') mm.present++; else if (status === 'ABSENT') mm.absent++; else if (status === 'LEAVE') mm.leave++; else if (status === 'HALF_DAY') mm.halfDay++;
+    if (isOff) { /* an off: none of the four */ } else if (status === 'PRESENT') mm.present++; else if (status === 'ABSENT') mm.absent++; else if (status === 'LEAVE') mm.leave++; else if (status === 'HALF_DAY') mm.halfDay++;
     mm.workMins += wm;
 
     const cleaningImages = [];
@@ -293,7 +384,13 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       date: dk, dow: d.dow,
       status, halfDayType: best ? best.halfDayType : null,
       isAutoAbsent,
-      isBusinessDay: calendar.businessDates.includes(dk),
+      isOff, offNumber: isOff && offDays.get(dk) !== 'swap' ? offDays.get(dk) : null,
+      ...(offDays.get(dk) === 'swap' ? { offSwapped: true } : {}), // fixed off days: taken in place of an off day worked
+      ...(isOff && view.planned && view.planned.has(dk) ? { offPlanned: true } : {}), // noted in advance by a supervisor
+      floors: d.floors || [], // a supervisor's floor check-ins that day, in time order
+      ...(d.refused ? { refused: d.refused } : {}), // her cleaning records the server refused that day
+      ...(d.notDone ? { notDone: d.notDone } : {}), // rounds due on her floors that ended with no record
+      isBusinessDay: view.businessSet.has(dk),
       holiday: calendar.holidayMap[dk] || null,
       location: attLocation || (rooms.length === 1 ? rooms[0] : null),
       rooms,
@@ -321,7 +418,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   const attendancePercent = markedDays > 0 ? Math.round(((present + 0.5 * halfDay) / markedDays) * 100) : 0;
   const avgWorkMins = daysWithHours > 0 ? Math.round(totalWorkMins / daysWithHours) : 0;
 
-  let cFlagged = 0, cLate = 0; const byShift = {}; const locCount = {};
+  let cFlagged = 0, cLate = 0; let byShift = {}; const locCount = {};
   for (const c of cleaning) {
     if (c.status === 'FLAGGED') cFlagged++;
     if (c.isLate) cLate++;
@@ -329,7 +426,8 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
     const ln = c.location ? ((c.location.parent ? c.location.parent.name + ' › ' : '') + c.location.name) : 'Unknown';
     locCount[ln] = (locCount[ln] || 0) + 1;
   }
-  const topLocations = Object.entries(locCount).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, count]) => ({ name, count }));
+  let topLocations = Object.entries(locCount).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, count]) => ({ name, count }));
+  if (cleaningTruncated) ({ flagged: cFlagged, late: cLate, byShift, topLocations } = await cleaningSummaryInDb(orgId, cleaningWhere));
 
   let tResolved = 0; for (const t of tickets) { if (t.status === 'RESOLVED' || t.status === 'CLOSED') tResolved++; }
   const ticketsSummary = { assigned: (type === 'supervisor' ? tickets.length : 0), resolved: tResolved, open: ticketsOpen };
@@ -337,9 +435,13 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   const months = [...monthMap.values()].sort((a, b) => a.month.localeCompare(b.month));
 
   return {
-    kpis: { present, absent, leave: leaveC, halfDay, markedDays, attendancePercent, totalWorkMins, overtimeMins, shortfallMins, avgWorkMins, lateDays, earlyOutDays, daysWithHours, autoAbsentDays },
+    kpis: { present, absent, leave: leaveC, halfDay, markedDays, attendancePercent, totalWorkMins, overtimeMins, shortfallMins, avgWorkMins, lateDays, earlyOutDays, daysWithHours, autoAbsentDays, offDays: offDaysCount, startTimesEntered, finishTimesEntered },
+    // A supervisor's period: records refused, and rounds due on her floors that were not done.
+    ...(isSup ? { supervisorWork: { refused: refusedCount, notDone: notDoneCount } } : {}),
+    // The person's weekly off in the period's last month: the hospital's rule, or their own.
+    weeklyOff: workerId ? (({ mode, days, own }) => ({ mode, days: [...days].sort(), own }))(view.offRule(toStr.slice(0, 7))) : null,
     cleaning: {
-      total: cleaning.length, flagged: cFlagged, late: cLate, byShift, topLocations,
+      total: cleaningTotalCount, flagged: cFlagged, late: cLate, byShift, topLocations,
       totalCount: cleaningTotalCount, truncated: cleaningTruncated, limit: CLEANING_RECORD_LIMIT
     },
     tickets: ticketsSummary,

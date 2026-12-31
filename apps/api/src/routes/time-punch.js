@@ -3,7 +3,9 @@
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
-const { recalculateAndPersist, resolveWorkerShift } = require('../services/attendance-calc');
+const { recalculateAndPersist, resolveWorkerShift, markSuggestion, dayShiftEnd, closeOpenDays, LIVE_CLOCK_OUT_HOURS } = require('../services/attendance-calc');
+const { IST_OFFSET_MS } = require('../services/attendance-calendar');
+const { keepsClockTimes } = require('../services/settings');
 
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
@@ -17,6 +19,51 @@ function getISTDateStr() {
   const now = new Date();
   const ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
   return ist.toISOString().split('T')[0];
+}
+
+// Break names a hospital may use: those in its work shifts, plus the two the page offers when none are set up.
+async function orgBreakNames(orgId) {
+  const names = new Set(['Tea Break', 'Lunch Break']);
+  const shifts = await prisma.workShift.findMany({ where: { orgId }, select: { breaks: true } });
+  for (const s of shifts) {
+    if (Array.isArray(s.breaks)) for (const b of s.breaks) if (b && typeof b.name === 'string') names.add(b.name);
+  }
+  return names;
+}
+
+// Clock times must be real (owner 2026-12-30; bug A1). A stated time is not in the future and
+// belongs to the attendance day. A clock-out pressed "now" long after the day's work shift
+// ended is not the finish (the next morning it recorded a 25-hour day): the finish time is
+// asked for. Gives null, or the answer to send. workers: [{ id, workShiftId }].
+async function clockTimeProblem({ orgId, dateStr, shift, punchType, punchTime, workers }) {
+  const now = Date.now();
+  if (punchTime) {
+    const dayStart = new Date(dateStr + 'T00:00:00Z').getTime() - IST_OFFSET_MS; // midnight in India
+    if (punchTime.getTime() > now + 60000) return { error: 'A clock time cannot be in the future' };
+    if (punchTime.getTime() < dayStart || punchTime.getTime() >= dayStart + 48 * 3600000) return { error: 'The clock time must belong to the attendance day' };
+    return null;
+  }
+  if (punchType !== 'OUT') return null;
+  for (const w of workers) {
+    const end = await dayShiftEnd(orgId, w.id, dateStr, shift, w.workShiftId || null);
+    if (end && now > end.getTime() + LIVE_CLOCK_OUT_HOURS * 3600000) {
+      return { error: 'This work shift ended more than ' + LIVE_CLOCK_OUT_HOURS + ' hours ago. Enter the time they finished.', code: 'FINISH_TIME_NEEDED', shiftEnd: end.toISOString() };
+    }
+  }
+  return null;
+}
+
+// A clock-in shows on the day's attendance at once ("at work since"); the hours come with the
+// clock-out. Earlier days this person left without a clock-out are closed as "finish assumed".
+// Only where the hospital keeps clock times (setting 'attendance.clockTimes').
+async function afterClockIn(fastify, { orgId, workerIds, dateObj, dateStr, shift, punchTime, actorId }) {
+  try {
+    if (!(await keepsClockTimes(orgId))) return;
+    await prisma.attendance.updateMany({ where: { orgId, workerId: { in: workerIds }, date: dateObj, shift, firstIn: null }, data: { firstIn: punchTime } });
+    await closeOpenDays(orgId, workerIds, dateStr, actorId);
+  } catch (err) {
+    fastify.log.error({ err, workerIds, date: dateStr, shift }, 'after clock-in: first-in or closing earlier days failed');
+  }
 }
 
 async function timePunchRoutes(fastify, opts) {
@@ -52,8 +99,7 @@ async function timePunchRoutes(fastify, opts) {
 
     // Only allow today or yesterday for non-admins
     const dateObj = new Date(data.date + 'T00:00:00Z');
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
+    const today = new Date(getISTDateStr() + 'T00:00:00Z'); // today in India (UTC midnight is still yesterday until 05:30 IST)
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
 
@@ -98,6 +144,9 @@ async function timePunchRoutes(fastify, opts) {
       });
     }
 
+    const problem = await clockTimeProblem({ orgId, dateStr: data.date, shift: data.shift, punchType: data.punchType, punchTime: data.punchTime ? new Date(data.punchTime) : null, workers });
+    if (problem) return reply.code(400).send(problem);
+
     const punchTime = data.punchTime ? new Date(data.punchTime) : new Date();
     const source = request.user.role === 'SUPERVISOR' ? 'supervisor' : 'admin';
 
@@ -120,13 +169,18 @@ async function timePunchRoutes(fastify, opts) {
       })
     );
 
+    if (data.punchType === 'IN') await afterClockIn(fastify, { orgId, workerIds: data.workerIds, dateObj, dateStr: data.date, shift: data.shift, punchTime, actorId: request.user.id });
+
     // Auto-recalculate for OUT punches (summary needs both IN and OUT)
     const recalcResults = [];
+    const markSuggestions = []; // Present with short hours: the page asks "Present or Half day?"
     if (data.punchType === 'OUT') {
       for (const workerId of data.workerIds) {
         try {
           const result = await recalculateAndPersist(orgId, workerId, data.date, data.shift, request.user.id, workerShiftMap[workerId] || null);
           if (result) recalcResults.push(result.attendance);
+          const ask = markSuggestion(result);
+          if (ask) markSuggestions.push({ workerId, ...ask });
         } catch (recalcErr) {
           fastify.log.error({ err: recalcErr, workerId, date: data.date, shift: data.shift }, 'recalculateAndPersist failed');
         }
@@ -154,7 +208,8 @@ async function timePunchRoutes(fastify, opts) {
       success: true,
       punchCount: punches.length,
       punchType: data.punchType,
-      recalculated: recalcResults.length
+      recalculated: recalcResults.length,
+      markSuggestions
     };
   });
 
@@ -186,6 +241,15 @@ async function timePunchRoutes(fastify, opts) {
       return reply.code(400).send({ error: 'Invalid date' });
     }
 
+    // Only today or yesterday for supervisors, as for several workers at once (bug A1)
+    if (request.user.role !== 'ADMIN') {
+      const yesterday = new Date(getISTDateStr() + 'T00:00:00Z');
+      yesterday.setDate(yesterday.getDate() - 1);
+      if (new Date(dateStr + 'T00:00:00Z') < yesterday) {
+        return reply.code(400).send({ error: 'Supervisors can only punch for today or yesterday' });
+      }
+    }
+
     // Validate worker
     const worker = await prisma.worker.findFirst({
       where: { id: data.workerId, orgId, isActive: true },
@@ -210,6 +274,9 @@ async function timePunchRoutes(fastify, opts) {
     if (leaveRecord) {
       return reply.code(400).send({ error: 'Worker is on leave for this date/shift' });
     }
+
+    const problem = await clockTimeProblem({ orgId, dateStr, shift, punchType: data.punchType, punchTime: data.punchTime ? new Date(data.punchTime) : null, workers: [{ id: data.workerId, workShiftId: workerShiftId }] });
+    if (problem) return reply.code(400).send(problem);
 
     const punchTime = data.punchTime ? new Date(data.punchTime) : new Date();
 
@@ -240,6 +307,7 @@ async function timePunchRoutes(fastify, opts) {
     if (workerShiftId) punchData.workShiftId = workerShiftId;
 
     const punch = await prisma.timePunch.create({ data: punchData });
+    if (data.punchType === 'IN') await afterClockIn(fastify, { orgId, workerIds: [data.workerId], dateObj, dateStr, shift, punchTime, actorId: request.user.id });
 
     // Recalculate on OUT punch
     let recalcResult = null;
@@ -269,7 +337,8 @@ async function timePunchRoutes(fastify, opts) {
     return {
       success: true,
       punch: { id: punch.id, punchType: punch.punchType, punchTime: punch.punchTime },
-      attendance: recalcResult?.attendance || null
+      attendance: recalcResult?.attendance || null,
+      markSuggestion: markSuggestion(recalcResult) // Present with short hours: the page asks "Present or Half day?"
     };
   });
 
@@ -312,7 +381,8 @@ async function timePunchRoutes(fastify, opts) {
     const schema = z.object({
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       shift: z.enum(VALID_SHIFTS),
-      rosterId: z.string().uuid().optional()
+      rosterId: z.string().uuid().optional(),
+      open: z.enum(['1']).optional() // only the people still clocked in (a short answer for phones)
     });
 
     const data = schema.parse(request.query);
@@ -357,6 +427,12 @@ async function timePunchRoutes(fastify, opts) {
       };
     });
 
+    // The people still clocked in (open=1) are those whose clock-in the day shows. A photo's clock-in
+    // on a day before the hospital kept clock times was never shown, so nobody is asked about it.
+    const shown = data.open ? new Set((await prisma.attendance.findMany({
+      where: { orgId, date: dateObj, shift: data.shift, firstIn: { not: null } }, select: { workerId: true }
+    })).map(a => a.workerId)) : null;
+
     const clockedIn = workers.filter(w => w.status === 'CLOCKED_IN').length;
     const clockedOut = workers.filter(w => w.status === 'CLOCKED_OUT').length;
     const notPunched = workers.filter(w => w.status === 'NOT_PUNCHED').length;
@@ -365,7 +441,7 @@ async function timePunchRoutes(fastify, opts) {
       date: dateStr,
       shift: data.shift,
       summary: { total: workers.length, clockedIn, clockedOut, notPunched },
-      workers
+      workers: data.open ? workers.filter(w => w.status === 'CLOCKED_IN' && shown.has(w.id)) : workers
     };
   });
 
@@ -508,12 +584,10 @@ async function timePunchRoutes(fastify, opts) {
     const dateObj = new Date(data.date + 'T00:00:00Z');
 
     if (data.workerId) {
-      // Resolve worker's work shift for recalculation
-      let wsId = null;
-      try {
-        const w = await prisma.worker.findUnique({ where: { id: data.workerId }, select: { workShiftId: true } });
-        wsId = w?.workShiftId || null;
-      } catch { /* migration not applied */ }
+      // The worker's work shift for the recalculation: this hospital's worker.
+      const w = await prisma.worker.findFirst({ where: { id: data.workerId, orgId }, select: { workShiftId: true } });
+      if (!w) return reply.code(404).send({ error: 'Worker not found' });
+      const wsId = w.workShiftId || null;
       const result = await recalculateAndPersist(orgId, data.workerId, data.date, data.shift, request.user.id, wsId);
       return { success: true, recalculated: result ? 1 : 0 };
     }
@@ -604,8 +678,9 @@ async function timePunchRoutes(fastify, opts) {
       }
     });
 
-    // Filter to only break-related punches (note starts with "Tea Break" or "Lunch Break")
-    const breakPunches = punches.filter(p => p.note && (p.note.startsWith('Tea Break') || p.note.startsWith('Lunch Break')) && (!rosterWorkerSet || rosterWorkerSet.has(p.workerId)));
+    // Filter to only break-related punches (note starts with "Tea Break" or "Lunch Break", or is one of the hospital's break names)
+    const breakNames = await orgBreakNames(orgId);
+    const breakPunches = punches.filter(p => p.note && (p.note.startsWith('Tea Break') || p.note.startsWith('Lunch Break') || breakNames.has(p.note)) && (!rosterWorkerSet || rosterWorkerSet.has(p.workerId)));
 
     // Group by worker
     const workerMap = {};
@@ -638,18 +713,26 @@ async function timePunchRoutes(fastify, opts) {
 
     // Get break configuration from WorkShift — find the most common one among org workers
     let breakConfig = [];
+    // Breaks that are part of the paid day need no Break buttons: nothing is measured or cut.
+    // shortcut: like breakConfig, this follows the hospital's most used work shift, not each
+    // worker's own; read it per worker when a hospital mixes paid and unpaid breaks.
+    let breaksPaid = false;
     try {
-      const topShift = await prisma.workShift.findFirst({
-        where: { orgId, isActive: true },
-        orderBy: { workers: { _count: 'desc' } },
-        select: { breaks: true }
-      });
+      const [topShift, org] = await Promise.all([
+        prisma.workShift.findFirst({
+          where: { orgId, isActive: true },
+          orderBy: { workers: { _count: 'desc' } },
+          select: { breaks: true, autoDeductBreaks: true }
+        }),
+        prisma.organization.findUnique({ where: { id: orgId }, select: { attendanceMode: true } })
+      ]);
       if (topShift && topShift.breaks && Array.isArray(topShift.breaks)) {
         breakConfig = topShift.breaks;
       }
+      breaksPaid = !!topShift && topShift.autoDeductBreaks === false && org?.attendanceMode === 'semi';
     } catch { /* WorkShift migration not applied */ }
 
-    return { date, shift, workers, breakConfig };
+    return { date, shift, workers, breakConfig, breaksPaid };
   });
 
   // ── Batch start/end break for multiple workers ──
@@ -667,12 +750,16 @@ async function timePunchRoutes(fastify, opts) {
     const schema = z.object({
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       shift: z.enum(VALID_SHIFTS),
-      breakName: z.enum(['Tea Break', 'Lunch Break']),
+      breakName: z.string().min(1).max(50),
       action: z.enum(['start', 'end']),
       workerIds: z.array(z.string().uuid()).min(1).max(200).transform(ids => [...new Set(ids)])
     });
 
     const data = schema.parse(request.body);
+
+    if (!(await orgBreakNames(orgId)).has(data.breakName)) {
+      return reply.code(400).send({ error: 'Validation failed', details: ['breakName: not a break set up for this hospital'] });
+    }
 
     if (!isValidDateStr(data.date)) {
       return reply.code(400).send({ error: 'Invalid date' });
@@ -680,8 +767,7 @@ async function timePunchRoutes(fastify, opts) {
 
     // Only allow today or yesterday for non-admins
     const dateObj = new Date(data.date + 'T00:00:00Z');
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
+    const today = new Date(getISTDateStr() + 'T00:00:00Z'); // today in India (UTC midnight is still yesterday until 05:30 IST)
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
 

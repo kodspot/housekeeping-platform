@@ -10,7 +10,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Attendance — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=16">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 .sv-shell{max-width:640px;margin:0 auto;padding:1rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -24,7 +24,7 @@
 .setup-card p{font-size:.8rem;color:var(--text-muted);margin:0 0 1rem}
 .setup-loc-list{text-align:left;max-height:320px;overflow-y:auto;margin-bottom:1rem}
 .setup-loc-group{margin-bottom:.3rem}
-.setup-loc-hdr{font-size:.68rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;padding:.35rem .4rem .2rem;display:flex;align-items:center;gap:.35rem}
+.setup-loc-hdr{font-size:.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;padding:.35rem .4rem .2rem;display:flex;align-items:center;gap:.35rem}
 .setup-loc-item{display:flex;align-items:center;gap:.5rem;padding:.55rem .7rem;border-radius:var(--radius);cursor:pointer;transition:all .12s;border:1.5px solid transparent;margin:.15rem 0}
 .setup-loc-item:hover{background:rgba(14,165,164,.06);border-color:var(--border)}
 .setup-loc-item.selected{background:rgba(14,165,164,.1);border-color:var(--primary)}
@@ -32,7 +32,7 @@
 .setup-loc-item.selected .loc-radio{border-color:var(--primary);background:var(--primary)}
 .setup-loc-item.selected .loc-radio::after{content:'';width:8px;height:8px;border-radius:50%;background:#fff}
 .setup-loc-name{font-size:.85rem;font-weight:500;color:var(--text)}
-.setup-loc-type{font-size:.6rem;color:var(--text-muted);background:var(--bg);padding:.1rem .3rem;border-radius:var(--radius-sm);text-transform:uppercase}
+.setup-loc-type{font-size:.72rem;color:var(--text-muted);background:var(--bg);padding:.1rem .3rem;border-radius:var(--radius-sm);text-transform:uppercase}
 .setup-loc-indent{padding-left:1.2rem}
 
 /* Roster header */
@@ -41,14 +41,15 @@
 .roster-hdr-icon svg{color:var(--primary)}
 .roster-hdr-info{flex:1;min-width:0}
 .roster-hdr-loc{font-size:.9rem;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.roster-hdr-meta{font-size:.68rem;color:var(--text-muted)}
+.roster-hdr-meta{font-size:.72rem;color:var(--text-muted)}
 .roster-hdr-actions{display:flex;gap:.3rem;flex-shrink:0}
 
 /* Summary stats */
 .att-stats{display:flex;gap:.35rem;margin-bottom:.85rem;flex-wrap:wrap}
 .att-stat{flex:1;text-align:center;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.5rem .25rem;min-width:55px}
 .att-stat-val{font-size:1.15rem;font-weight:700;line-height:1}
-.att-stat-lbl{font-size:.58rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-top:.1rem}
+/* .7rem without letter spacing: five counters share a 360px phone, and "UNMARKED" at .72rem was wider than its box */
+.att-stat-lbl{font-size:.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0;margin-top:.1rem}
 .att-stat.present .att-stat-val{color:var(--success)}
 .att-stat.absent .att-stat-val{color:#ef4444}
 .att-stat.leave .att-stat-val{color:#f59e0b}
@@ -67,22 +68,23 @@
 .att-worker-avatar{width:34px;height:34px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:.72rem;font-weight:700;flex-shrink:0}
 .att-worker-info{flex:1;min-width:0}
 .att-worker-name{font-size:.88rem;font-weight:600;color:var(--text);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.att-worker-id{font-size:.68rem;color:var(--text-muted)}
-.att-worker-saved{font-size:.62rem;color:var(--success);display:none}
+.att-worker-id{font-size:.72rem;color:var(--text-muted)}
+.att-worker-saved{font-size:.72rem;color:var(--success);display:none}
 .att-worker.marked .att-worker-saved{display:inline}
 
 /* Radio row */
 .att-options{display:flex;gap:.3rem}
 .att-opt{flex:1}
 .att-opt input{display:none}
-.att-opt label{display:block;text-align:center;font-size:.68rem;font-weight:600;padding:.4rem .15rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;transition:all .15s;color:var(--text-muted);min-height:var(--touch-min);display:flex;align-items:center;justify-content:center}
+.att-opt label{display:block;text-align:center;font-size:.72rem;font-weight:600;padding:.4rem .15rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;transition:all .15s;color:var(--text-muted);min-height:var(--touch-min);display:flex;align-items:center;justify-content:center}
 .att-opt input:checked + label{color:#fff}
 .att-opt.present input:checked + label{background:#10b981;border-color:#10b981}
 .att-opt.absent input:checked + label{background:#ef4444;border-color:#ef4444}
 .att-opt.leave input:checked + label{background:#f59e0b;border-color:#f59e0b}
 .att-opt.half input:checked + label{background:#3b82f6;border-color:#3b82f6}
-.att-leave-sub label{flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s}
-.att-leave-sub label.sel{background:#f59e0b;border-color:#f59e0b;color:#fff}
+.att-leave-sub label,.att-half-sub label{flex:1;text-align:center;font-size:.72rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s}
+.att-leave-sub input:checked + label{background:#f59e0b;border-color:#f59e0b;color:#fff}
+.att-half-sub input:checked + label{background:#3b82f6;border-color:#3b82f6;color:#fff}
 
 /* Submit bar */
 .att-submit-bar{position:sticky;bottom:0;background:var(--bg);padding:.75rem 0 .35rem;z-index:5;display:flex;gap:.5rem;align-items:center}
@@ -96,8 +98,8 @@
 .ws-item:hover{background:rgba(14,165,164,.06)}
 .ws-item input{width:16px;height:16px;accent-color:var(--primary);flex-shrink:0}
 .ws-item-name{font-size:.84rem;font-weight:500;color:var(--text)}
-.ws-item-id{font-size:.68rem;color:var(--text-muted)}
-.ws-item-badge{font-size:.58rem;background:rgba(14,165,164,.12);color:var(--primary);padding:.1rem .3rem;border-radius:var(--radius-sm);font-weight:600}
+.ws-item-id{font-size:.72rem;color:var(--text-muted)}
+.ws-item-badge{font-size:.72rem;background:rgba(14,165,164,.12);color:var(--primary);padding:.1rem .3rem;border-radius:var(--radius-sm);font-weight:600}
 .ws-count{font-size:.72rem;color:var(--text-muted);margin-bottom:.5rem}
 
 /* Success */
@@ -116,17 +118,20 @@
   .att-stat{padding:.4rem .15rem}
   .att-stat-val{font-size:.95rem}
   .att-worker{padding:.6rem .65rem}
-  .att-opt label{font-size:.62rem;padding:.35rem .1rem}
+  .att-opt label{font-size:.72rem;padding:.35rem .1rem}
 }
 
 /* ── Advanced photo capture ── */
 .att-photo-btn{display:none;border:none;background:rgba(14,165,164,.12);color:var(--primary);font-size:.72rem;font-weight:600;padding:.3rem .55rem;border-radius:var(--radius-sm);cursor:pointer;margin-top:.4rem;transition:all .15s}
 .att-photo-btn:active{background:rgba(14,165,164,.2)}
+/* Employee Work Shift box: theme colours (it was white on the dark screen), the whole name, easy to tap */
+.att-ws-label{display:block;margin-top:.45rem;font-size:.75rem;color:var(--text-muted);font-weight:600}
+.att-ws-select{display:block;margin-top:.2rem;width:100%;min-height:42px;padding:.45rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.88rem;background:var(--surface);color:var(--text)}
 .att-photo-btn.has-photo{background:rgba(16,185,129,.12);color:var(--success)}
 .att-photo-preview{display:none;margin-top:.35rem}
 .att-photo-preview img{width:80px;height:60px;object-fit:cover;border-radius:4px;border:1px solid var(--border)}
 /* Time-punch buttons */
-.att-punch-btn{border:none;font-size:.68rem;font-weight:600;padding:.35rem .65rem;border-radius:var(--radius-sm);cursor:pointer;transition:all .15s}
+.att-punch-btn{border:none;font-size:.72rem;font-weight:600;padding:.35rem .65rem;border-radius:var(--radius-sm);cursor:pointer;transition:all .15s}
 .att-punch-btn.punch-in{background:rgba(16,185,129,.12);color:#10b981}
 .att-punch-btn.punch-in:active{background:rgba(16,185,129,.25)}
 .att-punch-btn.punch-out{background:rgba(239,68,68,.1);color:#ef4444}
@@ -134,15 +139,16 @@
 .att-punch-btn:disabled{opacity:.5;cursor:not-allowed}
 .sup-camera-modal .modal{max-width:400px;padding:0}
 .sup-camera-video{width:100%;display:block;border-radius:var(--radius) var(--radius) 0 0}
-.sup-camera-actions{display:flex;gap:.5rem;padding:.75rem;justify-content:center}
+.sup-camera-actions{display:flex;flex-wrap:wrap;gap:.5rem;padding:.75rem;justify-content:center}
+.sup-camera-help{padding:1.1rem 1rem .25rem;font-size:.88rem;line-height:1.5;color:var(--text)}
 
 /* Self check-in card */
 .self-checkin{background:linear-gradient(135deg,rgba(14,165,164,.08),rgba(14,165,164,.03));border:1.5px solid rgba(14,165,164,.25);border-radius:var(--radius-lg);padding:.75rem .85rem;margin-bottom:.75rem;display:flex;align-items:center;gap:.65rem}
 .self-checkin-avatar{width:40px;height:40px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:700;flex-shrink:0}
 .self-checkin-info{flex:1;min-width:0}
 .self-checkin-name{font-size:.88rem;font-weight:600;color:var(--text)}
-.self-checkin-sub{font-size:.68rem;color:var(--text-muted)}
-.self-checkin-status{font-size:.62rem;color:var(--success);font-weight:600;margin-top:.1rem}
+.self-checkin-sub{font-size:.72rem;color:var(--text-muted)}
+.self-checkin-status{font-size:.72rem;color:var(--success);font-weight:600;margin-top:.1rem}
 .self-checkin-btn{padding:.4rem .75rem;border-radius:var(--radius);font-size:.75rem;font-weight:600;border:1.5px solid var(--primary);background:var(--primary);color:#fff;cursor:pointer;white-space:nowrap;transition:all .15s}
 .self-checkin-btn:active{opacity:.85}
 .self-checkin-btn.done{background:rgba(16,185,129,.12);color:var(--success);border-color:rgba(16,185,129,.3);cursor:default}
@@ -156,10 +162,10 @@
 .break-icon{font-size:1rem;flex-shrink:0;width:24px;text-align:center}
 .break-info{flex:1;min-width:0}
 .break-name{font-size:.78rem;font-weight:600;color:var(--text)}
-.break-meta{font-size:.62rem;color:var(--text-muted)}
-.break-timer{font-size:.68rem;font-weight:600;color:#f59e0b;display:none}
+.break-meta{font-size:.72rem;color:var(--text-muted)}
+.break-timer{font-size:.72rem;font-weight:600;color:#f59e0b;display:none}
 .break-timer.active{display:inline}
-.break-done{font-size:.68rem;color:var(--success);font-weight:600;display:none}
+.break-done{font-size:.72rem;color:var(--success);font-weight:600;display:none}
 .break-done.show{display:inline}
 .break-btn{border:none;font-size:.7rem;font-weight:600;padding:.4rem .65rem;border-radius:var(--radius-sm);cursor:pointer;transition:all .15s;min-height:var(--touch-min);min-width:70px;text-align:center}
 .break-btn.start{background:rgba(14,165,164,.12);color:var(--primary)}
@@ -167,20 +173,23 @@
 .break-btn.end{background:rgba(239,68,68,.1);color:#ef4444}
 .break-btn.end:active{background:rgba(239,68,68,.2)}
 .break-btn:disabled{opacity:.5;cursor:not-allowed}
-.break-count{font-size:.62rem;color:var(--text-muted);white-space:nowrap}
+.break-count{font-size:.72rem;color:var(--text-muted);white-space:nowrap}
 /* Worker break badges */
 .att-break-badges{display:flex;gap:.3rem;margin-top:.3rem;flex-wrap:wrap}
-.att-break-badge{font-size:.6rem;font-weight:600;padding:.15rem .35rem;border-radius:var(--radius-sm);display:inline-flex;align-items:center;gap:.2rem}
+.att-break-badge{font-size:.72rem;font-weight:600;padding:.15rem .35rem;border-radius:var(--radius-sm);display:inline-flex;align-items:center;gap:.2rem}
 .att-break-badge.tea{background:rgba(245,158,11,.1);color:#f59e0b}
 .att-break-badge.lunch{background:rgba(59,130,246,.1);color:#3b82f6}
 .att-break-badge.on-break{animation:breakPulse 1.5s ease-in-out infinite}
-.att-active-badge{font-size:.6rem;font-weight:700;color:#10b981;margin-left:.3rem}
-.att-you-badge{font-size:.55rem;font-weight:600;color:#8b5cf6;background:rgba(139,92,246,.1);padding:.1rem .3rem;border-radius:var(--radius-sm);margin-left:.3rem}
+.att-active-badge{font-size:.72rem;font-weight:700;color:#10b981;margin-left:.3rem}
+.att-off-line{font-size:.72rem;color:var(--text-muted);margin-top:.15rem}
+.att-off-line b{color:#b45309}
+.att-off-btn{background:none;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:.7rem;padding:.1rem .4rem;margin-left:.3rem;color:var(--text);cursor:pointer}
+.att-you-badge{font-size:.72rem;font-weight:600;color:#8b5cf6;background:rgba(139,92,246,.1);padding:.1rem .3rem;border-radius:var(--radius-sm);margin-left:.3rem}
 .worker-active{border-left:3px solid #10b981}
-.break-time-window{font-size:.6rem;font-weight:500;color:var(--text-muted);margin-left:.25rem}
+.break-time-window{font-size:.72rem;font-weight:500;color:var(--text-muted);margin-left:.25rem}
 /* Inline break toggles */
 .att-break-toggles{display:flex;gap:.3rem;margin-top:.35rem;flex-wrap:wrap}
-.break-toggle{font-size:.62rem;font-weight:600;padding:.25rem .45rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);background:var(--bg-secondary);color:var(--text-muted);cursor:pointer;display:inline-flex;align-items:center;gap:.2rem;transition:all .15s;min-height:28px}
+.break-toggle{font-size:.72rem;font-weight:600;padding:.25rem .45rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);background:var(--bg-secondary);color:var(--text-muted);cursor:pointer;display:inline-flex;align-items:center;gap:.2rem;transition:all .15s;min-height:28px}
 .break-toggle:active{transform:scale(.96)}
 .break-toggle.active{border-color:transparent;cursor:pointer}
 .break-toggle.active.tea{background:rgba(245,158,11,.15);color:#d97706;animation:breakPulse 1.5s ease-in-out infinite}
@@ -188,14 +197,14 @@
 .break-toggle.done{border-color:transparent;background:rgba(16,185,129,.08);color:#059669;cursor:default;font-weight:500;animation:none}
 .break-toggle[disabled]{pointer-events:none;opacity:.5}
 /* Break summary strip */
-.break-summary{display:flex;flex-wrap:wrap;gap:.5rem .8rem;padding:.35rem .6rem;font-size:.68rem;color:var(--text-muted)}
+.break-summary{display:flex;flex-wrap:wrap;gap:.5rem .8rem;padding:.35rem .6rem;font-size:.72rem;color:var(--text-muted)}
 .break-summary b{color:var(--text);font-weight:700}
 .att-section-hdr{display:flex;align-items:center;gap:.4rem;padding:.45rem .6rem;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted);margin-top:.1rem}
-.att-section-hdr .att-section-count{font-weight:600;font-size:.6rem;background:var(--bg-secondary);padding:.1rem .35rem;border-radius:var(--radius-sm)}
+.att-section-hdr .att-section-count{font-weight:600;font-size:.72rem;background:var(--bg-secondary);padding:.1rem .35rem;border-radius:var(--radius-sm)}
 .att-section-hdr.active{color:#10b981}
 .att-section-hdr .att-section-line{flex:1;height:1px;background:var(--border)}
 .break-timing-warn{display:flex;align-items:center;gap:.3rem;background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.2);border-radius:var(--radius-sm);padding:.35rem .5rem;margin-bottom:.5rem;font-size:.7rem;color:#b45309}
-.break-shift-warn{display:flex;align-items:center;gap:.3rem;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.2);border-radius:var(--radius-sm);padding:.3rem .5rem;margin-bottom:.4rem;font-size:.65rem;color:#2563eb}
+.break-shift-warn{display:flex;align-items:center;gap:.3rem;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.2);border-radius:var(--radius-sm);padding:.3rem .5rem;margin-bottom:.4rem;font-size:.72rem;color:#2563eb}
 @keyframes breakPulse{0%,100%{opacity:1}50%{opacity:.5}}
 
 /* Break worker selection modal */
@@ -204,7 +213,7 @@
 .brk-worker-row:hover{background:rgba(14,165,164,.04)}
 .brk-worker-row input{width:16px;height:16px;accent-color:var(--primary);flex-shrink:0}
 .brk-worker-name{font-size:.82rem;font-weight:500;color:var(--text);flex:1}
-.brk-worker-id{font-size:.65rem;color:var(--text-muted)}
+.brk-worker-id{font-size:.72rem;color:var(--text-muted)}
 </style>
 </head>
 <body>
@@ -306,7 +315,14 @@
       <button class="att-quick-btn" onclick="markAll('PRESENT')">✓ All Present</button>
       <button class="att-quick-btn" onclick="markAll('ABSENT')">✗ All Absent</button>
       <button class="att-quick-btn" onclick="clearAll()">↺ Clear</button>
+      <button class="att-quick-btn" id="punchOutAllBtn" style="display:none" onclick="punchOutAll()">⏹ Clock out all</button>
     </div>
+
+    <!-- Who is off today and tomorrow (hospitals with fixed off days or offs on any day) -->
+    <div id="offStrip" style="display:none;margin:.5rem 0;padding:.5rem .75rem;border-radius:var(--radius-sm);background:rgba(100,116,139,.1);font-size:.8rem;line-height:1.4"></div>
+
+    <!-- Yesterday's missing clock-outs -->
+    <div id="openFinishes" style="display:none;margin:.5rem 0;padding:.6rem .75rem;border-radius:var(--radius-sm);background:rgba(245,158,11,.12);font-size:.82rem;line-height:1.4"></div>
 
     <!-- Break Summary Strip -->
     <div class="break-panel" id="breakPanel">
@@ -332,16 +348,22 @@
   </div>
 </div>
 
-<!-- Camera Modal (supervisor photo capture) -->
-<div class="modal-overlay sup-camera-modal" id="cameraModal">
+<!-- Camera Modal (supervisor photo capture). Live camera only: a stored picture can never be
+     chosen (owner review 29 Dec 2026). When the camera does not start, the supervisor is told why
+     and may give a written reason instead, which the admin reads. -->
+<div class="modal-overlay sup-camera-modal" id="cameraModal" onclick="if (event.target === this) supCamClose()">
   <div class="modal" style="max-width:400px;padding:0">
     <video id="supCamVideo" class="sup-camera-video" autoplay playsinline muted></video>
+    <div class="sup-camera-help" id="supCamHelp" style="display:none" role="alert"></div>
     <div class="sup-camera-actions">
       <button class="btn btn-primary" id="supCamSnap" onclick="supCamCapture()">📸 Capture</button>
-      <button class="btn btn-outline" onclick="openSupCamFilePicker()">🖼 Select Image</button>
+      <button class="btn btn-primary" id="supCamRetry" onclick="supCamRetry()" style="display:none">Try again</button>
+      <button class="btn btn-primary" id="supCamPhone" onclick="$('supCamPhoneInput').click()" style="display:none">Use the phone's camera</button>
+      <button class="btn btn-outline" id="supCamNoPhoto" onclick="supCamNoPhoto()" style="display:none">No photo: give a reason</button>
       <button class="btn btn-outline" onclick="supCamClose()">Cancel</button>
     </div>
-    <input type="file" id="supCamFileInput" accept="image/*" style="display:none" onchange="onSupCamFileSelected(event)">
+    <!-- capture: opens the phone's camera app, not the gallery (as the cleaning form's photos) -->
+    <input type="file" id="supCamPhoneInput" accept="image/*" capture="environment" style="display:none" onchange="supCamPhonePhoto(this)">
   </div>
 </div>
 
@@ -365,7 +387,9 @@
 
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script src="/js/jsQR.min.js"></script>
-<script src="/js/app.js?v=19"></script>
+<script src="/js/app.js?v=41"></script>
+<script src="/js/photo-shrink.js?v=2" defer></script>
+<script src="/js/outbox.js?v=13"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -389,13 +413,14 @@ var selectedLocId = '';
 var allWorkersCache = [];
 var modalWorkerSelection = {}; // workerId -> true while worker modal is open
 var advancedMode = false;
+var clockTimes = false; // the hospital keeps start and finish times (Settings): only then are they asked for
 var workerPhotos = {}; // workerId → Blob
 var noSelfieReasons = {}; // workerId -> reason text when attendance is marked without selfie
 var supCamStream = null;
 var supCamTarget = null; // workerId currently capturing for
 var supCamDone = null; // optional callback(captured, blob) for mandatory capture flows
 var supCamCaptureInProgress = false;
-var SUP_CAPTURE_MAX_DIM = 1280;
+var SUP_CAPTURE_MAX_DIM = 800; // the size the server keeps (lib/r2.js); owner OK 2026-12-07
 var qrStream = null; // QR scanner camera stream
 var qrScanning = false;
 var myWorker = null; // Supervisor's matching worker record
@@ -466,22 +491,28 @@ function pruneDraftChanges() {
 }
 
 function onWorkerWorkShiftChange(workerId, workShiftId) {
+  if (setByAdmin(workerId)) { renderWorkers(); return; }
   var row = getWorkerById(workerId);
   var assigned = getAssignedWorkShiftId(row);
   var next = workShiftId || '';
   if (next === assigned) delete workShiftChanges[workerId];
-  else workShiftChanges[workerId] = next;
+  else { workShiftChanges[workerId] = next; tickPresentIfOff(workerId); }
   updateSubmitBar();
 }
 
 function renderPerWorkerWorkShiftOptions(selectedWorkShiftId) {
   var selected = selectedWorkShiftId || '';
-  var html = '<option value="">— Unassigned —</option>';
+  // The empty choice was called "Unassigned", which it never saved: Save sends the work shift
+  // chosen at the top of this page for that worker, and with none chosen the server uses the
+  // worker's own, then the hospital's default. It now says so (owner review 29 Dec 2026).
+  var pageShift = getSelectedWorkShift();
+  var html = '<option value="">' + esc(pageShift ? 'Same as this page: ' + pageShift.name : 'Worker\'s own or the hospital\'s default') + '</option>';
   var found = !selected;
   for (var i = 0; i < workShifts.length; i++) {
     var ws = workShifts[i];
-    var label = ws.name + ' (' + fmtTime(ws.startHour, ws.startMin) + ' – ' + fmtTime(ws.endHour, ws.endMin) + ')';
-    if (ws.isDefault) label += ' [Default]';
+    // Short hours ("9 AM–5 PM"): the box is as wide as a phone allows, and a long line was cut off.
+    var label = ws.name + ' (' + fmtHour(ws.startHour, ws.startMin) + '–' + fmtHour(ws.endHour, ws.endMin) + ')';
+    if (ws.isDefault) label += ' · default';
     if (selected === ws.id) found = true;
     html += '<option value="' + esc(ws.id) + '"' + (selected === ws.id ? ' selected' : '') + '>' + esc(label) + '</option>';
   }
@@ -509,6 +540,7 @@ function getSelectedWorkShift() {
 // ── Break Management State ──
 var breakStatus = {}; // workerId → [{ name, startTime, endTime, active, durationMins }]
 var breakConfig = []; // from WorkShift: [{ name, startHour, startMin, durationMins }]
+var breaksPaid = false; // breaks are part of the paid day: no Break buttons (nothing is measured or cut)
 var breakTimerInterval = null;
 var _actionLock = {}; // prevents concurrent actions on same target
 
@@ -518,9 +550,11 @@ var _actionLock = {}; // prevents concurrent actions on same target
     var attMode = await App.getAttendanceMode();
     if (attMode === 'off') { location.href = App.orgPath('supervisor-scan'); return; }
     advancedMode = (attMode === 'advanced' || attMode === 'semi');
+    clockTimes = advancedMode && await App.getClockTimes();
   } catch(e) {}
   await loadShifts();
   setDefaultDate();
+  await stayOnTheNight();
 
   // Check for ?qr=CODE param (from attendance.html supervisor redirect)
   var qrParam = new URLSearchParams(location.search).get('qr');
@@ -532,8 +566,25 @@ var _actionLock = {}; // prevents concurrent actions on same target
 })();
 
 function setDefaultDate() {
-  var d = new Date();
-  $('dateSelect').value = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  // Today's India date, whatever time zone the phone is set to (A12).
+  $('dateSelect').value = getISTNow().toISOString().slice(0, 10);
+}
+
+// Between midnight and 5:30 am a supervisor who marked herself on the evening before is still on
+// that night: the page opens on its date, so nobody is marked a second time for the new day. She
+// can still choose today. (Production took no marks for the new date before 5:30.)
+async function stayOnTheNight() {
+  var now = getISTNow();
+  if (now.getUTCHours() * 60 + now.getUTCMinutes() >= 330) return;
+  var eve = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  try {
+    var own = await App.supFetch('/attendance/my-worker?date=' + $('dateSelect').value);
+    var ownData = own && own.ok ? await own.json() : null;
+    if (ownData && ownData.attendance) return; // she has started the new day already
+    var res = await App.supFetch('/attendance/my-worker?date=' + eve);
+    var data = res && res.ok ? await res.json() : null;
+    if (data && data.attendance && ['PRESENT', 'HALF_DAY'].indexOf(data.attendance.status) !== -1) $('dateSelect').value = eve;
+  } catch (e) { console.warn('attendance: the evening before could not be read', e); }
 }
 
 function onDateShiftChange() {
@@ -606,6 +657,11 @@ function fmtTime(h, m) {
   return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + ' ' + ap;
 }
 
+// "9 AM", "9:30 AM": the minutes only when there are some.
+function fmtHour(h, m) {
+  return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + ' ' + (h < 12 ? 'AM' : 'PM');
+}
+
 function formatShiftLabel(s) {
   if (!s) return '—';
   if (s.name) return s.name + ' (' + fmtTime(s.startHour, s.startMin) + ' – ' + fmtTime(s.endHour, s.endMin) + ')';
@@ -663,12 +719,37 @@ function showView(v) {
   $('successView').style.display = v === 'success' ? 'block' : 'none';
 }
 
+// The floor this supervisor last opened, per day, kept on the phone: going back to an earlier
+// floor changes nothing on the server, so the server's list cannot tell which it was.
+function lastFloorKey() { return 'attFloor:' + ((App.getSupUser() || {}).id || ''); }
+function lastFloorId(date) {
+  var v = (localStorage.getItem(lastFloorKey()) || '').split('|');
+  return v[0] === date ? v[1] : '';
+}
+
+// One roster per floor per day: the floor the supervisor opened last on this phone, else the
+// newest roster (created last).
 async function fetchRosterByShift(date, shift) {
   if (!date || !shift) return null;
-  var res = await App.supFetch('/duty-roster/mine?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
+  var res = await App.supFetch('/duty-roster/mine-all?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift));
   if (!res || !res.ok) return null;
   var data = await res.json();
-  return (data && data.id) ? data : null;
+  var rosters = (data && data.rosters) || [];
+  var last = lastFloorId(date);
+  return rosters.filter(function (r) { return last && r.locationId === last; })[0] || (rosters.length ? rosters[rosters.length - 1] : null);
+}
+
+// Opens this floor's roster for the day, or starts one. A roster is never moved to another
+// floor: each floor keeps its own workers (owner rule 2026-12-07).
+async function openFloorRoster(date, shift, locationId) {
+  var res = await App.supFetch('/duty-roster', {
+    method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: locationId })
+  });
+  if (!res) return null;
+  var data = await res.json();
+  if (data.error) { App.toast(data.error, 'error'); return null; }
+  try { localStorage.setItem(lastFloorKey(), date + '|' + locationId); } catch (e) { console.warn('attendance: could not remember the floor', e); }
+  return data;
 }
 
 function pickRosterCandidate(rosters) {
@@ -742,6 +823,8 @@ async function showSetup() {
 
 function renderLocationTree(tree) {
   var el = $('locationList');
+  // The list has deactivated places too; a roster cannot start there ("Location not found", A19).
+  if (Array.isArray(tree)) tree = tree.filter(function(l) { return l.isActive !== false; });
   if (!tree || !tree.length) {
     el.innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">No locations found. Ask admin to add locations.</div>';
     return;
@@ -754,6 +837,7 @@ function renderLocationTree(tree) {
     if (bldg.children && bldg.children.length) {
       for (var j = 0; j < bldg.children.length; j++) {
         var floor = bldg.children[j];
+        if (floor.isActive === false) continue;
         html += '<div class="setup-loc-item" onclick="selectLocation(this,\'' + esc(floor.id) + '\')">'
           + '<span>' + esc(floor.name) + '</span>'
           + (floor.children && floor.children.length ? '<span style="font-size:.7rem;color:var(--text-muted)">' + floor.children.length + ' rooms</span>' : '')
@@ -786,21 +870,9 @@ async function createRoster() {
   btn.disabled = true; btn.textContent = 'Creating…';
 
   try {
-    var res;
-    if (currentRoster) {
-      res = await App.supFetch('/duty-roster/' + encodeURIComponent(currentRoster.id), {
-        method: 'PATCH', body: JSON.stringify({ locationId: selectedLocId })
-      });
-    } else {
-      res = await App.supFetch('/duty-roster', {
-        method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: selectedLocId })
-      });
-    }
-
+    var data = await openFloorRoster(date, shift, selectedLocId);
     btn.disabled = false; btn.textContent = 'Start Roster';
-    if (!res) return;
-    var data = await res.json();
-    if (data.error) { App.toast(data.error, 'error'); return; }
+    if (!data) return;
 
     currentRoster = data;
     activeRosterShift = data.shift || shift || 'GENERAL';
@@ -853,15 +925,13 @@ async function loadAttendance() {
     var res = await App.supFetch(url);
     if (!res) { renderWorkers(); return; }
     var data = await res.json();
+    dayHoliday = data.holiday || null;
 
     // Backward compatibility: older records may live in a different enum shift bucket.
     // If some roster workers are unmarked in the active bucket, merge missing rows
     // from a cross-bucket fetch so historical statuses/photos remain visible.
     var firstPass = data.records || [];
-    var hasUnmarked = false;
-    for (var mi = 0; mi < firstPass.length; mi++) {
-      if (!firstPass[mi].status) { hasUnmarked = true; break; }
-    }
+    var hasUnmarked = wantsOtherBuckets(firstPass, nextDraftContext);
     if (shift && hasUnmarked) {
       var fallbackUrl = '/attendance?date=' + encodeURIComponent(date) + '&rosterId=' + encodeURIComponent(currentRoster.id);
       var fRes = await App.supFetch(fallbackUrl);
@@ -869,6 +939,7 @@ async function loadAttendance() {
         var fData = await fRes.json();
         var fallbackRecords = fData.records || [];
         var mergedCount = mergeMissingAttendanceFromFallback(firstPass, fallbackRecords);
+        if (!mergedCount) noOtherBuckets(nextDraftContext);
         if (mergedCount > 0) {
           data.records = firstPass;
           data.summary = buildSummaryFromRecords(firstPass);
@@ -888,6 +959,7 @@ async function loadAttendance() {
   } catch(e) {
     workers = [];
     $('workerList').innerHTML = '<div style="text-align:center;padding:2rem;color:var(--text-muted)">Failed to load attendance. Pull down to refresh.</div>';
+    renderOffStrip();
     return;
   }
 
@@ -910,6 +982,7 @@ async function loadAttendance() {
   // Load break status (semi/advanced mode)
   breakStatus = {};
   breakConfig = [];
+  breaksPaid = false;
   if (advancedMode) {
     try {
       var bRes = await App.supFetch('/time-punch/break-status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id));
@@ -917,6 +990,7 @@ async function loadAttendance() {
         var bData = await bRes.json();
         breakStatus = bData.workers || {};
         breakConfig = bData.breakConfig || [];
+        breaksPaid = !!bData.breaksPaid;
       }
     } catch (e) { console.warn('Failed to load break status:', e); }
   }
@@ -924,6 +998,7 @@ async function loadAttendance() {
   renderWorkers();
   renderBreakPanel();
   startBreakTimers();
+  loadOpenFinishes(date, shift);
 }
 
 function buildSummaryFromRecords(records) {
@@ -971,6 +1046,7 @@ function mergeMissingAttendanceFromFallback(primaryRecords, fallbackRecords) {
     target.markedBy = fr.markedBy || null;
     target.photoUrl = target.photoUrl || fr.photoUrl || null;
     target.source = fr.source || null;
+    target.adminLocked = fr.adminLocked; // the admin's mark under another round is the admin's too
     target.fraudFlags = (fr.fraudFlags && fr.fraudFlags.slice) ? fr.fraudFlags.slice() : (fr.fraudFlags || []);
     target.firstIn = fr.firstIn || null;
     target.lastOut = fr.lastOut || null;
@@ -998,7 +1074,139 @@ function getEffectiveStatusForWorker(w) {
   var wId = w.worker.id;
   if (changes[wId]) return changes[wId];
   if (w.status) return w.status;
-  return 'PRESENT';
+  // Off today (their fixed weekly off, or an off noted for the day), or a full holiday: nothing
+  // is ticked, so a quick Save does not mark the person Present. A tap on Present marks them.
+  return notTicked(w) ? 'OFF' : 'PRESENT';
+}
+// The list's day is a full holiday of the hospital (GET /attendance says so): nobody starts ticked.
+var dayHoliday = null;
+function fullHoliday() { return !!dayHoliday && dayHoliday.type === 'full'; }
+function notTicked(w) { return !!w.offToday || fullHoliday(); }
+
+// ── Weekly offs on the list (owner 2026-12-30). The server sends these only for hospitals with
+// fixed off days or offs on any day; a hospital counting as before sees no change here. ──
+function dayText(key) { return new Date(key + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }); }
+function dayAfter(key, n) { return new Date(new Date(key + 'T00:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10); }
+function todayKey() { return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); }
+// The line under a worker's name: off today or the next day, the month's offs, and the button
+// to note an off (only for people who take their offs on any day).
+function offLine(w) {
+  if (!w.offRule) return '';
+  var parts = [], date = $('dateSelect').value;
+  if (w.offToday === 'weekly') parts.push('<b>Weekly off ' + (date === todayKey() ? 'today' : 'this day') + '</b>');
+  else if (w.offToday === 'planned') parts.push('<b>Off ' + (date === todayKey() ? 'today' : 'this day') + '</b>' + (w.offNotedBy ? ' (noted by ' + esc(w.offNotedBy) + ')' : ''));
+  if (w.offTomorrow) parts.push('Off ' + esc(dayText(dayAfter(date, 1))));
+  if (w.offRule === 'FLEXIBLE') {
+    parts.push('Offs this month: ' + (w.monthOffsTaken || 0) + ' of ' + (w.monthOffsAllowed || 0) + ' taken' + (w.monthOffsNoted ? ', ' + w.monthOffsNoted + ' more noted' : ''));
+    if (date >= todayKey()) parts.push('<button type="button" class="att-off-btn" onclick="planOff(\'' + w.worker.id + '\')">Note an off</button>');
+  } else if (w.offRule === 'FIXED' && date >= todayKey()) {
+    // Fixed off days: a day off taken in place of an off day they work (it then reads Off, not Absent).
+    parts.push('<button type="button" class="att-off-btn" onclick="planOff(\'' + w.worker.id + '\')">Swapped off</button>');
+  }
+  if (!parts.length) return '';
+  return '<div class="att-off-line">' + parts.join(' · ') + '</div>';
+}
+function renderOffStrip() {
+  var today = [], next = [], date = $('dateSelect').value;
+  for (var i = 0; i < workers.length; i++) {
+    var w = workers[i];
+    if (w.offToday && w.status !== 'PRESENT' && w.status !== 'HALF_DAY') today.push(w.worker.name);
+    if (w.offTomorrow) next.push(w.worker.name);
+  }
+  var el = $('offStrip');
+  var lines = [];
+  if (dayHoliday && workers.length) {
+    lines.push(fullHoliday()
+      ? '<b>Holiday: ' + esc(dayHoliday.name) + '.</b> Nobody is ticked. Tick only the people who are working ' + (date === todayKey() ? 'today' : 'that day') + '.'
+      : '<b>Half-day holiday: ' + esc(dayHoliday.name) + '.</b>');
+  }
+  if (!lines.length && !today.length && !next.length) { el.style.display = 'none'; return; }
+  if (today.length) lines.push('<b>Off ' + (date === todayKey() ? 'today' : 'on ' + esc(dayText(date))) + ' (' + today.length + ' of ' + workers.length + '):</b> ' + esc(today.join(', ')));
+  if (next.length) lines.push('<b>Off ' + esc(dayText(dayAfter(date, 1))) + ' (' + next.length + ' of ' + workers.length + '):</b> ' + esc(next.join(', ')));
+  el.innerHTML = lines.join('<br>');
+  el.style.display = '';
+}
+// A day chosen from a small calendar field (today up to two months ahead), or null.
+function pickDayDialog(msg) {
+  return new Promise(function(resolve) {
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay show';
+    overlay.style.zIndex = '150';
+    overlay.innerHTML = '<div class="modal" style="max-width:340px;text-align:center"><p style="margin-bottom:.75rem;font-size:.95rem">' + esc(msg) + '</p>' +
+      '<input type="date" class="form-input" id="_offDay" min="' + todayKey() + '" max="' + dayAfter(todayKey(), 62) + '" value="' + dayAfter(todayKey(), 2) + '">' +
+      '<div style="display:flex;gap:.5rem;margin-top:1rem"><button class="btn btn-outline" style="flex:1" data-a="no">Cancel</button><button class="btn btn-primary" style="flex:1" data-a="yes">Note it</button></div></div>';
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', function(e) {
+      var a = e.target.getAttribute ? e.target.getAttribute('data-a') : null;
+      if (!a && e.target !== overlay) return;
+      var v = a === 'yes' ? overlay.querySelector('#_offDay').value : null;
+      overlay.remove();
+      resolve(v || null);
+    });
+  });
+}
+// A person who is off today and is given a photo or a work shift is working after all: tick
+// Present, so the Save has a mark to carry it (an unticked person is never sent).
+function tickPresentIfOff(workerId) {
+  var w = getWorkerById(workerId);
+  if (!w || !notTicked(w) || w.status || changes[workerId]) return;
+  var r = document.getElementById('att_' + workerId + '_PRESENT');
+  if (r) r.checked = true;
+  onStatusChange(workerId, 'PRESENT');
+}
+// The other rounds' marks are read too when someone on the list is unsaved (older marks may sit
+// under another round). People who are off today stay unsaved all day: for them alone it is
+// read once per day and floor, not on every refresh (a second download on a slow phone).
+var bucketsEmptyFor = '';
+function wantsOtherBuckets(records, contextKey) {
+  var unsaved = records.filter(function(r) { return !r.status; });
+  if (!unsaved.length) return false;
+  return !(bucketsEmptyFor === contextKey && unsaved.every(function(r) { return notTicked(r); }));
+}
+function noOtherBuckets(contextKey) { bucketsEmptyFor = contextKey; }
+// "I am taking my off tomorrow": the supervisor may note it. Only a label for the list and
+// the admin: the month's count is right also when nothing is noted.
+async function planOff(workerId) {
+  var w = getWorkerById(workerId);
+  if (!w) return;
+  var date = $('dateSelect').value, next = dayAfter(date, 1), name = w.worker.name;
+  var anyDay = w.offRule === 'FLEXIBLE'; // else fixed off days: the note is a swapped off
+  var left = (w.monthOffsAllowed || 0) - (w.monthOffsTaken || 0) - (w.monthOffsNoted || 0);
+  var choices = [];
+  if (w.plannedOffId) choices.push({ label: 'Not off on ' + dayText(date) + ' after all', value: 'undo:' + w.plannedOffId });
+  else if (w.status !== 'PRESENT' && w.status !== 'HALF_DAY' && w.offToday !== 'weekly') choices.push({ label: 'Off on ' + dayText(date), value: date, primary: true });
+  if (w.plannedOffTomorrowId) choices.push({ label: 'Not off on ' + dayText(next) + ' after all', value: 'undo:' + w.plannedOffTomorrowId });
+  else if (anyDay || !w.offTomorrow) choices.push({ label: 'Off on ' + dayText(next), value: next, primary: !!w.plannedOffId });
+  choices.push({ label: 'Another day', value: 'pick' }, { label: 'Cancel', value: null });
+  var pick = await chooseDialog(name + '\n' + (anyDay
+    ? 'Offs this month: ' + (w.monthOffsTaken || 0) + ' of ' + (w.monthOffsAllowed || 0) + ' taken' + (w.monthOffsNoted ? ', ' + w.monthOffsNoted + ' more noted' : '') + '.'
+    : 'A day off in place of a weekly off they work this month. It then reads Off, not Absent; the pay is the same.'), choices);
+  if (pick === 'pick') pick = await pickDayDialog('Which day is ' + name + ' off?');
+  if (!pick) return;
+  if (pick.indexOf('undo:') === 0) {
+    // App.supFetch throws when the network is gone (after its own "Network error" message).
+    var del = await App.supFetch('/attendance/planned-offs/' + encodeURIComponent(pick.slice(5)), { method: 'DELETE' }).catch(function(e) { console.warn('note an off: no network', e); return null; });
+    if (!del || !del.ok) { App.toast(del ? 'Could not take the note back' : 'No connection. Try again.', 'error'); return; }
+    App.toast('Note taken back');
+    loadAttendance();
+    return;
+  }
+  if (anyDay && left <= 0 && pick.slice(0, 7) === date.slice(0, 7) &&
+      !(await App.confirmDialog(name + ' has no offs left this month (' + (w.monthOffsAllowed || 0) + ' of ' + (w.monthOffsAllowed || 0) + '). A day off now counts as an absence. Note it anyway?'))) return;
+  var res = await App.supFetch('/attendance/planned-offs', { method: 'POST', body: JSON.stringify({ workerId: workerId, date: pick }) }).catch(function(e) { console.warn('note an off: no network', e); return null; });
+  if (!res) { App.toast('No connection. Note it again later: the month is counted correctly either way.', 'error'); return; }
+  var data = await res.json().catch(function(e) { console.error('note an off: bad answer', e); return {}; });
+  if (!res.ok) { App.toast(data.error || 'Could not note the off', 'error'); return; }
+  if (pick === date) { // off on the list's day: nothing stays ticked for them (another day leaves today's tick alone)
+    delete changes[workerId];
+    delete halfDayTypeChanges[workerId];
+    delete leaveTypeChanges[workerId];
+  }
+  var told = name + ' is off on ' + dayText(pick) + '.' + (data.alreadyNoted ? ' (It was noted already.)' : '');
+  if (data.othersOff && data.othersOff.length) {
+    await chooseDialog(told + '\nAlso off that day (' + data.othersOff.length + '): ' + data.othersOff.join(', ') + '.', [{ label: 'OK', value: 'ok', primary: true }]);
+  } else App.toast(told, 'success');
+  loadAttendance();
 }
 
 function renderWorkers() {
@@ -1007,6 +1215,7 @@ function renderWorkers() {
     el.innerHTML = '<div class="att-empty"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg><p style="margin-top:.5rem">No workers in roster.<br><span style="font-size:.75rem">Tap the + button above to add workers.</span></p></div>';
     $('quickActions').style.display = 'none';
     $('submitBar').style.display = 'none';
+    renderOffStrip();
     return;
   }
   $('quickActions').style.display = 'flex';
@@ -1044,9 +1253,10 @@ function renderWorkers() {
     html += '<div class="att-worker-info">';
     html += '<div class="att-worker-name">' + esc(wk.name) + (isPresent ? ' <span class="att-active-badge">● Active</span>' : '') + (myWorker && wk.id === myWorker.id ? ' <span class="att-you-badge">👤 You</span>' : '') + '</div>';
     html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
+    html += offLine(w);
     var workerWorkShiftVal = getEffectiveWorkShiftIdForWorker(w);
-    html += '<div style="margin-top:.28rem"><label style="font-size:.62rem;color:var(--text-muted);font-weight:600">Employee Work Shift</label>' +
-      '<select id="workShift_' + wId + '" onchange="onWorkerWorkShiftChange(\'' + wId + '\', this.value)" style="display:block;margin-top:.12rem;width:100%;max-width:220px;padding:.2rem .3rem;border:1px solid var(--border);border-radius:6px;font-size:.68rem;background:#fff">' + renderPerWorkerWorkShiftOptions(workerWorkShiftVal) + '</select></div>';
+    html += '<div><label class="att-ws-label" for="workShift_' + wId + '">Employee Work Shift</label>' +
+      '<select id="workShift_' + wId + '" class="att-ws-select" onchange="onWorkerWorkShiftChange(\'' + wId + '\', this.value)">' + renderPerWorkerWorkShiftOptions(workerWorkShiftVal) + '</select></div>';
     html += '</div></div>';
     html += '<div class="att-options">';
     html += radioOpt(wId, 'PRESENT', 'Present', 'present', curStatus);
@@ -1058,29 +1268,30 @@ function renderWorkers() {
     var lvVisible = (curStatus === 'LEAVE') ? 'flex' : 'none';
     var lvNote = getEffectiveLeaveTypeForWorker(w);
     html += '<div class="att-leave-sub" id="leaveSub_' + wId + '" style="display:' + lvVisible + ';gap:.3rem;margin-top:.35rem">';
-    html += '<label class="' + (curStatus === 'LEAVE' && lvNote !== 'PAID_LEAVE' ? 'sel' : '') + '"><input type="radio" name="lv_' + wId + '" value="" style="display:none"' + (lvNote !== 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')">' + 'Regular Leave</label>';
-    html += '<label class="' + (lvNote === 'PAID_LEAVE' ? 'sel' : '') + '"><input type="radio" name="lv_' + wId + '" value="PAID_LEAVE" style="display:none"' + (lvNote === 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')">' + '💰 Paid Leave</label>';
+    // Each radio right before its label: the CSS colours the checked one, so every tap shows (A11).
+    html += '<input type="radio" name="lv_' + wId + '" id="lv_' + wId + '_REGULAR" value="" style="display:none"' + (lvNote !== 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')"><label for="lv_' + wId + '_REGULAR">Regular Leave</label>';
+    html += '<input type="radio" name="lv_' + wId + '" id="lv_' + wId + '_PAID_LEAVE" value="PAID_LEAVE" style="display:none"' + (lvNote === 'PAID_LEAVE' ? ' checked' : '') + ' onchange="onLeaveTypeChange(\'' + wId + '\')"><label for="lv_' + wId + '_PAID_LEAVE">💰 Paid Leave</label>';
     html += '</div>';
     // Half-day sub-options (first/second half)
     var hdVisible = curStatus === 'HALF_DAY' ? 'flex' : 'none';
     var hdType = getEffectiveHalfDayTypeForWorker(w);
     html += '<div class="att-half-sub" id="halfSub_' + wId + '" style="display:' + hdVisible + ';gap:.3rem;margin-top:.35rem">';
-    html += '<label style="flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s' + (hdType === 'FIRST_HALF' ? ';background:#3b82f6;border-color:#3b82f6;color:#fff' : '') + '"><input type="radio" name="hd_' + wId + '" value="FIRST_HALF" style="display:none"' + (hdType === 'FIRST_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')">1st Half</label>';
-    html += '<label style="flex:1;text-align:center;font-size:.65rem;font-weight:600;padding:.3rem .1rem;border-radius:var(--radius-sm);border:1.5px solid var(--border);cursor:pointer;color:var(--text-muted);transition:all .15s' + (hdType === 'SECOND_HALF' ? ';background:#3b82f6;border-color:#3b82f6;color:#fff' : '') + '"><input type="radio" name="hd_' + wId + '" value="SECOND_HALF" style="display:none"' + (hdType === 'SECOND_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')">2nd Half</label>';
+    html += '<input type="radio" name="hd_' + wId + '" id="hd_' + wId + '_FIRST_HALF" value="FIRST_HALF" style="display:none"' + (hdType === 'FIRST_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')"><label for="hd_' + wId + '_FIRST_HALF">1st Half</label>';
+    html += '<input type="radio" name="hd_' + wId + '" id="hd_' + wId + '_SECOND_HALF" value="SECOND_HALF" style="display:none"' + (hdType === 'SECOND_HALF' ? ' checked' : '') + ' onchange="onHalfChange(\'' + wId + '\')"><label for="hd_' + wId + '_SECOND_HALF">2nd Half</label>';
     html += '</div>';
     if (advancedMode) {
       var hasPhoto = workerPhotos[wId] || (w.photoUrl);
-      html += '<button class="att-photo-btn' + (hasPhoto ? ' has-photo' : '') + '" id="photoBtn_' + wId + '" data-wid="' + wId + '" onclick="openSupCam(\'' + wId + '\')" style="display:inline-flex">' + (hasPhoto ? '✓ Photo taken' : '📷 Take Photo') + '</button>';
+      html += '<button class="att-photo-btn' + (hasPhoto ? ' has-photo' : '') + '" id="photoBtn_' + wId + '" data-wid="' + wId + '" onclick="openSupCam(\'' + wId + '\')" style="display:inline-flex">' + (hasPhoto ? '✓ Photo taken' : noSelfieReasons[wId] ? '✎ No photo: reason given' : '📷 Take Photo') + '</button>';
       if (hasPhoto && workerPhotos[wId]) {
         html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img src="' + URL.createObjectURL(workerPhotos[wId]) + '"></div>';
       } else if (w.photoUrl) {
-        html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img src="' + esc(App.imgUrl(w.photoUrl)) + '"></div>';
+        html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img loading="lazy" src="' + esc(App.imgUrl(w.photoUrl)) + '"></div>';
       }
       // Time-punch IN/OUT buttons — only for PRESENT workers
       if (isPresent) {
         var pState = punchStatus[wId];
         var nextPunch = pState ? (pState.lastPunchType === 'IN' ? 'OUT' : 'IN') : 'IN';
-        var punchInfo = pState ? (pState.lastPunchType === 'IN' ? '<span style="color:#10b981;font-size:.65rem;font-weight:600">● Clocked In</span>' : '<span style="color:#94a3b8;font-size:.65rem">Clocked Out</span>') : '';
+        var punchInfo = pState ? (pState.lastPunchType === 'IN' ? '<span style="color:#10b981;font-size:.72rem;font-weight:600">● Clocked In</span>' : '<span style="color:#94a3b8;font-size:.72rem">Clocked Out</span>') : '';
         html += '<div style="display:flex;gap:.3rem;margin-top:.35rem;align-items:center">';
         if (punchInfo) html += '<div style="flex:1">' + punchInfo + '</div>';
         html += '<button class="att-punch-btn' + (nextPunch === 'IN' ? ' punch-in' : ' punch-out') + '" onclick="punchWorker(\'' + wId + '\',\'' + nextPunch + '\')">' + (nextPunch === 'IN' ? '🔵 Punch IN' : '🔴 Punch OUT') + '</button>';
@@ -1123,6 +1334,9 @@ function renderWorkers() {
   }
   el.innerHTML = html;
   updateSubmitBar();
+  renderOffStrip();
+  var outAll = $('punchOutAllBtn');
+  if (outAll) outAll.style.display = clockTimes && clockedInWorkers().length > 1 ? '' : 'none';
 }
 
 function radioOpt(wId, val, label, cls, cur) {
@@ -1144,8 +1358,17 @@ function getInitials(name) {
   return p.length > 1 ? (p[0][0] + p[p.length - 1][0]).toUpperCase() : (p[0] || '?').substring(0, 2).toUpperCase();
 }
 
+// A mark the admin set is the admin's to change: said at the first tap, not after the photo.
+function setByAdmin(workerId) {
+  var row = getWorkerById(workerId);
+  if (!row || !row.adminLocked) return false;
+  App.toast((row.worker.name || 'This person') + ' was marked by the admin. Ask the admin to change it.', 'warning', 6000);
+  return true;
+}
+
 function onStatusChange(workerId, status) {
   var row = getWorkerById(workerId);
+  if (row && row.status !== status && setByAdmin(workerId)) { renderWorkers(); return; }
   var orig = row ? row.status : null;
   if (status === orig) delete changes[workerId]; else changes[workerId] = status;
   if (status !== 'HALF_DAY') delete halfDayTypeChanges[workerId];
@@ -1160,6 +1383,7 @@ function onStatusChange(workerId, status) {
 }
 
 function onHalfChange(workerId) {
+  if (setByAdmin(workerId)) { renderWorkers(); return; }
   var row = getWorkerById(workerId);
   var origStatus = row ? row.status : null;
   var origHalf = row && row.halfDayType ? row.halfDayType : '';
@@ -1178,6 +1402,7 @@ function onHalfChange(workerId) {
 }
 
 function onLeaveTypeChange(workerId) {
+  if (setByAdmin(workerId)) { renderWorkers(); return; }
   var row = getWorkerById(workerId);
   var origStatus = row ? row.status : null;
   var origNote = row && row.note ? row.note : '';
@@ -1193,6 +1418,170 @@ function onLeaveTypeChange(workerId) {
   if (!statusChanged && !leaveChanged) delete changes[workerId];
   else changes[workerId] = 'LEAVE';
   updateSubmitBar();
+}
+
+// A small sheet with one button per choice: gives back the chosen value, or null when closed.
+function chooseDialog(msg, choices) {
+  return new Promise(function(resolve) {
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay show';
+    overlay.style.zIndex = '150';
+    var html = '<div class="modal" style="max-width:380px;text-align:center"><p style="margin-bottom:1rem;font-size:.95rem;line-height:1.5;color:var(--text);white-space:pre-line">' + esc(msg) + '</p><div style="display:flex;flex-direction:column;gap:.5rem">';
+    for (var i = 0; i < choices.length; i++) html += '<button class="btn ' + (choices[i].primary ? 'btn-primary' : 'btn-outline') + '" data-i="' + i + '">' + esc(choices[i].label) + '</button>';
+    overlay.innerHTML = html + '</div></div>';
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', function(e) {
+      var b = e.target.closest ? e.target.closest('button[data-i]') : null;
+      if (b) { overlay.remove(); resolve(choices[+b.getAttribute('data-i')].value); }
+      else if (e.target === overlay) { overlay.remove(); resolve(null); }
+    });
+  });
+}
+
+function fmtMins(m) { return Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
+var STATUS_WORDS = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', HALF_DAY: 'Half day' };
+
+// The supervisor marks herself, but the admin has already set her mark for the day: the server
+// keeps the admin's. She is told, and nothing goes on as if she were marked.
+function ownMarkKept(data) {
+  var k = data && data.kept && data.kept[0];
+  if (!k) return false;
+  App.toast('Your attendance was set to ' + (STATUS_WORDS[k.status] || k.status) + ' by the admin. Ask the admin to change it.', 'error');
+  return true;
+}
+
+// A sheet with one time box per person, all filled with the same time; "Set everyone to"
+// changes them together. o: { title, help, list: [{ id, name }], defaultTime: 'HH:MM',
+// nowLabel (a button that answers 'NOW'), reason (true: a reason is asked and required) }.
+// Gives { times: { id: 'HH:MM' }, reason }, 'NOW', or null when closed.
+function timesDialog(o) {
+  return new Promise(function(resolve) {
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay show';
+    overlay.style.zIndex = '150';
+    var html = '<div class="modal" style="max-width:380px"><p style="margin-bottom:.5rem;font-size:.95rem;font-weight:600;color:var(--text)">' + esc(o.title) + '</p>'
+      + '<p style="margin-bottom:.75rem;font-size:.8rem;line-height:1.4;color:var(--text-muted)">' + esc(o.help) + '</p>'
+      + '<label style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem;font-size:.85rem;font-weight:600">Set everyone to <input type="time" class="form-input" id="_stAll" value="' + esc(o.defaultTime) + '" style="width:8.5rem"></label>'
+      + '<div style="max-height:40vh;overflow-y:auto;border-top:1px solid var(--border);padding-top:.4rem">';
+    for (var i = 0; i < o.list.length; i++) {
+      html += '<label style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.35rem;font-size:.85rem">' + esc(o.list[i].name)
+        + ' <input type="time" class="form-input" data-w="' + esc(o.list[i].id) + '" value="' + esc(o.defaultTime) + '" style="width:8.5rem"></label>';
+    }
+    html += '</div>' + (o.reason ? '<input type="text" class="form-input" id="_stWhy" maxlength="200" placeholder="Reason (required)" style="margin-top:.6rem">' : '')
+      + '<div style="display:flex;flex-direction:column;gap:.5rem;margin-top:.75rem">'
+      + '<button class="btn btn-primary" data-act="use">Save with these times</button>'
+      + (o.nowLabel ? '<button class="btn btn-outline" data-act="now">' + esc(o.nowLabel) + '</button>' : '')
+      + '<button class="btn btn-outline" data-act="cancel">Cancel</button></div></div>';
+    overlay.innerHTML = html;
+    document.body.appendChild(overlay);
+    overlay.querySelector('#_stAll').onchange = function() {
+      var boxes = overlay.querySelectorAll('input[data-w]');
+      for (var b = 0; b < boxes.length; b++) boxes[b].value = this.value;
+    };
+    overlay.addEventListener('click', function(e) {
+      var btn = e.target.closest ? e.target.closest('button[data-act]') : null;
+      if (!btn) return;
+      var act = btn.getAttribute('data-act'), times = {}, why = '';
+      if (act === 'use') {
+        var boxes = overlay.querySelectorAll('input[data-w]');
+        for (var b = 0; b < boxes.length; b++) times[boxes[b].getAttribute('data-w')] = boxes[b].value;
+        if (o.reason) {
+          why = overlay.querySelector('#_stWhy').value.trim();
+          if (!why) { App.toast('Please give a reason', 'error'); return; }
+        }
+      }
+      overlay.remove();
+      resolve(act === 'use' ? { times: times, reason: why } : act === 'now' ? 'NOW' : null);
+    });
+  });
+}
+
+// "When did they start work?" (owner 2026-12-30): the supervisor may arrive after her workers.
+// Gives { id: 'HH:MM' }, 'NOW' (clock in at this moment), or null when closed.
+async function startTimesDialog(list, defaultTime, allowNow) {
+  var r = await timesDialog({
+    title: 'When did they start work?',
+    help: 'Enter the real time each person started. It is saved as their clock-in, with your name and the time you entered it.',
+    list: list, defaultTime: defaultTime, nowLabel: allowNow ? 'They started just now' : ''
+  });
+  return r && r !== 'NOW' ? r.times : r;
+}
+
+// "When did they finish?": asked when a clock-out comes long after the work shift ended (the
+// next morning), where "now" would be a wrong finish. Gives { times, reason } or null.
+function finishTimesDialog(list, defaultTime) {
+  return timesDialog({
+    title: 'When did they finish?',
+    help: 'Their work shift ended more than 6 hours ago. Enter the real time each person finished. It is saved with your name and the time you entered it.',
+    list: list, defaultTime: defaultTime, reason: true
+  });
+}
+
+function istHHMM(d) {
+  var t = new Date(new Date(d).getTime() + 5.5 * 60 * 60 * 1000);
+  return (t.getUTCHours() < 10 ? '0' : '') + t.getUTCHours() + ':' + (t.getUTCMinutes() < 10 ? '0' : '') + t.getUTCMinutes();
+}
+
+// A finish typed as HH:MM on the attendance day; a night shift's finish is on the next morning.
+function finishInstant(date, hhmm, clockedInAt) {
+  var t = new Date(date + 'T' + hhmm + ':00+05:30');
+  if (clockedInAt && t.getTime() <= new Date(clockedInAt).getTime()) t = new Date(t.getTime() + 24 * 60 * 60 * 1000);
+  return t;
+}
+
+// Clocks the listed workers out at finish times the supervisor enters (one request per time).
+// answer: the server's "finish time needed" answer, or { shiftEnd } for yesterday's list.
+// Gives the number clocked out; 0 when she closed the sheet or a time was refused.
+async function enterFinishTimes(list, date, shift, shiftEnd, clockIns) {
+  var entered = await finishTimesDialog(list, istHHMM(shiftEnd));
+  if (!entered) return 0;
+  var byTime = {};
+  for (var i = 0; i < list.length; i++) {
+    var at = finishInstant(date, entered.times[list[i].id], clockIns[list[i].id]);
+    if (isNaN(at.getTime()) || at.getTime() > Date.now()) { App.toast('A finish time cannot be in the future', 'error'); return 0; }
+    (byTime[at.toISOString()] = byTime[at.toISOString()] || []).push(list[i].id);
+  }
+  var done = 0;
+  for (var iso in byTime) {
+    var res = await App.supFetch('/time-punch/bulk', { method: 'POST', body: JSON.stringify({ date: date, shift: shift, punchType: 'OUT', workerIds: byTime[iso], punchTime: iso, note: 'Finish entered later: ' + entered.reason }) });
+    if (!res) return done;
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); return done; }
+    done += byTime[iso].length;
+    // Present with short hours: the supervisor decides, as after a clock-out pressed on time.
+    var asks = data.markSuggestions || [];
+    for (var a = 0; a < asks.length; a++) {
+      var who = '';
+      for (var n = 0; n < list.length; n++) { if (list[n].id === asks[a].workerId) who = list[n].name; }
+      await askHalfDay(who, asks[a]);
+    }
+  }
+  return done;
+}
+
+// A clock-out never changes the day's mark (owner 2026-12-30). When someone marked Present
+// leaves with short hours, the supervisor decides here: keep Present, or Half day.
+async function askHalfDay(name, s) {
+  var pick = await chooseDialog((name || 'This worker') + ' worked ' + fmtMins(s.workedMins) + ' of ' + fmtMins(s.expectedMins) + ' and is marked Present.\n\nKeep Present, or change to Half day?', [
+    { label: 'Half day · 1st Half', value: 'FIRST_HALF', primary: s.halfDayType === 'FIRST_HALF' },
+    { label: 'Half day · 2nd Half', value: 'SECOND_HALF', primary: s.halfDayType === 'SECOND_HALF' },
+    { label: 'Keep Present', value: 'KEEP' }
+  ]);
+  if (pick !== 'FIRST_HALF' && pick !== 'SECOND_HALF') return;
+  try {
+    var res = await App.supFetch('/attendance/' + encodeURIComponent(s.attendanceId), {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'HALF_DAY', halfDayType: pick, editReason: 'Short hours at clock-out: ' + fmtMins(s.workedMins) + ' worked' })
+    });
+    if (!res) return;
+    var data = await res.json();
+    if (data.error) { App.toast(data.error, 'error'); return; }
+    App.toast((name || 'Worker') + ' marked Half day', 'success');
+    loadAttendance();
+  } catch (ex) {
+    console.error('half day after clock-out failed', ex);
+    App.toast('Could not change the mark. It stays Present.', 'error');
+  }
 }
 
 async function punchWorker(workerId, punchType, opts) {
@@ -1254,6 +1643,7 @@ async function punchWorker(workerId, punchType, opts) {
   _actionLock[lockKey] = true;
   try {
     var body = { workerId: workerId, date: date, shift: shift, punchType: punchType };
+    if (opts.note) note = note ? note + ' | ' + opts.note : opts.note;
     if (note) body.note = note;
     var res = await App.supFetch('/time-punch', {
       method: 'POST',
@@ -1261,6 +1651,16 @@ async function punchWorker(workerId, punchType, opts) {
     });
     if (!res) { return; }
     var data = await res.json();
+    if (data.code === 'FINISH_TIME_NEEDED') {
+      // Long after the work shift ended: "now" is not the finish. She enters the real time.
+      var clockIn = {}; clockIn[workerId] = punchStatus[workerId] && punchStatus[workerId].lastPunchTime;
+      if (await enterFinishTimes([{ id: workerId, name: workerName || 'Worker' }], date, shift, data.shiftEnd, clockIn)) {
+        App.toast('Finish time saved', 'success');
+        await loadAttendance();
+        loadSelfCheckin();
+      }
+      return;
+    }
     if (data.error) { App.toast(data.error, 'error'); return; }
 
     // Update local state
@@ -1269,6 +1669,7 @@ async function punchWorker(workerId, punchType, opts) {
     App.toast(punchType === 'IN' ? 'Punched IN' : 'Punched OUT', 'success');
     renderWorkers();
     loadSelfCheckin();
+    if (data.markSuggestion) await askHalfDay(workerName, data.markSuggestion);
   } catch (ex) {
     App.toast('Punch failed', 'error');
   } finally {
@@ -1276,11 +1677,108 @@ async function punchWorker(workerId, punchType, opts) {
   }
 }
 
+// The workers on this list who are clocked in.
+function clockedInWorkers() {
+  var list = [];
+  for (var i = 0; i < workers.length; i++) {
+    var st = punchStatus[workers[i].worker.id];
+    // A mark corrected to Leave or Absent may still carry an old clock-in: such a worker is not
+    // clocked out with the team (the server refuses the whole request for someone on Leave).
+    var atWork = workers[i].status === 'PRESENT' || workers[i].status === 'HALF_DAY';
+    if (atWork && st && st.lastPunchType === 'IN') list.push(workers[i].worker);
+  }
+  return list;
+}
+
+// One tap clocks out everyone still clocked in on this list, at this moment (owner 2026-12-30).
+async function punchOutAll() {
+  if (_actionLock.punchOutAll) return;
+  var date = $('dateSelect').value, shift = getShiftEnum();
+  var list = clockedInWorkers();
+  if (!list.length) { App.toast('Nobody on this list is clocked in', 'error'); return; }
+  if (!(await App.confirmDialog('Punch OUT ' + list.length + ' worker' + (list.length !== 1 ? 's' : '') + ' now?\n\nThis will clock them out for the day.'))) return;
+  _actionLock.punchOutAll = true;
+  try {
+    var ids = [], clockIns = {};
+    for (var i = 0; i < list.length; i++) { ids.push(list[i].id); clockIns[list[i].id] = punchStatus[list[i].id].lastPunchTime; }
+    var res = await App.supFetch('/time-punch/bulk', { method: 'POST', body: JSON.stringify({ date: date, shift: shift, punchType: 'OUT', workerIds: ids }) });
+    if (!res) return;
+    var data = await res.json();
+    if (data.code === 'FINISH_TIME_NEEDED') {
+      if (await enterFinishTimes(list, date, shift, data.shiftEnd, clockIns)) { App.toast('Finish times saved', 'success'); await loadAttendance(); }
+      return;
+    }
+    if (data.error) { App.toast(data.error, 'error'); return; }
+    App.toast('Punched OUT ' + list.length + ' worker' + (list.length !== 1 ? 's' : ''), 'success');
+    await loadAttendance();
+    // Present with short hours: the supervisor decides for each, as after a single clock-out.
+    var asks = data.markSuggestions || [];
+    for (var a = 0; a < asks.length; a++) {
+      var w = getWorkerById(asks[a].workerId);
+      await askHalfDay(w ? w.worker.name : '', asks[a]);
+    }
+  } catch (ex) {
+    console.error('clock out all failed', ex);
+    App.toast('Punch failed', 'error');
+  } finally {
+    delete _actionLock.punchOutAll;
+  }
+}
+
+// Yesterday's workers who were never clocked out (shown on today's list): their day is counted
+// to the end of the work shift until the real finish is entered here, today.
+var openYesterday = []; // [{ id, name, lastPunchTime }]
+var openAskedFor = '', openClockIns = []; // asked once per day and list, not on every load (old phones, slow networks)
+async function loadOpenFinishes(date, shift) {
+  openYesterday = [];
+  var todayIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  if (clockTimes && date === todayIST) {
+    if (openAskedFor !== date + '|' + shift) {
+      try {
+        var y = new Date(new Date(date + 'T00:00:00Z').getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        var res = await App.supFetch('/time-punch/status?date=' + y + '&shift=' + encodeURIComponent(shift) + '&open=1');
+        var data = res && res.ok ? await res.json() : null;
+        if (data) { openClockIns = data.workers || []; openAskedFor = date + '|' + shift; }
+      } catch (e) { console.warn('Failed to load yesterday\'s clock status:', e); }
+    }
+    var seen = {};
+    for (var i = 0; i < openClockIns.length; i++) {
+      var w = openClockIns[i];
+      if (w.status === 'CLOCKED_IN' && !seen[w.id] && getWorkerById(w.id)) { seen[w.id] = 1; openYesterday.push({ id: w.id, name: w.name, lastPunchTime: w.lastPunchTime }); }
+    }
+  }
+  var el = $('openFinishes');
+  if (!openYesterday.length) { el.style.display = 'none'; return; }
+  var names = [];
+  for (var n = 0; n < openYesterday.length; n++) names.push(openYesterday[n].name);
+  el.innerHTML = '<b>Yesterday: no clock-out for ' + esc(names.join(', ')) + '.</b> Their day is counted to the end of the work shift. '
+    + '<button class="btn btn-sm btn-outline" style="margin-top:.35rem" onclick="enterYesterdayFinishes()">Enter the real finish times</button>';
+  el.style.display = '';
+}
+
+async function enterYesterdayFinishes() {
+  var date = $('dateSelect').value, shift = getShiftEnum(), st = getShiftTiming();
+  if (!openYesterday.length || !st) return;
+  var y = new Date(new Date(date + 'T00:00:00Z').getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  var shiftEnd = new Date(y + 'T' + (st.endHour < 10 ? '0' : '') + st.endHour + ':' + (st.endMin < 10 ? '0' : '') + st.endMin + ':00+05:30');
+  var clockIns = {};
+  for (var i = 0; i < openYesterday.length; i++) clockIns[openYesterday[i].id] = openYesterday[i].lastPunchTime;
+  if (await enterFinishTimes(openYesterday, y, shift, shiftEnd, clockIns)) {
+    App.toast('Finish times saved', 'success');
+    openAskedFor = ''; // ask again: some are closed now
+    await loadOpenFinishes(date, shift);
+  }
+}
+
 async function markAll(status) {
   var label = status === 'PRESENT' ? 'PRESENT' : status === 'ABSENT' ? 'ABSENT' : status;
-  if (!(await App.confirmDialog('Mark ALL ' + workers.length + ' workers as ' + label + '?'))) return;
+  // People who are off today and not marked are left as they are.
+  var offs = workers.filter(function(w) { return w.offToday && !w.status && !changes[w.worker.id]; }).length;
+  var holidayNote = fullHoliday() && status === 'PRESENT' ? 'It is a holiday (' + dayHoliday.name + '): everyone marked Present counts as working on it.\n' : '';
+  if (!(await App.confirmDialog(holidayNote + 'Mark ALL ' + (workers.length - offs) + ' workers as ' + label + '?' + (offs ? ' (' + offs + ' off today ' + (offs === 1 ? 'is' : 'are') + ' left out.)' : '')))) return;
   for (var i = 0; i < workers.length; i++) {
     var wId = workers[i].worker.id;
+    if (workers[i].offToday && !workers[i].status && !changes[wId]) continue;
     var r = document.getElementById('att_' + wId + '_' + status);
     if (r) { r.checked = true; onStatusChange(wId, status); }
   }
@@ -1294,8 +1792,8 @@ function clearAll() {
     if (workers[i].status) {
       var o = document.getElementById('att_' + wId + '_' + workers[i].status);
       if (o) o.checked = true;
-    } else {
-      // Keep unmarked workers preselected as PRESENT in the form.
+    } else if (!notTicked(workers[i])) {
+      // Keep unmarked workers preselected as PRESENT in the form (not those who are off today, nor on a holiday).
       var def = document.getElementById('att_' + wId + '_PRESENT');
       if (def) def.checked = true;
     }
@@ -1333,6 +1831,7 @@ function countPendingDefaultPresent() {
     var wId = w.worker.id;
     if (w.status) continue;
     if (changes[wId]) continue;
+    if (notTicked(w)) continue; // off today or a holiday: not ticked, so nothing is saved for them
     pending++;
   }
   return pending;
@@ -1343,7 +1842,7 @@ function updateSubmitBar() {
   var wsChanges = Object.keys(workShiftChanges).length;
   var c = statusChanges + wsChanges;
   var pendingDefaults = countPendingDefaultPresent();
-  var pendingTotal = c + pendingDefaults;
+  var pendingTotal = c + pendingDefaults + Object.keys(workerPhotos).length; // a photo waiting to be saved shows the bar too
   $('submitBar').style.display = pendingTotal > 0 ? 'flex' : 'none';
 
   var changesLabel = '';
@@ -1390,7 +1889,33 @@ async function submitAttendance() {
       records.push(rec);
     }
   }
+  // Only new or changed marks are sent (owner 2026-12-30; bugs A9, A10): a worker already saved
+  // and left as she is keeps her mark, photo, clock-in and who recorded it, and is not asked
+  // about again. A photo taken now for a saved worker counts as a change.
+  records = records.filter(function(rec) {
+    var w = null;
+    for (var k = 0; k < workers.length; k++) { if (workers[k].worker.id === rec.workerId) { w = workers[k]; break; } }
+    if (!w || !w.status || workerPhotos[rec.workerId]) return true;
+    if (rec.status !== w.status) return true;
+    if (rec.status === 'HALF_DAY' && (rec.halfDayType || null) !== (w.halfDayType || null)) return true;
+    if (rec.status === 'LEAVE' && (rec.note === 'PAID_LEAVE') !== (w.note === 'PAID_LEAVE')) return true;
+    return (rec.workShiftId || '') !== (getAssignedWorkShiftId(w) || '');
+  });
   if (!records.length) { App.toast('No attendance to save', 'error'); return; }
+  // On a holiday nobody starts ticked: whoever she did not touch is named before the Save, never left out silently.
+  if (fullHoliday()) {
+    var missed = workers.filter(function(w) { return !w.status && !changes[w.worker.id] && !records.some(function(r) { return r.workerId === w.worker.id; }); });
+    if (missed.length && !(await App.confirmDialog(missed.length + ' not marked: ' + missed.slice(0, 8).map(function(w) { return w.worker.name; }).join(', ') + (missed.length > 8 ? '…' : '') + '.\nThey get the holiday only. Save the others?'))) return;
+  }
+
+  // Each mark says what this page last showed for the worker, so the server keeps a mark that
+  // someone else changed meanwhile (an old page still shows that worker unsaved, as Present).
+  var corrected = []; // saved marks whose status is being changed
+  for (var ci = 0; ci < records.length; ci++) {
+    var shown = getWorkerById(records[ci].workerId);
+    records[ci].was = shown && shown.status ? shown.status : null;
+    if (records[ci].was && records[ci].was !== records[ci].status) corrected.push({ id: shown.worker.id, name: shown.worker.name, was: records[ci].was, to: records[ci].status });
+  }
 
   // Validate HALF_DAY records have a halfDayType selected
   for (var vi = 0; vi < records.length; vi++) {
@@ -1420,6 +1945,12 @@ async function submitAttendance() {
         continue;
       }
 
+      // Still Present, sent only for another change (her work shift): the reason on file stays.
+      if (workerRow && workerRow.status === 'PRESENT' && workerRow.note && workerRow.note.indexOf('No-selfie reason:') >= 0) {
+        rec.note = workerRow.note;
+        continue;
+      }
+
       var wName2 = workerRow && workerRow.worker ? workerRow.worker.name : 'worker';
       var reason = noSelfieReasons[rec.workerId] || await App.promptDialog('No selfie captured for ' + wName2 + '.\n\nEnter reason to mark attendance without selfie:', 'Reason (required)');
       if (!reason || !reason.trim()) {
@@ -1446,16 +1977,83 @@ async function submitAttendance() {
   if (hCnt) summary += '½ Half Day: ' + hCnt + '\n';
   if (!(await App.confirmDialog(summary))) return;
 
+  // Changing a mark that is already saved is a correction: it needs a reason, kept in the history.
+  var saveBody = { date: date, shift: shift, records: records };
+  if (corrected.length) {
+    // A no-photo reason typed just now for the same worker already says why; ask for the others.
+    var whys = [], askFor = [];
+    for (var cj = 0; cj < corrected.length; cj++) {
+      var atWork = corrected[cj].to === 'PRESENT' || (corrected[cj].to === 'HALF_DAY' && corrected[cj].was !== 'PRESENT');
+      if (workerPhotos[corrected[cj].id] && atWork) whys.push(corrected[cj].name + ': photo taken now'); // a photo says why she is at work, not why she is absent
+      else if (atWork && noSelfieReasons[corrected[cj].id]) whys.push(corrected[cj].name + ': ' + noSelfieReasons[corrected[cj].id]);
+      else askFor.push(corrected[cj].name);
+    }
+    if (askFor.length) {
+      var why = await App.promptDialog('You are changing the saved mark of ' + askFor.join(', ') + '.\n\nReason for the change:', 'Reason (required)');
+      if (!why || !why.trim()) { App.toast('A reason is needed to change a saved mark', 'error'); return; }
+      whys.push(why.trim());
+    }
+    saveBody.reason = whys.join(' | ').slice(0, 500);
+    // A photo still waiting from when she was Present does not go to an Absent or Leave mark.
+    corrected.forEach(function(c) { if (c.to === 'ABSENT' || c.to === 'LEAVE') delete workerPhotos[c.id]; });
+  }
+
+  // Start times, where the hospital keeps clock times: asked when workers are saved as Present
+  // after their work shift began (she arrived after them), or for a day that is not today.
+  // Not asked: the server clocks them in at the moment of saving.
+  var st = clockTimes ? getShiftTiming() : null;
+  var starters = [];
+  for (var si = 0; si < records.length; si++) {
+    if (records[si].status === 'PRESENT' && records[si].was !== 'PRESENT') starters.push(getWorkerById(records[si].workerId).worker);
+  }
+  if (st && starters.length) {
+    var nowIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    var isToday = date === nowIST.toISOString().slice(0, 10);
+    var nowMins = nowIST.getUTCHours() * 60 + nowIST.getUTCMinutes();
+    if (!isToday || nowMins > st.startHour * 60 + st.startMin + (st.graceMinutes || 0)) {
+      var pad = function(n) { return (n < 10 ? '0' : '') + n; };
+      var picked = await startTimesDialog(starters, pad(st.startHour) + ':' + pad(st.startMin), isToday);
+      if (!picked) return; // closed: nothing is saved
+      if (picked !== 'NOW') {
+        for (var sj = 0; sj < records.length; sj++) {
+          var hhmm = picked[records[sj].workerId];
+          if (!hhmm) continue;
+          var startedAt = new Date(date + 'T' + hhmm + ':00+05:30');
+          // A work shift over midnight (22:00-06:00): a time up to its end is the next morning.
+          var typedMins = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+          var startMins = st.startHour * 60 + st.startMin, endMins = st.endHour * 60 + st.endMin;
+          if (endMins <= startMins && typedMins <= endMins) startedAt = new Date(startedAt.getTime() + 24 * 60 * 60 * 1000);
+          if (isNaN(startedAt.getTime()) || startedAt.getTime() > Date.now()) { App.toast('A start time cannot be in the future', 'error'); return; }
+          records[sj].startTime = startedAt.toISOString();
+        }
+      }
+    }
+  }
+
   var btn = $('submitBtn');
   btn.disabled = true; btn.textContent = 'Saving…';
 
   try {
     var res = await App.supFetch('/attendance/bulk', {
-      method: 'POST', body: JSON.stringify({ date: date, shift: shift, records: records })
+      method: 'POST', body: JSON.stringify(saveBody)
     });
     if (!res) { btn.disabled = false; btn.textContent = 'Save Attendance'; return; }
     var data = await res.json();
     if (data.error) { App.toast(data.error, 'error'); btn.disabled = false; btn.textContent = 'Save Attendance'; return; }
+
+    // Marks the server kept: changed by someone else since this page was loaded, or set by the admin.
+    var keptMarks = data.kept || [];
+    if (keptMarks.length) {
+      var keptLines = [];
+      for (var ki = 0; ki < keptMarks.length; ki++) {
+        var kw = getWorkerById(keptMarks[ki].workerId);
+        keptLines.push((kw ? kw.worker.name : 'A worker') + ' was marked ' + (STATUS_WORDS[keptMarks[ki].status] || keptMarks[ki].status)
+          + (keptMarks[ki].by ? ' by ' + keptMarks[ki].by : '') + (keptMarks[ki].at ? ' at ' + formatTime(new Date(keptMarks[ki].at)) : '') + '. Kept.'
+          + (keptMarks[ki].locked ? ' Only the admin can change it.' : ''));
+        delete workerPhotos[keptMarks[ki].workerId]; // no photo goes to a mark that was not saved
+      }
+      await chooseDialog(keptLines.join('\n') + '\n\nThe list now shows the saved marks. If one is wrong, change it here and save again.', [{ label: 'OK', value: 'ok', primary: true }]);
+    }
 
     // Upload photos in advanced mode (after bulk save)
     if (advancedMode && Object.keys(workerPhotos).length > 0) {
@@ -1503,19 +2101,19 @@ async function submitAttendance() {
 
       if (uploaded > 0) {
         var msg = uploaded + ' photo(s) uploaded';
-        if (failed > 0) msg += ', ' + failed + ' failed — retry by saving again';
+        if (failed > 0) msg += ', ' + failed + ' not sent yet. They are kept here: press Save again when the network is back.';
         App.toast(msg, failed === 0 ? 'success' : 'warning');
       } else if (failed > 0) {
         var failMsg = failed + ' photo upload(s) failed';
         if (unmatched > 0) failMsg += ' (' + unmatched + ' not matched to attendance rows)';
-        App.toast(failMsg + ' — retry by saving again', 'error');
+        App.toast(failMsg + '. They are kept here: press Save again when the network is back. Do not close or refresh this page.', 'error', 8000);
       }
 
       if (Object.keys(workerPhotos).length === 0) workerPhotos = {};
     }
 
-    if (Object.keys(workerPhotos).length > 0) {
-      // Some photos failed — stay on attendance view so supervisor can retry
+    if (Object.keys(workerPhotos).length > 0 || keptMarks.length) {
+      // Some photos failed, or some marks were kept: stay on the list, showing what is saved
       clearDraftChanges();
       await loadAttendance();
     } else {
@@ -1582,6 +2180,7 @@ async function resolveAttendanceIdsForWorkers(workerIds, date, shift, rosterId) 
 
 // ── Supervisor Camera ──
 function openSupCam(workerId) {
+  if (setByAdmin(workerId)) return;
   // Worker attendance capture should use back camera.
   openSupCamWithCallback(workerId, null, 'environment');
 }
@@ -1595,8 +2194,10 @@ function applyPhotoBlobForTarget(blob) {
   if (!blob || !supCamTarget) return;
   var targetId = supCamTarget;
 
-  workerPhotos[targetId] = blob;
   var done = supCamDone;
+  // Her own selfie goes straight to its own upload; kept here, a failed one held up the team's Save.
+  if (!done) workerPhotos[targetId] = blob;
+  tickPresentIfOff(targetId);
   supCamDone = null;
   supCamClose(true);
 
@@ -1655,16 +2256,78 @@ function tryStartSupCamera(facingMode) {
   });
 }
 
+// What to tell the supervisor when the camera does not start: the browser's error name says why.
+function supCamProblemText(err) {
+  var name = err && err.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'The camera is blocked for this app. Tap the lock icon beside the address at the top (or open the phone\'s Settings, Apps, this app, Permissions), allow Camera, then tap Try again.';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No camera was found on this device.';
+  if (name === 'NotReadableError' || name === 'AbortError') return 'The camera is busy. Close other apps that use the camera, then tap Try again.';
+  return 'The camera could not start. Tap Try again.';
+}
+
+// problem: null while the camera runs, else the text shown in place of the camera picture.
+function showSupCamProblem(problem) {
+  $('supCamHelp').textContent = problem ? problem + ' The photo must be taken now with the camera; a stored picture cannot be used.' : '';
+  $('supCamHelp').style.display = problem ? 'block' : 'none';
+  $('supCamVideo').style.display = problem ? 'none' : '';
+  $('supCamSnap').style.display = problem ? 'none' : '';
+  $('supCamRetry').style.display = problem ? '' : 'none';
+  $('supCamPhone').style.display = problem ? '' : 'none';
+  // A reason stands in for a photo: not offered where the worker already has one.
+  $('supCamNoPhoto').style.display = problem && !hasPhotoAlready(supCamTarget) ? '' : 'none';
+}
+
+function hasPhotoAlready(workerId) {
+  if (workerPhotos[workerId]) return true;
+  var row = getWorkerById(workerId);
+  return !!(row && row.photoUrl);
+}
+
+// The camera inside the page did not start (old phones, some browsers): the phone's own camera
+// app takes the photo. Shrunk like every other photo.
+async function supCamPhonePhoto(input) {
+  var file = input.files && input.files[0];
+  input.value = '';
+  var forWorker = supCamTarget;
+  if (!file || !forWorker) return;
+  var blob = await window.shrinkPhoto(file);
+  if (supCamTarget === forWorker) applyPhotoBlobForTarget(blob); // closed meanwhile: dropped
+}
+
+function supCamRetry() { openSupCamWithCallback(supCamTarget, supCamDone, supCamFacing); }
+
+// The camera does not work: the supervisor writes why. The reason is saved with the attendance
+// (its note), where the admin reads it.
+async function supCamNoPhoto() {
+  var reason = await App.promptDialog('Why is there no photo?', 'Reason (required)');
+  if (!reason || !reason.trim() || !supCamTarget) return;
+  var targetId = supCamTarget;
+  var done = supCamDone;
+  supCamDone = null;
+  noSelfieReasons[targetId] = 'Camera not working: ' + reason.trim();
+  tickPresentIfOff(targetId); // off today or a holiday: a reason given for them means they are working, as a photo does
+  supCamClose(true);
+  var btn = $('photoBtn_' + targetId);
+  if (btn) btn.textContent = '✎ No photo: reason given';
+  if (done) done(false, null, noSelfieReasons[targetId]);
+}
+
+var supCamFacing = 'environment', supCamSlow = null;
 function openSupCamWithCallback(workerId, doneCb, facingMode) {
   supCamTarget = workerId;
   supCamDone = typeof doneCb === 'function' ? doneCb : null;
+  supCamFacing = facingMode;
   App.openModal('cameraModal');
   var video = $('supCamVideo');
-  var fileInput = $('supCamFileInput');
-  if (fileInput) fileInput.value = '';
+  showSupCamProblem(null);
 
   setSupCamCaptureEnabled(false);
   if (video) video.srcObject = null;
+  // No answer and no picture either: after a few seconds the other ways are offered.
+  clearTimeout(supCamSlow);
+  supCamSlow = setTimeout(function() {
+    if (supCamTarget === workerId && !(video && video.videoWidth)) showSupCamProblem('The camera did not start.');
+  }, 7000);
   if (supCamStream) {
     supCamStream.getTracks().forEach(function(t) { t.stop(); });
     supCamStream = null;
@@ -1672,81 +2335,19 @@ function openSupCamWithCallback(workerId, doneCb, facingMode) {
 
   tryStartSupCamera(facingMode)
     .then(function(stream) {
+      // Closed, or another camera request answered first: this one is switched off again.
+      if (supCamTarget !== workerId || supCamStream) { stream.getTracks().forEach(function(t) { t.stop(); }); return; }
+      clearTimeout(supCamSlow);
+      showSupCamProblem(null); // a slow camera that starts after all is shown
       supCamStream = stream;
       if (video) video.srcObject = stream;
       setSupCamCaptureEnabled(true);
     })
-    .catch(function() {
-      setSupCamCaptureEnabled(false);
-      App.toast('Camera unavailable. Use "Select Image".', 'warning');
+    .catch(function(err) {
+      console.warn('attendance camera did not start', err);
+      if (!supCamStream) setSupCamCaptureEnabled(false);
+      if (supCamTarget === workerId && !supCamStream) { clearTimeout(supCamSlow); showSupCamProblem(supCamProblemText(err)); }
     });
-}
-
-function openSupCamFilePicker() {
-  var input = $('supCamFileInput');
-  if (!input) return;
-  input.value = '';
-  input.click();
-}
-
-function normalizeSelectedImageToBlob(file) {
-  return new Promise(function(resolve, reject) {
-    if (!file || !file.type || file.type.indexOf('image/') !== 0) {
-      reject(new Error('Please select a valid image file'));
-      return;
-    }
-
-    var imageUrl = URL.createObjectURL(file);
-    var img = new Image();
-    img.onload = function() {
-      URL.revokeObjectURL(imageUrl);
-      var bounded = getBoundedCaptureSize(img.naturalWidth || img.width, img.naturalHeight || img.height, SUP_CAPTURE_MAX_DIM);
-      if (!bounded.width || !bounded.height) {
-        reject(new Error('Could not read selected image'));
-        return;
-      }
-
-      var c = document.createElement('canvas');
-      c.width = bounded.width;
-      c.height = bounded.height;
-      var ctx = c.getContext('2d');
-      ctx.drawImage(img, 0, 0, bounded.width, bounded.height);
-      c.toBlob(function(blob) {
-        c.width = 1;
-        c.height = 1;
-        if (!blob) {
-          reject(new Error('Could not process selected image'));
-          return;
-        }
-        resolve(blob);
-      }, 'image/jpeg', 0.85);
-    };
-    img.onerror = function() {
-      URL.revokeObjectURL(imageUrl);
-      reject(new Error('Selected image format is not supported'));
-    };
-    img.src = imageUrl;
-  });
-}
-
-async function onSupCamFileSelected(event) {
-  var input = event && event.target ? event.target : $('supCamFileInput');
-  var file = input && input.files && input.files[0] ? input.files[0] : null;
-  if (!file) return;
-  if (!supCamTarget) {
-    App.toast('Please select a worker first', 'error');
-    if (input) input.value = '';
-    return;
-  }
-
-  try {
-    var blob = await normalizeSelectedImageToBlob(file);
-    applyPhotoBlobForTarget(blob);
-  } catch (err) {
-    App.toast(err && err.message ? err.message : 'Failed to use selected image', 'error');
-  } finally {
-    if (input) input.value = '';
-  }
 }
 
 function supCamCapture() {
@@ -1798,13 +2399,11 @@ function supCamClose(skipDoneCallback) {
   }
   var video = $('supCamVideo');
   if (video) video.srcObject = null;
-  var fileInput = $('supCamFileInput');
-  if (fileInput) fileInput.value = '';
   supCamTarget = null;
   App.closeModal('cameraModal');
 }
 
-function resetAfterSave() { clearDraftChanges(); attendanceDraftContextKey = ''; workerPhotos = {}; checkRoster(); }
+function resetAfterSave() { clearDraftChanges(); attendanceDraftContextKey = ''; workerPhotos = {}; refreshAll(); } // stays on this floor
 function refreshAll() { currentRoster ? loadAttendance() : checkRoster(); }
 async function changeFloor() {
   var hasChanges = Object.keys(changes).length > 0 || Object.keys(workShiftChanges).length > 0;
@@ -1828,7 +2427,8 @@ async function openWorkerModal() {
   if (!currentRoster) return;
 
   try {
-    var res = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(currentRoster.locationId));
+    var res = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(currentRoster.locationId)
+      + (currentRoster.workers && currentRoster.workers.length ? '' : '&date=' + encodeURIComponent($('dateSelect').value)));
     if (!res) { $('wsList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Failed to load workers</div>'; return; }
     var data = await res.json();
     allWorkersCache = data.allWorkers || [];
@@ -1847,6 +2447,12 @@ async function openWorkerModal() {
   if (!currentRoster.workers || !currentRoster.workers.length) {
     var sug = data.suggested || [];
     for (var i = 0; i < sug.length; i++) sugIds[sug[i].id] = true;
+    // She came from another floor today: her people are ticked here too (one tap, as when the list moved along).
+    var team = data.fromFloor;
+    if (team) {
+      for (var ti = 0; ti < team.workerIds.length; ti++) sugIds[team.workerIds[ti]] = true;
+      App.toast('Your people from ' + team.name + ' are ticked. Untick anyone who stayed there, then Save Workers.', 'info', 7000);
+    }
   }
 
   modalWorkerSelection = {};
@@ -2021,40 +2627,10 @@ async function resolveQrAndStart(code) {
     var date = $('dateSelect').value, shift = getShiftEnum();
     if (!date || !shift) { await checkRoster(); return; }
 
-    // Prefer existing roster for this date (fallback across enum shift buckets)
-    var rosterData = await findExistingRosterByDate(date);
-
-    if (rosterData && rosterData.id && rosterData.locationId === loc.id) {
-      // Roster already exists for this location
+    var rosterData = await openFloorRoster(date, shift, loc.id);
+    if (rosterData) {
       currentRoster = rosterData;
       activeRosterShift = rosterData.shift || shift || 'GENERAL';
-    } else if (rosterData && rosterData.id && rosterData.locationId !== loc.id) {
-      // Roster exists but for different location — update the location
-      var updateRes = await App.supFetch('/duty-roster/' + encodeURIComponent(rosterData.id), {
-        method: 'PATCH', body: JSON.stringify({ locationId: loc.id })
-      });
-      if (updateRes) {
-        var updateData = await updateRes.json();
-        if (!updateData.error) {
-          currentRoster = updateData;
-          activeRosterShift = updateData.shift || rosterData.shift || shift || 'GENERAL';
-        } else {
-          currentRoster = rosterData;
-          activeRosterShift = rosterData.shift || shift || 'GENERAL';
-        }
-      }
-    } else {
-      // No roster — create one
-      var createRes = await App.supFetch('/duty-roster', {
-        method: 'POST', body: JSON.stringify({ date: date, shift: shift, locationId: loc.id })
-      });
-      if (createRes) {
-        var createData = await createRes.json();
-        if (!createData.error) {
-          currentRoster = createData;
-          activeRosterShift = createData.shift || shift || 'GENERAL';
-        }
-      }
     }
 
     // Clear qr param from URL to avoid re-trigger on refresh
@@ -2116,7 +2692,7 @@ async function loadSelfCheckin() {
       var statusLabel = att.status === 'HALF_DAY' ? 'Half Day' : att.status.charAt(0) + att.status.slice(1).toLowerCase();
       var selfHtml = '<div class="self-checkin">' +
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
-        '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.68rem;color:var(--text-muted)">(You)</span></div>' +
+        '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.72rem;color:var(--text-muted)">(You)</span></div>' +
         '<div class="self-checkin-status">✓ Marked ' + esc(statusLabel) + '</div>' +
         (att.photoUrl ? '<div class="att-photo-preview" style="display:block;margin-top:.35rem"><img src="' + esc(App.imgUrl(att.photoUrl)) + '" alt="Selfie"></div>' : '') +
         '</div>' +
@@ -2164,8 +2740,8 @@ async function loadSelfCheckin() {
     } else {
       card.innerHTML = '<div class="self-checkin">' +
         '<div class="self-checkin-avatar">' + esc(initials) + '</div>' +
-        '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.68rem;color:var(--text-muted)">(You)</span></div>' +
-        '<div class="self-checkin-sub">Mark your own attendance (selfie required)</div></div>' +
+        '<div class="self-checkin-info"><div class="self-checkin-name">' + esc(myWorker.name) + ' <span style="font-size:.72rem;color:var(--text-muted)">(You)</span></div>' +
+        '<div class="self-checkin-sub">Mark your own attendance' + (advancedMode ? ' (selfie required)' : '') + '</div></div>' +
         '<button class="self-checkin-btn" onclick="markSelfPresent()">📷 Present</button></div>';
     }
     card.style.display = 'block';
@@ -2199,26 +2775,30 @@ async function markSelfPresent() {
   if (!date || !shift) { App.toast('Select date and work shift', 'error'); return; }
   try {
     var selfBlob = null;
+    var selfNoPhotoReason = '';
     if (advancedMode) {
       var selfNow = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date));
       var selfData = selfNow ? await selfNow.json() : null;
       var alreadyPhoto = !!(selfData && selfData.attendance && selfData.attendance.photoUrl);
       if (!alreadyPhoto) {
+        // reason: the camera did not work and the supervisor wrote why (supCamNoPhoto).
         var captured = await new Promise(function(resolve) {
-          openSupCamWithCallback(myWorker.id, function(ok, blob) {
-            resolve(ok ? (blob || workerPhotos[myWorker.id] || null) : null);
+          openSupCamWithCallback(myWorker.id, function(ok, blob, reason) {
+            resolve({ blob: ok ? blob : null, reason: reason || '' });
           }, 'user');
         });
-        if (!captured) {
+        if (!captured.blob && !captured.reason) {
           App.toast('Selfie is mandatory for supervisor attendance', 'error');
           return;
         }
-        selfBlob = captured;
+        selfBlob = captured.blob;
+        selfNoPhotoReason = captured.reason;
       }
     }
 
     var selfRecord = { workerId: myWorker.id, status: 'PRESENT' };
     if (selectedWorkShiftId) selfRecord.workShiftId = selectedWorkShiftId;
+    if (selfNoPhotoReason) selfRecord.note = 'No-selfie reason: ' + selfNoPhotoReason;
 
     var res = await App.supFetch('/attendance/bulk', {
       method: 'POST',
@@ -2227,6 +2807,7 @@ async function markSelfPresent() {
     if (!res) return;
     var data = await res.json();
     if (data.error) { App.toast(data.error, 'error'); return; }
+    if (ownMarkKept(data)) return;
 
     if (advancedMode && selfBlob) {
       var myAfter = await App.supFetch('/attendance/my-worker?date=' + encodeURIComponent(date));
@@ -2235,11 +2816,16 @@ async function markSelfPresent() {
       if (attId) {
         var upRes = await uploadAttPhoto(attId, selfBlob);
         if (!upRes || !upRes.ok) {
-          App.toast('Attendance marked but selfie upload failed. Please retry.', 'warning');
-        } else {
-          delete workerPhotos[myWorker.id];
+          App.toast('Attendance marked but selfie upload failed. You will be asked for it again.', 'warning');
         }
       }
+    }
+
+    // The selfie clocks the supervisor in (the server does it when the photo arrives). A written
+    // reason has no photo, so the clock-in is made here, as "start your shift" does.
+    if (selfNoPhotoReason && clockTimes) {
+      await loadPunchStateForWorker(myWorker.id);
+      if (!punchStatus[myWorker.id] || punchStatus[myWorker.id].lastPunchType !== 'IN') await punchWorker(myWorker.id, 'IN', { skipConfirm: true });
     }
 
     App.toast('Your attendance marked ✓', 'success');
@@ -2265,28 +2851,36 @@ async function maybeAutoSelfCheckinAndPunch() {
     var alreadyPresent = !!(data.attendance && data.attendance.status === 'PRESENT');
     await loadPunchStateForWorker(myWorker.id);
     var alreadyIn = !!(punchStatus[myWorker.id] && punchStatus[myWorker.id].lastPunchType === 'IN');
-    if (alreadyPresent && alreadyIn) return;
+    // Without clock times her mark is complete once her selfie, or the reason for none, is saved
+    // (or the admin marked her):
+    // a selfie lost on the way is asked for again, as always.
+    var hasProof = alreadyPresent && (data.attendance.source === 'admin' || data.attendance.photoUrl || (data.attendance.note || '').indexOf('No-selfie reason:') >= 0);
+    if (alreadyPresent && (alreadyIn || (!clockTimes && hasProof))) return;
 
     var shiftLabel = getSelectedShiftLabel();
     var confirmMsg = 'Start your shift now?\n\nThis will mark your attendance as PRESENT and Punch IN for ' + shiftLabel + '.';
     if (!(await App.confirmDialog(confirmMsg))) return;
 
     var selfieBlob = null;
+    var noSelfieReason = ''; // the camera did not work and the supervisor wrote why (supCamNoPhoto)
     if (!(data.attendance && data.attendance.photoUrl)) {
-      selfieBlob = await new Promise(function(resolve) {
-        openSupCamWithCallback(myWorker.id, function(ok, blob) {
-          resolve(ok ? (blob || workerPhotos[myWorker.id] || null) : null);
+      var selfie = await new Promise(function(resolve) {
+        openSupCamWithCallback(myWorker.id, function(ok, blob, reason) {
+          resolve({ blob: ok ? blob : null, reason: reason || '' });
         }, 'user');
       });
-      if (!selfieBlob) {
+      if (!selfie.blob && !selfie.reason) {
         App.toast('Selfie is mandatory to start your shift', 'error');
         return;
       }
+      selfieBlob = selfie.blob;
+      noSelfieReason = selfie.reason;
     }
 
-    if (!alreadyPresent) {
+    if (!alreadyPresent || (noSelfieReason && !clockTimes)) {
       var autoSelfRecord = { workerId: myWorker.id, status: 'PRESENT' };
       if (selectedWorkShiftId) autoSelfRecord.workShiftId = selectedWorkShiftId;
+      if (noSelfieReason) autoSelfRecord.note = 'No-selfie reason: ' + noSelfieReason;
       var markRes = await App.supFetch('/attendance/bulk', {
         method: 'POST',
         body: JSON.stringify({ date: date, shift: shift, records: [autoSelfRecord] })
@@ -2294,6 +2888,7 @@ async function maybeAutoSelfCheckinAndPunch() {
       if (!markRes) return;
       var markData = await markRes.json();
       if (markData.error) { App.toast(markData.error, 'error'); return; }
+      if (ownMarkKept(markData)) return;
     }
 
     if (selfieBlob) {
@@ -2306,19 +2901,25 @@ async function maybeAutoSelfCheckinAndPunch() {
       }
       var upRes = await uploadAttPhoto(attId, selfieBlob);
       if (!upRes || !upRes.ok) {
-        App.toast('Selfie upload failed. Shift start cancelled.', 'error');
+        App.toast('Your selfie was not sent. You will be asked for it again.', 'error');
         return;
       }
-      delete workerPhotos[myWorker.id];
     }
 
     await loadPunchStateForWorker(myWorker.id);
-    if (!punchStatus[myWorker.id] || punchStatus[myWorker.id].lastPunchType !== 'IN') {
-      await punchWorker(myWorker.id, 'IN', { skipConfirm: true });
+    if (!clockTimes) {
+      App.toast('Your attendance marked ✓', 'success'); // the selfie's clock-in stays in the background, as always
+    } else if (!punchStatus[myWorker.id] || punchStatus[myWorker.id].lastPunchType !== 'IN') {
+      // Already marked present before (no new attendance note): the reason goes with the clock-in.
+      await punchWorker(myWorker.id, 'IN', { skipConfirm: true, note: alreadyPresent && noSelfieReason ? 'No-selfie reason: ' + noSelfieReason : '' });
+    } else {
+      App.toast('Punched IN', 'success'); // the Save (or the selfie) has clocked the supervisor in
     }
     await loadSelfCheckin();
   } catch (e) {
     // Keep this non-blocking so roster creation never fails due to helper flow.
+    console.warn('attendance: own mark or selfie not sent', e);
+    App.toast('Your own attendance was not sent completely. You will be asked again.', 'error');
   }
 }
 
@@ -2329,6 +2930,7 @@ var DEFAULT_BREAK_TYPES = [
 ];
 
 function getBreakTypes() {
+  if (breaksPaid) return [];
   // Merge time windows from WorkShift breakConfig into defaults
   if (!breakConfig || !breakConfig.length) return DEFAULT_BREAK_TYPES;
   var types = [];
@@ -2392,6 +2994,7 @@ function renderBreakPanel() {
   }
 
   var types = getBreakTypes();
+  if (!types.length) { panel.classList.remove('visible'); return; }
   panel.classList.add('visible');
   var html = '';
   for (var i = 0; i < types.length; i++) {

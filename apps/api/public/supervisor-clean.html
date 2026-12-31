@@ -10,7 +10,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Submit Cleaning — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 .sv-shell{max-width:540px;margin:0 auto;padding:1.25rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -89,11 +89,32 @@
     </div>
   </div>
 
+  <!-- Floor check-in needed (hospital setting): shown instead of the form, before any photo is taken -->
+  <div class="form-section" id="checkInGate" style="display:none">
+    <div class="form-section-title">Floor check-in needed</div>
+    <div id="checkInGateText" style="font-size:.85rem;margin-bottom:.7rem"></div>
+    <a class="btn btn-primary btn-block" id="checkInGateScan" style="text-decoration:none;text-align:center">Scan the floor's check-in poster</a>
+  </div>
+
+  <!-- Vacant rooms (hospital setting): this room is marked empty; the supervisor says which it is now -->
+  <div class="form-section" id="vacantBanner" style="display:none">
+    <div class="form-section-title">This room is marked empty</div>
+    <div id="vacantBannerText" style="font-size:.85rem;margin-bottom:.7rem"></div>
+    <button type="button" class="btn btn-primary btn-block" id="vacantOccupiedBtn">Patient is here now</button>
+    <button type="button" class="btn btn-ghost btn-block" id="vacantStillBtn" style="margin-top:.5rem">Still empty, record cleaning</button>
+  </div>
+  <!-- Vacant rooms: mark this room empty with one photo -->
+  <div id="vacantMark" style="display:none;margin-bottom:.75rem;text-align:right">
+    <label class="btn btn-ghost btn-sm" id="vacantMarkBtn" style="cursor:pointer">Room empty (no patient)
+      <input type="file" accept="image/*" capture="environment" hidden id="vacantPhotoInput">
+    </label>
+  </div>
+
   <form id="cleanForm">
     <!-- Cleaning Round -->
     <div class="form-section">
       <div class="form-section-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Cleaning Round</div>
-      <select class="form-select" id="shift" required onchange="checkShiftMismatch(); loadWorkers()">
+      <select class="form-select" id="shift" required onchange="checkShiftMismatch(); loadWorkers(); saveDraft()">
         <option value="">Loading rounds…</option>
       </select>
       <div id="shiftWarning" style="display:none;margin-top:.5rem;padding:.55rem .7rem;background:var(--warning-bg);border:1px solid var(--warning);border-radius:var(--radius-sm);font-size:.78rem;color:var(--warning-text)">
@@ -115,7 +136,7 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg> Add Photo
           <input type="file" accept="image/*" capture="environment" multiple hidden id="photoInput">
         </label>
-        <div class="photo-count"><span id="photoCount">0</span>/5 photos</div>
+        <div class="photo-count"><span id="photoCount">0</span>/5 photos <span id="photoStatus" aria-live="polite"></span></div>
       </div>
     </div>
 
@@ -130,6 +151,18 @@
     <div class="form-section">
       <div class="form-section-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Notes</div>
       <textarea class="form-textarea" id="notes" rows="2" placeholder="Any additional observations…" maxlength="500" style="font-size:.82rem"></textarea>
+    </div>
+
+    <!-- Extra cleaning (owner 2026-12-30): shown only when the round already has its record (showExtra) -->
+    <div class="form-section" id="extraSection" style="display:none">
+      <label class="form-check" style="font-size:.84rem"><input type="checkbox" id="extraOn"> Extra cleaning: this room was already cleaned in this round</label>
+      <div id="extraWrap" style="display:none;margin-top:.45rem;font-size:.82rem">
+        <label class="form-check"><input type="radio" name="extraReason" value="SPILL"> Spill or soiling</label>
+        <label class="form-check"><input type="radio" name="extraReason" value="DISCHARGE"> Patient discharged or moved</label>
+        <label class="form-check"><input type="radio" name="extraReason" value="COMPLAINT"> Complaint or request</label>
+        <label class="form-check"><input type="radio" name="extraReason" value="OTHER"> Other (say it in the notes)</label>
+        <div style="font-size:.72rem;color:var(--text-muted);margin-top:.25rem">Kept as an extra cleaning beside the round's own record. It does not count as a second round.</div>
+      </div>
     </div>
 
     <div id="formError" class="error-msg"></div>
@@ -149,8 +182,10 @@
   <a id="myDayLink" href="/supervisor-my-day" class="btn btn-ghost btn-block" style="text-decoration:none"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg> View Today's Work</a>
 </div>
 
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=41"></script>
 <script src="/js/custom-select.js"></script>
+<script src="/js/photo-shrink.js?v=2" defer></script>
+<script src="/js/outbox.js?v=13"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -188,6 +223,157 @@ if (!locationId && qrParam) {
 
 if (!locationId) { location.href = App.orgPath('supervisor-scan'); throw ''; }
 $('locName').textContent = decodeURIComponent(locName);
+
+// Floor check-in (hospital setting): ask before photos are taken, because a refused record
+// is not sent again from the outbox. Offline or unsure: the form stays; the server decides.
+async function checkInGate() {
+  try {
+    var res = await App.supFetch('/floor-check-ins/needed?locationId=' + encodeURIComponent(locationId));
+    if (!res || !res.ok) return false;
+    var n = await res.json();
+    if (!n.needed || n.roomQrChecksIn) return false; // room QR counts: submitting this room checks in
+    // A check-in saved on this phone without network is sent before this room's record.
+    var me = (App.getSupUser() || {}).id;
+    var waiting = (await Outbox.all()).filter(function (i) { return i.kind === 'checkin' && i.status === 'waiting' && i.supervisorId === me; });
+    if (waiting.length) return false;
+    $('cleanForm').style.display = 'none';
+    $('checkInGateText').textContent = 'Check in on ' + n.floorName + ' first. Scan the floor\'s check-in poster on the Scan screen, then scan this room again.';
+    $('checkInGateScan').href = App.orgPath('supervisor-scan');
+    $('checkInGate').style.display = '';
+    return true;
+  } catch (e) {
+    console.warn('floor check-in: could not check', e);
+    return false;
+  }
+}
+
+// Vacant rooms (hospital setting; owner rules 2026-12-23). A room marked empty shows that
+// first: "Patient is here now" ends it, "Still empty" records a cleaning of the empty room.
+// Otherwise a patient room offers "Room empty (no patient)" with one photo. Marks are saved
+// on the phone and sent like cleaning records (outbox.js), in the order they were pressed.
+var VACANT_ON_KEY = 'vacantRoomsOn';
+function roomName() { return decodeURIComponent(locName) || 'Room'; }
+async function vacantInit() {
+  var info = null;
+  try {
+    var res = await App.supFetch('/room-vacancies/room?locationId=' + encodeURIComponent(locationId));
+    if (res && res.ok) { info = await res.json(); localStorage.setItem(VACANT_ON_KEY, info.enabled ? '1' : '0'); }
+  } catch (e) {
+    console.warn('vacant rooms: could not check', e);
+  }
+  if (!info) { // no network: offer the button if the hospital uses it; the server decides
+    if (localStorage.getItem(VACANT_ON_KEY) === '1') $('vacantMark').style.display = '';
+    return;
+  }
+  if (info.vacancy) {
+    var since = App.fmtWhen(info.vacancy.vacantAt);
+    $('vacantBannerText').textContent = 'Marked empty on ' + since + (info.vacancy.byName ? ' by ' + info.vacancy.byName : '') + '. Is a patient in this room now?';
+    $('cleanForm').style.display = 'none';
+    $('vacantBanner').style.display = '';
+  } else if (info.canMark) {
+    $('vacantMark').style.display = '';
+  }
+}
+checkInGate().then(function (gated) { if (!gated) vacantInit(); });
+
+function showCleanForm() {
+  $('vacantBanner').style.display = 'none';
+  $('cleanForm').style.display = '';
+}
+$('vacantStillBtn').addEventListener('click', showCleanForm);
+$('vacantOccupiedBtn').addEventListener('click', async function () {
+  var btn = this;
+  btn.disabled = true;
+  try {
+    if (!window.Outbox) throw new Error('no outbox');
+    await Outbox.add({ kind: 'occupied', locationId: locationId, locationName: roomName(), submittedAt: Date.now() });
+  } catch (storeErr) {
+    console.error('outbox: could not save on the phone, sending directly', storeErr);
+    try {
+      var res = await App.supFetch('/room-vacancies/occupied', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ locationId: locationId }) });
+      if (!res || !res.ok) throw new Error('refused');
+    } catch (sendErr) {
+      console.error('vacant rooms: could not mark occupied', sendErr);
+      App.toast('Could not mark the room occupied. Check the network and try again.', 'error');
+      btn.disabled = false;
+      return;
+    }
+  }
+  App.toast('Room marked occupied', 'success');
+  showCleanForm();
+});
+
+$('vacantPhotoInput').addEventListener('change', async function (e) {
+  var file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  var type = inferImageType(file);
+  if (!type || _allowedTypes.indexOf(type) === -1) { App.toast('That is not a supported photo (JPG/PNG/WebP/HEIC)', 'error'); return; }
+  if (!(await App.confirmDialog('Mark this room empty?\n\n📍 ' + roomName() + '\n📸 1 photo of the empty room\n\nIt stays empty until someone marks it occupied.'))) return;
+  var ready = window.shrinkPhoto ? await window.shrinkPhoto(file) : file;
+  var ref = null;
+  try {
+    if (!window.Outbox) throw new Error('no outbox');
+    ref = await Outbox.add({ kind: 'vacant', locationId: locationId, locationName: roomName(), photos: [ready], submittedAt: Date.now() });
+  } catch (storeErr) {
+    console.error('outbox: could not save on the phone, sending directly', storeErr);
+    try {
+      var fd = new FormData();
+      fd.append('locationId', locationId);
+      fd.append('image', ready, 'vacant.jpg');
+      var res = await App.supFetch('/room-vacancies', { method: 'POST', body: fd });
+      if (!res || !res.ok) {
+        var d = res ? await res.json().catch(function () { return {}; }) : {};
+        throw new Error(d.error || 'Could not mark the room empty. Check the network and try again.');
+      }
+    } catch (sendErr) {
+      console.error('vacant rooms: could not mark empty', sendErr);
+      App.toast(sendErr.message, 'error', 7000);
+      return;
+    }
+  }
+  showVacantSaved(ref);
+});
+
+// Success screen for a room marked empty; the status line follows the outbox.
+function showVacantSaved(ref) {
+  var title = document.querySelector('#successView .success-title');
+  var sub = document.querySelector('#successView .success-sub');
+  title.textContent = 'Room Marked Empty';
+  sub.textContent = ref ? 'Saved on this phone. You can scan the next room now.' : 'Saved. Cleaning rounds that start while it is empty are not required.';
+  $('successDetails').innerHTML =
+    '<div><b>📍 Location:</b> ' + esc(roomName()) + '</div>' +
+    '<div><b>📸 Photo:</b> 1</div>' +
+    '<div>When a patient comes, scan this room and tap <b>Patient is here now</b>.</div>';
+  $('formView').style.display = 'none';
+  $('successView').style.display = 'block';
+  window.scrollTo(0, 0);
+  if (!ref) return;
+  var status = document.createElement('div');
+  status.id = 'sendStatus';
+  status.style.cssText = 'margin-top:.45rem;font-weight:600';
+  status.textContent = '⏳ Sending to the office…';
+  $('successDetails').appendChild(status);
+  function mine(ev) { return ev.detail && ev.detail.clientRef === ref; }
+  window.addEventListener('outbox:sent', function (ev) {
+    if (!mine(ev)) return;
+    status.style.color = 'var(--success)';
+    status.textContent = '✅ Sent to the office';
+  });
+  window.addEventListener('outbox:waiting', function (ev) {
+    if (!mine(ev)) return;
+    status.style.color = 'var(--warning, #b45309)';
+    status.textContent = '📶 No network right now. It will be sent automatically — you can carry on.';
+  });
+  window.addEventListener('outbox:failed', function (ev) {
+    if (!mine(ev)) return;
+    status.style.color = 'var(--danger)';
+    status.textContent = '⚠ Not saved: ' + ev.detail.error;
+    title.textContent = 'Not Saved';
+    document.querySelector('#successView .success-check').style.background = 'var(--danger)';
+    sub.textContent = 'The office did not accept this. It stays in the list at the bottom until you remove it.';
+  });
+}
 
 // ── Shift config: fetch org timings + room schedule, then set up dropdown ──
 var _shiftConfigs = {}; // { MORNING: {startHour,startMin,endHour,endMin}, ... }
@@ -272,6 +458,25 @@ function hasShiftStarted(shift) {
   }
 }
 
+// A round over midnight that ended this morning (Night 20:00-06:00 at 07:00): it can still be
+// sent late, for last night, with a reason (bug N4; the server judges it so since N3).
+function isEndedNightRound(shift) {
+  var c = _shiftConfigs[shift];
+  if (!c || shift === 'GENERAL') return false;
+  var start = timeInMinutes(c.startHour, c.startMin);
+  var end = timeInMinutes(c.endHour, c.endMin);
+  return end < start && !hasShiftStarted(shift);
+}
+
+// The rounds offered: those that have started (no future round); none started -> General, so a
+// supervisor is never blocked; then an ended night round, last, so the default choice is unchanged.
+function roundChoices(allShifts) {
+  var list = allShifts.filter(function(s) { return hasShiftStarted(s); });
+  if (!list.length) list = ['GENERAL'];
+  allShifts.forEach(function(s) { if (isEndedNightRound(s) && list.indexOf(s) === -1) list.push(s); });
+  return list;
+}
+
 function checkShiftMismatch() {
   var selected = $('shift').value;
   if (!selected) {
@@ -295,6 +500,100 @@ function checkShiftMismatch() {
   }
 }
 
+// ─── Form kept on the phone (plan P1, bug U5) ───
+// Android may close Chrome while the camera app is open; the page then reloads. The photos,
+// ticks, round and notes are kept on the phone (outbox.js storage) and restored here, for
+// the same India day and at most 12 hours. Cleared once the record is saved.
+var DRAFT_MAX_MS = 12 * 60 * 60 * 1000;
+// Chrome closed behind the camera is a matter of minutes. An older form belongs to its own round:
+// once another round runs, it is not brought back (its photos and round are not this cleaning's).
+var DRAFT_SAME_VISIT_MS = 30 * 60 * 1000;
+var _draftTimer = null;
+function draftKey() { return (App.getSupUser() || {}).id + ':' + locationId; }
+function indiaDay(ms) { return new Date(ms + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10); }
+function draftExpired(d) { return !(d.savedAt > 0) || Date.now() - d.savedAt > DRAFT_MAX_MS || indiaDay(d.savedAt) !== indiaDay(Date.now()); }
+function loadDraft() {
+  if (!window.Outbox) return Promise.resolve(null);
+  return Outbox.store('drafts', 'readonly', function (st) { return st.get(draftKey()); }).then(function (d) {
+    if (!d || draftExpired(d)) return null;
+    return d;
+  }).catch(function (e) { console.error('draft: could not read', e); return null; });
+}
+// Expired drafts (any room, any supervisor) are never restored: deleted with their photos so
+// they do not fill a 2 GB phone (M54).
+function deleteExpiredDrafts() {
+  if (!window.Outbox) return;
+  Outbox.store('drafts', 'readwrite', function (st) {
+    var req = st.openCursor();
+    req.onsuccess = function () {
+      var c = req.result;
+      if (!c) return;
+      if (draftExpired(c.value)) c.delete();
+      c.continue();
+    };
+  }).catch(function (e) { console.error('draft: could not delete old drafts', e); });
+}
+function saveDraft() {
+  if (!window.Outbox || !locationId) return;
+  clearTimeout(_draftTimer);
+  _draftTimer = setTimeout(function () {
+    var empty = !photos.length && !Object.keys(workerChoices).length && !$('notes').value.trim() && !$('lateReason').value.trim();
+    var key = draftKey();
+    Outbox.store('drafts', 'readwrite', function (st) {
+      if (empty) st.delete(key);
+      else st.put({ key: key, shift: $('shift').value, workerChoices: workerChoices, notes: $('notes').value, lateReason: $('lateReason').value, extraOn: $('extraOn').checked, extraReason: extraReasonValue(), photos: photos.slice(), savedAt: Date.now(), reopened: !!reopenedPress, pressedAt: reopenedPress && reopenedPress.shift === $('shift').value ? reopenedPress.at : null });
+    }).catch(function (e) { console.error('draft: could not save', e); });
+  }, 300);
+}
+function clearDraft() {
+  if (!window.Outbox) return;
+  clearTimeout(_draftTimer);
+  Outbox.store('drafts', 'readwrite', function (st) { st.delete(draftKey()); }).catch(function (e) { console.error('draft: could not clear', e); });
+}
+// "Open again" on a record the office refused (?reopen=<clientRef>): it becomes this room's
+// draft again and leaves the outbox, and the office's reason is shown, so the supervisor fixes
+// it and submits again without retaking photos (as production kept the form). Submitted
+// again it gets a new clientRef: the refused one was never saved.
+var reopenedError = '';
+function reopenRefused() {
+  var ref = params.get('reopen');
+  if (!ref || !window.Outbox) return Promise.resolve();
+  return Outbox.store('outbox', 'readonly', function (st) { return st.get(ref); }).then(function (item) {
+    if (!item || item.kind || item.status !== 'failed' || item.locationId !== locationId || item.supervisorId !== (App.getSupUser() || {}).id) return;
+    var choices = Object.assign({}, item.workerChoices);
+    (item.workerIds || []).forEach(function (id) { choices[id] = true; });
+    return Outbox.store('drafts', 'readwrite', function (st) {
+      // Refused because the round already has its record: opened again as an extra cleaning, the reason still for her to choose.
+      st.put({ key: draftKey(), shift: item.shift, workerChoices: choices, notes: item.notes || '', lateReason: item.lateReason || '', extraOn: item.code === 'DUPLICATE_CLEANING' || !!item.extraReason, extraReason: item.extraReason || '', photos: item.photos || [], savedAt: Date.now(), reopened: true,
+        // The cleaning was done when she first pressed Submit, unless its round had not begun then, or
+        // she had not checked in on the floor yet (the check-in she makes now is after that press).
+        pressedAt: item.code === 'FUTURE_SHIFT' || item.code === 'CHECK_IN_REQUIRED' ? null : item.submittedAt });
+    }).then(function () {
+      reopenedError = item.error || '';
+      return Outbox.remove(ref);
+    });
+  }).catch(function (e) { console.error('reopen: could not open the refused record', e); });
+}
+var roundKnown; // the round running now, once the hospital's round times are loaded
+var roundReady = new Promise(function (resolve) { roundKnown = resolve; });
+var draftReady = reopenRefused().then(loadDraft).then(function (d) {
+  if (!d || d.reopened || Date.now() - d.savedAt < DRAFT_SAME_VISIT_MS) return d;
+  return roundReady.then(function (running) { return running === d.shift ? d : null; });
+});
+deleteExpiredDrafts();
+var reopenedPress = null; // { at, shift }: the first press of a record opened again
+draftReady.then(function (d) {
+  if (reopenedError) App.showError('formError', 'Not saved: ' + reopenedError + ' Fix this and press Submit again.');
+  if (!d) return;
+  if (d.pressedAt) reopenedPress = { at: d.pressedAt, shift: d.shift };
+  photos = (d.photos || []).concat(photos).slice(0, 5); // with any she took while the form was loading
+  renderPhotos();
+  $('notes').value = d.notes || '';
+  $('lateReason').value = d.lateReason || '';
+  if (d.extraOn || d.extraReason) showExtra(d.extraReason);
+  if (photos.length) App.toast('Restored ' + photos.length + (photos.length === 1 ? ' photo' : ' photos') + ' you took before', 'success');
+});
+
 async function loadShiftConfig() {
   // Fetch org shift timings and room schedule in parallel
   var defaults = {
@@ -308,7 +607,7 @@ async function loadShiftConfig() {
 
   var results = await Promise.allSettled([
     App.supFetch('/shift-config'),
-    App.supFetch('/locations/' + locationId + '/schedule')
+    App.supFetch('/locations/' + locationId + '/schedule?optional=1') // null: no schedule (bug C9)
   ]);
 
   // Parse org shift config
@@ -326,7 +625,7 @@ async function loadShiftConfig() {
   if (results[1].status === 'fulfilled' && results[1].value && results[1].value.ok) {
     try {
       var sched = await results[1].value.json();
-      if (sched.shifts && sched.shifts.length) _roomShifts = sched.shifts;
+      if (sched && sched.shifts && sched.shifts.length) _roomShifts = sched.shifts;
     } catch(e) {}
   }
 
@@ -341,12 +640,11 @@ async function loadShiftConfig() {
 
   // Populate dropdown — only shifts that have started (no future shifts)
   var allShifts = _roomShifts || ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
-  var shiftsToShow = allShifts.filter(function(s) { return hasShiftStarted(s); });
+  var shiftsToShow = roundChoices(allShifts);
   _shiftInfoText = '';
-  if (!shiftsToShow.length) {
-    // If none of the scheduled rounds has started yet, allow GENERAL so the
-    // supervisor is never blocked from submitting urgent cleaning updates.
-    shiftsToShow = ['GENERAL'];
+  if (!allShifts.some(function(s) { return hasShiftStarted(s); })) {
+    // None of the scheduled rounds has started yet: General leads the list, so the supervisor is
+    // never blocked from submitting urgent cleaning updates.
     _shiftInfoText = 'No configured round has started yet. Using General round for this submission.';
   }
   var sel = $('shift');
@@ -365,6 +663,20 @@ async function loadShiftConfig() {
     sel.value = expected;
   } else if (shiftsToShow.length > 0) {
     sel.value = shiftsToShow[0];
+  }
+  roundKnown(expected);
+  var draft = await draftReady;
+  if (draft) {
+    // Opened again the next morning: its round (yesterday's) has not begun today, and it is still that round's record.
+    if (draft.pressedAt && shiftsToShow.indexOf(draft.shift) === -1) {
+      var own = document.createElement('option');
+      own.value = draft.shift;
+      own.textContent = shiftLabels[draft.shift] || draft.shift;
+      sel.appendChild(own);
+      shiftsToShow.push(draft.shift);
+    }
+    if (shiftsToShow.indexOf(draft.shift) !== -1) sel.value = draft.shift;
+    workerChoices = draft.workerChoices || {};
   }
   var info = $('shiftInfo');
   if (info) {
@@ -410,7 +722,7 @@ async function loadWorkers() {
     try {
       var pData = await results[0].value.json();
       (pData.workers || []).forEach(function(w) {
-        if (w && w.id) presentMap[w.id] = { id: w.id, name: w.name, employeeId: w.employeeId };
+        if (w && w.id) presentMap[w.id] = { id: w.id, name: w.name, employeeId: w.employeeId, type: w.type };
       });
     } catch(e) {}
   }
@@ -450,6 +762,11 @@ async function loadWorkers() {
   // Upgrade present workers to tier 0 (and mark isPresent)
   Object.keys(presentMap).forEach(function(id) {
     var w = presentMap[id];
+    // A supervisor records the cleaning; her own staff record is listed, never ticked by itself (W3).
+    if (w.type === 'SUPERVISOR') {
+      merged[id] = { id: w.id, name: w.name, employeeId: w.employeeId, isPresent: false, tier: 1, isSupervisor: true };
+      return;
+    }
     if (merged[id]) {
       merged[id].isPresent = true;
       merged[id].tier = 0;
@@ -472,6 +789,10 @@ async function loadWorkers() {
   renderWorkerItems(finalList);
 }
 
+// The supervisor's own ticks and unticks (worker id -> true/false). The list is redrawn when
+// the round changes; on a slow network two loads can overlap, so every redraw keeps these (U4).
+var workerChoices = {};
+
 // Render worker checkboxes. Each item: {id, name, employeeId, isPresent, tier}
 // tier 0 = present (pre-checked, green), tier 1 = rostered (grey), tier 2 = other (no badge)
 function renderWorkerItems(workerList) {
@@ -481,10 +802,11 @@ function renderWorkerItems(workerList) {
   }
   $('workerList').innerHTML = workerList.map(function(w) {
     var isPresent = w.isPresent;
+    var checked = w.id in workerChoices ? workerChoices[w.id] : isPresent;
     var badge = isPresent
       ? '<span style="font-size:.62rem;background:var(--success);color:#fff;padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">✓ Present</span>'
-      : (w.tier === 1 ? '<span style="font-size:.62rem;background:var(--bg);color:var(--text-muted);border:1px solid var(--border);padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">Rostered</span>' : '');
-    return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + esc(w.id) + '"' + (isPresent ? ' checked' : '') + ' onchange="updateWorkerCount()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
+      : (w.tier === 1 ? '<span style="font-size:.62rem;background:var(--bg);color:var(--text-muted);border:1px solid var(--border);padding:1px 5px;border-radius:8px;margin-left:auto;flex-shrink:0">' + (w.isSupervisor ? 'Supervisor' : 'Rostered') + '</span>' : '');
+    return '<label class="worker-item' + (isPresent ? ' worker-present' : '') + '"><input type="checkbox" name="workers" value="' + esc(w.id) + '"' + (checked ? ' checked' : '') + ' onchange="workerChoices[this.value] = this.checked; updateWorkerCount(); saveDraft()"><span class="worker-item-name">' + esc(w.name) + '</span>' + (w.employeeId ? '<span class="worker-item-id">' + esc(w.employeeId) + '</span>' : '') + badge + '</label>';
   }).join('');
   updateWorkerCount();
 }
@@ -511,8 +833,14 @@ function inferImageType(file) {
   return '';
 }
 
-$('photoInput').addEventListener('change', function(e) {
+// Photos being shrunk right now; Submit waits for them.
+var photosPreparing = 0;
+
+$('photoInput').addEventListener('change', async function(e) {
   var files = Array.from(e.target.files);
+  e.target.value = '';
+  photosPreparing++;
+  try {
   var maxBytes = App.getImageUploadLimitBytes ? App.getImageUploadLimitBytes() : (20 * 1024 * 1024);
   var maxLabel = App.getImageUploadLimitLabel ? App.getImageUploadLimitLabel() : '20MB';
   // Track how many were successfully added vs rejected so we can show a
@@ -520,6 +848,7 @@ $('photoInput').addEventListener('change', function(e) {
   // pick many at once — both flows produce a single accurate toast.
   var addedThisBatch = 0;
   var rejectedThisBatch = 0;
+  var toPrepare = Math.min(files.length, 5 - photos.length);
   for (var i = 0; i < files.length; i++) {
     if (photos.length >= 5) {
       App.toast('Maximum 5 photos. Remove one to add more.', 'warning');
@@ -537,9 +866,17 @@ $('photoInput').addEventListener('change', function(e) {
       rejectedThisBatch++;
       continue;
     }
-    photos.push(files[i]);
+    // Shrunk on the phone, one photo at a time (old phones have little memory). If shrinking
+    // is not possible the original is used, as before.
+    $('photoStatus').textContent = 'Preparing photo ' + Math.min(addedThisBatch + 1, toPrepare) + ' of ' + toPrepare + '…';
+    var ready = window.shrinkPhoto ? await window.shrinkPhoto(files[i]) : files[i];
+    if (photos.length >= 5) { rejectedThisBatch++; continue; }
+    photos.push(ready);
     addedThisBatch++;
+    renderPhotos(); // each photo shows as soon as it is ready
+    saveDraft();
   }
+  } finally { photosPreparing--; $('photoStatus').textContent = ''; }
   renderPhotos();
   // Per-batch confirmation. We avoid a separate toast per file (would spam
   // users picking 5 at once) but still confirm exactly how many landed.
@@ -548,25 +885,48 @@ $('photoInput').addEventListener('change', function(e) {
   } else if (addedThisBatch > 1) {
     App.toast(addedThisBatch + ' photos added (' + photos.length + '/5 total)', 'success');
   }
-  e.target.value = '';
 });
 
 function renderPhotos() {
-  // Revoke old object URLs to prevent memory leaks
-  var oldImgs = $('photoThumbs').querySelectorAll('img');
-  oldImgs.forEach(function(img) { URL.revokeObjectURL(img.src); });
+  var thumbs = $('photoThumbs');
+  // Only new photos are added, so each picture is decoded once (old phones); after a
+  // removal all are redrawn so the remove buttons keep the right numbers.
+  if (thumbs.children.length > photos.length) {
+    thumbs.querySelectorAll('img').forEach(function(img) { URL.revokeObjectURL(img.src); });
+    thumbs.innerHTML = '';
+  }
+  for (var i = thumbs.children.length; i < photos.length; i++) {
+    thumbs.insertAdjacentHTML('beforeend', '<div class="photo-thumb"><img src="' + URL.createObjectURL(photos[i]) + '"><button type="button" onclick="removePhoto(' + i + ')">×</button></div>');
+  }
   $('photoCount').textContent = photos.length;
   $('addPhotoBtn').style.display = photos.length >= 5 ? 'none' : '';
   $('photoArea').classList.toggle('has-photos', photos.length > 0);
-  $('photoThumbs').innerHTML = photos.map(function(f, i) {
-    return '<div class="photo-thumb"><img src="' + URL.createObjectURL(f) + '"><button type="button" onclick="removePhoto(' + i + ')">×</button></div>';
-  }).join('');
 }
 
 window.removePhoto = function(idx) {
   photos.splice(idx, 1);
   renderPhotos();
+  saveDraft();
 };
+$('notes').addEventListener('input', saveDraft);
+$('lateReason').addEventListener('input', saveDraft);
+
+// Extra cleaning: the reason she chose when the box is ticked, else ''. No reason is ever
+// assumed: Submit asks for one (review, 30 Dec).
+function extraReasonValue() {
+  if (!$('extraOn').checked) return '';
+  var r = document.querySelector('input[name=extraReason]:checked');
+  return r ? r.value : '';
+}
+function showExtra(reason) {
+  $('extraSection').style.display = '';
+  $('extraOn').checked = true;
+  $('extraWrap').style.display = '';
+  var r = reason ? document.querySelector('input[name=extraReason][value="' + reason + '"]') : null;
+  if (r) r.checked = true;
+}
+$('extraOn').addEventListener('change', function () { $('extraWrap').style.display = this.checked ? '' : 'none'; saveDraft(); });
+$('extraWrap').addEventListener('change', saveDraft); // the reason chosen is kept in the draft too
 
 function buildCleaningPayload(workerIds, lateVal) {
   return {
@@ -575,6 +935,7 @@ function buildCleaningPayload(workerIds, lateVal) {
     notes: $('notes').value.trim(),
     workerIds: workerIds.slice(),
     lateReason: lateVal || '',
+    extraReason: extraReasonValue(),
     photos: photos.slice(),
     locationName: decodeURIComponent(locName) || 'Location'
   };
@@ -587,6 +948,10 @@ function buildCleaningFormData(payload) {
   fd.append('notes', payload.notes || '');
   fd.append('workerIds', JSON.stringify(payload.workerIds || []));
   if (payload.lateReason) fd.append('lateReason', payload.lateReason);
+  if (payload.extraReason) fd.append('extraReason', payload.extraReason);
+  fd.append('clientRef', payload.clientRef);
+  fd.append('submittedAt', String(payload.submittedAt));
+  fd.append('sentAt', String(Date.now()));
   (payload.photos || []).forEach(function(file) { fd.append('image', file); });
   return fd;
 }
@@ -595,6 +960,12 @@ function isRetryableSubmitError(err) {
   if (!err) return true;
   if (!err.status) return true;
   return err.status >= 500 || err.status === 429;
+}
+
+var directSend = null; // { clientRef, submittedAt } of this form when the phone cannot keep it
+function newClientRef() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12); // as outbox.js
 }
 
 async function submitCleaningPayload(payload) {
@@ -612,7 +983,12 @@ async function submitCleaningPayload(payload) {
     err.data = d || {};
     throw err;
   }
-  var resp = await res.clone().json().catch(function() { return {}; });
+  var resp = await res.clone().json().catch(function(e) { console.warn('submit: answer was not JSON', e); return null; });
+  if (!resp || !(resp.clientRef === payload.clientRef || (!('clientRef' in resp) && resp.id && resp.locationId === payload.locationId))) { // a Wi-Fi sign-in page, not the app (M50)
+    var notApp = new Error('The answer did not come from the app');
+    notApp.code = 'NOT_APP_ANSWER';
+    throw notApp;
+  }
   var savedCount = (resp && resp.images && resp.images.length)
     || (resp && resp.record && resp.record.images && resp.record.images.length)
     || (payload.photos || []).length;
@@ -637,10 +1013,57 @@ function applySuccessView(payload, savedCount, queued) {
   window.scrollTo(0, 0);
 }
 
+// Success screen for a record saved on the phone; the status line follows the outbox.
+function showSavedOnPhone(payload, ref) {
+  applySuccessView(payload, 0, false);
+  document.querySelector('#successView .success-title').textContent = 'Cleaning Saved!';
+  var sub = document.querySelector('#successView .success-sub');
+  sub.textContent = 'Saved on this phone. You can scan the next room now.';
+  var photoLine = $('successDetails').querySelector('div:nth-child(4)');
+  photoLine.innerHTML = '<b>📸 Photos:</b> ' + payload.photos.length;
+  var status = document.createElement('div');
+  status.id = 'sendStatus';
+  status.style.cssText = 'margin-top:.45rem;font-weight:600';
+  status.textContent = '⏳ Sending to the office…';
+  $('successDetails').appendChild(status);
+  function mine(e) { return e.detail && e.detail.clientRef === ref; }
+  window.addEventListener('outbox:sent', function (e) {
+    if (!mine(e)) return;
+    var rec = e.detail.record || {};
+    var saved = (rec.images && rec.images.length) || payload.photos.length;
+    photoLine.innerHTML = '<b>📸 Photos uploaded:</b> ' + saved + ' of ' + payload.photos.length;
+    status.style.color = 'var(--success)';
+    status.textContent = '✅ Sent to the office';
+    sub.textContent = 'Record has been saved successfully.';
+  });
+  window.addEventListener('outbox:waiting', function (e) {
+    if (!mine(e)) return;
+    status.style.color = 'var(--warning, #b45309)';
+    status.textContent = '📶 No network right now. It will be sent automatically — you can carry on.';
+  });
+  window.addEventListener('outbox:failed', function (e) {
+    if (!mine(e)) return;
+    status.style.color = 'var(--danger)';
+    status.textContent = '⚠ Not saved: ' + e.detail.error;
+    document.querySelector('#successView .success-title').textContent = 'Not Saved';
+    document.querySelector('#successView .success-check').style.background = 'var(--danger)';
+    sub.textContent = 'The office did not accept this record. Open it again to fix it and submit, or remove it from the list at the bottom.';
+    var again = document.createElement('a');
+    again.className = 'btn btn-primary btn-block';
+    again.style.cssText = 'text-decoration:none;margin-top:.6rem';
+    again.textContent = 'Open again';
+    again.href = Outbox.reopenUrl({ locationId: locationId, locationName: payload.locationName, floorId: floorId, clientRef: ref });
+    $('successDetails').appendChild(again);
+  });
+}
+
 function showSubmitError(err) {
   var data = err && err.data ? err.data : {};
   if (data.code === 'DUPLICATE_CLEANING') {
-    App.showError('formError', '⚠️ ' + data.error + ' If you need to re-clean, ask your admin to enable duplicate cleaning in Settings.');
+    // The round already has its record. If the room was cleaned again, it is an extra cleaning:
+    // the box is ticked for her, she chooses the reason and submits again (the server's text says so).
+    App.showError('formError', '⚠️ ' + data.error);
+    showExtra();
     return;
   }
   if (data.code === 'UPLOAD_FAILED') {
@@ -650,10 +1073,24 @@ function showSubmitError(err) {
   App.showError('formError', (data && data.error) || (err && err.message) || 'Failed to submit');
 }
 
+// When the cleaning was done: now, or the first press of a record opened again for the same round.
+function pressTime(shift) { return reopenedPress && reopenedPress.shift === shift ? reopenedPress.at : Date.now(); }
+
 // Submit
 $('cleanForm').addEventListener('submit', async function(e) {
   e.preventDefault();
   App.hideError('formError');
+
+  // An extra cleaning needs its reason: none is assumed.
+  if ($('extraOn').checked && !extraReasonValue()) {
+    App.showError('formError', 'Choose why the room was cleaned again (under "Extra cleaning").');
+    return;
+  }
+
+  if (photosPreparing > 0) {
+    App.toast('Photos are still being prepared. Please try again in a moment.', 'warning');
+    return;
+  }
 
   // Validate: at least 1 photo
   if (photos.length === 0) {
@@ -661,18 +1098,19 @@ $('cleanForm').addEventListener('submit', async function(e) {
     return;
   }
 
-  // Validate: late reason required when cross-shift
+  // Validate: late reason required when cross-shift (checked again now: the round may have changed while the screen was open, C1)
+  checkShiftMismatch();
   var isShiftMismatch = $('shiftWarning').style.display !== 'none';
   var lateVal = $('lateReason').value.trim();
   if (isShiftMismatch && !lateVal) {
-    App.showError('formError', 'Please provide a reason for cross-shift submission.');
+    App.showError('formError', 'Please provide a reason for cross-round submission.');
     $('lateReason').focus();
     return;
   }
 
   var workerIds = Array.from(document.querySelectorAll('input[name=workers]:checked')).map(function(el) { return el.value; });
   if (workerIds.length === 0) {
-    App.showError('formError', 'Please select at least one worker.');
+    App.showError('formError', 'Tick who cleaned this room (yourself, if you did).');
     return;
   }
 
@@ -683,34 +1121,46 @@ $('cleanForm').addEventListener('submit', async function(e) {
 
   $('submitBtn').disabled = true;
   $('submitBtn').textContent = 'Submitting…';
+
+  // Saved on the phone first, sent in the background (outbox.js); the supervisor can go on.
+  if (window.Outbox) {
+    try {
+      var ref = await Outbox.add({
+        locationId: payload.locationId, locationName: payload.locationName, shift: payload.shift,
+        notes: payload.notes, workerIds: payload.workerIds, lateReason: payload.lateReason,
+        extraReason: payload.extraReason,
+        photos: payload.photos,
+        workerChoices: Object.assign({}, workerChoices), floorId: floorId, // for "Open again" if refused
+        // After a direct send whose answer was lost, keep its ref and time so the server knows it.
+        clientRef: directSend ? directSend.clientRef : undefined,
+        submittedAt: directSend ? directSend.submittedAt : pressTime(payload.shift)
+      });
+      clearDraft();
+      showSavedOnPhone(payload, ref);
+      return;
+    } catch (storeErr) {
+      console.error('outbox: could not save on the phone, sending directly', storeErr);
+    }
+  }
+  // The phone cannot keep it (storage full or blocked): sent now, once, with one clientRef and
+  // the first press time for this form, so pressing Submit again cannot save it twice (M22).
+  directSend = directSend || { clientRef: newClientRef(), submittedAt: pressTime(payload.shift) };
+  payload.clientRef = directSend.clientRef;
+  payload.submittedAt = directSend.submittedAt;
   try {
     var out = await submitCleaningPayload(payload);
     var savedCount = out.savedCount;
     if (savedCount < (payload.photos || []).length) {
       App.toast(((payload.photos || []).length - savedCount) + ' photo(s) failed to upload, ' + savedCount + ' saved', 'warning');
     }
+    clearDraft();
+    directSend = null; // this form is done; a page restored from the back/forward cache starts fresh
     App.toast('Cleaning record submitted successfully!', 'success');
     applySuccessView(payload, savedCount, false);
   } catch (err) {
     if (isRetryableSubmitError(err)) {
-      App.enqueueRetry(function() {
-        return submitCleaningPayload(payload).then(function(queuedResult) {
-          var queuedSaved = queuedResult.savedCount;
-          App.toast('Queued cleaning submission synced successfully', 'success');
-          if (document.visibilityState === 'visible' && $('formView') && $('successView')) {
-            applySuccessView(payload, queuedSaved, true);
-          }
-        }).catch(function(queueErr) {
-          if (!isRetryableSubmitError(queueErr)) {
-            App.toast('Queued submission cancelled: ' + ((queueErr && queueErr.message) || 'invalid request'), 'error', 7000);
-            return { skipSuccessToast: true };
-          }
-          throw queueErr;
-        });
-      });
-      App.showError('formError', navigator.onLine
-        ? 'Temporary network issue. Submission queued and will retry automatically.'
-        : 'You are offline. Submission queued and will sync automatically when online.');
+      console.error('submit: could not send directly', err);
+      App.showError('formError', 'NOT saved. This phone has no room to keep the record, and it could not be sent now. Stay on this page and press Submit again when the network is better.');
     } else {
       showSubmitError(err);
     }

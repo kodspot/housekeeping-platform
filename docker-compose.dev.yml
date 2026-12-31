@@ -1,0 +1,11 @@
+# Dev server only (https://app.dev.kodspot.in). Layered on docker-compose.yml by
+# .github/workflows/deploy-dev.yml; production never loads this file.
+services:
+  api:
+    environment:
+      # Vertex AI authenticates through Google's metadata server, which AWS does not have.
+      - VERTEX_AI_ENABLED=false
+  caddy:
+    environment:
+      # The Caddyfile serves app.$DOMAIN and redirects $DOMAIN and www.$DOMAIN.
+      - DOMAIN=dev.kodspot.in

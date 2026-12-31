@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>NABH Compliance — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 .nabh-hero{background:linear-gradient(135deg,#f0fdf4 0%,#ecfdf5 100%);border:1px solid #d1fae5;border-radius:var(--radius-lg);padding:1rem 1.15rem;margin-bottom:1rem}
 .nabh-hero h1{font-size:1.1rem;font-weight:700;color:#065f46;margin:0 0 .25rem 0;display:flex;align-items:center;gap:.5rem}
@@ -77,7 +77,7 @@
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
       NABH Compliance Reports
     </h1>
-    <p>Generate accreditation-ready compliance reports summarising housekeeping performance, supervisor verification, photo evidence, complaint resolution, and staffing — all derived directly from operational records.</p>
+    <p>Generate accreditation-ready compliance reports summarising housekeeping performance, supervisors' records, photo evidence, complaint resolution, and staffing — all derived directly from operational records.</p>
   </div>
 
   <!-- Date range -->
@@ -113,8 +113,9 @@
       <div class="nabh-score">
         <div class="nabh-score-card">
           <div class="nabh-score-val" id="scoreVal">—</div>
-          <div class="nabh-score-lbl">Overall Compliance</div>
+          <div class="nabh-score-lbl" id="scoreLbl">Rooms and areas in use</div>
           <div class="nabh-score-tier" id="scoreTier"></div>
+          <div class="nabh-kpi-sub" id="scoreNoEmpty"></div>
         </div>
         <div>
           <div class="nabh-section-title" style="margin-bottom:.5rem">Headline Indicators</div>
@@ -132,10 +133,10 @@
 
     <!-- Round adherence -->
     <div class="nabh-section">
-      <div class="nabh-section-title">Schedule Adherence by Cleaning Round</div>
+      <div class="nabh-section-title">Result by cleaning round</div>
       <div class="nabh-scroll">
         <table class="nabh-tbl">
-          <thead><tr><th>Round</th><th style="text-align:center">Scheduled</th><th style="text-align:center">Completed</th><th>Adherence</th></tr></thead>
+          <thead><tr><th>Round</th><th style="text-align:center">Rounds in use</th><th style="text-align:center">Done</th><th>Result</th></tr></thead>
           <tbody id="shiftsBody"></tbody>
         </table>
       </div>
@@ -144,10 +145,10 @@
 
     <!-- Area type coverage -->
     <div class="nabh-section">
-      <div class="nabh-section-title">Coverage by Area Type</div>
+      <div class="nabh-section-title">Result by area type</div>
       <div class="nabh-scroll">
         <table class="nabh-tbl">
-          <thead><tr><th>Area Type</th><th style="text-align:center">Scheduled</th><th style="text-align:center">Completed</th><th>Adherence</th></tr></thead>
+          <thead><tr><th>Area Type</th><th style="text-align:center">Rounds in use</th><th style="text-align:center">Done</th><th>Result</th></tr></thead>
           <tbody id="typesBody"></tbody>
         </table>
       </div>
@@ -156,14 +157,19 @@
 
     <!-- Floor coverage -->
     <div class="nabh-section">
-      <div class="nabh-section-title">Floor / Department Coverage</div>
+      <div class="nabh-section-title">Result by floor / department</div>
       <div class="nabh-scroll">
         <table class="nabh-tbl">
-          <thead><tr><th>Floor / Department</th><th style="text-align:center">Locations</th><th style="text-align:center">Scheduled</th><th style="text-align:center">Completed</th><th>Adherence</th></tr></thead>
+          <thead><tr><th>Floor / Department</th><th style="text-align:center">Locations</th><th style="text-align:center">Rounds in use</th><th style="text-align:center">Done</th><th>Result</th></tr></thead>
           <tbody id="floorsBody"></tbody>
         </table>
       </div>
       <div class="nabh-empty" id="floorsEmpty" style="display:none">No floor-level coverage data for this period.</div>
+    </div>
+
+    <div class="nabh-section">
+      <div class="nabh-section-title">How to read these figures</div>
+      <ul class="nabh-note" id="howToRead" style="margin:0;padding-left:1.1rem"></ul>
     </div>
 
     <div class="nabh-action-row">
@@ -182,23 +188,20 @@
   </div>
 </main>
 
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=41"></script>
 <script src="/js/report-signatories.js?v=1"></script>
 <script>
 if (!App.initAdmin('admin-nabh')) throw '';
 App.initNotifications(App.apiFetch);
 var esc = App.esc, $ = App.$;
+var _previewAsked = 0; // before init(), which loads the first report
 
 function isoDate(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
 (function init() {
-  // Default to current month
-  var now = new Date();
-  var first = new Date(now.getFullYear(), now.getMonth(), 1);
-  $('nabhFrom').value = isoDate(first);
-  $('nabhTo').value = isoDate(now);
-  // Auto-load preview on mount
-  loadPreview();
+  // This month, loaded at once; on the 1st nothing of it is finished yet, so last month.
+  var first = new Date().getDate() === 1 ? 1 : 0;
+  setPreset(first ? 'lastMonth' : 'thisMonth', document.querySelectorAll('.nabh-preset')[first]);
 })();
 
 function setPreset(key, btn) {
@@ -213,7 +216,10 @@ function setPreset(key, btn) {
   else if (key === 'thisQuarter') { var q = Math.floor(now.getMonth() / 3); from = new Date(now.getFullYear(), q * 3, 1); to = now; }
   else if (key === 'lastQuarter') { var lq = Math.floor(now.getMonth() / 3) - 1; var ly = now.getFullYear(); if (lq < 0) { lq = 3; ly--; } from = new Date(ly, lq * 3, 1); to = new Date(ly, lq * 3 + 3, 0); }
   else if (key === 'thisYear') { from = new Date(now.getFullYear(), 0, 1); to = now; }
-  else if (key === 'last30') { from = new Date(now.getTime() - 29 * 86400000); to = now; }
+  else if (key === 'last30') { from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30); to = now; }
+  // Up to yesterday: today is not over yet (on the first day of a period there is only today).
+  var yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (to === now && isoDate(from) <= isoDate(yesterday)) to = yesterday;
   $('nabhFrom').value = isoDate(from);
   $('nabhTo').value = isoDate(to);
   loadPreview();
@@ -226,9 +232,11 @@ async function loadPreview() {
 
   $('loadingArea').style.display = 'block';
   $('previewArea').style.display = 'none';
+  var asked = ++_previewAsked; // a slow answer of a period chosen before must not replace this one
 
   try {
     var res = await App.apiFetch('/nabh/preview?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to));
+    if (asked !== _previewAsked) return;
     if (!res || !res.ok) {
       var err = null; try { err = await res.json(); } catch(e) {}
       App.toast((err && err.error) || 'Failed to load preview', 'error');
@@ -236,8 +244,10 @@ async function loadPreview() {
       return;
     }
     var data = await res.json();
+    if (asked !== _previewAsked) return;
     renderPreview(data);
   } catch(e) {
+    if (asked !== _previewAsked) return;
     App.toast('Failed to load preview', 'error');
     $('loadingArea').style.display = 'none';
   }
@@ -248,17 +258,24 @@ function renderPreview(data) {
   $('previewArea').style.display = 'block';
 
   var s = data.summary || {};
-  var score = s.complianceRate;
+  // The result is for the rooms and areas in use; without recorded empty rooms there is no percentage.
+  var use = s.inUse, known = use.required != null;
+  var n = function(x) { return Number(x || 0).toLocaleString('en-IN'); };
+  var score = use.rate;
   var scoreEl = $('scoreVal');
-  scoreEl.textContent = (score == null) ? '—' : score + '%';
+  scoreEl.textContent = !known ? n(use.done) : score == null ? '—' : score + '%';
+  $('scoreLbl').textContent = known ? 'Rounds done in rooms and areas in use' : 'Cleaning rounds done';
   scoreEl.className = 'nabh-score-val';
   var tier = '';
-  if (score == null) { scoreEl.className += ' tier-none'; tier = 'No scheduled rounds in period'; }
-  else if (score >= 90) { tier = 'Excellent — exceeds NABH expectations'; }
-  else if (score >= 75) { tier = 'Good — within NABH benchmarks'; }
+  if (!known) { tier = 'No percentage: empty rooms were not recorded in this period'; }
+  else if (score == null) { scoreEl.className += ' tier-none'; tier = 'No rounds in use in this period'; }
+  else if (score >= 90) { tier = 'Excellent: 90% or more of the rounds in use done'; }
+  else if (score >= 75) { tier = 'Good: 75% or more of the rounds in use done'; }
   else if (score >= 60) { scoreEl.className += ' tier-ok'; tier = 'On track — continuous improvement underway'; }
   else { scoreEl.className += ' tier-ok'; tier = 'Continuous improvement initiative in progress'; }
   $('scoreTier').textContent = tier;
+  $('scoreNoEmpty').textContent = !known ? '' : n(use.done) + ' of ' + n(use.required) + ' rounds' + (use.recorded ? '; ' + n(use.vacant) + ' in rooms recorded empty left out' : '') +
+    (use.recorded && use.days < data.period.days ? '. Counted on ' + use.days + ' days, ' + fmtDate(use.from) + ' to ' + fmtDate(use.to) : '');
 
   // Period info
   $('periodInfo').innerHTML = '<b>' + esc(data.org && data.org.name || '') + '</b> &nbsp;·&nbsp; ' +
@@ -268,8 +285,8 @@ function renderPreview(data) {
   // KPI grid
   var kpis = [
     ['Documentation Coverage', s.documentationRate == null ? '—' : s.documentationRate + '%', s.recordsWithPhotos + ' of ' + (s.totalRecords || 0) + ' with photos'],
-    ['Supervisor Verification', s.verificationRate == null ? '—' : s.verificationRate + '%', 'Every record verified at source'],
-    ['On-Time Cleaning', s.onTimeRate == null ? '—' : s.onTimeRate + '%', 'Within schedule window'],
+    ['Recorded by a Supervisor', s.verificationRate == null ? '—' : s.verificationRate + '%', 'Only supervisors can record a cleaning'],
+    ['On-Time Cleaning', s.onTimeRate == null ? '—' : s.onTimeRate + '%', 'Of the cleanings recorded'],
     ['Complaint Resolution', s.ticketResolutionRate == null ? '—' : s.ticketResolutionRate + '%', s.resolvedTickets + ' of ' + (s.totalTickets || 0) + ' resolved']
   ];
   $('kpiGrid').innerHTML = kpis.map(kpiCard).join('');
@@ -277,15 +294,21 @@ function renderPreview(data) {
   // Operations grid
   var ops = [
     ['Cleanable Locations', s.totalLocations || 0, (s.scheduledLocations || 0) + ' with schedule'],
-    ['Active Workers', s.activeWorkers || 0, ''],
+    ['Cleaning Staff', s.cleaningStaff == null ? s.activeWorkers || 0 : s.cleaningStaff, ''],
     ['Active Supervisors', s.activeSupervisors || 0, ''],
-    ['Cleaning Records', s.totalRecords || 0, (s.recordsWithPhotos || 0) + ' with photo evidence'],
+    ['Cleaning Records', s.totalRecords || 0, s.repeatRecords == null ? '' : s.totalDone + ' rounds done, ' + s.repeatRecords + ' cleaned again, ' + s.otherRecords + ' outside today\'s schedule'],
     ['Complaints Received', s.totalTickets || 0, (s.openTickets || 0) + ' open'],
     ['Avg. Resolution Time', s.mttrHours == null ? '—' : s.mttrHours + ' hrs', ''],
-    ['Attendance Rate', s.attendanceRate == null ? '—' : s.attendanceRate + '%', ''],
-    ['Rounds Completed', (s.totalDone || 0) + ' / ' + (s.totalRequired || 0), 'scheduled vs done']
+    ['Attendance Rate', s.attendanceRate == null ? '—' : s.attendanceRate + '%', s.leftOutPeople ? s.leftOutPeople + ' without regular marks: left out on the days without a mark' : ''],
+    ['If every room were in use', n(s.totalRequired), 'rounds would be scheduled; ' + n(s.totalDone) + ' done']
   ];
+  if (use.areas) ops.push(['Corridors, washrooms, other areas', use.areas.rate == null ? '—' : use.areas.rate + '%', n(use.areas.done) + ' of ' + n(use.areas.required) + ' scheduled rounds']);
+  if (use.cleanedDays) ops.push(['On days with a cleaning', use.cleanedDays.rate + '%', 'of a room\'s rounds on the days it was cleaned at least once']);
+  if (s.neverCleaned) {
+    ops.push(['Places never cleaned', s.neverCleaned.count, s.neverCleaned.names.join(', ') + (s.neverCleaned.count > s.neverCleaned.names.length ? ' …' : '') + (known ? '' : '. A patient room may have been empty all the time')]);
+  }
   $('opsGrid').innerHTML = ops.map(kpiCard).join('');
+  $('howToRead').innerHTML = (data.howToRead || []).map(function(l) { return '<li>' + esc(l) + '</li>'; }).join('');
 
   // Shifts
   var shiftLbl = { MORNING: 'Morning', AFTERNOON: 'Afternoon', EVENING: 'Evening', NIGHT: 'Night', GENERAL: 'General' };
@@ -293,9 +316,7 @@ function renderPreview(data) {
     $('shiftsBody').innerHTML = data.shifts.map(function(sh) {
       return '<tr>' +
         '<td style="font-weight:600">' + esc(shiftLbl[sh.shift] || sh.shift) + '</td>' +
-        '<td style="text-align:center">' + sh.required + '</td>' +
-        '<td style="text-align:center;color:#10b981;font-weight:600">' + sh.done + '</td>' +
-        '<td>' + pctBar(sh.rate) + '</td>' +
+        useCells(sh) +
         '</tr>';
     }).join('');
     $('shiftsEmpty').style.display = 'none';
@@ -309,9 +330,7 @@ function renderPreview(data) {
     $('typesBody').innerHTML = data.types.map(function(t) {
       return '<tr>' +
         '<td style="font-weight:600">' + esc(typeLabel(t.type)) + '</td>' +
-        '<td style="text-align:center">' + t.required + '</td>' +
-        '<td style="text-align:center;color:#10b981;font-weight:600">' + t.done + '</td>' +
-        '<td>' + pctBar(t.rate) + '</td>' +
+        useCells(t) +
         '</tr>';
     }).join('');
     $('typesEmpty').style.display = 'none';
@@ -326,9 +345,7 @@ function renderPreview(data) {
       return '<tr>' +
         '<td style="font-weight:600">' + esc(f.name) + '</td>' +
         '<td style="text-align:center">' + f.locCount + '</td>' +
-        '<td style="text-align:center">' + f.required + '</td>' +
-        '<td style="text-align:center;color:#10b981;font-weight:600">' + f.done + '</td>' +
-        '<td>' + pctBar(f.rate) + '</td>' +
+        useCells(f) +
         '</tr>';
     }).join('');
     $('floorsEmpty').style.display = 'none';
@@ -338,6 +355,11 @@ function renderPreview(data) {
   }
 }
 
+function useCells(g) {
+  return '<td style="text-align:center">' + (g.inUse.required == null ? '—' : Number(g.inUse.required).toLocaleString('en-IN')) + '</td>' +
+    '<td style="text-align:center;color:#10b981;font-weight:600">' + Number(g.inUse.done).toLocaleString('en-IN') + '</td>' +
+    '<td>' + pctBar(g.inUse.rate) + '</td>';
+}
 function kpiCard(item) {
   var sub = item[2] ? '<div class="nabh-kpi-sub">' + esc(item[2]) + '</div>' : '';
   return '<div class="nabh-kpi"><div class="nabh-kpi-val">' + esc(String(item[1])) + '</div><div class="nabh-kpi-lbl">' + esc(item[0]) + '</div>' + sub + '</div>';

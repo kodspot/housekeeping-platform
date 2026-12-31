@@ -2,6 +2,7 @@
 
 const { prisma } = require('../lib/prisma');
 const { deleteFromR2 } = require('../lib/r2');
+const { safeErrorMessage } = require('../lib/redact');
 
 const RETENTION_DAYS = 30;
 
@@ -242,7 +243,7 @@ async function autoCloseIdleSessions(logger) {
   });
 
   if (idleSessions.length === 0) {
-    logger.info('[cleanup] No idle login sessions to close');
+    logger.debug('[cleanup] No idle login sessions to close'); // every 5 minutes: too noisy for info
     return 0;
   }
 
@@ -350,51 +351,32 @@ async function runMonthlyLeaveAccrual(logger) {
 const INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 function startCleanupScheduler(logger) {
+  // Not scheduled: the photo-delete jobs (cleanupExpiredImages, cleanupAttendancePhotos,
+  // cleanupTicketImages) and guest-detail blanking (anonymizeGuestData). Hospitals keep
+  // their data (decision 2026-12-05; DPDP Rules 2025 rule 8(3) asks for at least one
+  // year). A per-hospital retention setting, set by the super admin, will decide later.
+
   // Run once on startup (with a short delay to not block boot)
   setTimeout(() => {
-    cleanupExpiredImages(logger).catch(err => {
-      logger.error('[cleanup] Startup cleanup failed:', err.message);
-    });
-    cleanupAttendancePhotos(logger).catch(err => {
-      logger.error('[cleanup] Startup attendance photo cleanup failed:', err.message);
-    });
-    cleanupTicketImages(logger).catch(err => {
-      logger.error('[cleanup] Startup ticket photo cleanup failed:', err.message);
-    });
-    anonymizeGuestData(logger).catch(err => {
-      logger.error('[cleanup] Startup guest anonymization failed:', err.message);
-    });
     autoCloseIdleSessions(logger).catch(err => {
-      logger.error('[cleanup] Startup idle session cleanup failed:', err.message);
+      logger.error({ reason: safeErrorMessage(err) }, '[cleanup] Startup idle session cleanup failed');
     });
     runMonthlyLeaveAccrual(logger).catch(err => {
-      logger.error('[cleanup] Startup leave accrual failed:', err.message);
+      logger.error({ reason: safeErrorMessage(err) }, '[cleanup] Startup leave accrual failed');
     });
   }, 30000); // 30 seconds after boot
 
   // Auto-close idle sessions every 5 minutes
   setInterval(() => {
     autoCloseIdleSessions(logger).catch(err => {
-      logger.error('[cleanup] Idle session cleanup failed:', err.message);
+      logger.error({ reason: safeErrorMessage(err) }, '[cleanup] Idle session cleanup failed');
     });
   }, 5 * 60 * 1000);
 
   // Then run daily jobs every 24 hours
   const interval = setInterval(() => {
-    cleanupExpiredImages(logger).catch(err => {
-      logger.error('[cleanup] Scheduled cleanup failed:', err.message);
-    });
-    cleanupAttendancePhotos(logger).catch(err => {
-      logger.error('[cleanup] Scheduled attendance photo cleanup failed:', err.message);
-    });
-    cleanupTicketImages(logger).catch(err => {
-      logger.error('[cleanup] Scheduled ticket photo cleanup failed:', err.message);
-    });
-    anonymizeGuestData(logger).catch(err => {
-      logger.error('[cleanup] Scheduled guest anonymization failed:', err.message);
-    });
     runMonthlyLeaveAccrual(logger).catch(err => {
-      logger.error('[cleanup] Scheduled leave accrual failed:', err.message);
+      logger.error({ reason: safeErrorMessage(err) }, '[cleanup] Scheduled leave accrual failed');
     });
   }, INTERVAL_MS);
 
@@ -402,4 +384,4 @@ function startCleanupScheduler(logger) {
   return interval;
 }
 
-module.exports = { cleanupExpiredImages, cleanupTicketImages, cleanupAttendancePhotos, startCleanupScheduler };
+module.exports = { cleanupExpiredImages, cleanupTicketImages, cleanupAttendancePhotos, anonymizeGuestData, startCleanupScheduler };

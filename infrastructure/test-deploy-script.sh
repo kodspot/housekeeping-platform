@@ -7,7 +7,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WORKFLOW="$ROOT/.github/workflows/deploy.yml"
+WORKFLOW="${WORKFLOW:-$ROOT/.github/workflows/deploy.yml}" # deploy-dev.yml is tested the same way
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 FAILS=0
@@ -30,6 +30,12 @@ cat > "$WORK/shims/sleep" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
+cat > "$WORK/shims/crontab" <<'EOF'
+#!/usr/bin/env bash
+# Records what would be installed; never touches this machine's real schedule.
+if [ "${1:-}" = "-" ]; then { echo "crontab install:"; cat; } >> "$CALLS"; else echo "crontab $*" >> "$CALLS"; fi
+exit 0
+EOF
 cat > "$WORK/shims/docker" <<'EOF'
 #!/usr/bin/env bash
 echo "docker $*" >> "$CALLS"
@@ -47,6 +53,7 @@ case "$*" in
     echo '{"status":"unavailable","database":"disconnected"}'; exit 8 ;;
   "compose exec -T api sh -c if [ -d /data/logs ]"*) swallow; echo "api /data/logs: owner=1001:1001 mode=755 writable=yes" ;;
   "compose exec -T api sh -c"*) swallow; echo "12: availableWorkShifts" ;;
+  "exec housekeeping-db pg_dump"*) [ "${DUMP_FAIL:-0}" = 1 ] && exit 1 ;;
   "inspect --format {{.RestartCount}} housekeeping-api") echo 0 ;;
   "inspect --format status="*) [ "${SNAPSHOT_FAIL:-0}" = 1 ] && exit 1; echo "status=running health=healthy started=t restarts=0 oomkilled=false image=sha256:x" ;;
   "ps --format {{.Names}} --filter name=^housekeeping-") echo housekeeping-api ;;
@@ -55,6 +62,7 @@ case "$*" in
     [ "${SNAPSHOT_FAIL:-0}" = 1 ] && exit 1
     printf '%s\n' '{"res":{"statusCode":200},"msg":"request completed"}' '{"res":{"statusCode":503},"msg":"request completed"}' \
       '{"err":{"code":"P2024"},"msg":"request failed"}' '{"msg":"Failed to write to error log /data/logs/error.log: EACCES"}' ;;
+  "exec housekeeping-caddy sha256sum /etc/caddy/Caddyfile") [ -n "${CADDY_RUNNING_SUM:-}" ] && echo "$CADDY_RUNNING_SUM  /etc/caddy/Caddyfile" ;;
   "logs --since 24h housekeeping-caddy")
     [ "${SNAPSHOT_FAIL:-0}" = 1 ] && exit 1
     echo '{"level":"error","msg":"dial tcp 127.0.0.1:3000: connect: connection refused"}' ;;
@@ -68,12 +76,15 @@ run_case() { # name, script-file, env assignments...
   local dir="$WORK/$name"
   mkdir -p "$dir/home/housekeeping-platform/apps/api/public"
   echo "availableWorkShifts" > "$dir/home/housekeeping-platform/apps/api/public/attendance.html"
+  mkdir -p "$dir/home/housekeeping-platform/infrastructure"
+  echo "app.example { reverse_proxy 127.0.0.1:3000 }" > "$dir/home/housekeeping-platform/infrastructure/Caddyfile"
+  cp "$ROOT/infrastructure/backup-db.sh" "$dir/home/housekeeping-platform/infrastructure/"
   : > "$dir/calls"; : > "$dir/state"
   {
     printf 'export DEPLOY_SHA=%q GH_REPO_TOKEN=%q\n' "abc1234567" "fake-token"
     cat "$script"
   } | env -i PATH="$WORK/shims:/usr/bin:/bin:/usr/local/bin" HOME="$dir/home" CALLS="$dir/calls" STATE="$dir/state" \
-        GIT_HEAD=abc1234567 READY=always HAS_IMAGE=1 STDIN_SWALLOW=0 "$@" bash -se > "$dir/out" 2>&1
+        GIT_HEAD=abc1234567 READY=always HAS_IMAGE=1 STDIN_SWALLOW=0 DB_USER=hk DB_NAME=hk "$@" bash -se > "$dir/out" 2>&1
   echo $? > "$dir/rc"
 }
 rc() { cat "$WORK/$1/rc"; }
@@ -95,9 +106,10 @@ check "prints success marker" out_has success '^DEPLOY_RESULT=success sha=abc123
 check "keeps the RUNNING image for rollback" called success 'docker tag sha256:running housekeeping-platform-api:previous'
 check "prunes dangling images" called success 'docker image prune -f'
 check "does not restart caddy" bash -c "! grep -q 'compose restart caddy' '$WORK/success/calls'"
+check "leaves Caddy alone when its running config cannot be read" bash -c "! grep -q 'force-recreate --no-deps caddy' '$WORK/success/calls'"
 
 check "release snapshot before the build" bash -c "b=\$(grep -n 'RELEASE SNAPSHOT BEGIN (before)' '$WORK/success/out' | cut -d: -f1); n=\$(grep -n 'Building new API image' '$WORK/success/out' | cut -d: -f1); [ -n \"\$b\" ] && [ \"\$b\" -lt \"\$n\" ]"
-check "snapshot counts the replaced container's log" out_has success '^api log 24h: requests=2 responses_5xx=1 P2024=1 EACCES=1 memory_pressure=0$'
+check "snapshot counts the replaced container's log" out_has success '^api log 24h: requests=2 responses_5xx=1 errors_5xx=1 P2024=1 EACCES=1 memory_pressure=0$'
 check "snapshot counts caddy upstream refusals" out_has success '^caddy log 24h: errors=1 connection_refused=1$'
 check "release snapshot after the release, with log-dir state" out_has success '^api /data/logs: owner=1001:1001 mode=755 writable=yes$'
 check "snapshot records memory" out_has success "^api mem=50MiB"
@@ -153,6 +165,53 @@ if (cd "$ROOT" && MSYS_NO_PATHCONV=1 git show origin/main:.github/workflows/depl
   check "old script exits 0 ..." [ "$(rc oldswallow)" = 0 ]
   check "... but silently skips everything after the health check" bash -c "! grep -q 'Deployment successful' '$WORK/oldswallow/out'"
 fi
+
+echo "6. Caddy config unchanged -> Caddy keeps running"
+SUM="$(echo "app.example { reverse_proxy 127.0.0.1:3000 }" | sha256sum | cut -d' ' -f1)"
+run_case caddy-same "$NEW" CADDY_RUNNING_SUM="$SUM"
+check "exit 0" [ "$(rc caddy-same)" = 0 ]
+check "does not recreate Caddy" bash -c "! grep -q 'force-recreate --no-deps caddy' '$WORK/caddy-same/calls'"
+check "says it is unchanged" out_has caddy-same 'Caddy config unchanged'
+
+echo "7. Caddy config changed -> Caddy is recreated, once"
+run_case caddy-changed "$NEW" CADDY_RUNNING_SUM="0000000000000000000000000000000000000000000000000000000000000000"
+check "exit 0" [ "$(rc caddy-changed)" = 0 ]
+check "recreates Caddy" called caddy-changed 'docker compose up -d --force-recreate --no-deps caddy'
+check "only once" [ "$(grep -c 'force-recreate --no-deps caddy' "$WORK/caddy-changed/calls")" = 1 ]
+check "still reports success" out_has caddy-changed '^DEPLOY_RESULT=success sha=abc1234567$'
+
+echo "8. the run deploys its own commit, not whatever the branch points at now (IMPROVEMENTS O14)"
+run_case own "$NEW"
+check "fetches the run's commit" bash -c "grep -q '^git fetch .* abc1234567' '$WORK/own/calls'"
+check "checks out the run's commit" bash -c "grep -q -E '^git (reset --hard|checkout -f -B dev) abc1234567' '$WORK/own/calls'"
+check "exit 0" [ "$(rc own)" = 0 ]
+
+if [ "$(basename "$WORKFLOW")" = deploy-dev.yml ]; then
+  echo "9. the dev deploy installs the nightly backup and the weekly restore check (master audit M1)"
+  run_case cron "$NEW"
+  check "nightly backup line" bash -c "grep -q 'bash infrastructure/backup-db.sh' '$WORK/cron/calls'"
+  check "weekly restore check line" bash -c "grep -q 'bash infrastructure/restore-db.sh check' '$WORK/cron/calls'"
+  check "exit 0" [ "$(rc cron)" = 0 ]
+fi
+
+# Both deploys: dev since #209, production since the January 2027 release.
+echo "10. a fresh database dump before the migration; no dump, no migration (master plan 2.1)"
+mkdir -p "$WORK/dump/home/backups/pre-deploy"
+for i in 1 2 3; do touch -d "$((i + 1)) days ago" "$WORK/dump/home/backups/db-nightly$i.dump"; done
+for i in 1 2 3 4 5 6 7; do touch -d "$((i + 1)) hours ago" "$WORK/dump/home/backups/pre-deploy/db-old$i.dump"; done
+run_case dump "$NEW"
+check "exit 0" [ "$(rc dump)" = 0 ]
+check "dumps the database before the migration" bash -c "d=\$(grep -n 'exec housekeeping-db pg_dump' '$WORK/dump/calls' | head -n 1 | cut -d: -f1); m=\$(grep -n 'prisma migrate deploy' '$WORK/dump/calls' | head -n 1 | cut -d: -f1); [ -n \"\$d\" ] && [ -n \"\$m\" ] && [ \"\$d\" -lt \"\$m\" ]"
+check "the dump is kept in the pre-deploy folder" bash -c "ls '$WORK/dump/home/backups/pre-deploy/'db-2*.dump >/dev/null 2>&1"
+check "only the newest 5 pre-deploy dumps are kept" [ "$(ls -1 "$WORK/dump/home/backups/pre-deploy/"db-*.dump | wc -l)" = 5 ]
+check "the nightly dumps are not pushed out" [ "$(ls -1 "$WORK/dump/home/backups/"db-*.dump | wc -l)" = 3 ]
+
+run_case dumpfail "$NEW" DUMP_FAIL=1
+check "dump fails -> exit non-zero" [ "$(rc dumpfail)" != 0 ]
+check "no migration is run" bash -c "! grep -q 'prisma migrate deploy' '$WORK/dumpfail/calls'"
+check "the new image is not started" bash -c "! grep -q 'compose up -d --remove-orphans --force-recreate api' '$WORK/dumpfail/calls'"
+check ":latest points back at the running image" called dumpfail 'docker tag housekeeping-platform-api:previous housekeeping-platform-api:latest'
+check "reports failure" out_has dumpfail '^DEPLOY_RESULT=failed sha=abc1234567$'
 
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; exit 1; fi
 echo "all deploy-script checks passed"

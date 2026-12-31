@@ -65,6 +65,14 @@
   --radius: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
+  /* Names some pages and components use; they were never defined, so those parts showed white on
+     near-white or no background (bug U1). Each points at an existing token, so dark mode follows. */
+  --accent: var(--primary-dark);
+  --bg-secondary: var(--bg);
+  --surface-2: var(--bg);
+  --radius-md: var(--radius);
+  --text-primary: var(--text);
+  --text-secondary: var(--text-muted);
 
   /* Shadows */
   --shadow-sm: 0 1px 2px rgba(0,0,0,.04);
@@ -380,8 +388,10 @@ button { font-family: var(--font); }
 .btn-outline:hover:not(:disabled) { background: var(--primary-light); }
 .btn-outline-danger { background: var(--surface); color: var(--danger); border-color: var(--danger); }
 .btn-outline-danger:hover:not(:disabled) { background: var(--danger-bg); }
-.btn-ghost { background: transparent; color: rgba(255,255,255,.8); border: 1px solid rgba(255,255,255,.2); }
-.btn-ghost:hover:not(:disabled) { background: rgba(255,255,255,.1); color: #fff; }
+.btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+.btn-ghost:hover:not(:disabled) { background: var(--bg); }
+.topbar .btn-ghost { color: rgba(255,255,255,.8); border-color: rgba(255,255,255,.2); }
+.topbar .btn-ghost:hover:not(:disabled) { background: rgba(255,255,255,.1); color: #fff; }
 /* SA buttons */
 .btn-sa { background: var(--sa-primary); color: #fff; }
 .btn-sa:hover:not(:disabled) { background: var(--sa-hover); }
@@ -654,9 +664,15 @@ tr:hover td { background: rgba(14,165,164,.02); }
 }
 
 /* === 10. TOAST NOTIFICATIONS === */
+/* The browser's own parts (the list a select box opens, date pickers, scroll bars) follow the
+   chosen theme: on the dark screens they opened plain white. */
+[data-theme="dark"] { color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+
+/* Below the top bar (56px): a message never lies over the menu, bell and profile. */
 .toast-wrap {
   position: fixed;
-  top: var(--sp-md);
+  top: calc(56px + var(--sp-sm));
   right: var(--sp-md);
   z-index: var(--z-toast);
   display: flex;
@@ -676,8 +692,11 @@ tr:hover td { background: rgba(14,165,164,.02); }
   align-items: center;
   gap: var(--sp-sm);
   pointer-events: auto;
+  cursor: pointer; /* a tap closes it (app.js toast) */
   animation: toastIn .3s ease;
 }
+.toast-text { flex: 1; min-width: 0; }
+.toast-close { opacity: .75; font-size: .8em; margin-left: .15rem; }
 .toast-success { background: #059669; color: #fff; }
 .toast-error { background: var(--danger); color: #fff; }
 .toast-warning { background: #D97706; color: #fff; }
@@ -1378,33 +1397,7 @@ tr:hover td { background: rgba(14,165,164,.02); }
   .hide-tablet { display: none !important; }
   .container { max-width: 100%; }
 
-  /* Hamburger menu */
-  .nav-toggle { display: flex; }
   .topbar-left { gap: var(--sp-sm); }
-  .topbar-nav {
-    position: fixed;
-    top: 56px;
-    left: 0;
-    right: 0;
-    background: var(--primary-dark);
-    flex-direction: column;
-    padding: var(--sp-sm);
-    display: none;
-    box-shadow: var(--shadow-lg);
-    max-height: calc(100vh - 56px);
-    overflow-y: auto;
-    z-index: var(--z-topbar);
-  }
-  .topbar-sa .topbar-nav,
-  [data-theme="dark"] .topbar .topbar-nav { background: #1E293B; }
-  .topbar-nav.open { display: flex; }
-  .topbar-nav a {
-    padding: .6rem var(--sp-md);
-    font-size: .92rem;
-    min-height: var(--touch-min);
-    display: flex;
-    align-items: center;
-  }
   .topbar-right { gap: 6px; }
   .notif-bell { min-width: 36px; min-height: 36px; padding: 4px; }
   .notif-panel { width: 320px; }
@@ -1441,12 +1434,77 @@ tr:hover td { background: rgba(14,165,164,.02); }
   .sv-nav-link svg { width: 18px; height: 18px; }
 }
 
-/* ── Narrow desktops (1025px–1279px): tighter inline nav ── */
-@media (min-width: 1025px) and (max-width: 1279px) {
-  .topbar-nav a { padding: .35rem .5rem; font-size: .8rem; }
-  .topbar-nav { gap: 1px; }
-  .user-menu-name { font-size: .78rem; max-width: 90px; }
+/* ── The admin menu always fits (owner review 29 Dec 2026). With every module it has 13 links;
+   a row that did not fit was cut off at its end (Audit Logs and Settings out of reach on a small
+   laptop). Up to 1024px the menu button opens the links as a list, as always. Wider than that
+   the row is MEASURED by app.js (_fitAdminNav), because the text is drawn in each computer's own
+   font and a hospital's name can be long: the roomy row first, then .nav-tight, then .nav-tighter,
+   and when none fits, .nav-menu (the menu button). e2e/tests/admin-menu-fits.spec.js checks it. ── */
+@media (max-width: 1024px) {
+  .nav-toggle { display: flex; }
+  .topbar-nav {
+    position: fixed;
+    top: 56px;
+    left: 0;
+    right: 0;
+    background: var(--primary-dark);
+    flex-direction: column;
+    padding: var(--sp-sm);
+    display: none;
+    box-shadow: var(--shadow-lg);
+    max-height: calc(100vh - 56px);
+    overflow-y: auto;
+    z-index: var(--z-topbar);
+  }
+  .topbar-sa .topbar-nav,
+  [data-theme="dark"] .topbar .topbar-nav { background: #1E293B; }
+  .topbar-nav.open { display: flex; }
+  .topbar-nav a {
+    padding: .6rem var(--sp-md);
+    font-size: .92rem;
+    min-height: var(--touch-min);
+    display: flex;
+    align-items: center;
+  }
 }
+/* Wider than a phone: the list opens as a panel under the menu button, not across the whole
+   screen, and the hospital's name has the row to itself. */
+@media (min-width: 601px) and (max-width: 1024px) {
+  .topbar-nav { top: 60px; left: var(--sp-sm); right: auto; width: 264px; border-radius: var(--radius-lg); max-height: calc(100vh - 72px); }
+  .topbar-admin .topbar-brand { max-width: 480px; }
+}
+/* The measured steps (one at a time, set on the admin top bar by _fitAdminNav). */
+.topbar-admin.nav-tight .topbar-nav a { padding: .35rem .4rem; font-size: .8rem; }
+.topbar-admin.nav-tight .topbar-nav { gap: 1px; }
+.topbar-admin.nav-tight .topbar-brand { max-width: 180px; }
+.topbar-admin.nav-tight .topbar-powered { display: none; }
+.topbar-admin.nav-tight .user-menu-name { font-size: .78rem; max-width: 90px; }
+/* The tightest row; the profile shows its picture only. */
+.topbar-admin.nav-tighter .topbar-nav a { padding: .3rem .4rem; font-size: .78rem; }
+.topbar-admin.nav-tighter .topbar-nav { gap: 0; }
+.topbar-admin.nav-tighter .topbar-brand { max-width: 150px; font-size: 1rem; }
+.topbar-admin.nav-tighter .topbar-powered { display: none; }
+.topbar-admin.nav-tighter .user-menu-name { display: none; }
+/* No row fits: the menu button and its panel, as in the rule for small screens above. */
+.topbar-admin.nav-menu .nav-toggle { display: flex; }
+.topbar-admin.nav-menu .topbar-nav {
+  position: fixed;
+  top: 60px;
+  left: var(--sp-sm);
+  width: 264px;
+  background: var(--primary-dark);
+  flex-direction: column;
+  padding: var(--sp-sm);
+  display: none;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
+  z-index: var(--z-topbar);
+}
+.topbar-admin.nav-menu .topbar-nav.open { display: flex; }
+.topbar-admin.nav-menu .topbar-nav a { padding: .6rem var(--sp-md); font-size: .92rem; min-height: var(--touch-min); display: flex; align-items: center; }
+.topbar-admin.nav-menu .topbar-brand { max-width: 480px; }
 
 /* ── Large desktops (1280px+) ── */
 @media (min-width: 1280px) {
@@ -1459,7 +1517,7 @@ tr:hover td { background: rgba(14,165,164,.02); }
   .topbar { padding-left: max(var(--sp-lg), env(safe-area-inset-left)); padding-right: max(var(--sp-lg), env(safe-area-inset-right)); }
   .container { padding-left: max(var(--sp-lg), env(safe-area-inset-left)); padding-right: max(var(--sp-lg), env(safe-area-inset-right)); }
   .modal-overlay { padding-bottom: env(safe-area-inset-bottom); }
-  .toast-wrap { top: max(var(--sp-md), env(safe-area-inset-top)); right: max(var(--sp-md), env(safe-area-inset-right)); }
+  .toast-wrap { top: calc(56px + max(var(--sp-sm), env(safe-area-inset-top))); right: max(var(--sp-md), env(safe-area-inset-right)); }
 }
 
 /* ── Touch device improvements ── */

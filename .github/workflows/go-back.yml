@@ -1,0 +1,37 @@
+name: Go back to the version before
+
+# The fast way back after a production release (about half a minute): infrastructure/go-back.sh on
+# the production server. Only by hand: Actions, this workflow, Run workflow, type GO BACK.
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type GO BACK'
+        required: true
+
+concurrency: # never beside a deploy
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  go-back:
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'GO BACK'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the version before on the server
+        env:
+          GCP_HOST: ${{ secrets.GCP_HOST }}
+          GCP_USERNAME: ${{ secrets.GCP_USERNAME }}
+          GCP_SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$GCP_SSH_PRIVATE_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -T 10 -H "$GCP_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "$GCP_USERNAME@$GCP_HOST" 'bash -s' < infrastructure/go-back.sh | tee out.txt
+          grep -qx 'GO_BACK=done' out.txt

@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Dashboard — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <script src="/js/modules.js?v=1"></script>
 <style>
 /* ── Dashboard KPI Cards ── */
@@ -56,6 +56,15 @@
 .rs-dirty{background:#fef2f2;border-color:#fecaca}.rs-dirty .rs-dot{background:#ef4444}
 .rs-nosched{background:var(--bg);border-color:var(--border)}.rs-nosched .rs-dot{background:#cbd5e1}
 .rs-upcoming{background:#eff6ff;border-color:#bfdbfe}.rs-upcoming .rs-dot{background:#3b82f6}
+.rs-vacant{background:#f5f3ff;border-color:#ddd6fe}.rs-vacant .rs-dot{background:#8b5cf6}
+.rs-tag{display:inline-block;margin-top:.2rem;font-size:.62rem;font-weight:700;line-height:1.5;padding:0 .4rem;border-radius:8px;background:#7c3aed;color:#fff;white-space:nowrap}
+.rs-key{display:inline-flex;align-items:center;gap:.3rem;cursor:help}
+.rs-key i{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.exp-periods{display:flex;flex-wrap:wrap;gap:.4rem}
+.exp-periods .btn.active{background:var(--primary);border-color:var(--primary);color:#fff}
+.exp-custom{display:flex;gap:.75rem;flex-wrap:wrap;margin-top:.75rem;font-size:.8rem;color:var(--text-muted)}
+.exp-custom label{display:flex;flex-direction:column;gap:.2rem;flex:1;min-width:130px}
+.exp-period-text{margin-top:.75rem;font-size:.85rem;font-weight:600;color:var(--text);min-height:1.2em}
 
 /* ── Trend/Bar Chart ── */
 .trend-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;padding-bottom:.2rem}
@@ -111,6 +120,7 @@
 .sp-fill-label{font-size:.62rem;font-weight:700;color:#fff;padding:0 .4rem}
 .sp-fill.sp-morning{background:linear-gradient(90deg,#f97316,#fb923c)}
 .sp-fill.sp-afternoon{background:linear-gradient(90deg,#3b82f6,#60a5fa)}
+.sp-fill.sp-evening{background:linear-gradient(90deg,#ec4899,#f472b6)}
 .sp-fill.sp-night{background:linear-gradient(90deg,#8b5cf6,#a78bfa)}
 .sp-fill.sp-general{background:linear-gradient(90deg,#10b981,#34d399)}
 .completion-ring{display:inline-flex;align-items:center;gap:.5rem}
@@ -256,6 +266,7 @@
 .rd-day.rd-partial{background:#fffbeb;border-color:#fde68a}.rd-day.rd-partial .rd-day-dot{background:#f59e0b}
 .rd-day.rd-dirty{background:#fef2f2;border-color:#fecaca}.rd-day.rd-dirty .rd-day-dot{background:#ef4444}
 .rd-day.rd-nosched{background:var(--bg)}.rd-day.rd-nosched .rd-day-dot{background:#cbd5e1}
+.rd-day.rd-vacant{background:#f5f3ff}.rd-day.rd-vacant .rd-day-dot{background:#8b5cf6}
 .rd-section{margin-bottom:.65rem}
 .rd-section-title{font-size:.78rem;font-weight:600;color:var(--text);margin-bottom:.4rem}
 .rd-record{padding:.5rem .65rem;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:.35rem;font-size:.75rem}
@@ -282,6 +293,12 @@
 @media(max-width:480px){.qr-card{padding:.5rem}.qr-card-title{font-size:.72rem}.qr-card-sub{font-size:.62rem;margin-bottom:.35rem}.qr-card-url{font-size:.66rem;padding:.3rem .45rem}}
 @media(max-width:640px){#adminQrModal{align-items:flex-end;padding:0}#adminQrModal .modal{width:100%;max-width:100%;max-height:88dvh;border-radius:16px 16px 0 0;padding:1rem}} 
 @media print{body>*:not(#adminQrModal){display:none!important}#adminQrModal{position:static;background:#fff}#adminQrModal .modal{max-width:100%;max-height:none;box-shadow:none;border:none;overflow:visible}.qr-print-bar,.modal-actions{display:none!important}.qr-card{break-inside:avoid;border:1px solid #ddd}}
+/* Day-1 checklist */
+.onb-step{display:flex;gap:.5rem;align-items:baseline;padding:.4rem .2rem;border-top:1px solid var(--border-light);color:var(--text-muted);text-decoration:none;font-size:.82rem}
+.onb-step:first-child{border-top:none}
+.onb-step span{margin-left:auto;font-size:.72rem}
+.onb-done b{color:#16a34a}
+.onb-next{color:var(--primary);font-weight:600}
 /* KPI trend arrow */
 .kpi-trend{font-size:.68rem;font-weight:600}
 .kpi-trend-up{color:#16a34a}
@@ -341,9 +358,15 @@
   <div class="dash-refresh" id="refreshBar">
     <span id="lastRefresh"></span>
     <button onclick="showAdminQR()" title="Share login QR codes">📱 Share QR</button>
-    <button onclick="exportFullReport()" id="exportPdfBtn" title="Download a complete organization PDF report (last 30 days)">📄 Export PDF</button>
+    <button onclick="openExportPeriod()" id="exportPdfBtn" title="Download a complete organization PDF report for a period you choose">📄 Export PDF</button>
     <button onclick="App.reportSignatories && App.reportSignatories.openEditor()" id="signatoriesBtn" title="Manage names/designations/signature labels printed in exported PDFs">🖊 Signatories</button>
     <button onclick="manualRefresh()" id="refreshBtn">↻ Refresh</button>
+  </div>
+
+  <!-- Day-1 checklist (M45): shown until every step is done -->
+  <div class="dash-section" id="onboardingCard" style="display:none;margin-bottom:1rem">
+    <div class="dash-section-title">Getting started</div>
+    <div id="onboardingList"></div>
   </div>
 
   <!-- KPI Cards -->
@@ -392,7 +415,7 @@
 
   <!-- Cleaning Activity Trend -->
   <div class="dash-section" style="margin-bottom:1rem">
-    <div class="dash-section-title">Cleaning Activity (7 Days)</div>
+    <div class="dash-section-title">Cleaning Activity (30 Days)</div>
     <div id="trendChart"></div>
   </div>
 
@@ -428,6 +451,7 @@
     <div class="dash-section-title" style="justify-content:space-between;flex-wrap:wrap">
       <span>Cleaning Images <span class="badge badge-info" id="photoBadge">0</span></span>
       <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap">
+        <input type="date" class="form-input rs-date-input" id="imgDate" title="Pick any past date" aria-label="Photo date">
         <select class="form-select rs-shift-select" id="imgShiftFilter" title="Filter by round" style="font-size:.72rem;padding:.25rem .4rem">
           <option value="">All Rounds</option>
           <option value="MORNING">🌅 Morning</option>
@@ -444,6 +468,30 @@
 </main>
 
 <!-- Room Drill-Down Modal -->
+<!-- Export PDF: the period is chosen first (owner review 29 Dec 2026) -->
+<div class="modal-overlay" id="exportModal">
+  <div class="modal" style="max-width:440px">
+    <h2 class="modal-title">Export PDF report</h2>
+    <p style="font-size:.85rem;color:var(--text-muted);margin-bottom:.75rem">Which period should the report cover?</p>
+    <div class="exp-periods" id="expPeriods">
+      <button type="button" class="btn btn-sm btn-outline" data-period="today" onclick="pickExportPeriod('today')">Today</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="yesterday" onclick="pickExportPeriod('yesterday')">Yesterday</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="7" onclick="pickExportPeriod('7')">Last 7 days</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="30" onclick="pickExportPeriod('30')">Last 30 days</button>
+      <button type="button" class="btn btn-sm btn-outline" data-period="custom" onclick="pickExportPeriod('custom')">Own dates</button>
+    </div>
+    <div class="exp-custom" id="expCustom" style="display:none">
+      <label>From <input type="date" class="form-input" id="expFrom" onchange="pickExportPeriod('custom')"></label>
+      <label>To <input type="date" class="form-input" id="expTo" onchange="pickExportPeriod('custom')"></label>
+    </div>
+    <div class="exp-period-text" id="expPeriodText"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" onclick="App.closeModal('exportModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" id="expGo" onclick="exportFullReport()">Download PDF</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="roomDetailModal">
   <div class="modal" style="max-width:560px">
     <h2 class="modal-title" id="rdTitle">Room History</h2>
@@ -531,7 +579,7 @@
   <div class="lightbox-info" id="lbInfo"></div>
 </div>
 
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=41"></script>
 <script src="/js/report-signatories.js?v=1"></script>
 <script>
 if (!App.initAdmin('dashboard')) throw '';
@@ -592,7 +640,14 @@ async function loadKPIs() {
 
   // Completion rate display
   var compVal = d.completionRate != null ? d.completionRate + '%' : '—';
-  var compSub = d.completionRate != null ? (d.completionRate >= 80 ? 'On track ✓' : d.completionRate >= 50 ? 'Needs attention' : 'Behind schedule') : 'No schedules set';
+  var compSub = d.completionRate != null ? (d.completionRate >= 80 ? 'On track ✓' : d.completionRate >= 50 ? 'Needs attention' : 'Behind schedule') : (d.scheduledLocations > 0 ? 'No round has started yet today' : 'No schedules set');
+  // Vacant rooms (only sent for hospitals that have one): the counts behind the percentage.
+  if (d.vacantRounds != null) {
+    compSub = d.completionRate != null
+      ? d.doneRounds + ' cleaned of ' + d.requiredRounds + ' required · ' + d.vacantRounds + ' vacant'
+      : 'No cleaning required · ' + d.vacantRounds + ' vacant';
+    if (d.vacantRoomsNow > 0) compSub += ' · <a href="' + App.orgPath('admin-vacant-rooms') + '">' + d.vacantRoomsNow + (d.vacantRoomsNow === 1 ? ' room' : ' rooms') + ' vacant now</a>';
+  }
 
   // Trend arrows
   var cleanedTrend = '';
@@ -637,19 +692,19 @@ function renderShiftProgress(sp, sc, configuredShifts) {
   // assigned) used to surface as a "no rooms scheduled" tile — that produced
   // permanent noise on dashboards for orgs that don't run Evening/Night yet.
   // Once admins schedule rooms into the shift it reappears automatically.
-  var hasAny = shifts.some(function(s) { return sp[s] && sp[s].required > 0; });
+  var hasAny = shifts.some(function(s) { return sp[s] && (sp[s].required > 0 || sp[s].vacant > 0 || sp[s].upcoming > 0); });
   if (!hasAny) { $('shiftProgressSection').style.display = 'none'; return; }
   var html = '<div class="sp-grid">';
   for (var i = 0; i < shifts.length; i++) {
     var s = shifts[i];
     var data = sp[s] || { required: 0, done: 0 };
-    if (data.required === 0) continue;
+    if (data.required === 0 && !data.vacant && !data.upcoming) continue;
     var pct = data.required > 0 ? Math.round(data.done / data.required * 100) : 0;
     var timeLabel = '';
     if (sc && sc[s] && s !== 'GENERAL') {
       timeLabel = ' <span style="font-size:.62rem;color:var(--text-muted);font-weight:400">' + fmtTime(sc[s].startHour, sc[s].startMin) + '–' + fmtTime(sc[s].endHour, sc[s].endMin) + '</span>';
     }
-    var rightSide = data.done + ' / ' + data.required + ' rooms';
+    var rightSide = (data.required > 0 ? data.done + ' / ' + data.required + ' rooms' : data.upcoming ? 'Not started yet · ' + data.upcoming + ' rooms' : 'No cleaning required') + (data.vacant ? ' · ' + data.vacant + ' vacant' : '');
     var barWidth = Math.max(pct, pct > 0 ? 8 : 0);
     html += '<div class="sp-item">' +
       '<div class="sp-label"><b>' + icons[s] + ' ' + s.charAt(0) + s.slice(1).toLowerCase() + timeLabel + '</b><span>' + rightSide + '</span></div>' +
@@ -778,17 +833,27 @@ async function loadRoomStatus() {
     $('statusSummary').innerHTML = '';
     return;
   }
-  var c = {CLEANED:0, PARTIAL:0, NOT_CLEANED:0, UPCOMING:0, NO_SCHEDULE:0};
+  var c = {CLEANED:0, PARTIAL:0, NOT_CLEANED:0, UPCOMING:0, NO_SCHEDULE:0, VACANT:0, NOT_DUE:0}; // VACANT: no patient; NOT_DUE: weekly room cleaned this week
   for (var i = 0; i < data.length; i++) c[data[i].status] = (c[data[i].status] || 0) + 1;
-  var scheduledTotal = data.length - (c.NO_SCHEDULE || 0);
+  var scheduledTotal = data.length - (c.NO_SCHEDULE || 0) - (c.VACANT || 0) - (c.NOT_DUE || 0);
   $('roomBadge').textContent = c.CLEANED + '/' + scheduledTotal + ' cleaned';
+  // The colour key (owner review 29 Dec 2026): each dot is the dot on the room cards below, with
+  // its meaning on hover or tap. "Vacant now" is a mark of its own: the room has no patient at
+  // this moment, whatever its cleaning colour for today.
+  var key = function (colour, n, label, means) {
+    return '<span class="rs-key" title="' + means + '"><i style="background:' + colour + '"></i><b>' + n + '</b> ' + label + '</span>';
+  };
+  var vacantNow = data.filter(function (r) { return r.vacantNow; }).length;
   $('statusSummary').innerHTML =
-    '<span><b style="color:#16a34a">' + c.CLEANED + '</b> Cleaned</span>' +
-    '<span><b style="color:#f59e0b">' + c.PARTIAL + '</b> Partial</span>' +
-    '<span><b style="color:#ef4444">' + c.NOT_CLEANED + '</b> Pending</span>' +
-    (c.UPCOMING > 0 ? '<span><b style="color:#3b82f6">' + c.UPCOMING + '</b> Upcoming</span>' : '') +
-    '<span><b style="color:#94a3b8">' + c.NO_SCHEDULE + '</b> No schedule</span>';
-  var cls = {CLEANED:'rs-cleaned', PARTIAL:'rs-partial', NOT_CLEANED:'rs-dirty', UPCOMING:'rs-upcoming', NO_SCHEDULE:'rs-nosched'};
+    key('#16a34a', c.CLEANED, 'Cleaned', 'Every round due so far is done') +
+    key('#f59e0b', c.PARTIAL, 'Partial', 'Some rounds are done, one that is due is not') +
+    key('#ef4444', c.NOT_CLEANED, 'Pending', 'A round is due and not done') +
+    (c.UPCOMING > 0 ? key('#3b82f6', c.UPCOMING, 'Upcoming', 'The first round has not started yet') : '') +
+    (c.VACANT > 0 ? key('#8b5cf6', c.VACANT, 'Vacant', 'No round is needed today: the room has no patient') : '') +
+    (c.NOT_DUE > 0 ? key('#cbd5e1', c.NOT_DUE, 'Not due (weekly)', 'A weekly room already cleaned this week') : '') +
+    key('#cbd5e1', c.NO_SCHEDULE, 'No schedule', 'No cleaning rounds are set for this room') +
+    (vacantNow > 0 ? '<span class="rs-key" title="No patient in the room right now. The colour still shows today\'s cleaning."><span class="rs-tag" style="margin-top:0">Vacant now</span><b>' + vacantNow + '</b></span>' : '');
+  var cls = {CLEANED:'rs-cleaned', PARTIAL:'rs-partial', NOT_CLEANED:'rs-dirty', UPCOMING:'rs-upcoming', NO_SCHEDULE:'rs-nosched', VACANT:'rs-vacant', NOT_DUE:'rs-nosched'};
 
   // Group rooms by parent (floor)
   var groups = {};
@@ -807,10 +872,12 @@ async function loadRoomStatus() {
     gridHtml += '<div class="rs-group-header">' + esc(gName) + '<span class="rs-group-count">' + gRooms.length + '</span></div>';
     for (var j = 0; j < gRooms.length; j++) {
       var r = gRooms[j];
-      var info = r.lastCleanedAt ? new Date(r.lastCleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '';
-      gridHtml += '<div class="rs-card ' + cls[r.status] + '" onclick="openRoomDetail(\'' + r.id + '\')" title="' + esc(gName + ' — ' + r.name) + (info ? '\nLast: ' + info : '') + '\nClick for history">' +
+      var info = r.lastCleanedAt ? App.fmtWhen(r.lastCleanedAt) : '';
+      var since = r.vacantNow && r.vacantSince ? 'Vacant since ' + App.fmtWhen(r.vacantSince) : '';
+      gridHtml += '<div class="rs-card ' + cls[r.status] + '" onclick="openRoomDetail(\'' + r.id + '\')" title="' + esc(gName + ' — ' + r.name) + (info ? '\nLast: ' + info : '') + (since ? '\n' + esc(since) : '') + '\nClick for history">' +
         '<div class="rs-dot"></div><div class="rs-name">' + esc(r.name) + '</div>' +
-        '<div class="rs-meta">' + esc(r.type.replace('_',' ')) + (info ? ' · ' + info : '') + '</div></div>';
+        '<div class="rs-meta">' + esc(r.type.replace('_',' ')) + (info ? ' · ' + info : '') + '</div>' +
+        (r.vacantNow ? '<span class="rs-tag" title="' + esc(since) + '">Vacant now</span>' : '') + '</div>';
     }
   }
   $('roomGrid').innerHTML = gridHtml;
@@ -833,7 +900,7 @@ async function openRoomDetail(locationId) {
 
   // Stats summary
   var cleanedDays = data.dailyStatus.filter(function(d) { return d.status === 'CLEANED'; }).length;
-  var totalScheduled = data.dailyStatus.filter(function(d) { return d.status !== 'NO_SCHEDULE'; }).length;
+  var totalScheduled = data.dailyStatus.filter(function(d) { return d.status !== 'NO_SCHEDULE' && d.status !== 'VACANT' && d.status !== 'NOT_DUE'; }).length;
   var rate = totalScheduled > 0 ? Math.round(cleanedDays / totalScheduled * 100) : 0;
   html += '<div class="rd-stats">';
   html += '<span>Type: <b>' + esc(loc.type.replace('_', ' ')) + '</b></span>';
@@ -844,7 +911,7 @@ async function openRoomDetail(locationId) {
   // Daily status dots (most recent first → reversed for left-to-right = oldest first display)
   html += '<div class="rd-section"><div class="rd-section-title">Daily Status (last ' + data.days + ' days)</div>';
   html += '<div class="rd-daily">';
-  var dayCls = {CLEANED:'rd-cleaned', PARTIAL:'rd-partial', NOT_CLEANED:'rd-dirty', NO_SCHEDULE:'rd-nosched'};
+  var dayCls = {CLEANED:'rd-cleaned', PARTIAL:'rd-partial', NOT_CLEANED:'rd-dirty', NO_SCHEDULE:'rd-nosched', VACANT:'rd-vacant'};
   var reversed = data.dailyStatus.slice().reverse();
   for (var i = 0; i < reversed.length; i++) {
     var day = reversed[i];
@@ -860,13 +927,26 @@ async function openRoomDetail(locationId) {
   }
   html += '</div></div>';
 
+  // Vacant periods (only sent when the room has any in these days)
+  if (data.vacancies && data.vacancies.length) {
+    var vWhen = App.fmtWhen;
+    html += '<div class="rd-section"><div class="rd-section-title">Vacant (no patient)</div>';
+    for (var v = 0; v < data.vacancies.length; v++) {
+      var vac = data.vacancies[v];
+      html += '<div style="font-size:.78rem;margin-bottom:.2rem">Vacant ' + esc(vWhen(vac.vacantAt)) + ' → ' +
+        (vac.occupiedAt ? 'occupied ' + esc(vWhen(vac.occupiedAt)) : '<b style="color:#8b5cf6">still vacant</b>') +
+        (vac.rejectedAt ? ' <span style="color:var(--danger)">(rejected: not counted)</span>' : '') + '</div>';
+    }
+    html += '</div>';
+  }
+
   // Recent cleaning records
   if (data.recentRecords.length > 0) {
     html += '<div class="rd-section"><div class="rd-section-title">Recent Cleanings</div>';
     var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',EVENING:'shift-evening',NIGHT:'shift-night',GENERAL:'shift-general'};
     for (var j = 0; j < Math.min(data.recentRecords.length, 5); j++) {
       var rec = data.recentRecords[j];
-      var time = new Date(rec.cleanedAt).toLocaleString(undefined, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+      var time = App.fmtWhen(rec.cleanedAt);
       html += '<div class="rd-record">';
       html += '<div class="rd-record-header"><span class="shift-badge ' + (shiftCls[rec.shift] || '') + '">' + rec.shift + '</span>';
       if (rec.status === 'FLAGGED') html += ' <span style="color:#ef4444;font-size:.68rem;font-weight:600">⚑ FLAGGED</span>';
@@ -888,7 +968,7 @@ async function openRoomDetail(locationId) {
     for (var k = 0; k < data.activeTickets.length; k++) {
       var t = data.activeTickets[k];
       html += '<div class="rd-ticket"><b>' + esc(t.title) + '</b> <span class="badge badge-' + esc(t.priority.toLowerCase()) + '" style="font-size:.58rem">' + esc(t.priority) + '</span>';
-      html += '<div style="font-size:.68rem;color:var(--text-muted);margin-top:.1rem">' + esc(t.status.replace('_', ' ')) + ' · ' + new Date(t.createdAt).toLocaleDateString() + '</div></div>';
+      html += '<div style="font-size:.68rem;color:var(--text-muted);margin-top:.1rem">' + esc(t.status.replace('_', ' ')) + ' · ' + App.fmtWhen(t.createdAt) + '</div></div>';
     }
     html += '</div>';
   }
@@ -896,14 +976,14 @@ async function openRoomDetail(locationId) {
   $('rdBody').innerHTML = html;
 }
 
-// ── Cleaning Trend (7 days) ──
+// ── Cleaning Trend (30 days since e22b5f8; the labels said 7, bug R10) ──
 async function loadTrend() {
   var data = await App.apiFetchJson('/analytics/cleaning-trend?days=30');
   if (!data || !data.trend) { sectionError('trendChart', 'Failed to load trend data'); return; }
   var trend = data.trend;
   var hasData = trend.some(function(d) { return d.count > 0; });
   if (!hasData) {
-    $('trendChart').innerHTML = '<div class="trend-empty"><span class="dash-empty-icon">📊</span><div>No cleaning records in the last 7 days</div><div style="font-size:.72rem;margin-top:.3rem;color:var(--text-light)">Records will appear here once supervisors submit cleaning reports</div></div>';
+    $('trendChart').innerHTML = '<div class="trend-empty"><span class="dash-empty-icon">📊</span><div>No cleaning records in the last 30 days</div><div style="font-size:.72rem;margin-top:.3rem;color:var(--text-light)">Records will appear here once supervisors submit cleaning reports</div></div>';
     return;
   }
   var max = Math.max.apply(null, trend.map(function(d) { return d.count; }).concat([1]));
@@ -943,13 +1023,13 @@ async function loadOverdue() {
   }
   var shiftCls = {MORNING:'shift-morning',AFTERNOON:'shift-afternoon',EVENING:'shift-evening',NIGHT:'shift-night',GENERAL:'shift-general'};
   var rooms = order.length;
-  var html = '<div style="font-size:.72rem;color:var(--text-muted);margin-bottom:.5rem">' + rooms + ' room' + (rooms > 1 ? 's' : '') + ' with missed shifts</div>';
-  html += '<table class="dash-table"><thead><tr><th>Room</th><th>Missed Shifts</th><th class="hide-mobile">Last</th></tr></thead><tbody>';
+  var html = '<div style="font-size:.72rem;color:var(--text-muted);margin-bottom:.5rem">' + rooms + ' room' + (rooms > 1 ? 's' : '') + ' with missed rounds</div>';
+  html += '<table class="dash-table"><thead><tr><th>Room</th><th>Missed Rounds</th><th class="hide-mobile">Last</th></tr></thead><tbody>';
   var shown = Math.min(order.length, 20);
   for (var i = 0; i < shown; i++) {
     var g = grouped[order[i]];
     var parent = g.location.parent ? g.location.parent.name + ' → ' : '';
-    var t = g.lastCleaningAt ? new Date(g.lastCleaningAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '—';
+    var t = App.fmtWhen(g.lastCleaningAt);
     var badges = '<div class="shift-badges">';
     for (var j = 0; j < g.shifts.length; j++) {
       badges += '<span class="shift-badge ' + (shiftCls[g.shifts[j]] || '') + '">' + g.shifts[j] + '</span>';
@@ -1104,7 +1184,7 @@ function initImageGallery() {
   var todayISO = getDateISO(0);
   _imgSelectedDate = todayISO;
 
-  // Build day tabs for last 30 days (matches photo retention policy).
+  // Day tabs for the last 30 days; the date picker opens any older day (photos are kept).
   // Tabs are horizontally scrollable on small screens; nowrap keeps newest-first
   // row stable so admins land on Today by default.
   var tabsHtml = '';
@@ -1121,6 +1201,17 @@ function initImageGallery() {
   }
   $('imgDayTabs').innerHTML = tabsHtml;
 
+  // Date picker: any past day, including those older than the tabs
+  $('imgDate').max = todayISO;
+  $('imgDate').value = todayISO;
+  $('imgDate').addEventListener('change', function() {
+    if (!this.value) return;
+    var tabs = $('imgDayTabs').querySelectorAll('.img-day-tab');
+    for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].dataset.date === this.value);
+    _imgSelectedDate = this.value;
+    loadImageGallery();
+  });
+
   // Shift filter listener
   $('imgShiftFilter').addEventListener('change', function() {
     _imgShiftFilter = this.value;
@@ -1133,6 +1224,7 @@ function selectImageDay(btn) {
   for (var i = 0; i < tabs.length; i++) tabs[i].classList.remove('active');
   btn.classList.add('active');
   _imgSelectedDate = btn.dataset.date;
+  $('imgDate').value = _imgSelectedDate;
   loadImageGallery();
 }
 
@@ -1152,12 +1244,12 @@ async function loadImageGallery() {
   }
 
   var records = data.records;
-  $('photoBadge').textContent = records.length + ' record' + (records.length !== 1 ? 's' : '');
+  $('photoBadge').textContent = (records.length === 500 ? 'the newest ' : '') + records.length + ' record' + (records.length !== 1 ? 's' : '');
 
   if (records.length === 0) {
     var isToday = _imgSelectedDate === getDateISO(0);
     var emptyMsg = isToday ? 'No cleaning records with photos today' : 'No cleaning images for this day';
-    var emptySub = isToday ? 'Photos appear here when supervisors submit cleaning records' : 'Images are retained for 30 days';
+    var emptySub = isToday ? 'Photos appear here when supervisors submit cleaning records' : 'Pick another day, or any past date with the calendar';
     $('photoGallery').innerHTML = '<div class="dash-empty"><span class="dash-empty-icon">📷</span><div class="dash-empty-text">' + emptyMsg + '</div><div class="dash-empty-sub">' + emptySub + '</div></div>';
     return;
   }
@@ -1173,7 +1265,7 @@ async function loadImageGallery() {
     var roomDisplay = floorName ? floorName + ' → ' + room : room;
     var sup = rec.supervisor ? rec.supervisor.name : '—';
     var shift = rec.shift || 'GENERAL';
-    var time = new Date(rec.cleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    var time = App.fmtWhen(rec.cleanedAt); // date and time: a night's and an afternoon's photos sit side by side
     var workers = rec.workers ? rec.workers.map(function(w) { return w.name; }).join(', ') : '—';
     var flagged = rec.status === 'FLAGGED';
 
@@ -1220,14 +1312,52 @@ function manualRefresh() {
 // Triggers server-side PDF generation that aggregates KPIs, cleaning trend,
 // worker/supervisor activity, location summary, tickets and attendance for
 // the last 30 days. Single source of truth — see apps/api/src/routes/reports.js.
+// ── Export PDF: the period is chosen first (it used to send the last 30 days at once) ──
+var _expPeriod = '30';
+// India date key, `back` days before today.
+function expDay(back) { return new Date(Date.now() + 5.5 * 3600000 - back * 86400000).toISOString().slice(0, 10); }
+function expDayLabel(key) { return new Date(key + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); }
+
+// The chosen period as { from, to } (India dates), or { error } with what to correct.
+function exportPeriodDates() {
+  var today = expDay(0);
+  if (_expPeriod === 'today') return { from: today, to: today };
+  if (_expPeriod === 'yesterday') return { from: expDay(1), to: expDay(1) };
+  if (_expPeriod === '7' || _expPeriod === '30') return { from: expDay(parseInt(_expPeriod, 10) - 1), to: today };
+  var from = $('expFrom').value, to = $('expTo').value;
+  if (!from || !to) return { error: 'Choose both dates.' };
+  if (from > to) return { error: 'The first date must be on or before the second.' };
+  if (to > today) return { error: 'The period cannot go beyond today.' };
+  if ((Date.parse(to) - Date.parse(from)) / 86400000 > 365) return { error: 'Choose a period of up to 366 days.' };
+  return { from: from, to: to };
+}
+
+function pickExportPeriod(key) {
+  _expPeriod = key;
+  var buttons = $('expPeriods').querySelectorAll('button');
+  for (var i = 0; i < buttons.length; i++) buttons[i].classList.toggle('active', buttons[i].getAttribute('data-period') === key);
+  $('expCustom').style.display = key === 'custom' ? 'flex' : 'none';
+  var p = exportPeriodDates();
+  $('expPeriodText').textContent = p.error ? p.error : p.from === p.to ? 'Report for ' + expDayLabel(p.from) : 'Report for ' + expDayLabel(p.from) + ' to ' + expDayLabel(p.to);
+}
+
+function openExportPeriod() {
+  $('expFrom').max = $('expTo').max = expDay(0);
+  if (!$('expFrom').value) { $('expFrom').value = expDay(29); $('expTo').value = expDay(0); }
+  pickExportPeriod(_expPeriod);
+  App.openModal('exportModal');
+}
+
 async function exportFullReport() {
-  var btn = $('exportPdfBtn');
+  var btn = $('expGo');
   if (!btn || btn.disabled) return;
+  var period = exportPeriodDates();
+  if (period.error) { App.toast(period.error, 'error'); return; }
   var orig = btn.innerHTML;
   btn.disabled = true;
   btn.innerHTML = 'Generating…';
   try {
-    var res = await App.apiFetch('/reports/full');
+    var res = await App.apiFetch('/reports/full?from=' + period.from + '&to=' + period.to);
     if (!res || !res.ok) {
       var msg = 'Failed to generate report';
       try { var j = await res.json(); if (j && j.message) msg = j.message; } catch(e) {}
@@ -1235,21 +1365,45 @@ async function exportFullReport() {
       return;
     }
     var blob = await res.blob();
-    var today = new Date().toISOString().slice(0, 10);
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'organization-report-' + today + '.pdf';
+    a.download = 'organization-report-' + period.from + '-to-' + period.to + '.pdf';
     document.body.appendChild(a);
     a.click();
     setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+    App.closeModal('exportModal');
     App.toast('Report downloaded', 'success');
   } catch (e) {
+    console.warn('report not downloaded', e);
     App.toast('Failed to download report', 'error');
   } finally {
     btn.disabled = false;
     btn.innerHTML = orig;
   }
 }
+// ── Day-1 checklist (M45): asked once per visit, hidden when every step is done ──
+async function loadOnboarding() {
+  var d = await App.apiFetchJson('/analytics/onboarding');
+  var steps = !d ? [] : [
+    ['Add rooms', d.rooms > 0, d.rooms + ' rooms', 'admin-locations'],
+    ['Set cleaning schedules', d.scheduledRooms > 0, d.scheduledRooms + ' of ' + d.rooms + ' rooms', 'admin-locations']
+  ].concat(d.floorPostersNeeded ? [['Print floor posters', d.floorCheckedIn, d.floorCheckedIn ? 'A supervisor has checked in' : 'Supervisors scan one before cleaning', 'admin-qr-print']] : [],
+    d.workShiftNeeded ? [['Add a work shift', d.workShifts > 0, d.workShifts > 0 ? d.workShifts + ' work shifts' : 'Supervisors need one to mark attendance', 'admin-work-shifts']] : [], [
+    ['Add workers', d.workers > 0, d.workers + ' workers', 'admin-workers'],
+    ['Add supervisors', d.supervisors > 0, d.supervisors + ' supervisors', 'admin-supervisors'],
+    ['First cleaning recorded', d.firstCleaning, d.firstCleaning ? 'Done' : 'A supervisor scans a room and saves it', 'admin-cleaning']
+  ]);
+  var next = -1, html = '';
+  steps.forEach(function(s, i) {
+    if (!s[1] && next < 0) next = i;
+    html += '<a class="onb-step ' + (s[1] ? 'onb-done' : i === next ? 'onb-next' : '') + '" href="' + esc(App.orgPath(s[3])) + '">' +
+      '<b>' + (s[1] ? '✓' : i === next ? '→' : '○') + '</b>' + s[0] + '<span>' + esc(s[2]) + '</span></a>';
+  });
+  $('onboardingList').innerHTML = html;
+  $('onboardingCard').style.display = next < 0 ? 'none' : '';
+}
+
+loadOnboarding();
 initImageGallery();
 loadAll();
 

@@ -3,6 +3,7 @@
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { redactAuditValue } = require('../lib/redact');
+const { istAt } = require('../services/floor-check-in');
 
 async function auditLogRoutes(fastify, opts) {
   fastify.addHook('preHandler', authenticateJWT);
@@ -19,8 +20,9 @@ async function auditLogRoutes(fastify, opts) {
     if (entityType) where.entityType = { equals: entityType, mode: 'insensitive' };
     if (from || to) {
       where.createdAt = {};
-      if (from) where.createdAt.gte = new Date(from + 'T00:00:00Z');
-      if (to) where.createdAt.lte = new Date(to + 'T23:59:59Z');
+      // India days (M55): an entry at 00:10 India time belongs to that India date
+      if (from) where.createdAt.gte = new Date(istAt(from, 0, 0));
+      if (to) where.createdAt.lt = new Date(istAt(to, 24, 0));
     }
     if (search) {
       where.OR = [
@@ -79,24 +81,15 @@ async function auditLogRoutes(fastify, opts) {
   // Get distinct action types for filter dropdown
   fastify.get('/audit-logs/actions', async (request) => {
     const orgId = request.user.orgId;
-    const logs = await prisma.auditLog.findMany({
-      where: { orgId },
-      select: { action: true },
-      distinct: ['action'],
-      orderBy: { action: 'asc' }
-    });
+    // Grouped in the database: "distinct" loaded every audit row of the hospital into the app.
+    const logs = await prisma.auditLog.groupBy({ by: ['action'], where: { orgId }, orderBy: { action: 'asc' } });
     return logs.map(l => l.action);
   });
 
   // Get distinct entity types for filter dropdown
   fastify.get('/audit-logs/entity-types', async (request) => {
     const orgId = request.user.orgId;
-    const logs = await prisma.auditLog.findMany({
-      where: { orgId, entityType: { not: null } },
-      select: { entityType: true },
-      distinct: ['entityType'],
-      orderBy: { entityType: 'asc' }
-    });
+    const logs = await prisma.auditLog.groupBy({ by: ['entityType'], where: { orgId, entityType: { not: null } }, orderBy: { entityType: 'asc' } });
     return logs.map(l => l.entityType);
   });
 }

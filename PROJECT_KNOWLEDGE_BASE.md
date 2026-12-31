@@ -4,7 +4,7 @@
 >
 > **Evidence policy.** Every claim below is derived from a specific file in the repository (paths are given throughout). Where something could not be confirmed from the code, this document says explicitly **"Evidence not found in repository."** Nothing here is invented.
 >
-> **Relationship to existing docs.** This file is intentionally separate from, and does not modify, `README.md`, `docs/`, or the other root-level `*.md` files (`IMPLEMENTATION_SUMMARY.md`, `QUICK_START_GUIDE.md`, `DEPLOYMENT_CHECKLIST.md`, `CODE_REFERENCE.md`, `BEFORE_AFTER_COMPARISON.md`, `SUPERVISOR_UI_UPDATES.md`, `WORKFLOW_DIAGRAMS.md`). Those files were used only as supporting evidence (they document a specific past feature: multi-floor supervisor rosters) and are cross-referenced, not replaced. Where existing docs and the actual code disagreed, the code wins, and the discrepancy is called out.
+> **Relationship to existing docs.** This file is intentionally separate from, and does not modify, `README.md` or `docs/`. Rules for changes live in `CLAUDE.md`; the work lists in `BUGS.md` and `IMPROVEMENTS.md`.
 >
 > **Generated:** 2026-07-22. **Scope:** entire git-tracked repository at the time of writing (161 tracked files; `node_modules/`, `data/`, `tmp/` are local/untracked and excluded per `.gitignore`).
 
@@ -55,7 +55,7 @@
 - Multi-provider AI assistant (Vertex AI / Gemini / Azure OpenAI) with hard token/cost budgets, SQL-first query short-circuiting to avoid unnecessary LLM cost, and prompt-injection detection.
 - NABH (National Accreditation Board for Hospitals & Healthcare Providers — an Indian hospital-accreditation standard) compliance PDF reporting, feature-flagged per org.
 - A super-admin "tenant data reset" operation (dangerous, heavily guarded) that wipes an org's operational data while preserving its configuration.
-- DPDP Act (India's data-protection law) related features: a personal-data export endpoint (`/auth/export`), automatic anonymization of old guest complaint contact info, and application-level AES-256-GCM encryption of specific PII fields (Aadhaar number, blood group).
+- DPDP Act (India's data-protection law) related features: a personal-data export endpoint (`/auth/export`), guest complaint contact info kept for at least one year (anonymization job unscheduled 2026-12-05), and application-level AES-256-GCM encryption of specific PII fields (Aadhaar number, blood group).
 
 **Core technologies:** Node.js + Fastify (backend), PostgreSQL + Prisma ORM (database), vanilla JS multi-page static HTML frontend (no SPA framework, no bundler), Cloudflare R2 (S3-compatible object storage for photos), Docker Compose + Caddy (reverse proxy/TLS) on a single GCP Compute Engine VM, GitHub Actions (CI/CD via SSH deploy).
 
@@ -67,7 +67,7 @@
 
 **Development philosophy observed in the code:** Defensive/backward-compatible coding is pervasive — many route handlers wrap newer-feature queries (e.g., `workShift` relations) in `try/catch` specifically to tolerate environments where a migration hasn't been applied yet; race conditions in create-if-not-exists flows are handled explicitly via Prisma `P2002` unique-constraint catches rather than pre-checks alone; several bug-fix comments are left in place inline (e.g., "C1 FIX", "SHIFT_OVERLAP", "6 blank pages bug") documenting exactly what production issue a piece of logic is guarding against.
 
-**Known limitations (evidence-based, expanded in §15):** no automated test suite exists anywhere in the repository; several cost/rate-limit/cache mechanisms are per-process, not distributed; two independent implementations of monthly leave accrual exist; hard-delete safety checks are inconsistent between the Worker and Supervisor permanent-delete endpoints; SVG upload sanitization is a naive substring blocklist, not real XML sanitization.
+**Known limitations (evidence-based, expanded in §15):** automated tests were added from 2026-11 (see §14); several cost/rate-limit/cache mechanisms are per-process, not distributed; two independent implementations of monthly leave accrual exist; hard-delete safety checks are inconsistent between the Worker and Supervisor permanent-delete endpoints; SVG upload sanitization is a naive substring blocklist, not real XML sanitization.
 
 ---
 
@@ -177,7 +177,7 @@ Within one organization, functionality is further gated by an `enabledModules: S
 
 ```
 housekeeping-platform/
-├── .github/workflows/          CI/CD — deploy.yml (SSH deploy to GCP VM), ping.yml (trivial CI smoke test)
+├── .github/workflows/          CI/CD — deploy.yml (SSH deploy to GCP VM), deploy-dev.yml (tests + deploy to the AWS dev VM), ci.yml (tests on every PR)
 ├── apps/api/                   The entire application (single deployable unit)
 │   ├── index.js                Entry point — see §2.3
 │   ├── Dockerfile               Production image build
@@ -202,13 +202,11 @@ housekeeping-platform/
 ├── infrastructure/
 │   ├── Caddyfile                Reverse proxy config — TLS, security headers, cache rules (see §13)
 │   └── setup-vm.sh              One-time GCP VM bootstrap script (Docker install, firewall, cron for image pruning)
-├── tmp/diffs/                   Local scratch diffs from past edits — not part of the application
 ├── docker-compose.yml            3 services: db (Postgres 15), api (this app), caddy
 ├── .env / .env.example           Runtime configuration (see §5)
 ├── package.json (root)           Minimal — only declares prisma/@prisma/client as a convenience for root-level `npx prisma` usage; the real app lives in apps/api
-├── README.md, IMPLEMENTATION_SUMMARY.md, QUICK_START_GUIDE.md,
-│   DEPLOYMENT_CHECKLIST.md, CODE_REFERENCE.md, BEFORE_AFTER_COMPARISON.md,
-│   SUPERVISOR_UI_UPDATES.md, WORKFLOW_DIAGRAMS.md   Existing docs — NOT modified by this file; the latter six all document one specific past feature (multi-floor supervisor rosters)
+├── README.md, CLAUDE.md          Readme; rules every change follows
+├── BUGS.md, IMPROVEMENTS.md       Work lists (bugs; behaviour-preserving improvements)
 └── sa-key.json                   Local GCP service-account key placeholder (gitignored, 2 bytes in the working tree — not a real committed secret)
 ```
 
@@ -665,8 +663,8 @@ Nearly every state-changing operation across the entire codebase writes to the p
 ### 10.9 Data Privacy / Compliance Features (India DPDP Act)
 
 - `GET /auth/export` — self-service personal data export.
-- `anonymizeGuestData()` (background job) — nulls guest contact info (`guestName`/`guestPhone`) on `PUBLIC`-source tickets after 180 days.
-- 30-day automatic deletion of cleaning-record photos, ticket resolution photos, and attendance selfies (metadata retained, only the media is purged) — see §11.
+- `anonymizeGuestData()` — nulls guest contact info (`guestName`/`guestPhone`) on `PUBLIC`-source tickets after 180 days. **Not scheduled** since 2026-12-05: guest details are kept (DPDP Rules 2025 rule 8(3): at least one year).
+- Photos (cleaning, ticket, attendance selfies) are kept: the 30-day photo-delete jobs are no longer scheduled (decision 2026-12-05) — see §11.
 
 ---
 
@@ -676,10 +674,10 @@ All scheduling is done with plain `setTimeout`/`setInterval` in `apps/api/src/se
 
 | Job | Frequency | Retention/threshold | Behavior |
 |---|---|---|---|
-| `cleanupExpiredImages` | Daily (first run 30s after boot, then every 24h) | 30 days | Deletes `CleaningImage` rows + their R2 objects older than 30 days; the parent `CleaningRecord` metadata is kept forever. R2 delete failures leave the DB row intact for retry the next day. |
-| `cleanupTicketImages` | Daily | 30 days, **only** for `RESOLVED`/`CLOSED` tickets | Nulls image URL fields on old resolved/closed tickets; active tickets are never purged regardless of age. |
-| `cleanupAttendancePhotos` | Daily | 30 days | Deletes selfie photos from R2 and nulls `Attendance.photoUrl`; the attendance record itself is kept. |
-| `anonymizeGuestData` | Daily | 180 days | DPDP-compliance anonymization of guest contact info on old `PUBLIC` tickets. |
+| `cleanupExpiredImages` | **Not scheduled** since 2026-12-05 (photos are kept); function kept for the coming per-hospital retention setting | 30 days | Deletes `CleaningImage` rows + their R2 objects older than 30 days; the parent `CleaningRecord` metadata is kept forever. R2 delete failures leave the DB row intact for retry the next day. |
+| `cleanupTicketImages` | **Not scheduled** since 2026-12-05 (photos are kept); function kept for the coming per-hospital retention setting | 30 days, **only** for `RESOLVED`/`CLOSED` tickets | Nulls image URL fields on old resolved/closed tickets; active tickets are never purged regardless of age. |
+| `cleanupAttendancePhotos` | **Not scheduled** since 2026-12-05 (photos are kept); function kept for the coming per-hospital retention setting | 30 days | Deletes selfie photos from R2 and nulls `Attendance.photoUrl`; the attendance record itself is kept. |
+| `anonymizeGuestData` | **Not scheduled** since 2026-12-05 (guest details are kept); function kept for the coming per-hospital retention setting | 180 days | DPDP-compliance anonymization of guest contact info on old `PUBLIC` tickets. |
 | `runMonthlyLeaveAccrual` | Daily (self-gates to once per calendar month per policy) | n/a | Credits `LeaveBalance` for policies with `accrualMode: 'monthly'`; idempotent via checking for an existing `CREDIT` transaction in the current month. **Duplicated** by an independent, separately-invokable implementation in `routes/leave.js`'s `POST /leave/accrue` — see §15. |
 | `autoCloseIdleSessions` | Every 5 minutes | 30 minutes idle | Closes `LoginSession` rows with no activity heartbeat in 30 min (`logoutType: 'auto_idle'`). |
 
@@ -718,7 +716,7 @@ Single GCP Compute Engine VM running three Docker Compose services, all on `netw
 
 ### 13.2 CI/CD
 
-`.github/workflows/deploy.yml` runs on every push to `main` (or manual `workflow_dispatch`): SSHes into the GCP VM using a deploy key from GitHub Secrets, `git fetch`+`reset --hard` to the exact triggering commit SHA (verified with an explicit SHA-mismatch guard), regenerates `.env` on the VM from GitHub Secrets, rebuilds the API image with `--no-cache` ("to guarantee fresh public/ assets"), does a content-freshness sanity check (`grep` for the `availableWorkShifts` marker string in both the source tree and the running container's `public/attendance.html` — guards against a stale build being deployed unnoticed), runs the `/health` endpoint check, prunes old Docker images, and restarts Caddy for TLS renewal. `.github/workflows/ping.yml` is a trivial one-line smoke-test workflow with no real function beyond confirming Actions can run.
+`.github/workflows/deploy.yml` runs on every push to `main` (or manual `workflow_dispatch`): SSHes into the GCP VM using a deploy key from GitHub Secrets, `git fetch`+`reset --hard` to the exact triggering commit SHA (verified with an explicit SHA-mismatch guard), regenerates `.env` on the VM from GitHub Secrets, rebuilds the API image with `--no-cache` ("to guarantee fresh public/ assets"), does a content-freshness sanity check (`grep` for the `availableWorkShifts` marker string in both the source tree and the running container's `public/attendance.html` — guards against a stale build being deployed unnoticed), runs the `/health` endpoint check, prunes old Docker images, and restarts Caddy for TLS renewal.
 
 ### 13.3 VM Bootstrap
 
@@ -738,7 +736,7 @@ Cloudflare R2 (S3-compatible), accessed via `@aws-sdk/client-s3`. Bucket key con
 
 **Evidence found:** a single read-only diagnostic script, `apps/api/scripts/diagnose-cleaning-preselect.js`, which reproduces (for manual verification, not automated CI) the worker-matching logic shared by `GET /attendance/present-workers` and `GET /duty-roster/floor-workers`, run manually against a real database via CLI flags (`--date=`, `--org=`, `--floor=`).
 
-**Evidence not found in repository:** no unit tests, no integration tests, no end-to-end tests, no test runner configuration (no `jest`/`mocha`/`vitest`/`playwright` dependency in `package.json`), and no test-related CI step in either GitHub Actions workflow. `docs/AUDIT-analytics-dashboard.md` is a manual, read-only audit document (a prior human/AI review of the analytics/dashboard pages), not an automated test suite. This is a significant coverage gap for a system explicitly described as production-critical for hospital operations — see §15.
+**Tests (updated 2026-12-05):** unit and database tests in `apps/api/test` (`npm test`; database tests run when `INTEGRATION_DATABASE_URL` points at a throwaway database, e.g. `node e2e/local-db.js`), and the Playwright phone journey in `e2e/`. CI runs all of them on every pull request and before every dev deploy (`.github/workflows/ci.yml`, `deploy-dev.yml`). When this file was written (2026-07-22) none of these existed.
 
 ---
 
@@ -748,7 +746,7 @@ Each item below is drawn directly from code evidence gathered during this analys
 
 | # | Finding | Evidence | Risk |
 |---|---|---|---|
-| 1 | No automated test suite anywhere in the repository | §14 | High — a hospital-production system with zero regression safety net; every deploy relies on manual verification and the CI content-freshness grep check alone |
+| 1 | ~~No automated test suite anywhere in the repository~~ (resolved: tests and CI added from 2026-11) | §14 | High — a hospital-production system with zero regression safety net; every deploy relies on manual verification and the CI content-freshness grep check alone |
 | 2 | AI cost/rate-limit state is entirely in-process (`Map`s + `setInterval`), not shared across replicas | §12, ai.js analysis | Medium — fine on the current single-VM deployment, but the daily-limit/monthly-budget/rate-limit guarantees would silently break under horizontal scaling |
 | 3 | Monthly leave accrual is implemented twice independently (`routes/leave.js POST /leave/accrue` and `services/cleanup.js runMonthlyLeaveAccrual`) | §8.4, §11 | Medium — the two can drift out of sync over time since they aren't code-shared |
 | 4 | `DELETE /workers/:id/permanent` does not check attendance/cleaning history before hard-deleting, while the equivalent `DELETE /supervisors/:id/permanent` explicitly guards against exactly this | §7.4 | Medium/High — potential silent loss or orphaning of historical attendance/cleaning data for permanently-deleted workers |
@@ -840,14 +838,14 @@ security_summary:
   password_hashing: bcrypt cost 12
   rate_limiting: global 1000/min (@fastify/rate-limit) + many stricter per-route overrides, especially on public.js
   csp_hsts: helmet-managed, HSTS production-only
-  known_gaps: naive SVG sanitization (substring blocklist), no test suite, per-process (non-distributed) AI rate/budget state
+  known_gaps: naive SVG sanitization (substring blocklist), per-process (non-distributed) AI rate/budget state
 
 deployment:
   ci_cd: GitHub Actions -> SSH into GCP VM -> git reset --hard to exact commit -> docker compose build --no-cache -> health check -> restart caddy
   object_storage: Cloudflare R2 (S3-compatible), proxied through /images/*, never served publicly direct from the bucket
   reverse_proxy: Caddy 2, automatic Let's Encrypt TLS, no-cache headers on all admin/supervisor/superadmin pages
 
-testing: no automated test suite found; one manual read-only diagnostic script exists (apps/api/scripts/diagnose-cleaning-preselect.js)
+testing: unit + database tests in apps/api/test (node --test), Playwright phone journey in e2e/, all run in CI (updated 2026-12-05)
 
 notable_risks:
   - no CI test gate before production deploy

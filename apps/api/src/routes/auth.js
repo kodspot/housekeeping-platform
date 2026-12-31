@@ -10,6 +10,8 @@ const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { strictRateLimit, loginRateLimit } = require('../middleware/rateLimits');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { APP_URL } = require('../config/env');
+const { photoTokenFields } = require('../lib/photo-token');
+const { keepsClockTimes } = require('../services/settings');
 
 // ── Audit helpers ──
 function getClientIp(request) {
@@ -134,7 +136,7 @@ async function authRoutes(fastify, opts) {
         loginAt: new Date(), lastSeenAt: new Date(),
         ipAddress: _ac1.ipAddress, userAgent: _ac1.userAgent, device: _ac1.deviceType
       } }).catch(() => {});
-      return { token, user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
+      return { token, ...photoTokenFields(superAdmin.id, null, jwt.decode(token).exp, jwt.decode(token).iat), user: { id: superAdmin.id, name: superAdmin.name, email: superAdmin.email, role: superAdmin.role, orgId: null } };
     }
 
     // Normal email+password login
@@ -143,7 +145,7 @@ async function authRoutes(fastify, opts) {
 
     const users = await prisma.user.findMany({
       where: { email: normalizedEmail, isActive: true },
-      select: { id: true, orgId: true, role: true, name: true, email: true, passwordHash: true }
+      select: { id: true, orgId: true, role: true, name: true, email: true, passwordHash: true, mustChangePassword: true }
     });
 
     if (users.length === 0) {
@@ -170,9 +172,16 @@ async function authRoutes(fastify, opts) {
         if (org) resolvedOrgId = org.id;
       }
       if (!resolvedOrgId) {
+        // Which hospitals an e-mail has accounts in is told only after a correct password (bug S7).
+        const matching = [];
+        for (const u of users) if (await bcrypt.compare(password, u.passwordHash)) matching.push(u);
+        if (!matching.length) {
+          await new Promise(r => setTimeout(r, 500 + Math.random() * 500));
+          return reply.code(401).send({ error: 'Invalid credentials' });
+        }
         return reply.code(400).send({
           error: 'Multiple accounts found. Please specify organization.',
-          organizations: users.map(u => ({ orgId: u.orgId, role: u.role }))
+          organizations: matching.map(u => ({ orgId: u.orgId, role: u.role }))
         });
       }
       user = users.find(u => u.orgId === resolvedOrgId);
@@ -235,11 +244,13 @@ async function authRoutes(fastify, opts) {
 
     return {
       token,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role, orgId: user.orgId, orgSlug: orgSlugValue, orgName: orgNameValue, orgLogoUrl: orgLogoValue }
+      ...photoTokenFields(user.id, user.orgId, jwt.decode(token).exp, jwt.decode(token).iat),
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, orgId: user.orgId, orgSlug: orgSlugValue, orgName: orgNameValue, orgLogoUrl: orgLogoValue, mustChangePassword: user.mustChangePassword }
     };
   });
 
   // Get current user profile
+  const ME_ORG_FIELDS = { id: true, name: true, type: true, slug: true, logoUrl: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true, nabhEnabled: true };
   fastify.get('/auth/me', {
     preHandler: [authenticateJWT]
   }, async (request, reply) => {
@@ -247,12 +258,18 @@ async function authRoutes(fastify, opts) {
       where: { id: request.user.id },
       select: {
         id: true, name: true, email: true, phone: true, role: true, orgId: true,
-        isActive: true, createdAt: true,
-        org: { select: { id: true, name: true, type: true, slug: true, logoUrl: true, enabledModules: true, attendanceMode: true, weeklyOffDays: true, presentThreshold: true, halfDayThreshold: true, nabhEnabled: true } }
+        isActive: true, createdAt: true, mustChangePassword: true,
+        org: { select: ME_ORG_FIELDS }
       }
     });
     if (!user) return reply.code(404).send({ error: 'User not found' });
-    return user;
+    // The super admin inside a hospital (X-Org-Id, middleware/auth.js) gets that hospital, as its
+    // admin does: pages read its attendance mode, modules and logo from here (review 28 Dec 2026).
+    if (user.role === 'SUPER_ADMIN' && request.user.orgId) {
+      user.org = await prisma.organization.findUnique({ where: { id: request.user.orgId }, select: ME_ORG_FIELDS });
+    }
+    if (user.org) user.org.clockTimes = await keepsClockTimes(user.org.id);
+    return { ...user, ...photoTokenFields(request.user.id, request.user.orgId, request.signInExp, request.signInIat) };
   });
 
   // Change own password
@@ -279,7 +296,7 @@ async function authRoutes(fastify, opts) {
     const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST);
     await prisma.user.update({
       where: { id: request.user.id },
-      data: { passwordHash, tokenInvalidBefore: new Date() }
+      data: { passwordHash, tokenInvalidBefore: new Date(), mustChangePassword: false }
     });
 
     // Audit: password changed
@@ -309,6 +326,15 @@ async function authRoutes(fastify, opts) {
       select: { id: true, name: true, email: true, role: true, orgId: true }
     });
     if (user) {
+      // The super admin's sign-out is completed on the server (owner's decision 29 Dec 2026).
+      // Measured from the sign-in's own start, not from now: a sign-out that arrives late on a
+      // slow network never ends a sign-in made after it. Older sign-ins of the account end too;
+      // newer ones (another device) stay. Never moved back. Hospital accounts: BUGS.md Q17 (a
+      // login shared by several people must not sign colleagues out; the owner decides).
+      const endsUpTo = new Date((request.signInIat + 1) * 1000);
+      if (user.role === 'SUPER_ADMIN' && request.signInIat && (!request.user.tokenInvalidBefore || request.user.tokenInvalidBefore < endsUpTo)) {
+        await prisma.user.update({ where: { id: user.id }, data: { tokenInvalidBefore: endsUpTo } });
+      }
       await prisma.auditLog.create({ data: {
         orgId: user.orgId, actorType: user.role.toLowerCase(), actorId: user.id,
         action: 'logout', entityType: 'User', entityId: user.id,
@@ -459,3 +485,4 @@ async function authRoutes(fastify, opts) {
 }
 
 module.exports = authRoutes;
+module.exports.safeCompareKeys = safeCompareKeys; // the owner confirms settings with the admin key (routes/settings.js)

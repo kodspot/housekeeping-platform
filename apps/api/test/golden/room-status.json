@@ -1,0 +1,112 @@
+[
+  {
+    "completedShifts": [],
+    "dueShifts": [
+      "MORNING"
+    ],
+    "id": "<room11>",
+    "lastCleanedAt": null,
+    "lastSupervisor": null,
+    "name": "Room 101",
+    "parentName": "Floor 1",
+    "requiredShifts": [
+      "MORNING"
+    ],
+    "status": "NOT_CLEANED",
+    "type": "ROOM"
+  },
+  {
+    "completedShifts": [],
+    "dueShifts": [
+      "MORNING"
+    ],
+    "id": "<room12>",
+    "lastCleanedAt": null,
+    "lastSupervisor": null,
+    "name": "Room 102",
+    "parentName": "Floor 1",
+    "requiredShifts": [
+      "MORNING"
+    ],
+    "status": "NOT_CLEANED",
+    "type": "ROOM"
+  },
+  {
+    "completedShifts": [
+      "EVENING",
+      "MORNING"
+    ],
+    "dueShifts": [
+      "MORNING",
+      "EVENING"
+    ],
+    "id": "<room13>",
+    "lastCleanedAt": "2026-09-16T12:09:00.000Z",
+    "lastSupervisor": "Supervisor 2",
+    "name": "Room 103",
+    "parentName": "Floor 1",
+    "requiredShifts": [
+      "MORNING",
+      "EVENING"
+    ],
+    "status": "CLEANED",
+    "type": "WASHROOM"
+  },
+  {
+    "completedShifts": [
+      "MORNING"
+    ],
+    "dueShifts": [
+      "MORNING"
+    ],
+    "id": "<room21>",
+    "lastCleanedAt": "2026-09-16T03:21:00.000Z",
+    "lastSupervisor": "Supervisor 1",
+    "name": "Room 201",
+    "parentName": "Floor 2",
+    "requiredShifts": [
+      "MORNING"
+    ],
+    "status": "CLEANED",
+    "type": "ROOM"
+  },
+  {
+    "completedShifts": [
+      "MORNING"
+    ],
+    "dueShifts": [
+      "MORNING"
+    ],
+    "id": "<room22>",
+    "lastCleanedAt": "2026-09-16T02:43:00.000Z",
+    "lastSupervisor": "Supervisor 2",
+    "name": "Room 202",
+    "parentName": "Floor 2",
+    "requiredShifts": [
+      "MORNING"
+    ],
+    "status": "CLEANED",
+    "type": "ROOM"
+  },
+  {
+    "completedShifts": [
+      "EVENING",
+      "MORNING"
+    ],
+    "dueShifts": [
+      "MORNING",
+      "EVENING"
+    ],
+    "id": "<room23>",
+    "lastCleanedAt": "2026-09-16T13:38:00.000Z",
+    "lastSupervisor": "Supervisor 2",
+    "name": "Room 203",
+    "parentName": "Floor 2",
+    "requiredShifts": [
+      "MORNING",
+      "EVENING"
+    ],
+    "status": "CLEANED",
+    "type": "WASHROOM"
+  }
+]

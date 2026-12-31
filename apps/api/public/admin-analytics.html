@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Analytics — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=17">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 /* ── Period Selector ── */
 .period-bar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}
@@ -51,6 +51,7 @@
 .shift-bar-fill{width:70%;max-width:50px;min-width:20px;border-radius:var(--radius) var(--radius) 0 0;transition:height .3s;min-height:2px}
 .shift-bar-fill.morning{background:linear-gradient(180deg,#f59e0b,#fbbf24)}
 .shift-bar-fill.afternoon{background:linear-gradient(180deg,#3b82f6,#60a5fa)}
+.shift-bar-fill.evening{background:linear-gradient(180deg,#f97316,#fb923c)}
 .shift-bar-fill.night{background:linear-gradient(180deg,#8b5cf6,#a78bfa)}
 .shift-bar-fill.general{background:linear-gradient(180deg,#10b981,#34d399)}
 .shift-bar-val{font-size:.7rem;font-weight:600;color:var(--text)}
@@ -132,6 +133,7 @@
 .hm-dirty{background:#ef4444;border-color:#dc2626}
 .hm-upcoming{background:#93c5fd;border-color:#60a5fa}
 .hm-nosched{background:#e2e8f0;border-color:#cbd5e1}
+.hm-vacant{background:#ddd6fe;border-color:#c4b5fd}
 .hm-score{font-size:.68rem;font-weight:600;min-width:38px;text-align:right}
 .hm-toolbar{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem;flex-wrap:wrap}
 .hm-search{padding:.3rem .5rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.72rem;background:var(--surface);color:var(--text);flex:1;min-width:120px;max-width:220px}
@@ -327,7 +329,7 @@
     </div>
   </div>
 
-  <!-- Cleaning Images Gallery (30-day max) -->
+  <!-- Cleaning Images Gallery -->
   <div class="an-section">
     <div class="an-title" style="justify-content:space-between;flex-wrap:wrap">
       <span>Cleaning Images <span id="anImgBadge" style="font-size:.68rem;font-weight:400;color:var(--text-muted)"></span></span>
@@ -356,7 +358,7 @@
   <div id="anLbInfo" style="position:absolute;bottom:1.5rem;left:50%;transform:translateX(-50%);color:#fff;font-size:.82rem;background:rgba(0,0,0,.6);padding:.4rem .8rem;border-radius:8px;white-space:nowrap"></div>
 </div>
 
-<script src="/js/app.js?v=23"></script>
+<script src="/js/app.js?v=41"></script>
 <script src="/js/report-signatories.js?v=1"></script>
 <script src="/js/custom-select.js"></script>
 <script>
@@ -368,7 +370,7 @@ var esc = App.esc, $ = App.$;
 function localDateStr(d) { return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
 function getToday() { return localDateStr(new Date()); }
 function getYesterday() { var d = new Date(); d.setDate(d.getDate()-1); return localDateStr(d); }
-function getWeekStart() { var d = new Date(); d.setDate(d.getDate()-d.getDay()+1); return localDateStr(d); }
+function getWeekStart() { var d = new Date(); d.setDate(d.getDate()-(d.getDay()+6)%7); return localDateStr(d); } // days since Monday (bug R3)
 function getDaysAgo(n) { var d = new Date(); d.setDate(d.getDate()-(n-1)); return localDateStr(d); }
 function getMonthStart() { var d = new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-01'; }
 function getYearStart() { return new Date().getFullYear()+'-01-01'; }
@@ -395,6 +397,7 @@ $('periodBar').addEventListener('click', function(e) {
     var f = $('fromDate').value, t = $('toDate').value;
     if (!f || !t) { App.toast('Select both dates', 'warning'); return; }
     if (f > t) { App.toast('From date must be before To date', 'warning'); return; }
+    if ((new Date(t) - new Date(f)) / 86400000 > 365) { App.toast('Choose a period of up to 366 days', 'warning'); return; }
     currentPeriod = 'custom';
     setActive(btn);
     loadReport(f, t);
@@ -440,8 +443,8 @@ async function loadReport(from, to) {
   App.showSkeleton('supPerf');
 
   var data = await App.apiFetchJson('/analytics/report?from=' + from + '&to=' + to);
-  if (!data) {
-    sectionError('sumGrid', 'Failed to load analytics. Please try again.');
+  if (!data || !data.period) {
+    sectionError('sumGrid', (data && data.error) || 'Failed to load analytics. Please try again.');
     ['floorCoverage','supervisorCoverage','trendChart','shiftChart','shiftCompletion','shiftTrendChart','hmBody','locTable','ticketStats','issueTypes','ticketLocations','workerPerf','supPerf'].forEach(function(id) { sectionError(id, 'No data'); });
     return;
   }
@@ -471,7 +474,7 @@ async function loadReport(from, to) {
   renderWorkers(data.topWorkers);
   renderSupervisors(data.topSupervisors);
 
-  // Load cleaning images gallery (capped to last 30 days of the period)
+  // Load cleaning images gallery (last days of the chosen period)
   initAnImageGallery(from, to);
 }
 
@@ -494,7 +497,13 @@ function renderSummary(s) {
   var ticketChange = s.prevTickets > 0 ? Math.round((s.totalTickets - s.prevTickets) / s.prevTickets * 100) : (s.totalTickets > 0 ? 100 : 0);
   var flagSub = s.flaggedRate > 0 ? s.flaggedRate + '% flagged rate' : '';
   var compVal = s.overallCompletionRate != null ? s.overallCompletionRate + '%' : '—';
-  var compSub = s.overallCompletionRate != null ? (s.overallCompletionRate >= 80 ? 'On track ✓' : s.overallCompletionRate >= 50 ? 'Needs attention' : 'Behind schedule') : 'No schedules';
+  var compSub = s.overallCompletionRate != null ? (s.overallCompletionRate >= 80 ? 'On track ✓' : s.overallCompletionRate >= 50 ? 'Needs attention' : 'Behind schedule') : (s.scheduledLocations > 0 ? 'No round has started yet' : 'No schedules');
+  // Vacant rooms (only sent for hospitals that have one): the counts behind the percentage.
+  if (s.vacantRounds != null) {
+    compSub = s.overallCompletionRate != null
+      ? s.cleanedRounds + ' cleaned of ' + s.expectedRounds + ' required · ' + s.vacantRounds + ' vacant'
+      : 'No cleaning required · ' + s.vacantRounds + ' vacant';
+  }
 
   $('sumGrid').innerHTML =
     card('sc-clean', s.totalRecords, 'Cleaning Records', s.changePercent, null) +
@@ -636,14 +645,14 @@ function renderShiftCompletion(sc) {
   for (var i = 0; i < shifts.length; i++) {
     var s = shifts[i];
     var d = sc[s];
-    if (!d || d.required === 0) continue;
+    if (!d || (d.required === 0 && !d.vacant)) continue;
     hasAny = true;
     var rate = d.rate !== null ? d.rate + '%' : '—';
     var rateColor = d.rate === null ? '#94a3b8' : d.rate >= 80 ? '#10b981' : d.rate >= 50 ? '#f59e0b' : '#ef4444';
     html += '<div class="sc-card ' + cls[s] + '">' +
       '<div class="sc-label">' + s.charAt(0) + s.slice(1).toLowerCase() + '</div>' +
       '<div class="sc-rate" style="color:' + rateColor + '">' + rate + '</div>' +
-      '<div class="sc-detail">' + d.done + ' / ' + d.required + ' done</div></div>';
+      '<div class="sc-detail">' + (d.required > 0 ? d.done + ' / ' + d.required + ' done' : 'No cleaning required') + (d.vacant ? ' · ' + d.vacant + ' vacant' : '') + '</div></div>';
   }
   html += '</div>';
   if (!hasAny) { $('shiftCompletion').innerHTML = '<div class="an-empty">No scheduled rounds</div>'; return; }
@@ -725,11 +734,22 @@ var _hmSearch = '';
 var _hmData = null;
 var _hmGen = 0;
 
+// The room heatmap allows at most 90 days (analytics.js): for a longer period ("This Year") it shows
+// the period's last 90 days instead of failing (bug R10).
+function heatmapRange(from, to) {
+  var DAY = 86400000;
+  var end = Date.parse(to + 'T00:00:00Z');
+  var days = Math.round((end - Date.parse(from + 'T00:00:00Z')) / DAY) + 1;
+  if (days <= 90) return { from: from, to: to, clipped: false };
+  return { from: new Date(end - 89 * DAY).toISOString().slice(0, 10), to: to, clipped: true };
+}
+
 async function loadHeatmap(from, to) {
   var gen = ++_hmGen;
   $('hmToolbar').innerHTML = ''; $('hmLegend').innerHTML = '';
   App.showSkeleton('hmBody');
-  var data = await App.apiFetchJson('/analytics/room-heatmap?from=' + from + '&to=' + to);
+  var hmRange = heatmapRange(from, to);
+  var data = await App.apiFetchJson('/analytics/room-heatmap?from=' + hmRange.from + '&to=' + hmRange.to);
   if (gen !== _hmGen) return; // stale response
   if (!data || !data.locations || !data.dates) {
     $('hmBody').innerHTML = '<div class="an-empty">Could not load heatmap</div>';
@@ -746,7 +766,8 @@ async function loadHeatmap(from, to) {
       '<option value="score-asc">Worst score first</option>' +
       '<option value="score-desc">Best score first</option>' +
       '<option value="name-asc">Name A→Z</option>' +
-    '</select></div>';
+    '</select></div>' +
+    (hmRange.clipped ? '<div style="font-size:.72rem;color:var(--text-muted);margin-top:.3rem">Showing the last 90 days of this period (from ' + App.esc(hmRange.from) + ').</div>' : '');
   $('hmSearchInput').addEventListener('input', function() { _hmSearch = this.value; renderHeatmap(); });
   $('hmSortSelect').addEventListener('change', function() { _hmSort = this.value; renderHeatmap(); });
   if (window._initCustomSelects) _initCustomSelects();
@@ -758,6 +779,7 @@ async function loadHeatmap(from, to) {
     '<div class="hm-legend-item"><div class="hm-legend-dot hm-dirty"></div>Not cleaned</div>' +
     '<div class="hm-legend-item"><div class="hm-legend-dot hm-upcoming"></div>Upcoming</div>' +
     '<div class="hm-legend-item"><div class="hm-legend-dot hm-nosched"></div>No schedule</div>' +
+    (data.locations.some(function(l) { return l.days.some(function(d) { return d.status === 'VACANT'; }); }) ? '<div class="hm-legend-item"><div class="hm-legend-dot hm-vacant"></div>Vacant (no patient)</div>' : '') +
   '</div>';
 
   renderHeatmap();
@@ -792,8 +814,8 @@ function renderHeatmap() {
 
   if (!locs.length) { $('hmBody').innerHTML = '<div class="an-empty">No matching rooms</div>'; return; }
 
-  var statusCls = { CLEANED: 'hm-cleaned', PARTIAL: 'hm-partial', NOT_CLEANED: 'hm-dirty', UPCOMING: 'hm-upcoming', NO_SCHEDULE: 'hm-nosched' };
-  var statusTip = { CLEANED: 'Cleaned', PARTIAL: 'Partial', NOT_CLEANED: 'Not cleaned', UPCOMING: 'Upcoming', NO_SCHEDULE: 'No schedule' };
+  var statusCls = { CLEANED: 'hm-cleaned', PARTIAL: 'hm-partial', NOT_CLEANED: 'hm-dirty', UPCOMING: 'hm-upcoming', NO_SCHEDULE: 'hm-nosched', VACANT: 'hm-vacant', NOT_DUE: 'hm-nosched' };
+  var statusTip = { CLEANED: 'Cleaned', PARTIAL: 'Partial', NOT_CLEANED: 'Not cleaned', UPCOMING: 'Upcoming', NO_SCHEDULE: 'No schedule', VACANT: 'Vacant (no patient)', NOT_DUE: 'Not due (weekly room, cleaned this week)' };
 
   var dates = data.dates;
   var showLabels = dates.length <= 31;
@@ -886,16 +908,17 @@ function renderLocTable(locs) {
 
   if (!filtered.length) { $('locTable').innerHTML = '<div class="an-empty">No matching locations</div>'; return; }
 
-  var html = '<table class="loc-tbl"><thead><tr><th>Location</th><th>Cleaned</th><th>Expected</th><th>Completion</th><th>Tickets</th></tr></thead><tbody>';
+  var html = '<table class="loc-tbl"><thead><tr><th>Location</th><th>Rounds done</th><th>Expected</th><th>Completion</th><th>Tickets</th></tr></thead><tbody>';
   var shown = Math.min(filtered.length, 100);
   for (var i = 0; i < shown; i++) {
     var l = filtered[i];
     var rate = l.completionRate;
     var color = rate === null ? '#cbd5e1' : rate >= 80 ? '#10b981' : rate >= 50 ? '#f59e0b' : '#ef4444';
-    var rateText = rate !== null ? rate + '%' : '—';
+    var rateText = rate !== null ? rate + '%' : (l.vacant ? 'No cleaning required' : '—');
     var parent = l.parentName ? esc(l.parentName) + ' → ' : '';
     html += '<tr><td>' + parent + esc(l.name) + '<br><span style="font-size:.65rem;color:var(--text-light)">' + l.type.replace('_',' ') + '</span></td>' +
-      '<td>' + l.cleaned + '</td><td>' + l.expected + '</td>' +
+      // Rounds done counts required rounds; extra records in the same round are shown beside it.
+      '<td>' + (l.done != null ? l.done : l.cleaned) + (l.done != null && l.cleaned > l.done ? ' <span style="font-size:.65rem;color:var(--text-light)">(' + l.cleaned + ' records)</span>' : '') + '</td><td>' + l.expected + (l.vacant ? ' <span style="font-size:.65rem;color:#8b5cf6">+ ' + l.vacant + ' vacant</span>' : '') + '</td>' +
       '<td><div class="comp-bar"><div class="comp-fill" style="width:' + (rate || 0) + '%;background:' + color + '"></div></div><span style="font-size:.72rem;font-weight:600;color:' + color + '">' + rateText + '</span></td>' +
       '<td>' + (l.tickets > 0 ? '<span style="color:var(--danger);font-weight:600">' + l.tickets + '</span>' : '0') + '</td></tr>';
   }
@@ -1004,19 +1027,15 @@ var _anLbImages = [];
 var _anLbIndex = 0;
 
 function initAnImageGallery(from, to) {
-  // Calculate dates for day tabs — up to 30 days from end of period, capped within the period
+  // Day tabs: the last days of the chosen period (photos are kept, so any period works)
   var endDate = new Date(to + 'T12:00:00');
   var startDate = new Date(from + 'T12:00:00');
   var today = new Date(); today.setHours(12,0,0,0);
   if (endDate > today) endDate = today;
 
-  // Images older than 30 days are deleted, so cap the range
-  var cutoff = new Date(today);
-  cutoff.setDate(cutoff.getDate() - 29);
-  if (startDate < cutoff) startDate = cutoff;
   if (endDate < startDate) {
     $('anImgDayTabs').innerHTML = '';
-    $('anImgGallery').innerHTML = '<div class="an-empty">📷 No images available — images are only retained for 30 days</div>';
+    $('anImgGallery').innerHTML = '<div class="an-empty">📷 No images in this period</div>';
     $('anImgBadge').textContent = '';
     return;
   }
@@ -1076,7 +1095,7 @@ async function loadAnImages() {
   }
 
   var records = data.records;
-  $('anImgBadge').textContent = '(' + records.length + ' record' + (records.length !== 1 ? 's' : '') + ')';
+  $('anImgBadge').textContent = '(' + (records.length === 500 ? 'the newest ' : '') + records.length + ' record' + (records.length !== 1 ? 's' : '') + ')';
 
   if (records.length === 0) {
     $('anImgGallery').innerHTML = '<div class="an-empty">📷 No cleaning images for this day</div>';
@@ -1092,7 +1111,7 @@ async function loadAnImages() {
     var room = rec.location ? rec.location.name : '—';
     var sup = rec.supervisor ? rec.supervisor.name : '—';
     var shift = rec.shift || 'GENERAL';
-    var time = new Date(rec.cleanedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    var time = App.fmtWhen(rec.cleanedAt); // date and time: the period can be many days
     var workers = rec.workers ? rec.workers.map(function(w) { return w.name; }).join(', ') : '—';
     var flagged = rec.status === 'FLAGGED';
 

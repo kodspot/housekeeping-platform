@@ -1,6 +1,7 @@
 'use strict';
 
 const { PrismaClient } = require('@prisma/client');
+const { safeErrorMessage } = require('./redact');
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -20,7 +21,7 @@ async function connectWithRetry(logger, retries = 5, delay = 2000) {
       logger.info('✅ Database connected successfully');
       return;
     } catch (err) {
-      logger.error(`Database connection attempt ${i + 1} failed:`, err.message);
+      logger.error({ reason: safeErrorMessage(err) }, `Database connection attempt ${i + 1} failed`);
       if (i === retries - 1) throw err;
       await new Promise(resolve => setTimeout(resolve, delay));
     }

@@ -30,13 +30,18 @@ trap cleanup EXIT
 
 check() { local d="$1"; shift; if "$@"; then echo "  ok   - $d"; else echo "  FAIL - $d"; FAILS=$((FAILS + 1)); fi; }
 
-mkdir -p "$PROJ/apps/api/public" "$WORK/shims"
+mkdir -p "$PROJ/apps/api/public" "$PROJ/infrastructure" "$WORK/shims"
 echo availableWorkShifts > "$PROJ/apps/api/public/attendance.html"
+# The deploy dumps the database before a migration: the real script, against a stand-in
+# database container that has a pg_dump and a pg_restore (a file /dump-fails in it makes the
+# dump fail). The deploy writes the project's .env itself; run_deploy gives it DB_USER and DB_NAME.
+cp "$ROOT/infrastructure/backup-db.sh" "$PROJ/infrastructure/"
 cat > "$PROJ/docker-compose.yml" <<'EOF'
 services:
   db:
     image: alpine:3.20
-    command: ["sleep", "infinity"]
+    container_name: housekeeping-db
+    command: ["sh", "-c", "printf '#!/bin/sh\\n[ -f /dump-fails ] && exit 1\\necho stand-in dump\\n' > /usr/local/bin/pg_dump; printf '#!/bin/sh\\ncat > /dev/null\\n' > /usr/local/bin/pg_restore; chmod +x /usr/local/bin/pg_dump /usr/local/bin/pg_restore; exec sleep infinity"]
   api:
     build: ./apps/api
     container_name: housekeeping-api
@@ -55,11 +60,17 @@ services:
         condition: service_healthy
 EOF
 
-write_image() { # $1 = version label, $2 = good|broken
-  if [ "$2" = good ]; then
+write_image() { # $1 = version label, $2 = good|broken|badmigration
+  # Stand-in for `npx prisma migrate deploy`, which the deploy runs in a one-off
+  # container before replacing the app. It fails only in a badmigration image.
+  printf '#!/bin/sh\necho "(test) npx $*"\nexit %s\n' "$([ "$2" = badmigration ] && echo 1 || echo 0)" > "$PROJ/apps/api/npx"
+  chmod +x "$PROJ/apps/api/npx"
+  if [ "$2" != broken ]; then
     cat > "$PROJ/apps/api/Dockerfile" <<EOF
 FROM alpine:3.20
+LABEL version="$1"
 RUN apk add --no-cache busybox-extras >/dev/null
+COPY npx /usr/local/bin/npx
 WORKDIR /app
 RUN mkdir -p /www public && printf '{"status":"ok","version":"$1"}' > /www/health && echo availableWorkShifts > public/attendance.html
 CMD ["busybox-extras", "httpd", "-f", "-p", "127.0.0.1:3000", "-h", "/www"]
@@ -68,6 +79,7 @@ EOF
     cat > "$PROJ/apps/api/Dockerfile" <<EOF
 FROM alpine:3.20
 LABEL version="$1"
+COPY npx /usr/local/bin/npx
 CMD ["sh", "-c", "echo 'broken build $1'; exit 1"]
 EOF
   fi
@@ -95,7 +107,7 @@ grep -q '^deploy_main$' "$WORK/remote.sh" || { echo "could not extract remote sc
 run_deploy() { # -> sets RC, OUT
   OUT="$WORK/out-$1"
   { printf 'export DEPLOY_SHA=%q GH_REPO_TOKEN=%q\n' "test-$1" "fake"; cat "$WORK/remote.sh"; } \
-    | PATH="$WORK/shims:$PATH" HOME="$WORK/home" bash -se > "$OUT" 2>&1
+    | PATH="$WORK/shims:$PATH" HOME="$WORK/home" DB_USER=hk DB_NAME=hk bash -se > "$OUT" 2>&1
   RC=$?
 }
 running_image() { "$REAL_DOCKER" inspect --format '{{.Image}}' housekeeping-api 2>/dev/null; }
@@ -127,8 +139,33 @@ check "success marker" grep -q '^DEPLOY_RESULT=success sha=test-good$' "$OUT"
 check "v3 serving" bash -c "[[ '$(health)' == *v3* ]]"
 check ":previous is the image that was running before (v1)" [ "$("$REAL_DOCKER" image inspect --format '{{.Id}}' housekeeping-platform-api:previous)" = "$V1" ]
 check "release snapshot reads the real containers" bash -c "grep -q '^api: status=running health=' '$OUT' && grep -q '^=== RELEASE SNAPSHOT END (after) ===$' '$OUT'"
+check "the database was dumped before the migration" bash -c "ls '$WORK/home/backups/pre-deploy/'db-*.dump >/dev/null 2>&1 && grep -q '^backup ok: ' '$OUT'"
 echo "    release snapshot (after) from this run:"
 sed -n '/^=== RELEASE SNAPSHOT BEGIN (after)/,/^=== RELEASE SNAPSHOT END (after)/p' "$OUT" | sed 's/^/      /'
+
+echo "3. deploy a build whose database migration fails -> stops, v3 untouched"
+write_image v4 badmigration
+run_deploy badmigration
+IMAGES_TO_REMOVE+=("$("$REAL_DOCKER" images -q --filter label=version=v4 | head -1)")
+check "deploy fails" [ "$RC" != 0 ]
+check "migration failure reported" grep -q 'database migration failed; the running app was not touched' "$OUT"
+check "no rollback was needed" bash -c "! grep -q 'Rolling back to the previous image' '$OUT'"
+check "failure marker, no success marker" bash -c "grep -q '^DEPLOY_RESULT=failed' '$OUT' && ! grep -q '^DEPLOY_RESULT=success' '$OUT'"
+check "the v3 container kept running (never replaced)" [ "$(running_image)" = "$V3" ]
+check "v3 still answers /health" bash -c "[[ '$(health)' == *v3* ]]"
+check ":latest points back at the running v3 image" [ "$("$REAL_DOCKER" image inspect --format '{{.Id}}' housekeeping-platform-api:latest)" = "$V3" ]
+
+echo "4. the database dump fails -> no migration, v3 untouched"
+"$REAL_DOCKER" exec housekeeping-db sh -c 'touch /dump-fails'
+write_image v5 good
+run_deploy dumpfails
+"$REAL_DOCKER" exec housekeeping-db sh -c 'rm -f /dump-fails'
+IMAGES_TO_REMOVE+=("$("$REAL_DOCKER" images -q --filter label=version=v5 | head -1)")
+check "deploy fails" [ "$RC" != 0 ]
+check "dump failure reported" grep -q 'database dump failed; no migration was run and the running app was not touched' "$OUT"
+check "no migration was run" bash -c "! grep -q '(test) npx prisma migrate deploy' '$OUT'"
+check "the v3 container kept running (never replaced)" [ "$(running_image)" = "$V3" ]
+check ":latest points back at the running v3 image" [ "$("$REAL_DOCKER" image inspect --format '{{.Id}}' housekeeping-platform-api:latest)" = "$V3" ]
 
 if [ "$FAILS" -gt 0 ]; then
   echo "--- last deploy output ---"; tail -30 "$OUT"
