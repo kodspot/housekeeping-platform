@@ -796,5 +796,6 @@ Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a te
 
 - **K1 The sign-in check swallowed a failed "last seen" update.** Fixed (PR #219): logged, redacted. Test: test/last-seen-failure-logged.test.js.
 - **K2 chainsFor is copied in room-vacancies.js and floor-check-ins.js** (its home would be services/floor-check-in.js).
-- **K3 Test hygiene: every app start rewrites QR codes containing - or _ across the whole database** (locations.js migrateSpecialCharQrCodes). On a shared test database this changes other tests' codes; tests should use A-Z and 0-9 codes. Production codes are generated in that form, so nothing changes there.
+- **K3 Test hygiene: every app start rewrites QR codes containing - or _ across the whole database** (locations.js migrateSpecialCharQrCodes). On a shared test database this changes other tests' codes; tests should use A-Z and 0-9 codes. Production codes are generated in that form, so nothing changes there. Seen on CI 30 Dec 2026: list-counts-per-hospital compared two answers while another test file started its app in between; passed when run again.
 - **K4** Hardening item. Fixed on dev 2026-12-25 (PR #231). Details are kept privately.
+- **K5 Test hygiene: first-login-password-change.int.test.js picks "an admin of hospital A" without an order,** so it sometimes picks the admin the test before it made (who must still change the password) and fails. Failed once on CI 30 Dec 2026, passed when run again. The test should name the seeded admin. Nothing in the app.
