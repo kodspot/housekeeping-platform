@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The fast way back after a release: starts the version that ran before the last deploy again (its
-# image is kept on the server as :previous). About half a minute; nothing is built, the database is
+# image is kept on the server as :previous). About half a minute; the database is
 # not touched (its changes only add, and the version before runs on them: e2e/upgrade-rehearsal.js).
 # Run by the "Go back" workflow (GitHub, Actions), or on the server:
 #   cd ~/housekeeping-platform && bash infrastructure/go-back.sh
@@ -16,13 +16,18 @@ start() { docker compose up -d --no-build --no-deps --force-recreate api </dev/n
 now="$(docker inspect --format '{{.Image}}' housekeeping-api 2>/dev/null)" || fail "the app container was not found"
 before="$(docker image inspect --format '{{.Id}}' "$IMAGE:previous" 2>/dev/null)" || fail "no version before this one is kept on the server"
 [ "$now" != "$before" ] || fail "the version before is already running"
-# The version of October 2026 deletes photos older than 30 days half a minute after it starts.
-# Within the first weeks nothing older exists that it had not deleted already; later it would.
-age=$(( ( $(date +%s) - $(date -d "$(docker image inspect --format '{{.Created}}' "$now")" +%s) ) / 86400 ))
-[ "$age" -le 25 ] || [ "${FORCE:-0}" = 1 ] || fail "the running version is $age days old: the one before could delete older photos. Ask first."
+[ "$(docker inspect --format '{{index .Config.Labels "gone-back"}}' housekeeping-api)" != 1 ] || fail "the version before is already running"
 
 docker tag "$now" "$IMAGE:newer"
-docker tag "$IMAGE:previous" "$IMAGE:latest"
+# The version of October 2026 deletes photos older than 30 days (and blanks old guest details) half a
+# minute after it starts, also the ones the newer version had kept. The same version is started with
+# these four jobs switched off; nothing else in it changes.
+docker build -q -t "$IMAGE:latest" - >/dev/null <<'DOCKERFILE' || { docker tag "$IMAGE:newer" "$IMAGE:latest"; fail "the version before could not be prepared; nothing was changed"; }
+FROM housekeeping-platform-api:previous
+LABEL gone-back=1
+RUN f=src/services/cleanup.js; jobs='(cleanupExpiredImages|cleanupAttendancePhotos|cleanupTicketImages|anonymizeGuestData)[(]logger[)][.]catch'; \
+  [ ! -f $f ] || { sed -i -E "s/^( +)$jobs/\1Promise.resolve().catch/" $f && ! grep -qE "^ +$jobs" $f; }
+DOCKERFILE
 if ! { start && ready; }; then
   echo "the version before did not start: the newer one is started again"
   docker tag "$IMAGE:newer" "$IMAGE:latest"

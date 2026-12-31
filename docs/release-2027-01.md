@@ -504,8 +504,9 @@ First day: change nothing. After one or two quiet days, one at a time:
 `infrastructure/go-back.sh`, run by the workflow "Go back to the version before" (by hand, only on `main`): starts the
 image that ran before the last deploy; if it does not start, the newer one is started again. Tested with real
 containers on every pull request; the database part (production's version on the upgraded data, no earlier row changed)
-is part of the upgrade rehearsal. Limits: it works until the next deploy; not later than 25 days after the release
-(the older version deletes photos older than 30 days when it starts); rooms still waiting on phones must be sent first.
+is part of the upgrade rehearsal. The older version deletes photos older than 30 days; it is
+started with that switched off, so nothing the new version kept is lost. Limits: it works until the next deploy; rooms
+still waiting on phones must be sent first.
 To go forward again: run "Deploy to Production". Until the release is accepted, do not edit supervisors' accounts or switch
 on new settings: the older version does not know them.
 

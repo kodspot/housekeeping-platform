@@ -351,7 +351,7 @@
 <!-- Camera Modal (supervisor photo capture). Live camera only: a stored picture can never be
      chosen (owner review 29 Dec 2026). When the camera does not start, the supervisor is told why
      and may give a written reason instead, which the admin reads. -->
-<div class="modal-overlay sup-camera-modal" id="cameraModal">
+<div class="modal-overlay sup-camera-modal" id="cameraModal" onclick="if (event.target === this) supCamClose()">
   <div class="modal" style="max-width:400px;padding:0">
     <video id="supCamVideo" class="sup-camera-video" autoplay playsinline muted></video>
     <div class="sup-camera-help" id="supCamHelp" style="display:none" role="alert"></div>
@@ -578,6 +578,9 @@ async function stayOnTheNight() {
   if (now.getUTCHours() * 60 + now.getUTCMinutes() >= 330) return;
   var eve = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   try {
+    var own = await App.supFetch('/attendance/my-worker?date=' + $('dateSelect').value);
+    var ownData = own && own.ok ? await own.json() : null;
+    if (ownData && ownData.attendance) return; // she has started the new day already
     var res = await App.supFetch('/attendance/my-worker?date=' + eve);
     var data = res && res.ok ? await res.json() : null;
     if (data && data.attendance && ['PRESENT', 'HALF_DAY'].indexOf(data.attendance.status) !== -1) $('dateSelect').value = eve;
@@ -1982,7 +1985,7 @@ async function submitAttendance() {
     for (var cj = 0; cj < corrected.length; cj++) {
       var atWork = corrected[cj].to === 'PRESENT' || (corrected[cj].to === 'HALF_DAY' && corrected[cj].was !== 'PRESENT');
       if (workerPhotos[corrected[cj].id] && atWork) whys.push(corrected[cj].name + ': photo taken now'); // a photo says why she is at work, not why she is absent
-      else if (noSelfieReasons[corrected[cj].id]) whys.push(corrected[cj].name + ': ' + noSelfieReasons[corrected[cj].id]);
+      else if (atWork && noSelfieReasons[corrected[cj].id]) whys.push(corrected[cj].name + ': ' + noSelfieReasons[corrected[cj].id]);
       else askFor.push(corrected[cj].name);
     }
     if (askFor.length) {
@@ -2343,7 +2346,7 @@ function openSupCamWithCallback(workerId, doneCb, facingMode) {
     .catch(function(err) {
       console.warn('attendance camera did not start', err);
       if (!supCamStream) setSupCamCaptureEnabled(false);
-      if (supCamTarget === workerId && !supCamStream) showSupCamProblem(supCamProblemText(err));
+      if (supCamTarget === workerId && !supCamStream) { clearTimeout(supCamSlow); showSupCamProblem(supCamProblemText(err)); }
     });
 }
 
@@ -2848,9 +2851,10 @@ async function maybeAutoSelfCheckinAndPunch() {
     var alreadyPresent = !!(data.attendance && data.attendance.status === 'PRESENT');
     await loadPunchStateForWorker(myWorker.id);
     var alreadyIn = !!(punchStatus[myWorker.id] && punchStatus[myWorker.id].lastPunchType === 'IN');
-    // Without clock times her mark is complete once her selfie, or the reason for none, is saved:
+    // Without clock times her mark is complete once her selfie, or the reason for none, is saved
+    // (or the admin marked her):
     // a selfie lost on the way is asked for again, as always.
-    var hasProof = alreadyPresent && (data.attendance.photoUrl || (data.attendance.note || '').indexOf('No-selfie reason:') >= 0);
+    var hasProof = alreadyPresent && (data.attendance.source === 'admin' || data.attendance.photoUrl || (data.attendance.note || '').indexOf('No-selfie reason:') >= 0);
     if (alreadyPresent && (alreadyIn || (!clockTimes && hasProof))) return;
 
     var shiftLabel = getSelectedShiftLabel();

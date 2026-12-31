@@ -101,3 +101,31 @@ test('a camera that starts late is shown; one that answers after the window was 
   await arrives();
   assert.equal(streams[1].stopped, true);
 });
+
+// ── Last review of the final change (31 Dec 2026) ──
+test('an old "camera not working" reason does not stand for a later change to Absent: the reason is asked', async () => {
+  const p = await open((req) => (req.url === '/attendance/bulk' ? { body: { success: true } } : null));
+  p.page.workers = [row(RAVI, 'Ravi', 'PRESENT', { note: 'No-selfie reason: Camera not working: broken' })];
+  p.page.noSelfieReasons = { [RAVI]: 'Camera not working: broken' };
+  tick(p, { [RAVI]: 'ABSENT' });
+  await p.page.submitAttendance();
+  assert.equal(p.requests.find((r) => r.url === '/attendance/bulk').body.reason, 'went home');
+});
+
+test('the admin has marked her Present: she is not asked for a selfie at every floor', async () => {
+  const p = await open((req) => (req.url.startsWith('/attendance/my-worker') ? { body: { worker: { id: ME, name: 'Sup' }, attendance: { id: 'mine', status: 'PRESENT', source: 'admin', photoUrl: null, note: null } } } : null));
+  let asked = 0;
+  p.page.App.confirmDialog = async () => { asked++; return false; };
+  await p.page.maybeAutoSelfCheckinAndPunch();
+  assert.equal(asked, 0);
+});
+
+test('at 05:00 the page stays on last night only while she has not marked the new day', async () => {
+  for (const [today, opensOn] of [[null, '2026-09-17'], [{ status: 'PRESENT' }, '2026-09-18']]) {
+    const p = await open((req) => (req.url.startsWith('/attendance/my-worker') ? { body: { worker: { id: ME }, attendance: req.url.endsWith('2026-09-17') ? { status: 'PRESENT' } : today } } : null));
+    p.page.getISTNow = () => new Date('2026-09-18T05:00:00Z'); // the page's India clock, read with getUTC...
+    p.$('dateSelect').value = '2026-09-18';
+    await p.page.stayOnTheNight();
+    assert.equal(p.$('dateSelect').value, opensOn);
+  }
+});
