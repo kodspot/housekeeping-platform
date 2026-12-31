@@ -30,13 +30,18 @@ trap cleanup EXIT
 
 check() { local d="$1"; shift; if "$@"; then echo "  ok   - $d"; else echo "  FAIL - $d"; FAILS=$((FAILS + 1)); fi; }
 
-mkdir -p "$PROJ/apps/api/public" "$WORK/shims"
+mkdir -p "$PROJ/apps/api/public" "$PROJ/infrastructure" "$WORK/shims"
 echo availableWorkShifts > "$PROJ/apps/api/public/attendance.html"
+# The deploy dumps the database before a migration: the real script, against a stand-in
+# database container that has a pg_dump and a pg_restore (a file /dump-fails in it makes the
+# dump fail). The deploy writes the project's .env itself; run_deploy gives it DB_USER and DB_NAME.
+cp "$ROOT/infrastructure/backup-db.sh" "$PROJ/infrastructure/"
 cat > "$PROJ/docker-compose.yml" <<'EOF'
 services:
   db:
     image: alpine:3.20
-    command: ["sleep", "infinity"]
+    container_name: housekeeping-db
+    command: ["sh", "-c", "printf '#!/bin/sh\\n[ -f /dump-fails ] && exit 1\\necho stand-in dump\\n' > /usr/local/bin/pg_dump; printf '#!/bin/sh\\ncat > /dev/null\\n' > /usr/local/bin/pg_restore; chmod +x /usr/local/bin/pg_dump /usr/local/bin/pg_restore; exec sleep infinity"]
   api:
     build: ./apps/api
     container_name: housekeeping-api
@@ -102,7 +107,7 @@ grep -q '^deploy_main$' "$WORK/remote.sh" || { echo "could not extract remote sc
 run_deploy() { # -> sets RC, OUT
   OUT="$WORK/out-$1"
   { printf 'export DEPLOY_SHA=%q GH_REPO_TOKEN=%q\n' "test-$1" "fake"; cat "$WORK/remote.sh"; } \
-    | PATH="$WORK/shims:$PATH" HOME="$WORK/home" bash -se > "$OUT" 2>&1
+    | PATH="$WORK/shims:$PATH" HOME="$WORK/home" DB_USER=hk DB_NAME=hk bash -se > "$OUT" 2>&1
   RC=$?
 }
 running_image() { "$REAL_DOCKER" inspect --format '{{.Image}}' housekeeping-api 2>/dev/null; }
@@ -134,6 +139,7 @@ check "success marker" grep -q '^DEPLOY_RESULT=success sha=test-good$' "$OUT"
 check "v3 serving" bash -c "[[ '$(health)' == *v3* ]]"
 check ":previous is the image that was running before (v1)" [ "$("$REAL_DOCKER" image inspect --format '{{.Id}}' housekeeping-platform-api:previous)" = "$V1" ]
 check "release snapshot reads the real containers" bash -c "grep -q '^api: status=running health=' '$OUT' && grep -q '^=== RELEASE SNAPSHOT END (after) ===$' '$OUT'"
+check "the database was dumped before the migration" bash -c "ls '$WORK/home/backups/pre-deploy/'db-*.dump >/dev/null 2>&1 && grep -q '^backup ok: ' '$OUT'"
 echo "    release snapshot (after) from this run:"
 sed -n '/^=== RELEASE SNAPSHOT BEGIN (after)/,/^=== RELEASE SNAPSHOT END (after)/p' "$OUT" | sed 's/^/      /'
 
@@ -147,6 +153,18 @@ check "no rollback was needed" bash -c "! grep -q 'Rolling back to the previous 
 check "failure marker, no success marker" bash -c "grep -q '^DEPLOY_RESULT=failed' '$OUT' && ! grep -q '^DEPLOY_RESULT=success' '$OUT'"
 check "the v3 container kept running (never replaced)" [ "$(running_image)" = "$V3" ]
 check "v3 still answers /health" bash -c "[[ '$(health)' == *v3* ]]"
+check ":latest points back at the running v3 image" [ "$("$REAL_DOCKER" image inspect --format '{{.Id}}' housekeeping-platform-api:latest)" = "$V3" ]
+
+echo "4. the database dump fails -> no migration, v3 untouched"
+"$REAL_DOCKER" exec housekeeping-db sh -c 'touch /dump-fails'
+write_image v5 good
+run_deploy dumpfails
+"$REAL_DOCKER" exec housekeeping-db sh -c 'rm -f /dump-fails'
+IMAGES_TO_REMOVE+=("$("$REAL_DOCKER" images -q --filter label=version=v5 | head -1)")
+check "deploy fails" [ "$RC" != 0 ]
+check "dump failure reported" grep -q 'database dump failed; no migration was run and the running app was not touched' "$OUT"
+check "no migration was run" bash -c "! grep -q '(test) npx prisma migrate deploy' '$OUT'"
+check "the v3 container kept running (never replaced)" [ "$(running_image)" = "$V3" ]
 check ":latest points back at the running v3 image" [ "$("$REAL_DOCKER" image inspect --format '{{.Id}}' housekeeping-platform-api:latest)" = "$V3" ]
 
 if [ "$FAILS" -gt 0 ]; then
