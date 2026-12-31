@@ -42,4 +42,11 @@ go; check "refused" [ "$RC" != 0 ]; check "still the version before" bash -c "[[
 echo "3. the version before cannot start: the newer one is started again"
 docker compose down >/dev/null 2>&1; image broke broken previous; image new2 good latest; docker compose up -d --no-build >/dev/null 2>&1; sleep 2
 go; check "reports failure" [ "$RC" != 0 ]; check "the newer version answers" bash -c "[[ '$(serving)' == *new2* ]]"
+echo "4. a version before that works with the present web-server setting: the setting stays"
+docker compose down >/dev/null 2>&1; echo 'header_up X-Real-IP {remote_host}' > infrastructure/Caddyfile
+image recent good previous
+printf 'FROM %s:previous\nRUN touch src/services/settings.js\n' "$I" | docker build -q -t "$I:previous" - >/dev/null
+image new3 good latest; docker compose up -d --no-build >/dev/null 2>&1; sleep 2
+go; check "reports done" grep -q '^GO_BACK=done$' "$W/out"; check "the version before answers" bash -c "[[ '$(serving)' == *recent* ]]"
+check "the web-server setting is not touched" grep -q '{remote_host}' "$W/infrastructure/Caddyfile"
 [ "$FAILS" = 0 ] && echo "all go-back checks passed" || { cat "$W/out"; echo "$FAILS check(s) failed"; exit 1; }
