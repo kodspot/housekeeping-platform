@@ -274,7 +274,8 @@ async function fillPastMonths() {
   for (const table of ['Attendance', 'TimePunch']) {
     const cols = (await sql(`SELECT column_name c, data_type t FROM information_schema.columns WHERE table_name='${table}' ORDER BY ordinal_position`)).rows;
     for (let back = 14; back <= 126; back += 14) {
-      const pick = cols.map(({ c, t }) => c === 'id' ? 'gen_random_uuid()::text' : t === 'date' ? `"${c}" - ${back}` : t.startsWith('timestamp') ? `"${c}" - interval '${back} days'` : `"${c}"`);
+      const pick = cols.map(({ c, t }) => c === 'id' ? 'gen_random_uuid()::text' : c === 'photoUrl' ? 'NULL' : // the old version removes photos over 30 days old by itself
+         t === 'date' ? `"${c}" - ${back}` : t.startsWith('timestamp') ? `"${c}" - interval '${back} days'` : `"${c}"`);
       await sql(`INSERT INTO "${table}" (${cols.map(({ c }) => `"${c}"`).join(',')}) SELECT ${pick.join(',')} FROM "${table}" WHERE date BETWEEN '${day(14)}' AND '${day(1)}' ON CONFLICT DO NOTHING`);
     }
   }

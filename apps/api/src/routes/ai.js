@@ -739,7 +739,7 @@ async function buildOrgDataContext(orgId) {
     safe(prisma.worker.count({ where: { orgId, isActive: true } }), 0),
     safe(prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }), 0),
     safe(prisma.cleaningRecord.groupBy({ by: ['shift', 'isLate', 'status'], where: today, _count: true }), []),
-    safe(prisma.cleaningRecord.findMany({ where: { ...today, extraReason: null }, distinct: ['locationId'], select: { locationId: true } }), []), // an extra cleaning is not the round's cleaning
+    safe(prisma.cleaningRecord.findMany({ where: { ...today, extraReason: null, location: { isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } }, distinct: ['locationId'], select: { locationId: true } }), []), // an extra cleaning is not the round's cleaning
     safe(prisma.cleaningRecord.groupBy({ by: ['supervisorId'], where: today, _count: true }), []),
     safe(prisma.cleaningRecord.groupBy({
       by: ['shift'],
@@ -2039,7 +2039,7 @@ async function sqlDateSummary(orgId, message) {
   const [records, attendance] = await Promise.all([
     safe(prisma.cleaningRecord.findMany({
       where: { orgId, cleanedAt: { gte: dayStart, lte: dayEnd } },
-      select: { shift: true, isLate: true, status: true, location: { select: { name: true } }, supervisor: { select: { name: true } }, workers: { select: { name: true } } },
+      select: { locationId: true, shift: true, isLate: true, status: true, location: { select: { name: true } }, supervisor: { select: { name: true } }, workers: { select: { name: true } } },
       orderBy: { cleanedAt: 'asc' }
     }), []),
     // Shared effective-attendance interpretation for this single day: if the
@@ -2060,7 +2060,7 @@ async function sqlDateSummary(orgId, message) {
     return md;
   }
 
-  const uniqueLocs = new Set(records.map(r => r.location?.name).filter(Boolean));
+  const uniqueLocs = new Set(records.map(r => r.locationId)); // by place: two floors may both have a "Corridor"
   const lateCount = records.filter(r => r.isLate).length;
   const flaggedCount = records.filter(r => r.status === 'FLAGGED').length;
 

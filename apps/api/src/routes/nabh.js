@@ -58,7 +58,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     prisma.location.findMany({
       where: { orgId, isActive: true },
       select: {
-        id: true, name: true, type: true, parentId: true,
+        id: true, name: true, type: true, parentId: true, createdAt: true,
         parent: { select: { id: true, name: true, type: true } },
         cleaningSchedules: { where: { isActive: true }, select: { shifts: true, frequency: true } }
       }
@@ -117,12 +117,14 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   const floorStats = new Map(); // parentName → { name, required, done, locCount }
   const scheduledRounds = new Set(); // "locId|SHIFT"
   const cleanedPlaces = new Set(cleaningRecords.map(r => r.locationId));
-  const neverCleaned = []; // scheduled places without one record in the period (and not empty all of it)
+  const neverCleaned = []; // places that existed all the period, are scheduled and have no record in it (not those empty all of it)
+  let weeklyPlaces = false;
 
   for (const loc of cleanableLocations) {
     const sch = loc.cleaningSchedules[0];
     if (!sch || !sch.shifts || !sch.shifts.length) continue;
     const isWeekly = sch.frequency === 'WEEKLY';
+    if (isWeekly) weeklyPlaces = true;
 
     // Number of "expected occurrences" in this period for this location
     const occurrences = isWeekly ? Math.max(1, Math.ceil(daysInPeriod / 7)) : daysInPeriod;
@@ -176,16 +178,16 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
         totalDone += done;
       }
     }
-    if (!cleanedPlaces.has(loc.id) && totalRequired - totalVacant > countedBefore) neverCleaned.push(loc.name);
+    if (!cleanedPlaces.has(loc.id) && loc.createdAt <= fromDate && totalRequired - totalVacant > countedBefore) neverCleaned.push(loc.name);
   }
 
   const complianceRate = totalRequired > 0 ? Math.round((totalDone / totalRequired) * 1000) / 10 : null;
 
   // Cleaning records summary
   const totalRecords = cleaningRecords.length;
-  // Every record is one of three: a scheduled round done, the same round cleaned again, or a cleaning
-  // outside the schedule (a round the place does not have, a place without a schedule, an extra cleaning).
-  const onScheduleRecords = cleaningRecords.filter(r => !r.extraReason && scheduledRounds.has(r.locationId + '|' + r.shift)).length;
+  // Every record is one of three: a scheduled round done, the same round cleaned again (an extra cleaning
+  // too), or a cleaning outside today's schedule (a round or a place that is not in it).
+  const onScheduleRecords = cleaningRecords.filter(r => scheduledRounds.has(r.locationId + '|' + r.shift)).length;
   const repeatRecords = onScheduleRecords - totalDone;
   const otherRecords = totalRecords - onScheduleRecords;
   const recordsWithPhotos = cleaningRecords.filter(r => (r._count?.images || 0) > 0).length;
@@ -224,13 +226,18 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   // never counted.
   //
   // Finished days only (today counted just the people marked so far), and without the people who
-  // have no mark at all in the period: an account nobody uses is not a person absent every day.
-  // How many were left out is said in the report (owner, 31 Dec 2026).
+  // have no mark in the period nor in the 30 days before it: an account nobody uses is not a person
+  // absent every day, but somebody missing for a day or a week is. How many were left out is said in
+  // the report (owner, 31 Dec 2026).
   const eff = await getEffectiveAttendance(orgId, fromStr, toStr);
+  const marked = new Set((await prisma.attendance.findMany({
+    where: { orgId, date: { gte: new Date(new Date(fromStr + 'T00:00:00Z').getTime() - 30 * 86400000), lte: new Date(toStr + 'T00:00:00Z') } },
+    distinct: ['workerId'], select: { workerId: true }
+  })).map(a => a.workerId));
   const byDay = new Map(); // date → { came, expected }
   let neverMarkedPeople = 0;
   for (const p of eff.population) {
-    if (!eff.lastSeenByWorker.has(p.workerId)) { if (eff.byWorker.get(p.workerId).absent > 0) neverMarkedPeople++; continue; }
+    if (!marked.has(p.workerId)) { if (eff.byWorker.get(p.workerId).absent > 0) neverMarkedPeople++; continue; }
     for (const dk of eff.calendar.forWorker(p.workerId).businessDates) {
       const status = dk < eff.todayStr ? eff.resolve(p.workerId, dk).status : null;
       if (!status) continue;
@@ -271,7 +278,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   const today = istToday();
   const includesToday = fromStr <= today && today <= toStr;
   const longEnough = daysInPeriod >= 7; // over a shorter period "never cleaned" says little
-  const vacantSince = firstVacancy && firstVacancy.vacantAt <= toDate ? isoDateKey(firstVacancy.vacantAt) : null;
+  const vacantSince = vac.any && firstVacancy ? isoDateKey(firstVacancy.vacantAt) : null;
 
   return {
     org,
@@ -308,16 +315,17 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     },
     // How the figures are counted, in the same words on the screen and in the PDF.
     howToRead: [
-      'Score: rounds done out of the rounds scheduled, by the cleaning schedule of each place as it is today. Only rounds that have started are counted.',
-      `The ${totalRecords} cleaning records are: ${totalDone} rounds done, ${repeatRecords} further cleanings of a round already done, and ${otherRecords} outside the schedule. Only the first group raises the score.`,
+      'Score: rounds done out of the rounds scheduled, by the cleaning schedule of each place as it is today. Only rounds that have started are counted.' +
+        (weeklyPlaces ? ' A place cleaned once a week counts once for every 7 days of the period, a part of a week included.' : ''),
+      `The ${totalRecords} cleaning records are: ${totalDone} rounds done, ${repeatRecords} further cleanings of a round already done, and ${otherRecords} outside today's schedule (a round or a place that is not in it). Only the first group raises the score.`,
       ...(includesToday ? ['The period includes today, which is not over: rounds still running today count as not done yet.'] : []),
-      vacantSince == null
-        ? 'The hospital does not record empty rooms in this period: a room that stood empty and was not cleaned counts as not done.'
+      !vac.any
+        ? 'No room is recorded as empty in this period: a room that stood empty and was not cleaned counts as not done.'
         : 'Empty rooms are recorded in the app from ' + fmtDateIN(vacantSince) + '.' +
           (vacantSince > fromStr ? ' Before that day, a room that stood empty and was not cleaned counts as not done.' : '') +
           ' An empty room not cleaned counts as not done in the score; the figure without empty rooms is given beside it.',
-      'On time: of the cleanings recorded, those made before their round ended. Rounds never cleaned are not in this figure; they lower the score.',
-      'Attendance: finished working days only.' + (neverMarkedPeople ? ` ${neverMarkedPeople} active ${neverMarkedPeople === 1 ? 'person' : 'people'} with no attendance recorded in the whole period ${neverMarkedPeople === 1 ? 'is' : 'are'} left out.` : ''),
+      'On time: of the cleanings recorded, those not made after their round had ended (a General round and an extra cleaning are never late). Rounds never cleaned are not in this figure; they lower the score.',
+      'Attendance: finished working days only.' + (neverMarkedPeople ? ` ${neverMarkedPeople} active ${neverMarkedPeople === 1 ? 'person' : 'people'} with no attendance recorded in the period or in the 30 days before it ${neverMarkedPeople === 1 ? 'is' : 'are'} left out.` : ''),
       'Complaints: those received in this period.'
     ],
     shifts,
@@ -641,7 +649,7 @@ function renderNabhPdf(data, reportSignatories) {
     // ── HOW TO READ ───────────────────────────────────────────────────────
     sectionTitle('How to Read These Figures');
     const notes = data.howToRead.slice();
-    if (s.neverCleaned) notes.push('Scheduled places without one cleaning record in the period: ' + s.neverCleaned.count + '.');
+    if (s.neverCleaned) notes.push('Scheduled places without one cleaning record in the period: ' + s.neverCleaned.count + (s.vacantRounds == null ? '.' : ' (rooms recorded as empty all the time are not counted here).'));
     doc.fontSize(8.5).font('Helvetica').fillColor(C.sub);
     for (const line of notes) doc.text('•  ' + line, 40, doc.y, { width: pageW, paragraphGap: 2 });
 

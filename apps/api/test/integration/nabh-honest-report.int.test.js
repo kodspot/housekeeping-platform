@@ -52,8 +52,8 @@ before(async () => {
     { orgId, shift: 'MORNING', startHour: 8, endHour: 11 }, { orgId, shift: 'AFTERNOON', startHour: 11, endHour: 17 },
     { orgId, shift: 'GENERAL', startHour: 8, endHour: 17 }
   ] });
-  const place = async (name, type, shifts) => {
-    const l = await prisma.location.create({ data: { orgId, name, type, qrCode: `FR${tag}${name}`.toUpperCase().replace(/ /g, '') } });
+  const place = async (name, type, shifts, createdAt = at(1, '00:00')) => {
+    const l = await prisma.location.create({ data: { orgId, name, type, createdAt, qrCode: `FR${tag}${name}`.toUpperCase().replace(/ /g, '') } });
     await prisma.cleaningSchedule.create({ data: { orgId, locationId: l.id, frequency: 'ONCE_DAILY', shifts } });
     return l;
   };
@@ -100,14 +100,17 @@ after(async () => {
 test('every cleaning record is accounted for: rounds done + cleaned again + outside the schedule', { skip }, async () => {
   const { summary: s, howToRead } = await report('07', '13');
   assert.deepEqual([s.totalRequired, s.totalDone, s.complianceRate], [42, 28, 66.7], 'the score is counted as before');
-  assert.deepEqual([s.totalRecords, s.repeatRecords, s.otherRecords], [44, 14, 2]);
+  assert.deepEqual([s.totalRecords, s.repeatRecords, s.otherRecords], [44, 15, 1], 'the extra cleaning is a round cleaned again');
   assert.equal(s.totalDone + s.repeatRecords + s.otherRecords, s.totalRecords);
-  assert.ok(howToRead.some((l) => /44 cleaning records.*28.*14.*2/.test(l)), howToRead.join('\n'));
+  assert.ok(howToRead.some((l) => /44 cleaning records.*28.*15.*1 outside/.test(l)), howToRead.join('\n'));
 });
 
 test('a scheduled place nobody cleaned in the whole period is named; not for a period shorter than a week', { skip }, async () => {
   assert.deepEqual((await report('07', '13')).summary.neverCleaned, { count: 1, names: ['Room 103'] });
   assert.equal((await report('07', '08')).summary.neverCleaned, undefined);
+  await prisma.location.updateMany({ where: { orgId, name: 'Room 103' }, data: { createdAt: at(9, '10:00') } });
+  assert.equal((await report('07', '13')).summary.neverCleaned, undefined, 'a room added in the middle of the period');
+  await prisma.location.updateMany({ where: { orgId, name: 'Room 103' }, data: { createdAt: at(1, '00:00') } });
 });
 
 test('attendance: accounts with no mark at all are left out and counted; today is not over and is left out', { skip }, async () => {
@@ -121,6 +124,12 @@ test('attendance: accounts with no mark at all are left out and counted; today i
   assert.equal((await report('07', '13')).period.includesToday, undefined);
 });
 
+test('a short report: somebody marked the week before and not marked on the day is absent, not left out', { skip }, async () => {
+  await prisma.attendance.deleteMany({ where: { orgId, date: dbDay(15), worker: { name: 'Bala' } } });
+  const s = (await report('15', '15')).summary;
+  assert.deepEqual([s.attendanceRate, s.neverMarkedPeople], [66.7, 1]);
+});
+
 test('cleaning staff are counted without the supervisors shown beside them', { skip }, async () => {
   const s = (await report('07', '13')).summary;
   assert.deepEqual([s.cleaningStaff, s.activeWorkers, s.activeSupervisors], [2, 4, 1]);
@@ -128,11 +137,12 @@ test('cleaning staff are counted without the supervisors shown beside them', { s
 
 test('empty rooms: the report says from which day they are recorded, and never guesses about the days before', { skip }, async () => {
   const says = async (from, to) => (await report(from, to)).howToRead.find((l) => /empty/.test(l));
-  assert.match(await says('07', '13'), /does not record empty rooms/);
+  assert.match(await says('07', '13'), /No room is recorded as empty/);
   await prisma.roomVacancy.create({ data: { orgId, locationId: room101.id, vacantAt: at(10, '10:00'), occupiedAt: at(10, '18:00'), vacantById: sup.id, occupiedById: sup.id, photoUrl: `/images/uploads/${orgId}/v.webp` } });
   assert.match(await says('07', '13'), /recorded in the app from 10 Sept? 2026\. Before that day/);
-  assert.match(await says('07', '09'), /does not record empty rooms/, 'a period that ended before the first one');
-  assert.doesNotMatch(await says('11', '16'), /Before that day/);
+  assert.match(await says('07', '09'), /No room is recorded as empty/, 'a period that ended before the first one');
+  assert.match(await says('11', '16'), /No room is recorded as empty/, 'a later period without one: no figure beside the score is promised');
+  assert.doesNotMatch(await says('10', '16'), /Before that day/);
 });
 
 test('the PDF is made with the explanations', { skip }, async () => {

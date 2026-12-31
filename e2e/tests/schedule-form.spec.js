@@ -23,7 +23,7 @@ test('the schedule form follows the ticked rounds', async ({ page, request }) =>
   await page.goto(`/${s.org.slug}/hk/admin-locations`);
   await page.waitForFunction(() => typeof openScheduleModal === 'function');
   const open = (l) => page.evaluate(([id, name]) => openScheduleModal(id, name), [l.id, l.name]);
-  const schedule = async (l) => ok(await request.get(`/api/locations/${l.id}/schedule`, h));
+  const schedule = async (l) => { const r = await request.get(`/api/locations/${l.id}/schedule`, h); return r.status() === 404 ? { shifts: [] } : ok(r); }; // 404 until it is saved
 
   await open(r1);
   await expect(page.locator('#sGeneral')).toBeChecked();

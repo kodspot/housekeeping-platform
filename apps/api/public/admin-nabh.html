@@ -284,7 +284,7 @@ function renderPreview(data) {
     ['Cleanable Locations', s.totalLocations || 0, (s.scheduledLocations || 0) + ' with schedule'],
     ['Cleaning Staff', s.cleaningStaff == null ? s.activeWorkers || 0 : s.cleaningStaff, ''],
     ['Active Supervisors', s.activeSupervisors || 0, ''],
-    ['Cleaning Records', s.totalRecords || 0, s.repeatRecords == null ? '' : s.totalDone + ' rounds done, ' + s.repeatRecords + ' cleaned again, ' + s.otherRecords + ' outside the schedule'],
+    ['Cleaning Records', s.totalRecords || 0, s.repeatRecords == null ? '' : s.totalDone + ' rounds done, ' + s.repeatRecords + ' cleaned again, ' + s.otherRecords + ' outside today\'s schedule'],
     ['Complaints Received', s.totalTickets || 0, (s.openTickets || 0) + ' open'],
     ['Avg. Resolution Time', s.mttrHours == null ? '—' : s.mttrHours + ' hrs', ''],
     ['Attendance Rate', s.attendanceRate == null ? '—' : s.attendanceRate + '%', s.neverMarkedPeople ? s.neverMarkedPeople + ' never marked, left out' : ''],

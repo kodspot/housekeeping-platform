@@ -232,7 +232,7 @@ test('a break is ended and she is clocked out after a short time: the mark she w
     assert.equal(r.statusCode, 200, r.body);
   }
   assert.deepEqual(await mark(), [{ status: 'PRESENT', halfDayType: null, source: 'supervisor' }]);
-  const out = await call(h.sup, 'POST', 'time-punch', { workerId: tara.id, date: india(), shift: 'GENERAL', punchType: 'OUT' });
+  const out = await call(h.sup, 'POST', 'time-punch', { workerId: tara.id, date: india(), shift: 'GENERAL', punchType: 'OUT', punchTime: new Date().toISOString() });
   assert.equal(out.statusCode, 200, out.body);
   assert.deepEqual(await mark(), [{ status: 'PRESENT', halfDayType: null, source: 'supervisor' }]);
   const report = (await call(h.admin, 'GET', `attendance/report?from=${india()}&to=${india()}`)).json().workers.find((w) => w.worker.id === tara.id);

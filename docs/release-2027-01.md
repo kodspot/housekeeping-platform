@@ -15,7 +15,7 @@ Nothing here has been done on production. The release happens only on your expli
 The live hospital keeps its way of working: floor check-in and vacant rooms stay off for
 hospitals that already exist (section 2). Its places use the Morning, Afternoon and General
 rounds. The Evening and Night rounds have times there but no place uses them, so they are never
-counted as missed, and the night-round points below do not touch it (section 10).
+counted as missed (section 10).
 
 **Supervisors (phone)**
 - After Submit the screen says "Cleaning Saved!" at once; the record and photos are kept on
@@ -526,15 +526,18 @@ The owner checked the hospital's own screens. Sections 1 to 9 were written befor
 no Night round (Evening and Night only have times); four work shifts; two rounds a day for rooms and washrooms, one
 (General) for corridors and nurse stations; the same round may be cleaned again and often is; a few people are clocked out;
 only some of the supervisors work every day. The demo hospital "Demo Big Hospital" is now built this way (invented names)
-and the upgrade rehearsal uses it. "Demo Photo Hospital", built from the older facts, stays on dev but gets no new days.
+and the upgrade rehearsal uses it. "Demo Photo Hospital", built from the older facts, stays on dev but gets no new days;
+the owner can delete it there.
 
 ### 10a. Decisions looked at again
 
 - **"Keep start and finish times" off for existing hospitals:** still right. The clock-outs that are made go on working.
 - **Clock-outs and break ends never lower a mark.** Production works the day out again at a clock-out, a break end
-  or a corrected time and can turn Present into Half day or Absent by the hours. This release keeps the supervisor's mark and
-  only suggests. Days production already lowered stay as they are stored: nothing old is changed.
-- **Night-round work (section 9a)** stays for hospitals that use it; nothing in it runs for a hospital without night places.
+  or a corrected time and can turn Present into Half day or Absent by the hours. This release keeps the supervisor's mark; when somebody
+  is clocked out after short hours the page asks her "Present or Half day?". Days production already lowered stay as they are stored: nothing old is changed.
+- **Night-round work (section 9a)** stays for hospitals that use it. Without night places no night round is counted. Two small
+  things show everywhere: before 05:30 the Attendance and Scan pages stay on yesterday for a supervisor marked yesterday
+  (production took no marks for the new date at that hour), and a place without a schedule also offers the ended Night round, last.
 
 ### 10b. What this last build changes
 

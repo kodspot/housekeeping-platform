@@ -43,7 +43,7 @@ Prove them with a real offline run before changing anything.
   since May, with no reason given; probably accidental.
 - Leave module: not reachable; build it or remove it.
 
-**4. Real, but not urgent for the current hospital** (under 100 workers; corrected 2026-12-24: the live hospital DOES have a Night round, 8 PM-6 AM, so N3-N5 matter now):
+**4. Real, but not urgent for the current hospital** (under 100 workers; corrected 2026-12-31: the live hospital has Night times but no place uses them, see Z18):
 N1–N5 (night work), A12, A13 (phone set to a non-India time zone), A15 (over 100 workers),
 A6, C3, C4, R8 (very large exports or lists).
 
@@ -745,7 +745,7 @@ Each is a PR into dev with its tests and impact list.
 - **Z18 The live hospital's real facts (31 Dec, its own screens).** No Night round, four work shifts, repeat cleanings, some clock-outs, supervisors who never work. The demo hospital and the upgrade rehearsal now follow them; release notes section 10. The rehearsal also compares every person's paid days in the last three complete months.
 - **Z19 NABH report said more than the app knows.** Fixed: how to read each figure (screen and PDF), records split into rounds done / repeats / outside the schedule, never-cleaned places named, attendance on finished days and without people never marked. The score is counted as before. Test: nabh-honest-report.int.test.js.
 - **Z20 Smaller points from the same check, fixed:** a changed cleaning schedule left no trace (schedule-change-kept.int.test.js); "How often" could contradict the ticked rounds (schedule-form.spec.js); pale buttons on white pages; a saved assistant answer looked like a new one; photo lists loaded every photo at once; the audit log's filters read every row; the photo tab cut a day at 200.
-- **Z21 Later, before 3 to 10 hospitals share one server:** more memory and database connections; the analytics "workers" answer without dates reads the whole history; NABH and Analytics photo counts group every hospital's photos; attendance reports up to 31 days skip the queue; the dashboard loads again at each return to the tab; no small previews (lists show the full 800 px photo). For production: a nightly dump and a copy outside the server.
+- **Z21 Later, before 3 to 10 hospitals share one server:** more memory and database connections; the analytics "workers" answer without dates reads the whole history; NABH and Analytics photo counts group every hospital's photos; the Analytics report and the NABH preview up to 31 days skip the queue, attendance reports always use it (two at a time for all hospitals, so month ends will wait); the dashboard loads again at each return to the tab; no small previews (lists show the full 800 px photo). For production: a nightly dump and a copy outside the server.
 
 ## Not reachable today
 
@@ -807,4 +807,4 @@ Found by the master audit of 24 Dec 2026 or while fixing it; each proven by a te
 - **K2 chainsFor is copied in room-vacancies.js and floor-check-ins.js** (its home would be services/floor-check-in.js).
 - **K3 Test hygiene: every app start rewrites QR codes containing - or _ across the whole database** (locations.js migrateSpecialCharQrCodes). On a shared test database this changes other tests' codes; tests should use A-Z and 0-9 codes. Production codes are generated in that form, so nothing changes there. Seen on CI 30 Dec 2026: list-counts-per-hospital compared two answers while another test file started its app in between; passed when run again.
 - **K4** Hardening item. Fixed on dev 2026-12-25 (PR #231). Details are kept privately.
-- **K5 Test hygiene: first-login-password-change.int.test.js picks "an admin of hospital A" without an order,** so it sometimes picks the admin the test before it made (who must still change the password) and fails. Failed once on CI 30 Dec 2026, passed when run again. The test should name the seeded admin. Nothing in the app.
+- **K5 Test hygiene: first-login-password-change.int.test.js picks "an admin of hospital A" without an order,** so it sometimes picks the admin the test before it made (who must still change the password) and fails. Failed once on CI 30 Dec 2026, passed when run again. Fixed 31 Dec: the test takes the seeded (first) admin. Nothing in the app.

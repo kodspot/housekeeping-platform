@@ -85,7 +85,7 @@ test('logout stays open while a change is required', { skip }, async () => {
 });
 
 test('a reset by the super admin sets it again; users already there are unaffected', { skip }, async () => {
-  const adminA = await prisma.user.findFirst({ where: { orgId: A.orgId, role: 'ADMIN' } });
+  const adminA = await prisma.user.findFirst({ where: { orgId: A.orgId, role: 'ADMIN' }, orderBy: { createdAt: 'asc' } });
   assert.equal(await flag(adminA.id), false, 'default for users already there');
   assert.equal((await someApi(A.tokens.ADMIN)).statusCode, 200, 'their logins keep working');
 
@@ -96,7 +96,7 @@ test('a reset by the super admin sets it again; users already there are unaffect
 });
 
 test('another hospital: an admin cannot reset (or flag) a user through the super admin route', { skip }, async () => {
-  const adminB = await prisma.user.findFirst({ where: { orgId: B.orgId, role: 'ADMIN' } });
+  const adminB = await prisma.user.findFirst({ where: { orgId: B.orgId, role: 'ADMIN' }, orderBy: { createdAt: 'asc' } });
   const res = await inject({ method: 'PATCH', url: `/api/superadmin/users/${adminB.id}/password`, headers: bearer(A.tokens.ADMIN), payload: { password: START } });
   assert.equal(res.statusCode, 403);
   assert.equal(await flag(adminB.id), false);

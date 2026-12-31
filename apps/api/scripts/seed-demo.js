@@ -409,6 +409,9 @@ async function seedHospital(h, getOwner) {
       console.error(`${h.name}: failed: ${err.message}`);
     }
   }
+  // Built from older facts and no longer filled; on dev its logins still follow the shared password.
+  const photo = await prisma.organization.findUnique({ where: { slug: 'demo-photo-hospital' } });
+  if (photo && !photo.deletedAt) await demoPasswords(photo, { code: 'photo', supervisors: Array(11).fill(null) });
   await prisma.$disconnect();
   if (failed) process.exit(1);
 })();

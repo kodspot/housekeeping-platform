@@ -458,7 +458,7 @@ function addChatMessage(type, text, skipSave, source, savedAt) {
     } else if (source === 'ai') {
       srcHtml = '<div style="font-size:.6rem;color:#2563eb;font-weight:600;margin-bottom:.3rem;letter-spacing:.3px">🤖 AI RESPONSE</div>';
     }
-    if (savedAt) {
+    if (savedAt && source) { // not the greeting, which is saved without a source
       srcHtml = '<div style="font-size:.7rem;color:var(--text-muted);margin-bottom:.3rem">Answer of ' +
         esc(new Date(savedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + '. Ask again for today\'s figures.</div>' + srcHtml;
     }
