@@ -18,7 +18,9 @@ const indiaDayStart = (key) => new Date(Date.parse(key + 'T00:00:00Z') - IST_OFF
 
 // placesByDay: Map(India date => Set of location ids she worked from: floors, or any place a
 // roster was opened on). Gives Map(date => [{ room, floor, round }]) for the days that have any.
-async function roomsDueNotDone(orgId, placesByDay, now = new Date()) {
+// hours: { from, to } minutes of the day she works, or null: with it only rounds that overlap them
+// are hers (a 9 to 5 supervisor is not shown the night round's rooms).
+async function roomsDueNotDone(orgId, placesByDay, now = new Date(), hours = null) {
   const out = new Map();
   const dates = [...placesByDay.keys()].sort();
   if (!dates.length) return out;
@@ -55,7 +57,7 @@ async function roomsDueNotDone(orgId, placesByDay, now = new Date()) {
     const missed = [];
     for (const { loc, place } of list) {
       for (const round of loc.cleaningSchedules[0].shifts) {
-        if (done.has(loc.id + '|' + dk + '|' + round)) continue;
+        if (done.has(loc.id + '|' + dk + '|' + round) || !inHours(times[round], hours)) continue;
         if (roundState(times, round, dk, now) !== 'ended') continue; // still to come or running: not missed
         if (vac.isVacant(loc.id, dk, round) || weekly.notDue(loc.id, dk, round)) continue;
         missed.push({ room: loc.name, floor: place.name, round });
@@ -67,4 +69,12 @@ async function roomsDueNotDone(orgId, placesByDay, now = new Date()) {
   return out;
 }
 
-module.exports = { roomsDueNotDone };
+// Does a round (hours of the day, possibly over midnight) overlap her working hours?
+function inHours(round, hours) {
+  if (!round || !hours) return true;
+  const span = (from, to) => (to > from ? [[from, to]] : [[from, 1440], [0, to]]);
+  const a = span(round.startHour * 60 + (round.startMin || 0), round.endHour * 60 + (round.endMin || 0)), b = span(hours.from, hours.to);
+  return a.some(([f, t]) => b.some(([g, u]) => f < u && g < t));
+}
+
+module.exports = { roomsDueNotDone, inHours };

@@ -49,6 +49,22 @@ const SETTINGS = Object.freeze({
     choices: { WORK_SHIFT_END: 'The end of the supervisor\'s work shift', DAY_END: 'The end of the day (midnight, India time)' },
     default: 'WORK_SHIFT_END'
   },
+  'attendance.clockTimes': {
+    group: 'Attendance',
+    label: 'Keep start and finish times',
+    help: 'For hospitals with attendance mode Semi or Advanced. On: saving attendance also clocks people in, the supervisor is asked for the start time when she saves late, and for the finish time of people nobody clocked out. Off: attendance is marked with a photo or a reason and nobody is asked about times; the Punch IN and Punch OUT buttons still work for those who use them. Payable days are the same either way.',
+    type: 'boolean',
+    default: false, // hospitals already working when this arrived are not asked anything new
+    newHospitalDefault: true
+  },
+  'attendance.workerQr': {
+    group: 'Attendance',
+    label: 'People mark their own attendance from the floor QR',
+    help: 'For attendance mode Advanced. On: anyone who opens the floor\'s attendance QR can pick a name and mark it Present with a photo; a mark made by a supervisor or the admin is never changed by it. Off: only supervisors and the admin mark attendance. Switch it off when your supervisors mark everyone.',
+    type: 'boolean',
+    default: true, // as it was
+    newHospitalDefault: false
+  },
   'attendance.overtimeAfter': {
     group: 'Attendance',
     label: 'Overtime counts after',
@@ -170,6 +186,15 @@ async function getSettings(orgId) {
   return out;
 }
 
+// One setting's value, read alone (not for monthly ones).
+async function settingOf(orgId, key) {
+  const def = SETTINGS[key];
+  const row = await prisma.orgSetting.findUnique({ where: { orgId_key: { orgId, key } }, select: { value: true } });
+  return row && isValid(def, row.value) ? row.value : def.default;
+}
+// Whether this hospital keeps start and finish times.
+const keepsClockTimes = (orgId) => settingOf(orgId, 'attendance.clockTimes');
+
 // The Settings page: every setting with its value, default and who last changed it.
 async function describeSettings(orgId) {
   const rows = await prisma.orgSetting.findMany({ where: { orgId } });
@@ -244,4 +269,4 @@ function newHospitalSettings() {
     .map(([key, def]) => ({ key, value: def.newHospitalDefault }));
 }
 
-module.exports = { SETTINGS, isValid, getSettings, describeSettings, changeSetting, settingHistory, newHospitalSettings, indiaMonth, monthsWith, valueInMonth, keepMonth };
+module.exports = { SETTINGS, isValid, getSettings, settingOf, keepsClockTimes, describeSettings, changeSetting, settingHistory, newHospitalSettings, indiaMonth, monthsWith, valueInMonth, keepMonth };

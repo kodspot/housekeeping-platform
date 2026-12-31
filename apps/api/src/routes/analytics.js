@@ -4,7 +4,7 @@ const { prisma } = require('../lib/prisma');
 const { heavyGate } = require('../lib/heavy-gate');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getWorkerPerformance } = require('../services/worker-performance');
-const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState, todaysRounds } = require('../services/round-times');
+const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState, notStartedToday, roundDay, todaysRounds } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
 const { checkInRules } = require('../services/floor-check-in');
@@ -392,7 +392,7 @@ async function analyticsRoutes(fastify, opts) {
     for (const sched of schedules) {
       for (const shift of sched.shifts) {
         const done = completedSet.has(sched.locationId + '|' + shift);
-        if (!done && roundState(roundTimesNow, shift, todayIST, nowForRounds) === 'upcoming') { shiftUpcoming[shift] = (shiftUpcoming[shift] || 0) + 1; continue; }
+        if (!done && notStartedToday(roundTimesNow, shift, todayIST, nowForRounds)) { shiftUpcoming[shift] = (shiftUpcoming[shift] || 0) + 1; continue; }
         if (!done && weekly.notDue(sched.locationId, todayIST, shift)) continue; // weekly room cleaned this week: not due (bug R4)
         if (!done && vac.isVacant(sched.locationId, todayIST, shift)) {
           shiftVacant[shift] = (shiftVacant[shift] || 0) + 1;
@@ -1232,8 +1232,16 @@ async function analyticsRoutes(fastify, opts) {
     for (const r of cleaningRecords) {
       if (!locRecordMap.has(r.locationId)) locRecordMap.set(r.locationId, []);
       locRecordMap.get(r.locationId).push(r.shift);
-      const dayKey = new Date(r.cleanedAt.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
-      const key = r.locationId + '|' + dayKey;
+    }
+    // A round is done on the day it belongs to: a night cleaned at 01:00 is the night before (a
+    // cleaned night read as missed). The last night's part after midnight lies beyond the period.
+    const reportTimes = await orgRoundTimes(prisma, orgId);
+    const lastNight = await prisma.cleaningRecord.findMany({
+      where: { orgId, shift: 'NIGHT', extraReason: null, cleanedAt: { gt: periodEnd, lte: new Date(periodEnd.getTime() + 12 * 3600000) } },
+      select: { locationId: true, shift: true, cleanedAt: true, extraReason: true }
+    });
+    for (const r of cleaningRecords.concat(lastNight)) {
+      const key = r.locationId + '|' + roundDay(reportTimes, r.shift, r.cleanedAt);
       if (!locDayShiftMap.has(key)) locDayShiftMap.set(key, new Set());
       if (!r.extraReason) locDayShiftMap.get(key).add(r.shift);
     }
@@ -1245,7 +1253,6 @@ async function analyticsRoutes(fastify, opts) {
     const doneByLoc = new Map(); // locationId → required rounds that were done (bug R5)
     // Rounds not started yet (today's later rounds, future days) are not required (bug R2).
     const upcomingByLoc = new Map();
-    const reportTimes = await orgRoundTimes(prisma, orgId);
     const reportNow = new Date();
     const notStarted = (s, dateKey) => roundState(reportTimes, s, dateKey, reportNow) === 'upcoming';
 

@@ -172,8 +172,7 @@ test('the CSV gives the same numbers as the screen, person by person', { skip },
   assert.deepEqual((await csv('sep')).get('Ravi'), {
     'Worker Name': 'Ravi', 'Employee ID': 'E-1', Type: 'Worker', 'Total Days': '30', 'Working Days': '26',
     'Sundays+Holidays': '4', Present: '26', Absent: '4', Leave: '0', 'Half Day': '0', Unmarked: '0', 'Payable Days': '30', 'Attendance %': '100%',
-    // Columns added at the end on 2026-12-30: the 4 Sundays are his 4 off days, all worked.
-    'Offs Allowed': '4', 'Offs Taken': '0', 'Off Days Worked': '4', 'Holidays Worked': '0', 'Overtime Minutes': '0', 'Assumed Finishes': '0'
+    // Columns added at the end on 2026-12-30: the 4 Sundays are his 4 off days // counting as before, no clock times: the columns it always had
   });
   assert.equal((await csv('oct')).get('Hari')['Sundays+Holidays'], '5');
 });

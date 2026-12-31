@@ -87,6 +87,25 @@ const HOSPITALS = [
     workers: [['Rekha Gowda', 'Female'], ['Sunil Kamble', 'Male'], ['Anita Desai', 'Female'], ['Prakash Hiremath', 'Male'], ['Shobha Patil', 'Female']],
   },
   {
+    // Set up like a round-the-clock hospital that was working before the January 2027 release:
+    // attendance mode Advanced (a photo for every worker, nobody presses Punch IN or OUT), no
+    // weekly off day ticked, one 9 to 5 work shift, four rounds, all settings at their
+    // existing-hospital values. Every photo leaves a clock-in in the background, as the old version did.
+    name: 'Demo Photo Hospital', slug: 'demo-photo-hospital', code: 'photo', mode: 'advanced', weeklyOffDays: [], existing: true,
+    modules: ['hk', 'nursing', 'complaints'], days: 10,
+    phone: '9000000004', address: 'Made-up address for demos, Hubballi',
+    admin: 'Usha Pai',
+    workShift: { name: '9AM TO 5PM', startHour: 9, endHour: 17, breaks: [{ name: 'Tea Break', startHour: 11, durationMins: 15 }, { name: 'Lunch Break', startHour: 13, durationMins: 45 }] },
+    rounds: { MORNING: [8, 11], AFTERNOON: [11, 17], EVENING: [17, 20], NIGHT: [20, 6] },
+    floors: {
+      'Ground Floor': ['Casualty', 'OPD 1', 'OPD 2', 'Pharmacy', 'Lab'],
+      'First Floor': ['Ward 11', 'Ward 12', 'Ward 13', 'ICU 1', 'ICU 2'],
+      'Second Floor': ['Ward 21', 'Ward 22', 'Ward 23', 'Theatre 1', 'Theatre 2'],
+    },
+    supervisors: Array.from({ length: 11 }, (_, i) => [`Supervisor ${String.fromCharCode(65 + i)}`, i % 2 ? 'Male' : 'Female']),
+    workers: Array.from({ length: 37 }, (_, i) => [`Staff ${String(i + 1).padStart(2, '0')}`, i % 2 ? 'Male' : 'Female']),
+  },
+  {
     // The automatic check after each dev deploy (e2e/tests/dev-journey.spec.js) works here: it changes
     // the logo and saves rounds, so the hospitals people test by hand are never touched by it.
     name: 'Robot Check Hospital (automatic, do not use)', slug: 'demo-robot-hospital', code: 'robot', mode: 'semi', weeklyOffDays: [],
@@ -152,7 +171,9 @@ const uploadPhoto = async (label, orgId) => uploadToR2(await demoPhoto(label), '
 async function createHospital(h, owner) {
   const org = await api('POST', '/superadmin/organizations', owner, { name: h.name, slug: h.slug, type: 'hospital', phone: h.phone, address: h.address });
   try {
-    await api('PATCH', `/superadmin/organizations/${org.id}`, owner, { attendanceMode: h.mode, weeklyOffDays: h.weeklyOffDays });
+    await api('PATCH', `/superadmin/organizations/${org.id}`, owner, { attendanceMode: h.mode, weeklyOffDays: h.weeklyOffDays, ...(h.modules ? { enabledModules: h.modules } : {}) });
+    // As a hospital that existed before the settings did (an older version has no such table).
+    if (h.existing && prisma.orgSetting) await prisma.orgSetting.deleteMany({ where: { orgId: org.id } });
     await api('POST', `/superadmin/organizations/${org.id}/admins`, owner, { name: h.admin, email: adminEmail(h), password: PASSWORD });
     const admin = await login(adminEmail(h));
 
@@ -246,6 +267,20 @@ async function fillDay(ctx, date, adminToken) {
         return { workerId: w.id, status: 'PRESENT' };
       });
       await api('POST', '/attendance/bulk', token, { date, shift: 'GENERAL', records });
+    } else if (org.attendanceMode === 'advanced') {
+      // As the old version leaves a day: the supervisor's mark, a photo, and the photo's clock-in; no times on the mark.
+      for (const w of workers) {
+        const r = Math.random();
+        if (r < 0.12) continue; // not marked: absent, or an off
+        const status = r < 0.15 ? 'ABSENT' : r < 0.18 ? 'HALF_DAY' : 'PRESENT', by = pick(supervisors).id;
+        const photoUrl = status === 'PRESENT' && r < 0.95 ? await uploadPhoto(w.name, orgId) : null;
+        const markedAt = at(date, 8 * 60 + 45 + rand(60));
+        await prisma.attendance.create({ data: {
+          orgId, workerId: w.id, markedById: by, date: day, shift: 'GENERAL', status, source: 'supervisor', workShiftId: workShift ? workShift.id : null, photoUrl,
+          halfDayType: status === 'HALF_DAY' ? 'SECOND_HALF' : null, note: status === 'PRESENT' && !photoUrl ? 'No-selfie reason: phone camera not working' : null, createdAt: markedAt, updatedAt: markedAt,
+        } });
+        if (photoUrl) await prisma.timePunch.create({ data: { orgId, workerId: w.id, markedById: by, date: day, shift: 'GENERAL', punchType: 'IN', punchTime: markedAt, source: 'supervisor', photoUrl, note: 'Auto punch-in from attendance photo' } });
+      }
     } else if (workShift) {
       // Punches in and out; the app works out present / half day / late itself.
       const start = workShift.startHour * 60 + workShift.startMin;

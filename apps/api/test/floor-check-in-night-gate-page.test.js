@@ -41,8 +41,10 @@ async function scanFloorAt(iso, rowsByDate, { required = true } = {}) {
   await p.page.lookupCode('FLOOR2');
   await p.settle();
   const html = p.$('checkInSection').innerHTML;
+  const own = p.$('attSection').innerHTML;
   const r = { enabled: /id="checkInBtn"(?![^>]*disabled)/.test(html), askedFirst: html.includes('Mark your own attendance above first') };
   Object.defineProperty(r, 'asked', { value: asked }); // not compared by deepEqual
+  Object.defineProperty(r, 'own', { value: own });
   return r;
 }
 const row = (ws) => ({ id: 'a1', status: 'PRESENT', shift: 'GENERAL', workShiftId: ws.id, workShift: ws });
@@ -77,7 +79,17 @@ test('no attendance at all: still asked first', async () => {
   assert.deepEqual(r, { enabled: false, askedFirst: true });
 });
 
-test('floor check-in off (the default): no extra request for yesterday, the page stays as light', async () => {
-  const r = await scanFloorAt('2026-12-28T01:00:00+05:30', { '2026-12-27': row(NIGHT) }, { required: false });
-  assert.deepEqual(r.asked.filter((u) => u.startsWith('/attendance/my-worker')), ['/attendance/my-worker?date=2026-12-28']);
+test('floor check-in off (the default): no extra request for yesterday, the page stays as light; only between midnight and 5:30 is the evening before read', async () => {
+  const mine = (r) => r.asked.filter((u) => u.startsWith('/attendance/my-worker'));
+  assert.deepEqual(mine(await scanFloorAt('2026-12-28T05:31:00+05:30', { '2026-12-27': row(NIGHT) }, { required: false })), ['/attendance/my-worker?date=2026-12-28']);
+  assert.deepEqual(mine(await scanFloorAt('2026-12-28T01:00:00+05:30', { '2026-12-27': row(NIGHT) }, { required: false })), ['/attendance/my-worker?date=2026-12-28', '/attendance/my-worker?date=2026-12-27']);
+});
+
+// The live hospital, 31 Dec 2026: rounds through the night, one 9 to 5 work shift, floor check-in off.
+test('00:30: marked on the evening before, she is not asked to mark herself again for the new day; from 5:30 she is', async () => {
+  const night = await scanFloorAt('2026-12-28T00:30:00+05:30', { '2026-12-27': row(DAY) }, { required: false });
+  assert.match(night.own, /Your attendance for this night is marked/);
+  assert.doesNotMatch(night.own, /attMarkBtn/);
+  assert.match((await scanFloorAt('2026-12-28T05:31:00+05:30', { '2026-12-27': row(DAY) }, { required: false })).own, /attMarkBtn/);
+  assert.match((await scanFloorAt('2026-12-28T00:30:00+05:30', {}, { required: false })).own, /attMarkBtn/, 'not marked: asked, as always');
 });

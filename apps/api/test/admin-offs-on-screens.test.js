@@ -33,7 +33,7 @@ test('monthly table: work on an off or a holiday is named under the payable days
   const w = (name, more) => ({ worker: person(name, name), calendarDays: 30, workingDays: 26, sundays: 4, paidHolidays: 0, present: 26, absent: 0, leave: 0, halfDay: 0, unmarked: 0, attendancePercent: 100, payableDays: 30, ...more });
   const report = {
     workers: [w('Ravi', {}), w('Asha', { present: 28, payableDays: 32, offDaysWorked: 2 }), w('Hitesh', { payableDays: 32, holidaysWorked: 1, offDaysWorked: 1 })],
-    summary: { payableDaysTotal: 94 }, calendar: { holidays: [] }
+    summary: { payableDaysTotal: 94 }, calendar: { holidays: [], offsCounted: true }
   };
   const p = openPage('admin-attendance.html', { answer: (req) => ({ body: req.url.startsWith('/attendance/report?') ? report : {} }) });
   p.page.document.querySelector = () => ({ innerHTML: '' });

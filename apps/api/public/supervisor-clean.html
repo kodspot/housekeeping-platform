@@ -10,7 +10,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Submit Cleaning — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=19">
+<link rel="stylesheet" href="/css/design-system.css?v=20">
 <style>
 .sv-shell{max-width:540px;margin:0 auto;padding:1.25rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -153,8 +153,8 @@
       <textarea class="form-textarea" id="notes" rows="2" placeholder="Any additional observations…" maxlength="500" style="font-size:.82rem"></textarea>
     </div>
 
-    <!-- Extra cleaning (owner 2026-12-30): the room was already cleaned in this round and was cleaned again -->
-    <div class="form-section">
+    <!-- Extra cleaning (owner 2026-12-30): shown only when the round already has its record (showExtra) -->
+    <div class="form-section" id="extraSection" style="display:none">
       <label class="form-check" style="font-size:.84rem"><input type="checkbox" id="extraOn"> Extra cleaning: this room was already cleaned in this round</label>
       <div id="extraWrap" style="display:none;margin-top:.45rem;font-size:.82rem">
         <label class="form-check"><input type="radio" name="extraReason" value="SPILL"> Spill or soiling</label>
@@ -182,10 +182,10 @@
   <a id="myDayLink" href="/supervisor-my-day" class="btn btn-ghost btn-block" style="text-decoration:none"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg> View Today's Work</a>
 </div>
 
-<script src="/js/app.js?v=39"></script>
+<script src="/js/app.js?v=40"></script>
 <script src="/js/custom-select.js"></script>
 <script src="/js/photo-shrink.js?v=2" defer></script>
-<script src="/js/outbox.js?v=12"></script>
+<script src="/js/outbox.js?v=13"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -505,6 +505,9 @@ function checkShiftMismatch() {
 // ticks, round and notes are kept on the phone (outbox.js storage) and restored here, for
 // the same India day and at most 12 hours. Cleared once the record is saved.
 var DRAFT_MAX_MS = 12 * 60 * 60 * 1000;
+// Chrome closed behind the camera is a matter of minutes. An older form belongs to its own round:
+// once another round runs, it is not brought back (its photos and round are not this cleaning's).
+var DRAFT_SAME_VISIT_MS = 30 * 60 * 1000;
 var _draftTimer = null;
 function draftKey() { return (App.getSupUser() || {}).id + ':' + locationId; }
 function indiaDay(ms) { return new Date(ms + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10); }
@@ -538,7 +541,7 @@ function saveDraft() {
     var key = draftKey();
     Outbox.store('drafts', 'readwrite', function (st) {
       if (empty) st.delete(key);
-      else st.put({ key: key, shift: $('shift').value, workerChoices: workerChoices, notes: $('notes').value, lateReason: $('lateReason').value, extraOn: $('extraOn').checked, extraReason: extraReasonValue(), photos: photos.slice(), savedAt: Date.now() });
+      else st.put({ key: key, shift: $('shift').value, workerChoices: workerChoices, notes: $('notes').value, lateReason: $('lateReason').value, extraOn: $('extraOn').checked, extraReason: extraReasonValue(), photos: photos.slice(), savedAt: Date.now(), reopened: !!reopenedPress, pressedAt: reopenedPress && reopenedPress.shift === $('shift').value ? reopenedPress.at : null });
     }).catch(function (e) { console.error('draft: could not save', e); });
   }, 300);
 }
@@ -561,19 +564,28 @@ function reopenRefused() {
     (item.workerIds || []).forEach(function (id) { choices[id] = true; });
     return Outbox.store('drafts', 'readwrite', function (st) {
       // Refused because the round already has its record: opened again as an extra cleaning, the reason still for her to choose.
-      st.put({ key: draftKey(), shift: item.shift, workerChoices: choices, notes: item.notes || '', lateReason: item.lateReason || '', extraOn: item.code === 'DUPLICATE_CLEANING' || !!item.extraReason, extraReason: item.extraReason || '', photos: item.photos || [], savedAt: Date.now() });
+      st.put({ key: draftKey(), shift: item.shift, workerChoices: choices, notes: item.notes || '', lateReason: item.lateReason || '', extraOn: item.code === 'DUPLICATE_CLEANING' || !!item.extraReason, extraReason: item.extraReason || '', photos: item.photos || [], savedAt: Date.now(), reopened: true,
+        // The cleaning was done when she first pressed Submit, unless its round had not begun then.
+        pressedAt: item.code === 'FUTURE_SHIFT' ? null : item.submittedAt });
     }).then(function () {
       reopenedError = item.error || '';
       return Outbox.remove(ref);
     });
   }).catch(function (e) { console.error('reopen: could not open the refused record', e); });
 }
-var draftReady = reopenRefused().then(loadDraft);
+var roundKnown; // the round running now, once the hospital's round times are loaded
+var roundReady = new Promise(function (resolve) { roundKnown = resolve; });
+var draftReady = reopenRefused().then(loadDraft).then(function (d) {
+  if (!d || d.reopened || Date.now() - d.savedAt < DRAFT_SAME_VISIT_MS) return d;
+  return roundReady.then(function (running) { return running === d.shift ? d : null; });
+});
 deleteExpiredDrafts();
+var reopenedPress = null; // { at, shift }: the first press of a record opened again
 draftReady.then(function (d) {
   if (reopenedError) App.showError('formError', 'Not saved: ' + reopenedError + ' Fix this and press Submit again.');
   if (!d) return;
-  photos = (d.photos || []).slice(0, 5);
+  if (d.pressedAt) reopenedPress = { at: d.pressedAt, shift: d.shift };
+  photos = (d.photos || []).concat(photos).slice(0, 5); // with any she took while the form was loading
   renderPhotos();
   $('notes').value = d.notes || '';
   $('lateReason').value = d.lateReason || '';
@@ -651,6 +663,7 @@ async function loadShiftConfig() {
   } else if (shiftsToShow.length > 0) {
     sel.value = shiftsToShow[0];
   }
+  roundKnown(expected);
   var draft = await draftReady;
   if (draft) {
     if (shiftsToShow.indexOf(draft.shift) !== -1) sel.value = draft.shift;
@@ -897,6 +910,7 @@ function extraReasonValue() {
   return r ? r.value : '';
 }
 function showExtra(reason) {
+  $('extraSection').style.display = '';
   $('extraOn').checked = true;
   $('extraWrap').style.display = '';
   var r = reason ? document.querySelector('input[name=extraReason][value="' + reason + '"]') : null;
@@ -961,7 +975,7 @@ async function submitCleaningPayload(payload) {
     throw err;
   }
   var resp = await res.clone().json().catch(function(e) { console.warn('submit: answer was not JSON', e); return null; });
-  if (!resp || resp.clientRef !== payload.clientRef) { // a Wi-Fi sign-in page, not the app (M50)
+  if (!resp || !(resp.clientRef === payload.clientRef || (!('clientRef' in resp) && resp.id && resp.locationId === payload.locationId))) { // a Wi-Fi sign-in page, not the app (M50)
     var notApp = new Error('The answer did not come from the app');
     notApp.code = 'NOT_APP_ANSWER';
     throw notApp;
@@ -1050,6 +1064,9 @@ function showSubmitError(err) {
   App.showError('formError', (data && data.error) || (err && err.message) || 'Failed to submit');
 }
 
+// When the cleaning was done: now, or the first press of a record opened again for the same round.
+function pressTime(shift) { return reopenedPress && reopenedPress.shift === shift ? reopenedPress.at : Date.now(); }
+
 // Submit
 $('cleanForm').addEventListener('submit', async function(e) {
   e.preventDefault();
@@ -1084,7 +1101,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
 
   var workerIds = Array.from(document.querySelectorAll('input[name=workers]:checked')).map(function(el) { return el.value; });
   if (workerIds.length === 0) {
-    App.showError('formError', 'Please select at least one worker.');
+    App.showError('formError', 'Tick who cleaned this room (yourself, if you did).');
     return;
   }
 
@@ -1107,7 +1124,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
         workerChoices: Object.assign({}, workerChoices), floorId: floorId, // for "Open again" if refused
         // After a direct send whose answer was lost, keep its ref and time so the server knows it.
         clientRef: directSend ? directSend.clientRef : undefined,
-        submittedAt: directSend ? directSend.submittedAt : Date.now()
+        submittedAt: directSend ? directSend.submittedAt : pressTime(payload.shift)
       });
       clearDraft();
       showSavedOnPhone(payload, ref);
@@ -1118,7 +1135,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
   }
   // The phone cannot keep it (storage full or blocked): sent now, once, with one clientRef and
   // the first press time for this form, so pressing Submit again cannot save it twice (M22).
-  directSend = directSend || { clientRef: newClientRef(), submittedAt: Date.now() };
+  directSend = directSend || { clientRef: newClientRef(), submittedAt: pressTime(payload.shift) };
   payload.clientRef = directSend.clientRef;
   payload.submittedAt = directSend.submittedAt;
   try {

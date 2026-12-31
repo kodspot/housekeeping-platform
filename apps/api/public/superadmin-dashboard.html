@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Super Admin — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=19">
+<link rel="stylesheet" href="/css/design-system.css?v=20">
 <script src="/js/modules.js?v=1"></script>
 <style>
 :root { --sa: #4338CA; --sa-hover: #3730A3; --sa-light: #EEF2FF; --sa-border: #C7D2FE; }
@@ -422,7 +422,7 @@
         </div>
         <small style="color:#666">Thresholds as ratio of expected hours (0–1). Used in semi/advanced mode only.</small>
       </div>
-      <div class="form-group"><small style="color:#666">Weekly off days are set by the hospital's own admin: Settings → Weekly offs (a new hospital starts with Sunday).</small></div>
+      <div class="form-group"><small style="color:#666">A new hospital starts with Sunday off, floor check-in on (print the floor posters) and vacant rooms on. Its admin changes these in Settings.</small></div>
       <div class="form-group">
         <label class="form-label" style="display:flex;align-items:center;gap:.6rem;cursor:pointer">
           <label class="ai-toggle" style="margin:0">
@@ -694,7 +694,7 @@
 <div class="modal-overlay" id="pwModal">
   <div class="modal" style="max-width:400px">
     <h2 class="modal-title">Reset Password</h2>
-    <p style="font-size:.82rem;color:var(--text-muted);margin-bottom:.75rem">Set a new password for <b id="pwUserName"></b></p>
+    <p style="font-size:.82rem;color:var(--text-muted);margin-bottom:.75rem">Set a new password for <b id="pwUserName"></b>. At the next sign-in they are asked to choose their own.</p>
     <div id="pwError" class="error-msg"></div>
     <form id="pwForm">
       <input type="hidden" id="pwUserId">
@@ -730,7 +730,7 @@
   </div>
 </div>
 
-<script src="/js/app.js?v=39"></script>
+<script src="/js/app.js?v=40"></script>
 <script src="/js/custom-select.js"></script>
 <script>
 var esc = App.esc, $ = App.$, fmtDate = App.fmtDate;

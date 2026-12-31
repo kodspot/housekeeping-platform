@@ -9,7 +9,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { postToSlack } = require('../errors');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
-const { roundTimes, orgRoundTimes, roundState, todaysRounds } = require('../services/round-times');
+const { roundTimes, orgRoundTimes, notStartedToday, todaysRounds } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
 
@@ -1380,7 +1380,7 @@ async function fetchDashboardData(orgId) {
     const today = istDateStr();
     schedules.forEach(s => (s.shifts || []).forEach(shift => {
       if (cleaned.has(s.locationId + '|' + shift)) { shiftDone[shift] = (shiftDone[shift] || 0) + 1; return; }
-      if (roundState(dashTimes, shift, today, dashNow) === 'upcoming') { shiftRequired[shift]--; return; }
+      if (notStartedToday(dashTimes, shift, today, dashNow)) { shiftRequired[shift]--; return; }
       if (weekly.notDue(s.locationId, today, shift)) shiftRequired[shift]--;
       else if (vac.isVacant(s.locationId, today, shift)) { shiftRequired[shift]--; vacantCount++; }
     }));
@@ -1603,7 +1603,7 @@ async function fetchRoomStatusData(orgId) {
     const scheduledShifts = loc.cleaningSchedules[0]?.shifts || [];
     const completedShifts = loc.cleaningRecords.filter(rounds.counts).map(r => r.shift);
     // Only rounds that have started count today (bug R2).
-    let requiredShifts = scheduledShifts.filter(s => completedShifts.includes(s) || roundState(statusTimes, s, today, statusNow) !== 'upcoming');
+    let requiredShifts = scheduledShifts.filter(s => completedShifts.includes(s) || !notStartedToday(statusTimes, s, today, statusNow));
     const noneStarted = scheduledShifts.length > 0 && requiredShifts.length === 0;
     // Rounds the room was vacant for (and not cleaned) are not required.
     const vacantShifts = vac.shifts(loc.id, today, requiredShifts, s => completedShifts.includes(s));

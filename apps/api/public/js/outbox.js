@@ -135,7 +135,8 @@
     if (!a) return false;
     if (item.kind === 'occupied') return typeof a.ended === 'number'; // { ended: n }, no record of its own
     var rec = item.kind === 'checkin' ? a.checkIn : item.kind === 'vacant' ? a.vacancy : a;
-    return !!rec && rec.clientRef === item.clientRef;
+    // An app version without record numbers (after going back) names the saved room instead.
+    return !!rec && (rec.clientRef === item.clientRef || (!item.kind && !('clientRef' in rec) && !!rec.id && rec.locationId === item.locationId));
   }
 
   // Every record still waiting is told, not only the first: a newer room's screen would

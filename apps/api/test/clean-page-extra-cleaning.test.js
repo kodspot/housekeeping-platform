@@ -50,7 +50,7 @@ test('the waiting-records queue sends the reason too, and keeps why a record was
   assert.match(src, /if \(item\.extraReason\) fd\.append\('extraReason', item\.extraReason\)/);
   assert.match(src, /item\.code = \(data && data\.code\) \|\| null/);
   for (const page of ['supervisor-attendance', 'supervisor-clean', 'supervisor-my-day', 'supervisor-scan', 'supervisor-tickets']) {
-    assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', page + '.html'), 'utf8'), /\/js\/outbox\.js\?v=12"/, page);
+    assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', page + '.html'), 'utf8'), /\/js\/outbox\.js\?v=13"/, page);
   }
 });
 

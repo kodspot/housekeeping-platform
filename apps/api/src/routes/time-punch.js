@@ -5,6 +5,7 @@ const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { recalculateAndPersist, resolveWorkerShift, markSuggestion, dayShiftEnd, closeOpenDays, LIVE_CLOCK_OUT_HOURS } = require('../services/attendance-calc');
 const { IST_OFFSET_MS } = require('../services/attendance-calendar');
+const { keepsClockTimes } = require('../services/settings');
 
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
@@ -54,8 +55,10 @@ async function clockTimeProblem({ orgId, dateStr, shift, punchType, punchTime, w
 
 // A clock-in shows on the day's attendance at once ("at work since"); the hours come with the
 // clock-out. Earlier days this person left without a clock-out are closed as "finish assumed".
+// Only where the hospital keeps clock times (setting 'attendance.clockTimes').
 async function afterClockIn(fastify, { orgId, workerIds, dateObj, dateStr, shift, punchTime, actorId }) {
   try {
+    if (!(await keepsClockTimes(orgId))) return;
     await prisma.attendance.updateMany({ where: { orgId, workerId: { in: workerIds }, date: dateObj, shift, firstIn: null }, data: { firstIn: punchTime } });
     await closeOpenDays(orgId, workerIds, dateStr, actorId);
   } catch (err) {
@@ -424,6 +427,12 @@ async function timePunchRoutes(fastify, opts) {
       };
     });
 
+    // The people still clocked in (open=1) are those whose clock-in the day shows. A photo's clock-in
+    // on a day before the hospital kept clock times was never shown, so nobody is asked about it.
+    const shown = data.open ? new Set((await prisma.attendance.findMany({
+      where: { orgId, date: dateObj, shift: data.shift, firstIn: { not: null } }, select: { workerId: true }
+    })).map(a => a.workerId)) : null;
+
     const clockedIn = workers.filter(w => w.status === 'CLOCKED_IN').length;
     const clockedOut = workers.filter(w => w.status === 'CLOCKED_OUT').length;
     const notPunched = workers.filter(w => w.status === 'NOT_PUNCHED').length;
@@ -432,7 +441,7 @@ async function timePunchRoutes(fastify, opts) {
       date: dateStr,
       shift: data.shift,
       summary: { total: workers.length, clockedIn, clockedOut, notPunched },
-      workers: data.open ? workers.filter(w => w.status === 'CLOCKED_IN') : workers
+      workers: data.open ? workers.filter(w => w.status === 'CLOCKED_IN' && shown.has(w.id)) : workers
     };
   });
 

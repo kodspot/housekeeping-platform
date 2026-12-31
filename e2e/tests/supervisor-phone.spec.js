@@ -83,7 +83,7 @@ test('a supervisor works a full day on a phone', async ({ page, request, baseURL
     for (const worker of [asha, ravi]) {
       await row(worker).getByRole('button', { name: 'Take Photo' }).click();
       await cameraReady('supCamVideo');
-      await expect(page.locator('#cameraModal input[type=file]'), 'no stored picture can be chosen').toHaveCount(0);
+      await expect(page.locator('#supCamPhone'), 'offered only when the camera does not start').toBeHidden();
       await expect(page.locator('#cameraModal').getByText('Select Image')).toHaveCount(0);
       await page.locator('#supCamSnap').click();
       await expect(row(worker).locator('.att-photo-btn')).toHaveText('✓ Photo taken');

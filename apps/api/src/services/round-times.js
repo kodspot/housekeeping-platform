@@ -56,6 +56,15 @@ function roundState(times, shift, dateStr, now) {
   return mins >= start || mins < end ? 'running' : 'upcoming';
 }
 
+// Today's screens: has this round nothing to show yet? A round over midnight never: between its end
+// and its next start the records counted are last night's, so its rooms are required and the ones
+// not done were missed (they were left out, and the night read 60 of 60).
+function notStartedToday(times, shift, dateStr, now) {
+  const c = times[shift];
+  if (shift !== 'GENERAL' && c && c.endHour * 60 + (c.endMin || 0) < c.startHour * 60 + (c.startMin || 0)) return dateStr > toISTDateKey(now);
+  return roundState(times, shift, dateStr, now) === 'upcoming';
+}
+
 // The one occurrence of a round that the moment `at` belongs to, as { from, to } (to is
 // exclusive): the India day for a daytime round. A round over midnight (20:00-06:00) is one
 // night: it runs from its start to the next day's start, so 01:00 belongs to the night that
@@ -71,6 +80,10 @@ function roundOccurrence(times, shift, at) {
   const from = new Date(dayStart.getTime() + (mins < start ? start - 1440 : start) * 60000);
   return { from, to: new Date(from.getTime() + DAY) };
 }
+
+// The India day a cleaning's round belongs to: a night round's cleaning at 01:00 belongs to the
+// day the night began.
+const roundDay = (times, shift, at) => toISTDateKey(roundOccurrence(times, shift, at).from);
 
 // Which records count on today's screens. A round over midnight is one night (roundOccurrence,
 // bug N3): `at` picks the night, and 23:00 and 01:00 count for the same night (bug N5).
@@ -89,4 +102,4 @@ function forgetRoundTimes(orgId) {
   cache.delete(orgId);
 }
 
-module.exports = { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, forgetRoundTimes, roundState, roundOccurrence, todaysRounds };
+module.exports = { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, forgetRoundTimes, roundState, notStartedToday, roundOccurrence, roundDay, todaysRounds };

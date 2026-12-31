@@ -1664,6 +1664,7 @@ window.App = (function () {
   // ─── Attendance Mode Cache ───
   var _attModeCache = null;
   var _attModePromise = null;
+  var _clockTimes = false;
   function getAttendanceMode() {
     if (_attModeCache) return Promise.resolve(_attModeCache);
     if (_attModePromise) return _attModePromise;
@@ -1677,10 +1678,17 @@ window.App = (function () {
       var mode = me && me.org && me.org.attendanceMode;
       if (!mode) return notLoaded();
       _attModeCache = mode;
+      _clockTimes = !!me.org.clockTimes;
       try { localStorage.setItem(key, mode); } catch (e) { console.warn('attendance mode not remembered', e); }
       return mode;
     }).catch(function(e) { console.warn('attendance mode not loaded', e); return notLoaded(); });
     return _attModePromise;
+  }
+
+  // Whether the hospital keeps start and finish times (setting 'attendance.clockTimes'). When it
+  // cannot be loaded: no. Nobody is asked about times because of a weak network.
+  function getClockTimes() {
+    return getAttendanceMode().then(function() { return _clockTimes; }); // the same answer: no request of its own
   }
 
   // ─── Public API ───
@@ -1707,7 +1715,7 @@ window.App = (function () {
     imgUrl: imgUrl, keepPhotoToken: keepPhotoToken,
     playNotifChime: playNotifChime,
     getOrgModules: getOrgModules, hasModule: hasModule,
-    getAttendanceMode: getAttendanceMode
+    getAttendanceMode: getAttendanceMode, getClockTimes: getClockTimes
   };
 })();
 

@@ -48,7 +48,7 @@ function openScan({ store, type = 'ROOM', modules = ['hk'], answer, status = () 
 const pick = (issue) => ({ target: { closest: () => ({ dataset: { issue }, classList: { add() {} } }) } });
 
 test('QR attendance: a Wi-Fi login page answering the resend does not drop the saved mark', async () => {
-  const mark = { locationCode: 'ROOM0001', workerId: 'w1', workerName: 'Asha', workShiftId: null, clientRequestId: 'att-1766640000000-w1', savedAt: 1766640000000 };
+  const mark = { locationCode: 'ROOM0001', workerId: 'w1', workerName: 'Asha', workShiftId: null, clientRequestId: 'att-1766640000000-w1', savedAt: Date.now() };
   const page = openAttendance({ store: new Map([[ATT, JSON.stringify([mark])]]), answer: wifiLogin });
   await tick();
   assert.deepEqual(JSON.parse(page.store.get(ATT)), [mark]);

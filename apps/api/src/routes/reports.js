@@ -24,7 +24,7 @@ const { getEffectiveAttendance } = require('../services/attendance-calendar');
 const { getReportActivity } = require('../services/report-activity');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
-const { orgRoundTimes, roundState, todaysRounds } = require('../services/round-times');
+const { orgRoundTimes, notStartedToday, todaysRounds } = require('../services/round-times');
 const sharp = require('sharp');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -708,7 +708,7 @@ async function gatherReportData(orgId, fromDate, toDate, log = { error: (obj, ms
     for (const s of schedules) {
       for (const sh of s.shifts) {
         const isDone = completed.has(s.locationId + '|' + sh);
-        if (!isDone && roundState(times, sh, todayStr, now) === 'upcoming') { upcoming++; continue; }
+        if (!isDone && notStartedToday(times, sh, todayStr, now)) { upcoming++; continue; }
         if (!isDone && weekly.notDue(s.locationId, todayStr, sh)) continue; // weekly room cleaned this week (bug R4)
         if (!isDone && vac.isVacant(s.locationId, todayStr, sh)) { vacant[sh] = (vacant[sh] || 0) + 1; continue; }
         req[sh] = (req[sh] || 0) + 1;

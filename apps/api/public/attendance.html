@@ -197,8 +197,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
             '</div>' +
             '<a href="' + svUrl + '" class="sv-banner-btn">Supervisor Panel →</a>' +
           '</div>' +
-          // The floor check-in is made on the Scan screen, not the panel.
-          '<div style="text-align:center;font-size:.8rem;margin:-.4rem 0 .8rem"><a href="' + svBase + 'supervisor-scan?qr=' + encodeURIComponent(code) + '">Check in on this floor →</a></div>';
+          // The floor check-in is made on the Scan screen, not the panel. Only where the hospital uses it.
+          (!floorCheckInOn() ? '' : '<div style="text-align:center;font-size:.8rem;margin:-.4rem 0 .8rem"><a href="' + svBase + 'supervisor-scan?qr=' + encodeURIComponent(code) + '">Check in on this floor →</a></div>');
       }
     } catch(e) { console.warn('attendance: supervisor banner not shown', e); }
 
@@ -546,12 +546,23 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   // Marks whose resend is still waiting for its answer: an 'online' event in the meantime must not
   // send them again (two copies at the same moment can both pass the server's repeat check).
   var _attSending = {};
+  // The rule as the Scan screen last loaded it on this phone (supervisor-scan.html).
+  function floorCheckInOn() {
+    try { return !!(JSON.parse(localStorage.getItem('floorCheckInRules') || '{}').required); } catch(e) { console.warn('attendance: check-in rule not read', e); return false; }
+  }
+  var indiaDay = function(ms) { return new Date(ms + 330 * 60000).toISOString().slice(0, 10); };
   function flushAttOffline() {
     try {
       var q = JSON.parse(localStorage.getItem(ATT_OFFLINE_KEY) || '[]');
       // Each mark stays on the phone until its own answer comes (bug D7: Chrome closed mid-send lost
       // the list). A later page open may send it again; the server ignores a repeated clientRequestId.
       q.forEach(function(item) {
+        // The server files a mark under the day it arrives: one saved on an earlier day would mark the wrong day.
+        if (item.savedAt && indiaDay(item.savedAt) !== indiaDay(Date.now())) {
+          console.warn('attendance: a mark saved offline on an earlier day was not sent');
+          dropAttOffline(item);
+          return;
+        }
         var sendKey = item.clientRequestId || JSON.stringify(item);
         if (_attSending[sendKey]) return;
         _attSending[sendKey] = true;
