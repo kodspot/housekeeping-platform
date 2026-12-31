@@ -583,6 +583,11 @@ months and the month so far, on production's version and on this one. All are th
 - **NABH attendance:** a day without a mark is an absence only for somebody marked on 3 or more of the 7 days before it. People
   marked only at times (interns, a worker sent elsewhere) are left out on the other days; the report says how many. Attendance
   reports, exports and paid days are not touched.
+- **The change of year was rehearsed** with the clock moved, on version `b46e769`: upgrade at 19:15 on 31 December, midnight, and the
+  morning of 1 January on the real pages. December's and January's paid days are the same as on production for all 59 people, and the
+  attendance files are identical. A room recorded at 23:50 and sent at 00:05 is filed on 31 December, once. On the 1st of a month the
+  NABH page opens on the month that ended. As on production: holidays do not repeat by themselves (enter the 2027 list), and an
+  Attendance page left open overnight still shows yesterday, so open it fresh in the morning.
 - **Several big reports at once:** one runs at a time for each hospital. The page now waits for its turn (up to about 35 s)
   before it says "busy". Production runs them all together.
 - **Cleaning export over a long period** takes longer than on production because it is complete: production stops at 5,000 rows without

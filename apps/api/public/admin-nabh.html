@@ -199,8 +199,9 @@ var _previewAsked = 0; // before init(), which loads the first report
 function isoDate(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
 (function init() {
-  // Current month, loaded at once
-  setPreset('thisMonth', document.querySelector('.nabh-preset'));
+  // This month, loaded at once; on the 1st nothing of it is finished yet, so last month.
+  var first = new Date().getDate() === 1 ? 1 : 0;
+  setPreset(first ? 'lastMonth' : 'thisMonth', document.querySelectorAll('.nabh-preset')[first]);
 })();
 
 function setPreset(key, btn) {
