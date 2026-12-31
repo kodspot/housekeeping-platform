@@ -37,7 +37,7 @@ fi
 # The version of October 2026 (no services/settings.js) counts sign-ins by address only (10 in 15 minutes):
 # it needs its own web-server setting, or a hospital's Wi-Fi would share one allowance. Every later
 # version works with the present one: it stays.
-if ! docker run --rm --entrypoint test "$IMAGE:latest" -f src/services/settings.js && grep -q '{remote_host}' infrastructure/Caddyfile; then
+if ! docker run --rm --entrypoint test "$IMAGE:latest" -f src/services/settings.js </dev/null && grep -q '{remote_host}' infrastructure/Caddyfile; then
   sed -i 's/{remote_host}/{remote}/g' infrastructure/Caddyfile
   docker compose up -d --no-deps --force-recreate caddy </dev/null || echo "WARNING: the web server was not restarted"
 fi
