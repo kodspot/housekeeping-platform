@@ -8,7 +8,7 @@ const { audit, auditCtx } = require('../lib/audit');
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 // Single authority for effective attendance — see services/attendance-calendar.js
 const { getEffectiveAttendance } = require('../services/attendance-calendar');
-const { vacantRounds } = require('../services/room-vacancy');
+const { vacantRounds, recordedDays, VACANT_TYPES } = require('../services/room-vacancy');
 const { orgRoundTimes, roundState } = require('../services/round-times');
 
 // ── Date / IST helpers (UTC server, India users) ──
@@ -50,7 +50,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   // Attendance is no longer fetched here — it comes from the shared
   // getEffectiveAttendance() below, which applies the platform-wide
   // unmarked→absent interpretation.
-  const [org, locations, cleaningRecords, tickets, workersAgg, supervisorsAgg, shiftConfigRows, cleaningStaff, firstVacancy] = await Promise.all([
+  const [org, locations, cleaningRecords, tickets, workersAgg, supervisorsAgg, shiftConfigRows, cleaningStaff, recorded] = await Promise.all([
     prisma.organization.findUnique({
       where: { id: orgId },
       select: { id: true, name: true, slug: true, type: true, address: true, phone: true, email: true, logoUrl: true }
@@ -80,7 +80,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }),
     prisma.shiftConfig.findMany({ where: { orgId }, select: { shift: true, startHour: true, startMin: true, endHour: true, endMin: true } }),
     prisma.worker.count({ where: { orgId, isActive: true, type: { not: 'SUPERVISOR' } } }), // workersAgg also counts the supervisors' attendance entries
-    prisma.roomVacancy.findFirst({ where: { orgId, rejectedAt: null }, orderBy: { vacantAt: 'asc' }, select: { vacantAt: true } })
+    recordedDays(orgId)
   ]);
 
   // Only count cleanable leaf locations (exclude BUILDING/FLOOR) for compliance math
@@ -94,9 +94,10 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   // Result: completion percentage that reflects schedule (handles orgs using any subset of shifts).
   let totalRequired = 0;
   let totalDone = 0;
-  // Vacant rooms (owner decision 2026-12-23): the compliance score above stays "cleaned ÷
-  // all scheduled rounds"; rounds of rooms vacant at the round's start, and not cleaned, are
-  // counted beside it so the report can also show the figure with them left out.
+  // Rooms in use (owner decision 2026-12-31, in place of 2026-12-23): the report's result is "rounds
+  // done of the rounds of rooms and areas in use", counted on the days the hospital records its empty
+  // rooms. On other days nobody knows which rooms were empty, so patient rooms get no percentage: only
+  // what is known is given (inUse.recorded false). complianceRate stays "of all scheduled rounds".
   const vac = await vacantRounds(orgId, fromDate, toDate);
   let totalVacant = 0;
   // Rounds not started yet (today's later rounds, future days) are not required (bug R2).
@@ -116,6 +117,19 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   // Per-floor breakdown (parent name)
   const floorStats = new Map(); // parentName → { name, required, done, locCount }
   const scheduledRounds = new Set(); // "locId|SHIFT"
+  const recordedDates = allDates.filter(d => d <= istToday() && recorded.some(p => d >= p.from && (!p.to || d <= p.to)));
+  const isRecorded = recordedDates.length > 0;
+  const useDates = isRecorded ? recordedDates : allDates;
+  const useStat = () => ({ required: 0, done: 0, vacant: 0, unknown: false });
+  const inUse = useStat();
+  let areasDone = 0; // rounds done in places that cannot be marked empty
+  const cleanedDays = { required: 0, done: 0 }; // rooms with 2+ rounds a day, on their days with a cleaning (not recorded periods)
+  // A place misses nothing before it was in the app: counted from the day after it was added, or from its first cleaning.
+  const firstCleaned = new Map();
+  for (const r of cleaningRecords) {
+    const dk = isoDateKey(r.cleanedAt);
+    if (!firstCleaned.has(r.locationId) || dk < firstCleaned.get(r.locationId)) firstCleaned.set(r.locationId, dk);
+  }
   const cleanedPlaces = new Set(cleaningRecords.map(r => r.locationId));
   const neverCleaned = []; // places that existed all the period, are scheduled and have no record in it (not those empty all of it)
   let weeklyPlaces = false;
@@ -132,15 +146,15 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
 
     const floorKey = loc.parent ? loc.parent.name : '—';
     let floor = floorStats.get(floorKey);
-    if (!floor) { floor = { name: floorKey, required: 0, done: 0, locCount: 0 }; floorStats.set(floorKey, floor); }
+    if (!floor) { floor = { name: floorKey, required: 0, done: 0, locCount: 0, inUse: useStat() }; floorStats.set(floorKey, floor); }
     floor.locCount++;
 
-    if (!typeStats[loc.type]) typeStats[loc.type] = { required: 0, done: 0 };
+    if (!typeStats[loc.type]) typeStats[loc.type] = { required: 0, done: 0, inUse: useStat() };
     const countedBefore = totalRequired - totalVacant;
 
     for (const shift of sch.shifts) {
       scheduledRounds.add(loc.id + '|' + shift);
-      if (!shiftStats[shift]) shiftStats[shift] = { required: 0, done: 0 };
+      if (!shiftStats[shift]) shiftStats[shift] = { required: 0, done: 0, inUse: useStat() };
       // Daily rooms: one round for each day on which this round has started (or was cleaned).
       const startedDays = isWeekly ? null : allDates.filter(d => hasStarted(shift, d) || recordsByLocDayShift.has(loc.id + '|' + d + '|' + shift));
       const reqThisShift = isWeekly ? reqPerShift : startedDays.length;
@@ -178,9 +192,43 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
         totalDone += done;
       }
     }
+    // The same rounds for the rooms and areas in use.
+    const unknown = !isRecorded && VACANT_TYPES.includes(loc.type); // a patient room: nobody knows when it was empty
+    const existsFrom = [isoDateKey(new Date(loc.createdAt.getTime() + 86400000)), firstCleaned.get(loc.id)].filter(Boolean).sort()[0];
+    const placeDates = useDates.filter(d => d >= existsFrom);
+    const doneOn = (shift, d) => recordsByLocDayShift.has(loc.id + '|' + d + '|' + shift);
+    for (const shift of sch.shifts) {
+      const groups = [inUse, shiftStats[shift].inUse, typeStats[loc.type].inUse, floor.inUse];
+      let required, done, vacant = 0;
+      if (isWeekly) {
+        required = Math.ceil(placeDates.length / 7);
+        done = new Set(placeDates.map((d, i) => (doneOn(shift, d) ? Math.floor(i / 7) : -1)).filter(w => w >= 0)).size;
+      } else {
+        const days = placeDates.filter(d => hasStarted(shift, d) || doneOn(shift, d));
+        done = days.filter(d => doneOn(shift, d)).length;
+        vacant = days.filter(d => !doneOn(shift, d) && vac.isVacant(loc.id, d, shift)).length;
+        required = days.length - vacant;
+      }
+      for (const g of groups) {
+        g.done += done;
+        if (unknown) { g.unknown = true; continue; }
+        g.required += required; g.vacant += vacant;
+      }
+      if (!unknown) areasDone += done;
+    }
+    if (unknown && !isWeekly && sch.shifts.length > 1) {
+      for (const d of allDates) {
+        if (!sch.shifts.some(shift => doneOn(shift, d))) continue;
+        cleanedDays.required += sch.shifts.filter(shift => hasStarted(shift, d) || doneOn(shift, d)).length;
+        cleanedDays.done += sch.shifts.filter(shift => doneOn(shift, d)).length;
+      }
+    }
     if (!cleanedPlaces.has(loc.id) && loc.createdAt <= fromDate && totalRequired - totalVacant > countedBefore) neverCleaned.push(loc.name);
   }
 
+  const percent = (done, required) => (required > 0 ? Math.round((done / required) * 1000) / 10 : null);
+  // A group with patient rooms whose empty days are not known has its rounds done, and no percentage.
+  const useOut = g => ({ required: g.unknown ? null : g.required, done: g.done, vacant: g.vacant, rate: g.unknown ? null : percent(g.done, g.required) });
   const complianceRate = totalRequired > 0 ? Math.round((totalDone / totalRequired) * 1000) / 10 : null;
 
   // Cleaning records summary
@@ -225,22 +273,25 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   // days with sparse marking. Business days only — weekly offs and holidays are
   // never counted.
   //
-  // Finished days only (today counted just the people marked so far), and without the people who
-  // have no mark in the period nor in the 30 days before it: an account nobody uses is not a person
-  // absent every day, but somebody missing for a day or a week is. How many were left out is said in
-  // the report (owner, 31 Dec 2026).
+  // Finished days only (today counted just the people marked so far). A day without a mark counts as
+  // absent only for somebody whose attendance was marked on 3 or more of the 7 days before it: a worker sent
+  // elsewhere, a student between internships or an account nobody uses is not a person absent every
+  // day (owner, 31 Dec 2026). Marks always count. How many were left out is said in the report. This
+  // is for this report only: the attendance report and paid days count every day as before.
   const eff = await getEffectiveAttendance(orgId, fromStr, toStr);
+  const dayBefore = (dk, n) => new Date(Date.parse(dk + 'T00:00:00Z') - n * 86400000).toISOString().slice(0, 10);
   const marked = new Set((await prisma.attendance.findMany({
-    where: { orgId, date: { gte: new Date(new Date(fromStr + 'T00:00:00Z').getTime() - 30 * 86400000), lte: new Date(toStr + 'T00:00:00Z') } },
-    distinct: ['workerId'], select: { workerId: true }
-  })).map(a => a.workerId));
+    where: { orgId, date: { gte: new Date(dayBefore(fromStr, 7) + 'T00:00:00Z'), lte: new Date(toStr + 'T00:00:00Z') } },
+    select: { workerId: true, date: true }
+  })).map(a => a.workerId + '|' + a.date.toISOString().slice(0, 10)));
+  const markedRegularly = (workerId, dk) => [1, 2, 3, 4, 5, 6, 7].filter(n => marked.has(workerId + '|' + dayBefore(dk, n))).length >= 3;
   const byDay = new Map(); // date → { came, expected }
-  let neverMarkedPeople = 0;
+  const leftOut = new Set();
   for (const p of eff.population) {
-    if (!marked.has(p.workerId)) { if (eff.byWorker.get(p.workerId).absent > 0) neverMarkedPeople++; continue; }
     for (const dk of eff.calendar.forWorker(p.workerId).businessDates) {
       const status = dk < eff.todayStr ? eff.resolve(p.workerId, dk).status : null;
       if (!status) continue;
+      if (status === 'ABSENT' && !marked.has(p.workerId + '|' + dk) && !markedRegularly(p.workerId, dk)) { leftOut.add(p.workerId); continue; }
       const d = byDay.get(dk) || { came: 0, expected: 0 };
       d.expected++;
       d.came += status === 'PRESENT' ? 1 : status === 'HALF_DAY' ? 0.5 : 0;
@@ -253,6 +304,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   // Sort floors deterministically (most rooms first, then alphabetical)
   const floors = [...floorStats.values()].map(f => ({
     ...f,
+    inUse: useOut(f.inUse),
     rate: f.required > 0 ? Math.round((f.done / f.required) * 1000) / 10 : null
   })).sort((a, b) => (b.locCount - a.locCount) || a.name.localeCompare(b.name));
 
@@ -261,6 +313,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     shift: s,
     required: shiftStats[s].required,
     done: shiftStats[s].done,
+    inUse: useOut(shiftStats[s].inUse),
     rate: shiftStats[s].required > 0 ? Math.round((shiftStats[s].done / shiftStats[s].required) * 1000) / 10 : null
   })).sort((a, b) => {
     const order = { MORNING: 1, AFTERNOON: 2, EVENING: 3, NIGHT: 4, GENERAL: 5 };
@@ -272,13 +325,14 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     type: t,
     required: typeStats[t].required,
     done: typeStats[t].done,
+    inUse: useOut(typeStats[t].inUse),
     rate: typeStats[t].required > 0 ? Math.round((typeStats[t].done / typeStats[t].required) * 1000) / 10 : null
   })).sort((a, b) => (b.required - a.required) || a.type.localeCompare(b.type)); // equal entries by name (bug R12)
 
   const today = istToday();
   const includesToday = fromStr <= today && today <= toStr;
   const longEnough = daysInPeriod >= 7; // over a shorter period "never cleaned" says little
-  const vacantSince = vac.any && firstVacancy ? isoDateKey(firstVacancy.vacantAt) : null;
+  const dates = (a, b) => (a === b ? fmtDateIN(a) : fmtDateIN(a) + ' to ' + fmtDateIN(b));
 
   return {
     org,
@@ -289,6 +343,14 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
       complianceRate,
       totalRequired,
       totalDone,
+      inUse: {
+        recorded: isRecorded,
+        ...(isRecorded ? { from: recordedDates[0], to: recordedDates[recordedDates.length - 1], days: recordedDates.length } : {}),
+        ...useOut(inUse),
+        // Not recorded: the percentage of the places that cannot be marked empty (corridors, washrooms, ...).
+        ...(isRecorded ? {} : { areas: { required: inUse.required, done: areasDone, rate: percent(areasDone, inUse.required) } }),
+        ...(isRecorded || !cleanedDays.required ? {} : { cleanedDays: { ...cleanedDays, rate: percent(cleanedDays.done, cleanedDays.required) } })
+      },
       ...(vac.any ? {
         vacantRounds: totalVacant,
         rateExcludingVacant: totalRequired - totalVacant > 0 ? Math.round((totalDone / (totalRequired - totalVacant)) * 1000) / 10 : null
@@ -311,21 +373,24 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
       cleaningStaff,
       activeSupervisors: supervisorsAgg,
       attendanceRate,
-      neverMarkedPeople
+      leftOutPeople: leftOut.size
     },
     // How the figures are counted, in the same words on the screen and in the PDF.
     howToRead: [
-      'Score: rounds done out of the rounds scheduled, by the cleaning schedule of each place as it is today. Only rounds that have started are counted.' +
+      !inUse.unknown
+        ? 'Result: rounds done out of the rounds of the rooms and areas in use.' +
+          (isRecorded ? ' Rounds of rooms recorded as empty (each with a photo) are left out.' : '') +
+          (isRecorded && recordedDates.length < daysInPeriod ? ` It covers ${recordedDates.length} ${recordedDates.length === 1 ? 'day' : 'days'}, ${dates(recordedDates[0], recordedDates[recordedDates.length - 1])}; on the other days of the period empty rooms were not recorded.` : '')
+        : 'Empty rooms were not recorded in this period, so the app cannot tell an empty room from a missed one and gives no percentage for patient rooms. Areas that cannot be marked empty (corridors, washrooms, nurse stations) have a percentage, of all their scheduled rounds.' +
+          (cleanedDays.required ? ' "On days with a cleaning" looks at rooms with two or more rounds a day: of a room\'s rounds on the days it was cleaned at least once, how many were done. A day without any cleaning is not in it, so the real result can be lower.' : ''),
+      'All figures use the cleaning schedule of each place as it is today, and count only rounds that have started.',
+      `If every room had been in use on every day of the period, ${totalRequired.toLocaleString('en-IN')} rounds would have been scheduled.` +
         (weeklyPlaces ? ' A place cleaned once a week counts once for every 7 days of the period, a part of a week included.' : ''),
-      `The ${totalRecords} cleaning records are: ${totalDone} rounds done, ${repeatRecords} further cleanings of a round already done, and ${otherRecords} outside today's schedule (a round or a place that is not in it). Only the first group raises the score.`,
+      `The ${totalRecords} cleaning records are: ${totalDone} rounds done, ${repeatRecords} further cleanings of a round already done, and ${otherRecords} outside today's schedule (a round or a place that is not in it). Only the first group raises the result.`,
       ...(includesToday ? ['The period includes today, which is not over: rounds still running today count as not done yet.'] : []),
-      !vac.any
-        ? 'No room is recorded as empty in this period: a room that stood empty and was not cleaned counts as not done.'
-        : 'Empty rooms are recorded in the app from ' + fmtDateIN(vacantSince) + '.' +
-          (vacantSince > fromStr ? ' Before that day, a room that stood empty and was not cleaned counts as not done.' : '') +
-          ' An empty room not cleaned counts as not done in the score; the figure without empty rooms is given beside it.',
-      'On time: of the cleanings recorded, those not made after their round had ended (a General round and an extra cleaning are never late). Rounds never cleaned are not in this figure; they lower the score.',
-      'Attendance: finished working days only.' + (neverMarkedPeople ? ` ${neverMarkedPeople} active ${neverMarkedPeople === 1 ? 'person' : 'people'} with no attendance recorded in the period or in the 30 days before it ${neverMarkedPeople === 1 ? 'is' : 'are'} left out.` : ''),
+      'On time: of the cleanings recorded, those not made after their round had ended (a General round and an extra cleaning are never late). Rounds never cleaned are not in this figure.',
+      'Attendance: finished working days only. Somebody who was not marked on a day counts as absent only if their attendance was marked on 3 or more of the 7 days before it.' +
+        (leftOut.size ? ` ${leftOut.size} ${leftOut.size === 1 ? 'person without regular attendance marks is' : 'people without regular attendance marks are'} left out on the days without a mark.` : ''),
       'Complaints: those received in this period.'
     ],
     shifts,
@@ -461,30 +526,35 @@ function renderNabhPdf(data, reportSignatories) {
     doc.y = cardY + 150;
 
     // Headline metric — Compliance Score
-    const score = s.complianceRate;
-    const scoreText = score == null ? '—' : score + '%';
-    const scoreLabel = score == null ? 'No scheduled rounds in period' :
-                       score >= 90 ? 'Excellent: 90% or more of scheduled rounds done' :
-                       score >= 75 ? 'Good: 75% or more of scheduled rounds done' :
+    const use = s.inUse;
+    const score = use.rate;
+    const count = (n) => Number(n || 0).toLocaleString('en-IN');
+    const known = use.required != null; // false: patient rooms, and nobody recorded which were empty
+    const scoreTitle = known ? 'ROUNDS DONE IN ROOMS AND AREAS IN USE' : 'CLEANING ROUNDS DONE';
+    const scoreText = known ? (score == null ? '—' : score + '%') : count(use.done);
+    const scoreLabel = !known ? 'No percentage: empty rooms were not recorded in this period' :
+                       score == null ? 'No rounds in use in this period' :
+                       score >= 90 ? 'Excellent: 90% or more of the rounds in use done' :
+                       score >= 75 ? 'Good: 75% or more of the rounds in use done' :
                        score >= 60 ? 'On track — continuous improvement underway' :
                                      'Continuous improvement initiative in progress';
-    const withoutEmpty = s.vacantRounds > 0 && s.rateExcludingVacant != null
-      ? s.rateExcludingVacant + '% without the ' + s.vacantRounds + ' round' + (s.vacantRounds === 1 ? '' : 's') + ' in rooms recorded empty (with a photo)' : '';
+    const scoreNote = !known ? '' : count(use.done) + ' of ' + count(use.required) + ' rounds' + (use.recorded ? '; ' + count(use.vacant) + ' in rooms recorded empty left out' : '') +
+      (use.recorded && use.days < data.period.days ? '; ' + use.days + ' days, ' + fmtDateIN(use.from) + ' to ' + fmtDateIN(use.to) : '');
     // Positive framing: always use teal/green tones — never red/orange on the score itself.
     const scoreColor = score == null ? C.mute : score >= 75 ? C.accent : C.primary;
 
     const hY = doc.y;
     doc.roundedRect(80, hY, doc.page.width - 160, 110, 10).fillAndStroke('#ffffff', C.border);
-    doc.fontSize(8).font('Helvetica').fillColor(C.sub).text('OVERALL COMPLIANCE SCORE', 80, hY + 14, { width: doc.page.width - 160, align: 'center' });
+    doc.fontSize(8).font('Helvetica').fillColor(C.sub).text(scoreTitle, 80, hY + 14, { width: doc.page.width - 160, align: 'center' });
     doc.fontSize(46).font('Helvetica-Bold').fillColor(scoreColor).text(scoreText, 80, hY + 30, { width: doc.page.width - 160, align: 'center' });
     doc.fontSize(10).font('Helvetica').fillColor(C.sub).text(scoreLabel, 80, hY + 84, { width: doc.page.width - 160, align: 'center' });
-    if (withoutEmpty) doc.fontSize(8).fillColor(C.sub).text(withoutEmpty, 80, hY + 97, { width: doc.page.width - 160, align: 'center' });
+    if (scoreNote) doc.fontSize(8).fillColor(C.sub).text(scoreNote, 80, hY + 97, { width: doc.page.width - 160, align: 'center' });
     doc.y = hY + 130;
 
     // Highlight chips (positive framing)
     const chips = [
-      ['Scheduled Rounds', String(s.totalRequired || 0)],
-      ['Rounds Completed', String(s.totalDone || 0)],
+      ...(known ? [['Rounds in Use', count(use.required)], ['Rounds Done', count(use.done)]]
+        : [['Rounds Done', count(use.done)], ['Corridors, washrooms ...', use.areas.rate == null ? '—' : use.areas.rate + '%']]),
       ['Cleaning Records', String(s.totalRecords || 0)],
       ['Photo Evidence', s.documentationRate == null ? '—' : s.documentationRate + '%']
     ];
@@ -524,7 +594,8 @@ function renderNabhPdf(data, reportSignatories) {
 
     sectionTitle('Headline Indicators');
     const headline = [
-      ['Overall Compliance', s.complianceRate == null ? '—' : s.complianceRate + '%', C.accent],
+      use.required != null ? ['Rooms and Areas in Use', use.rate == null ? '—' : use.rate + '%', C.accent]
+        : ['Corridors, Washrooms, Other Areas', use.areas.rate == null ? '—' : use.areas.rate + '%', C.accent],
       ['Documentation Coverage', s.documentationRate == null ? '—' : s.documentationRate + '%', C.primary],
       ['Recorded by a Supervisor', s.verificationRate == null ? '—' : s.verificationRate + '%', C.accent],
       ['On-Time Cleaning', s.onTimeRate == null ? '—' : s.onTimeRate + '%', C.primary],
@@ -544,61 +615,48 @@ function renderNabhPdf(data, reportSignatories) {
       ['Complaints Received', String(s.totalTickets || 0)],
       ['Complaints Resolved', String(s.resolvedTickets || 0)]
     ];
-    // Vacant rooms (owner decision 2026-12-23): shown beside the score, never as the score.
-    if (s.vacantRounds != null) {
-      ops.push(['Rounds in Vacant Rooms', String(s.vacantRounds)]);
-      ops.push(['Done excl. Vacant Rooms', s.rateExcludingVacant == null ? '—' : s.rateExcludingVacant + '%']);
-    }
+    if (use.recorded) ops.push(['Rounds in Empty Rooms', count(use.vacant)]);
+    if (use.cleanedDays) ops.push(['On Days With a Cleaning', use.cleanedDays.rate + '%']);
     drawKeyValueGrid(doc, ops, 40, doc.y, pageW, C, 4);
-    if (s.vacantRounds != null) {
-      doc.fontSize(7).font('Helvetica-Oblique').fillColor(C.sub).text(
-        'Rounds in rooms recorded as vacant (no patient, with a photo) count as not done in the compliance score. ' +
-        '"Done excl. Vacant Rooms" is the hospital\'s own additional figure with those rounds left out.', 40, doc.y + 2, { width: pageW });
-    }
 
+    const useCells = (g) => [g.inUse.required == null ? '—' : String(g.inUse.required), String(g.inUse.done), g.inUse.rate == null ? '—' : g.inUse.rate + '%'];
     // ── SHIFT BREAKDOWN ──────────────────────────────────────────────────
-    sectionTitle('Schedule Adherence by Cleaning Round');
+    sectionTitle('Result by Cleaning Round');
     if (!data.shifts.length) {
       drawNote(doc, 'No scheduled cleaning rounds in this period.', C);
     } else {
       const shiftLabels = { MORNING: 'Morning', AFTERNOON: 'Afternoon', EVENING: 'Evening', NIGHT: 'Night', GENERAL: 'General' };
       const rows = data.shifts.map(sh => [
         shiftLabels[sh.shift] || sh.shift,
-        String(sh.required),
-        String(sh.done),
-        sh.rate == null ? '—' : sh.rate + '%'
+        ...useCells(sh)
       ]);
-      drawTable(doc, ['Round', 'Scheduled', 'Completed', 'Adherence'], rows, [pageW * 0.4, pageW * 0.2, pageW * 0.2, pageW * 0.2], C, true);
+      drawTable(doc, ['Round', 'Rounds in Use', 'Done', 'Result'], rows, [pageW * 0.4, pageW * 0.2, pageW * 0.2, pageW * 0.2], C, true);
     }
 
     // ── LOCATION TYPE BREAKDOWN ──────────────────────────────────────────
-    sectionTitle('Coverage by Area Type');
+    sectionTitle('Result by Area Type');
     if (!data.types.length) {
       drawNote(doc, 'No area-type breakdown available.', C);
     } else {
       const typeLabel = (t) => t.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
       const rows = data.types.map(t => [
         typeLabel(t.type),
-        String(t.required),
-        String(t.done),
-        t.rate == null ? '—' : t.rate + '%'
+        ...useCells(t)
       ]);
-      drawTable(doc, ['Area Type', 'Scheduled', 'Completed', 'Adherence'], rows, [pageW * 0.4, pageW * 0.2, pageW * 0.2, pageW * 0.2], C, true);
+      drawTable(doc, ['Area Type', 'Rounds in Use', 'Done', 'Result'], rows, [pageW * 0.4, pageW * 0.2, pageW * 0.2, pageW * 0.2], C, true);
     }
 
     // ── FLOOR-LEVEL ────────────────────────────────────────────────────
-    sectionTitle('Floor / Department Coverage');
+    sectionTitle('Result by Floor / Department');
     if (!data.floors.length) {
       drawNote(doc, 'No floor-level coverage data available for this period.', C);
     } else {
       const rows = data.floors.slice(0, 30).map(f => [
         f.name,
         String(f.locCount),
-        String(f.required),
-        String(f.done),
-        f.rate == null ? '—' : f.rate + '%'
+        ...useCells(f)
       ]);
-      drawTable(doc, ['Floor / Department', 'Locations', 'Scheduled', 'Completed', 'Adherence'],
+      drawTable(doc, ['Floor / Department', 'Locations', 'Rounds in Use', 'Done', 'Result'],
         rows, [pageW * 0.36, pageW * 0.14, pageW * 0.16, pageW * 0.16, pageW * 0.18], C, true);
       if (data.floors.length > 30) {
         doc.moveDown(0.2);
@@ -649,7 +707,7 @@ function renderNabhPdf(data, reportSignatories) {
     // ── HOW TO READ ───────────────────────────────────────────────────────
     sectionTitle('How to Read These Figures');
     const notes = data.howToRead.slice();
-    if (s.neverCleaned) notes.push('Scheduled places without one cleaning record in the period: ' + s.neverCleaned.count + (s.vacantRounds == null ? '.' : ' (rooms recorded as empty all the time are not counted here).'));
+    if (s.neverCleaned) notes.push('Scheduled places without one cleaning record in the period: ' + s.neverCleaned.count + (use.recorded ? ' (rooms recorded as empty all the time are not counted here).' : '. A patient room among them may have been empty all the time; this was not recorded.'));
     doc.fontSize(8.5).font('Helvetica').fillColor(C.sub);
     for (const line of notes) doc.text('•  ' + line, 40, doc.y, { width: pageW, paragraphGap: 2 });
 

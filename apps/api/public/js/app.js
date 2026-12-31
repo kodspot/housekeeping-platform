@@ -280,6 +280,7 @@ window.App = (function () {
     var maxAttempts = isSafeMethod ? 4 : 1;
     var maxRateLimitRetries = isSafeMethod ? 3 : 1;
     var rateLimitRetries = 0;
+    var busyWaits = 0;
     for (var i = 0; i < maxAttempts; i++) {
       try {
         await _waitForRateLimitWindow();
@@ -308,6 +309,9 @@ window.App = (function () {
         // 503 = temporary server-side problem (e.g. database busy). The session
         // is still valid: keep the token, retry safe requests with backoff.
         if (res.status === 503) {
+          // Another big report of this hospital is running: wait for its turn (up to about 35 s).
+          var busy = isSafeMethod && busyWaits < 11 && await res.clone().json().catch(function () { return null; }); // a 503 of the proxy is not JSON
+          if (busy && busy.code === 'REPORT_BUSY') { busyWaits += 1; maxAttempts = Math.max(maxAttempts, i + 2); }
           if (isSafeMethod && i < maxAttempts - 1) {
             var ra = parseInt(res.headers.get('retry-after') || '', 10);
             var delay = Number.isFinite(ra) && ra >= 0 ? ra * 1000 : 1000 * (i + 1);

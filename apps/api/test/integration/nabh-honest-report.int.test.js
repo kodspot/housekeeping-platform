@@ -4,7 +4,8 @@
 // more cleaning records than rounds done with no word why; students' supervisor accounts nobody uses
 // pulling the attendance down; "Active Workers" counting the supervisors, who are shown again beside
 // it; a figure that is 100% by construction called "verification"; nothing said about empty rooms
-// before the hospital records them, or about a day that is not over. The score itself is unchanged.
+// before the hospital records them, or about a day that is not over. complianceRate is unchanged; the
+// report's result is for the rooms in use (his decision of 31 Dec 2026, in place of 23 Dec 2026).
 //
 // Four places: 101 and 102 (Morning + Afternoon), Corridor (General), 103 (Morning, never cleaned).
 //
@@ -116,7 +117,7 @@ test('a scheduled place nobody cleaned in the whole period is named; not for a p
 test('attendance: accounts with no mark at all are left out and counted; today is not over and is left out', { skip }, async () => {
   const week = (await report('07', '13')).summary;
   assert.equal(week.attendanceRate, 94.4, 'five days of 100% and one of 66.7%, for the three people who are marked');
-  assert.equal(week.neverMarkedPeople, 1);
+  assert.equal(week.leftOutPeople, 1);
   const withToday = await report('14', '17');
   assert.equal(withToday.summary.attendanceRate, 100);
   assert.equal(withToday.period.includesToday, true);
@@ -127,7 +128,7 @@ test('attendance: accounts with no mark at all are left out and counted; today i
 test('a short report: somebody marked the week before and not marked on the day is absent, not left out', { skip }, async () => {
   await prisma.attendance.deleteMany({ where: { orgId, date: dbDay(15), worker: { name: 'Bala' } } });
   const s = (await report('15', '15')).summary;
-  assert.deepEqual([s.attendanceRate, s.neverMarkedPeople], [66.7, 1]);
+  assert.deepEqual([s.attendanceRate, s.leftOutPeople], [66.7, 1]);
 });
 
 test('cleaning staff are counted without the supervisors shown beside them', { skip }, async () => {
@@ -135,19 +136,84 @@ test('cleaning staff are counted without the supervisors shown beside them', { s
   assert.deepEqual([s.cleaningStaff, s.activeWorkers, s.activeSupervisors], [2, 4, 1]);
 });
 
-test('empty rooms: the report says from which day they are recorded, and never guesses about the days before', { skip }, async () => {
-  const says = async (from, to) => (await report(from, to)).howToRead.find((l) => /empty/.test(l));
-  assert.match(await says('07', '13'), /No room is recorded as empty/);
-  await prisma.roomVacancy.create({ data: { orgId, locationId: room101.id, vacantAt: at(10, '10:00'), occupiedAt: at(10, '18:00'), vacantById: sup.id, occupiedById: sup.id, photoUrl: `/images/uploads/${orgId}/v.webp` } });
-  assert.match(await says('07', '13'), /recorded in the app from 10 Sept? 2026\. Before that day/);
-  assert.match(await says('07', '09'), /No room is recorded as empty/, 'a period that ended before the first one');
-  assert.match(await says('11', '16'), /No room is recorded as empty/, 'a later period without one: no figure beside the score is promised');
-  assert.doesNotMatch(await says('10', '16'), /Before that day/);
+test('somebody who comes only at times: the days they were marked count, the others are not absences', { skip }, async () => {
+  const guest = await prisma.worker.create({ data: { orgId, name: 'Intern', type: 'WORKER', createdAt: at(1, '00:00') } });
+  const mark = (d, status) => prisma.attendance.create({ data: { orgId, workerId: guest.id, markedById: sup.id, date: dbDay(d), shift: 'GENERAL', status } });
+  await mark(7, 'PRESENT'); await mark(8, 'ABSENT'); // then not seen for the rest of the week
+  let s = (await report('07', '12')).summary;
+  // 7th 4/4, 8th 2 of 4 (Bala and the intern marked absent), 9th to 12th 3/3.
+  assert.deepEqual([s.attendanceRate, s.leftOutPeople], [91.7, 2]);
+  await mark(9, 'PRESENT'); // marked 3 days running: from now a day without a mark is an absence
+  s = (await report('10', '10')).summary;
+  assert.deepEqual([s.attendanceRate, s.leftOutPeople], [75, 1]);
+  await prisma.attendance.deleteMany({ where: { workerId: guest.id } });
+  await prisma.worker.delete({ where: { id: guest.id } });
 });
 
-test('the PDF is made with the explanations', { skip }, async () => {
-  const res = await app.inject({ method: 'GET', url: '/api/nabh/report/pdf?from=2026-09-07&to=2026-09-17', headers: { authorization: `Bearer ${token}` } });
-  assert.equal(res.statusCode, 200, res.body.slice(0, 200));
-  assert.equal(res.rawPayload.subarray(0, 5).toString(), '%PDF-');
-  if (process.env.VACANT_PDF_DIR) require('node:fs').writeFileSync(require('node:path').join(process.env.VACANT_PDF_DIR, 'nabh-honest.pdf'), res.rawPayload); // to look at it
+test('empty rooms not recorded: no percentage for patient rooms, only what is known', { skip }, async () => {
+  const r = await report('07', '13');
+  // 21 of the 28 rounds done are of rooms 101 and 102; the corridor did 7 of 7. On the days with a
+  // cleaning: 101 did 14 of 14, 102 7 of 14 (103 has one round a day and says nothing here).
+  assert.deepEqual(r.summary.inUse, { recorded: false, required: null, done: 28, vacant: 0, rate: null,
+    areas: { required: 7, done: 7, rate: 100 }, cleanedDays: { required: 28, done: 21, rate: 75 } });
+  assert.deepEqual(r.types.map((t) => [t.type, t.inUse.required, t.inUse.done, t.inUse.rate]), [['ROOM', null, 21, null], ['CORRIDOR', 7, 7, 100]]);
+  assert.match(r.howToRead[0], /not recorded in this period.*no percentage for patient rooms/);
+});
+
+test('empty rooms recorded: the result is for the rooms in use, from the first full day of recording', { skip }, async () => {
+  const mark = (loc, from, to) => prisma.roomVacancy.create({ data: { orgId, locationId: loc.id, vacantAt: from, occupiedAt: to, vacantById: sup.id, occupiedById: to ? sup.id : null, photoUrl: `/images/uploads/${orgId}/v.webp` } });
+  const room103 = await prisma.location.findFirst({ where: { orgId, name: 'Room 103' } });
+  const setting = (value, when) => prisma.orgSetting.upsert({ where: { orgId_key: { orgId, key: 'cleaning.vacantRooms' } }, update: { value, updatedAt: when }, create: { orgId, key: 'cleaning.vacantRooms', value, updatedAt: when } });
+  await setting(true, at(9, '10:00'));
+  await mark(room103, at(9, '10:30'), null);
+  // Counted 10 to 13 Sep: 101 8 of 8, 102 4 of 8, corridor 4 of 4, 103 empty (4 rounds left out).
+  const r = await report('07', '13');
+  assert.deepEqual(r.summary.inUse, { recorded: true, from: '2026-09-10', to: '2026-09-13', days: 4, required: 20, done: 16, vacant: 4, rate: 80 });
+  assert.deepEqual([r.summary.totalRequired, r.summary.totalDone, r.summary.complianceRate], [42, 28, 66.7], 'of all scheduled rounds: as before');
+  assert.match(r.howToRead[0], /covers 4 days, 10 Sept? 2026 to 13 Sept? 2026/);
+  assert.equal((await report('07', '25')).summary.inUse.to, '2026-09-17', 'days to come are not recorded days');
+  assert.equal((await report('07', '09')).summary.inUse.recorded, false, 'the days before are never guessed');
+  // Switched off in the evening of the 12th: the last full day is the 11th.
+  await setting(false, at(12, '18:00'));
+  const off = (await report('07', '13')).summary.inUse;
+  assert.deepEqual([off.from, off.to, off.required, off.done], ['2026-09-10', '2026-09-11', 10, 8]);
+  // A hospital that has the setting on and marked nothing: every room is in use.
+  await prisma.roomVacancy.deleteMany({ where: { orgId } });
+  await setting(true, at(1, '00:00'));
+  const all = (await report('07', '13')).summary;
+  assert.deepEqual([all.inUse.rate, all.inUse.required], [all.complianceRate, all.totalRequired]);
+});
+
+test('empty rooms: switched off and on again, the days between are not recorded days', { skip }, async () => {
+  await prisma.orgSetting.deleteMany({ where: { orgId } });
+  const change = (value, when) => prisma.auditLog.create({ data: { orgId, actorType: 'admin', action: 'setting_changed', entityType: 'OrgSetting', entityId: 'cleaning.vacantRooms', oldValue: { value: !value }, newValue: { value }, createdAt: when } });
+  await change(true, at(6, '10:00')); await change(false, at(9, '10:00')); await change(true, at(11, '10:00'));
+  const { inUse } = (await report('07', '13')).summary;
+  assert.deepEqual([inUse.from, inUse.to, inUse.days], ['2026-09-07', '2026-09-13', 4], '7, 8, 12 and 13 Sep');
+  await prisma.auditLog.deleteMany({ where: { orgId, entityId: 'cleaning.vacantRooms' } });
+});
+
+test('a patient room cleaned once a week gets no percentage either; a place misses nothing before it was added', { skip }, async () => {
+  const add = async (name, type, frequency, day) => {
+    const l = await prisma.location.create({ data: { orgId, name, type, createdAt: at(day, '10:00'), qrCode: `FR${crypto.randomUUID().slice(0, 8)}`.toUpperCase() } });
+    await prisma.cleaningSchedule.create({ data: { orgId, locationId: l.id, frequency, shifts: ['GENERAL'] } });
+    return l;
+  };
+  const added = [await add('Store Room', 'WARD', 'WEEKLY', 1), await add('Corridor 2', 'CORRIDOR', 'ONCE_DAILY', 11)];
+  const r = await report('07', '13');
+  // Corridor 1: 7 of 7. Corridor 2, added on the 11th and never cleaned: the 12th and 13th.
+  assert.deepEqual(r.summary.inUse.areas, { required: 9, done: 7, rate: 77.8 });
+  assert.equal(r.types.find((t) => t.type === 'WARD').inUse.rate, null);
+  await prisma.location.deleteMany({ where: { id: { in: added.map((l) => l.id) } } });
+});
+
+test('the PDF is made with the explanations, with and without recorded empty rooms', { skip }, async () => {
+  await prisma.orgSetting.create({ data: { orgId, key: 'cleaning.vacantRooms', value: true, updatedAt: at(9, '10:00') } });
+  for (const name of ['recorded', 'not-recorded']) {
+    const res = await app.inject({ method: 'GET', url: '/api/nabh/report/pdf?from=2026-09-07&to=2026-09-17', headers: { authorization: `Bearer ${token}` } });
+    assert.equal(res.statusCode, 200, res.body.slice(0, 200));
+    assert.equal(res.rawPayload.subarray(0, 5).toString(), '%PDF-');
+    if (process.env.VACANT_PDF_DIR) require('node:fs').writeFileSync(require('node:path').join(process.env.VACANT_PDF_DIR, `nabh-${name}.pdf`), res.rawPayload); // to look at it
+    await prisma.orgSetting.deleteMany({ where: { orgId } });
+  }
 });
