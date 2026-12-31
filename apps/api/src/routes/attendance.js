@@ -14,6 +14,7 @@ const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-l
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 const { recalculateAndPersist, shiftToAbsoluteTimes, closeOpenDays } = require('../services/attendance-calc');
 const { keepsClockTimes } = require('../services/settings');
+const { correctionsOf } = require('../services/clock-corrections');
 // Calendar + effective-status business rules live in one place so the monthly
 // report, the individual report, the daily grid and Employee 360 can never drift.
 const {
@@ -820,6 +821,10 @@ async function attendanceRoutes(fastify, opts) {
       })).map(a => a.id));
       for (const r of result) if (byAdmin.has(r.attendanceId)) r.adminLocked = true;
     }
+
+    // Start or finish times somebody corrected: who, when, why and what they were before.
+    const corrected = await correctionsOf(orgId, result.map(r => r.attendanceId).filter(Boolean));
+    for (const r of result) if (corrected[r.attendanceId]) r.timesCorrected = corrected[r.attendanceId];
 
     // ── Effective status overlay (display only) ──
     // Once a business day has ended, an unmarked worker is effectively ABSENT.

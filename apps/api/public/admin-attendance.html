@@ -755,6 +755,14 @@ function finishLabel(r, lOut, now) {
   return lOut;
 }
 
+// Under the times: who corrected them and when, with the reason and the times before.
+function correctedLine(c) {
+  if (!c) return '';
+  var t = function(d) { return d ? fmtClock(d) : 'none'; };
+  return '<div style="font-size:.66rem;color:#b45309;white-space:normal" title="' + esc('Before: start ' + t(c.was && c.was.start) + ', finish ' + t(c.was && c.was.finish) + '. Reason: ' + c.reason) + '">✎ corrected by ' + esc(c.by || 'unknown') + ', '
+    + esc(new Date(c.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })) + '<br>was ' + esc(t(c.was && c.was.start) + ' to ' + t(c.was && c.was.finish) + ': ' + c.reason) + '</div>';
+}
+
 async function loadDaily() {
   var date = $('dailyDate').value;
   var shift = $('dailyShift').value;
@@ -907,7 +915,7 @@ async function loadDaily() {
       else if (r.shortfallMins > 0) workStr += ' <span style="color:#ef4444;font-size:.65rem">-' + r.shortfallMins + 'm</span>';
     }
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + fIn + '</td>';
-    html += '<td style="font-size:.75rem;color:var(--text-muted)">' + lOut + '</td>';
+    html += '<td style="font-size:.75rem;color:var(--text-muted)">' + lOut + correctedLine(r.timesCorrected) + '</td>';
     html += '<td style="font-size:.75rem">' + workStr + '</td>';
     html += '<td style="font-size:.75rem">' + markedBy + '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + time + '</td>';

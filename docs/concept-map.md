@@ -39,7 +39,10 @@ Reports filtered by a work shift choose PEOPLE (usual, or worked it in the perio
   (keepsClockTimes in services/settings.js; `org.clockTimes` in /auth/me, App.getClockTimes in pages; off for
   hospitals from before 31 Dec 2026). In Semi and Advanced an attendance photo always leaves a clock-in
   (TimePunch IN); without the setting `Attendance.firstIn` stays empty and nothing reads it.
-  Tests: live-hospital-advanced.int.test.js, e2e live-hospital.spec.js.
+  On the supervisor's card: start and finish, "Correct" (PUT /attendance/:id/times, services/clock-corrections.js:
+  the punch itself is changed, the day figured again, the audit log keeps old, new, who, when and why; the admin's
+  daily list shows it) and "Clock out all" (people whose own work shift still runs are not ticked).
+  Tests: live-hospital-advanced.int.test.js, correct-times.int.test.js, e2e live-hospital.spec.js, card-times.spec.js.
 
 ## 3. Attendance BUCKET (code: `Attendance.shift`, `DutyRoster.shift`, `TimePunch.shift`; usually GENERAL)
 What it is: part of the unique key of attendance, roster and punch rows. Not a real shift.

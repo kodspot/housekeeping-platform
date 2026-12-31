@@ -49,6 +49,7 @@ const ROUTES = [
   ['PATCH', '/api/supervisors/:supUser', { name: 'Renamed supervisor' }],
   ['PATCH', '/api/supervisors/:supUser/password', { password: 'Wall-Test-Passw0rd!' }],
   ['PATCH', '/api/attendance/:attendance', { status: 'ABSENT' }],
+  ['PUT', '/api/attendance/:attendance/times', { finish: ':now', reason: 'wall test' }],
   ['PATCH', '/api/time-punch/:punch', { punchTime: ':now' }],
   ['PATCH', '/api/cleaning-records/:record/flag', { flagReason: 'wall test' }],
   ['PATCH', '/api/tickets/:ticket', { priority: 'HIGH' }],
@@ -83,7 +84,8 @@ const ROUTES = [
 // Paths whose control request cannot be built here; the attack is still checked.
 // POST /api/attendance/:id/photo needs a camera upload in "advanced" mode.
 // POST /api/floor-check-ins/:id/photo wants its photo in a field these helpers do not send.
-const ATTACK_ONLY = new Set(['POST /api/attendance/:attendance/photo', 'POST /api/floor-check-ins/:checkIn/photo']);
+// PUT /api/attendance/:id/times works only where the hospital keeps clock times: correct-times.int.test.js has its own control.
+const ATTACK_ONLY = new Set(['PUT /api/attendance/:attendance/times', 'POST /api/attendance/:attendance/photo', 'POST /api/floor-check-ins/:checkIn/photo']);
 ROUTES.push(['POST', '/api/attendance/:attendance/photo', null]);
 ROUTES.push(['POST', '/api/floor-check-ins/:checkIn/photo', { multipart: {} }]);
 

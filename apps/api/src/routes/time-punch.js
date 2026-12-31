@@ -6,6 +6,8 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { recalculateAndPersist, resolveWorkerShift, markSuggestion, dayShiftEnd, closeOpenDays, LIVE_CLOCK_OUT_HOURS } = require('../services/attendance-calc');
 const { IST_OFFSET_MS } = require('../services/attendance-calendar');
 const { keepsClockTimes } = require('../services/settings');
+const { correctTimes } = require('../services/clock-corrections');
+const { auditCtx } = require('../lib/audit');
 
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
@@ -456,6 +458,46 @@ async function timePunchRoutes(fastify, opts) {
       summary: { total: workers.length, clockedIn, clockedOut, notPunched },
       workers: data.open ? openNow : workers
     };
+  });
+
+  // ── Correct the start or finish time of a person's day, from their card (owner 31 Dec 2026) ──
+  fastify.put('/attendance/:id/times', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const data = z.object({
+      start: z.string().datetime().optional(),
+      finish: z.string().datetime().optional(),
+      reason: z.string().trim().min(3).max(300)
+    }).parse(request.body);
+    if (!data.start && !data.finish) return reply.code(400).send({ error: 'Enter a start or a finish time' });
+
+    const attendance = await prisma.attendance.findFirst({ where: { id, orgId }, include: { markedBy: { select: { role: true } } } });
+    if (!attendance) return reply.code(404).send({ error: 'Attendance not found' });
+    if (!(await keepsClockTimes(orgId))) return reply.code(400).send({ error: 'This hospital does not keep start and finish times' });
+    if (attendance.status !== 'PRESENT' && attendance.status !== 'HALF_DAY') return reply.code(400).send({ error: 'Only a day marked Present or Half day has a start and a finish' });
+
+    const dateStr = attendance.date.toISOString().slice(0, 10);
+    const byAdmin = request.user.role === 'ADMIN';
+    if (!byAdmin) {
+      if (attendance.date.getTime() < new Date(getISTDateStr() + 'T00:00:00Z').getTime() - 24 * 3600000) {
+        return reply.code(400).send({ error: 'Supervisors can only correct times of today or yesterday' });
+      }
+      if (attendance.source === 'admin' && ['ADMIN', 'SUPER_ADMIN'].includes(attendance.markedBy?.role)) {
+        return reply.code(403).send({ error: 'The admin set this day. Ask the admin to change it.' });
+      }
+    }
+    const start = data.start ? new Date(data.start) : null, finish = data.finish ? new Date(data.finish) : null;
+    for (const punchTime of [start, finish]) {
+      const wrong = punchTime && await clockTimeProblem({ dateStr, punchTime });
+      if (wrong) return reply.code(400).send(wrong);
+    }
+    try {
+      const result = await correctTimes({ attendance, start, finish, reason: data.reason, ctx: auditCtx(request), byAdmin, breakNames: await orgBreakNames(orgId) });
+      return { success: true, markSuggestion: markSuggestion(result) };
+    } catch (err) {
+      if (err.answer) return reply.code(err.statusCode).send({ error: err.message });
+      throw err;
+    }
   });
 
   // ── Admin: correct a punch time ──

@@ -772,6 +772,12 @@ The day's work shift decides everywhere (AA5 to AA9 fixed on dev):
   The filter now chooses people; all their days count.
 - AA9 fixed: Employee page: a supervisor's "rounds due and not done" follow the day's work shift.
 
+Start and finish times (owner 31 Dec 2026), built on dev:
+- AA18 built: start and finish on each person's card with "Correct" (reason needed); the admin's daily list says
+  who corrected them, when, why and what they were.
+- AA19 fixed: "Clock out all" also sent home people whose own work shift was still running. They are now listed
+  with the time they work until, not ticked; leaving early needs a reason.
+
 Older points seen in the review of these screens (open):
 - AA10 A supervisor's own running break shows as not started after the page is loaded again (the break status is
   read for the floor's list only).
