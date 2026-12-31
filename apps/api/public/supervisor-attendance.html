@@ -2665,7 +2665,7 @@ async function leaveFloor() {
     clearDraftChanges();
     attendanceDraftContextKey = '';
     workerPhotos = {};
-  } else if (currentRoster) {
+  } else if (currentRoster && $('attendView').style.display === 'block') { // only while the list is on the screen
     // Ticked Present by default is not saved yet: said once for this floor and day, not at every tap.
     var n = countPendingDefaultPresent(), key = currentRoster.id + '|' + $('dateSelect').value + '|' + n;
     if (n && !leftUnsaved[key]) {

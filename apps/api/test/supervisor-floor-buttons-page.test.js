@@ -205,3 +205,16 @@ test('"Save Workers" tells the server which list this phone knew, and says when 
   await p.page.saveWorkers();
   assert.deepEqual(p.requests.find((r) => r.method === 'PUT').body, { workerIds: [A, R], was: [A] });
 });
+
+test('nobody is asked twice: not on the floor picker, and not right after a Save', async () => {
+  const unsaved = (id, name) => ({ ...saved(id, name), status: null });
+  const p = await open({ rosters: [roster(2, [member(R, 'Ravi')]), roster(1, [member(A, 'Asha')])], lists: { r1: [unsaved(A, 'Asha')], r2: [saved(R, 'Ravi')] } });
+  const asked = [];
+  p.page.chooseDialog = async (msg) => { asked.push(msg); return 'stay'; };
+  p.page.App.confirmDialog = async (msg) => { asked.push(msg); return true; };
+  p.page.changes[A] = 'ABSENT';
+  await p.page.changeFloor(); // "Switch floor anyway?" yes: the picker is open
+  await p.page.openMyFloor('r1'); // back to the same floor to save after all
+  assert.equal(asked.length, 1, asked.join(' / '));
+  assert.equal(p.$('attendView').style.display, 'block');
+});
