@@ -761,25 +761,30 @@ Built on dev:
 - AA3 built: her floors of the day are buttons on Attendance, with "+ Floor" and "Scan QR"; "Add or remove" in words.
 - AA4 built: Scan screen: a floor offers its workers' attendance first, a room "Room empty (no patient)".
 
-Where the day's work shift does not decide yet (open):
-- AA5 A work shift corrected after the clock-out is saved, but late, early and overtime stay as judged by the
-  wrong one until the next clock change (POST /attendance/bulk does not refigure the day; the admin's edit does).
-- AA6 Attendance page: "When did they start work?", its default time and whether it is asked at all, the "early
-  punch" reason and yesterday's finish time use the work shift at the top of the page, not each person's
-  (getShiftTiming).
-- AA7 Attendance page: the work shift at the top is used only for people without a usual one, so there is no way
-  to select one for everyone together.
-- AA8 Monthly report, CSV and PDF filtered by one work shift: a person's days on another work shift read Absent
-  and are missing from the paid days. Without the filter the report is right.
-- AA9 Employee page: a supervisor's "rounds due and not done" are taken from the usual work shift, not the day's
-  (services/employee-days.js).
+The day's work shift decides everywhere (AA5 to AA9 fixed on dev):
+- AA5 fixed: a work shift corrected after the clock-out was saved, but late, early and overtime stayed as judged
+  by the wrong one. Saving now figures the day again.
+- AA6 fixed: "When did they start work?", the early clock-out reason and yesterday's finish time used the work
+  shift at the top of the page. They use each person's own of that day.
+- AA7 built: "Work shift for everyone" on Attendance: one tap for all, then one person on their card. Left alone,
+  each person's usual one is suggested.
+- AA8 fixed: the monthly report, CSV and PDF for one work shift counted a person's days on another one as Absent.
+  The filter now chooses people; all their days count.
+- AA9 fixed: Employee page: a supervisor's "rounds due and not done" follow the day's work shift.
+
+Start and finish times (owner 31 Dec 2026), built on dev:
+- AA18 built: start and finish on each person's card with "Correct" (reason needed); the admin's daily list says
+  who corrected them, when, why and what they were.
+- AA19 fixed: "Clock out all" also sent home people whose own work shift was still running. They are now listed
+  with the time they work until, not ticked; leaving early needs a reason.
 
 Older points seen in the review of these screens (open):
 - AA10 A supervisor's own running break shows as not started after the page is loaded again (the break status is
   read for the floor's list only).
-- AA11 Leaving a floor whose people are only ticked Present by default, not saved, gives no warning.
-- AA12 One supervisor using two phones: a floor button opens the list this phone last read; "Save Workers" there
-  replaces a list changed on the other phone.
+- AA11 fixed: leaving a floor whose people are only ticked Present by default gave no warning. She is asked once
+  per floor and day: "Stay and save" or "Leave without saving".
+- AA12 fixed: one supervisor using two phones: "Save Workers" from an older list replaced the list changed on the
+  other phone. Both phones' changes are now kept, and she is told.
 - AA13 Changing the date while a list is loading can show the other date's list for a moment.
 
 Paid days (weekly offs, owner's rule of 31 Dec 2026; hospitals counting "as before" are not touched):

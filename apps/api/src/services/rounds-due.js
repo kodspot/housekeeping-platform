@@ -18,7 +18,7 @@ const indiaDayStart = (key) => new Date(Date.parse(key + 'T00:00:00Z') - IST_OFF
 
 // placesByDay: Map(India date => Set of location ids she worked from: floors, or any place a
 // roster was opened on). Gives Map(date => [{ room, floor, round }]) for the days that have any.
-// hours: { from, to } minutes of the day she works, or null: with it only rounds that overlap them
+// hours: { from, to } minutes of the day she works (or a function of the date), or null: with it only rounds that overlap them
 // are hers (a 9 to 5 supervisor is not shown the night round's rooms). A round she cleaned in that
 // day is hers too; when she cleaned only outside those hours (a night supervisor with no work shift
 // of her own), only those rounds are.
@@ -59,8 +59,9 @@ async function roomsDueNotDone(orgId, placesByDay, now = new Date(), hours = nul
   for (const [dk, list] of hers) {
     const missed = [];
     const cleanedIn = new Set(supervisorId ? records.filter((r) => r.supervisorId === supervisorId && dayOf(r) === dk).map((r) => r.shift) : []);
-    const otherHours = cleanedIn.size > 0 && ![...cleanedIn].some((s) => inHours(times[s], hours));
-    const isHers = (s) => cleanedIn.has(s) || (!otherHours && inHours(times[s], hours));
+    const dayHours = typeof hours === 'function' ? hours(dk) : hours;
+    const otherHours = cleanedIn.size > 0 && ![...cleanedIn].some((s) => inHours(times[s], dayHours));
+    const isHers = (s) => cleanedIn.has(s) || (!otherHours && inHours(times[s], dayHours));
     for (const { loc, place } of list) {
       for (const round of loc.cleaningSchedules[0].shifts) {
         if (done.has(loc.id + '|' + dk + '|' + round) || !isHers(round)) continue;

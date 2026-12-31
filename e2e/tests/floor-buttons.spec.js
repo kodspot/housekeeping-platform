@@ -20,6 +20,8 @@ const signIn = async (page, s) => {
 };
 const floorButton = (page, name) => page.locator('#floorBar .floor-btn', { hasText: name });
 const notNow = (page) => page.locator('#_cfmNo').click(); // "Start your shift now?": this test is about the workers
+// Ticked Present by default but not saved: she is asked once per floor (owner 31 Dec 2026, AA11).
+const leave = (page) => page.getByRole('button', { name: 'Leave without saving' }).click();
 const addPeople = async (page, workers) => {
   for (const w of workers) await page.locator('#wsList label', { hasText: w.name }).locator('input').check();
   await page.locator('#wsSaveBtn').click();
@@ -44,6 +46,8 @@ for (const live of [true, false]) {
 
     // Floor 2: closed without adding anyone.
     await page.getByRole('button', { name: '+ Floor' }).click();
+    await expect(page.getByText('2 people on this floor are ticked but not saved yet.')).toBeVisible();
+    await leave(page);
     await page.locator('.setup-loc-item', { hasText: 'Floor 2' }).click();
     await page.getByRole('button', { name: 'Start Roster' }).click();
     await notNow(page);
@@ -64,6 +68,7 @@ for (const live of [true, false]) {
 
     // One tap back and forth: each floor its own people, also after the page is opened again.
     await floorButton(page, 'Floor 1').click();
+    await leave(page);
     await expect(page.locator('#rosterLoc')).toContainText('Floor 1');
     await expect(page.locator('.att-worker')).toHaveCount(2);
     await page.reload();

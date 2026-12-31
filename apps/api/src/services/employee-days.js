@@ -46,6 +46,10 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // When the cap is reached the report MUST say so — silently truncating evidence
 // in a document used for NABH review is not acceptable.
 const CLEANING_RECORD_LIMIT = 500;
+// Before this day the supervisor's page saved the hospital's default work shift on her own mark
+// without anyone choosing it, so older days keep being judged by her usual one ("old days must not
+// change"). shortcut: a fixed date; set it to the day of the production release that brings this in.
+const rules = { dayShiftFrom: '2027-01-15' };
 
 // A failed optional read keeps its fallback, as before, and the error is logged (bug R17).
 // No request logger reaches this service: the console it is.
@@ -172,7 +176,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
         id: true, date: true, status: true, halfDayType: true, shift: true, source: true, note: true, photoUrl: true,
         firstIn: true, lastOut: true, totalWorkMins: true, totalBreakMins: true, overtimeMins: true, shortfallMins: true,
         lateByMins: true, earlyByMins: true, locationId: true,
-        workShift: { select: { name: true } }, markedBy: { select: { name: true } }
+        workShift: { select: { name: true, startHour: true, startMin: true, endHour: true, endMin: true } }, markedBy: { select: { name: true } }
       },
       orderBy: { date: 'desc' }
     }) : [],
@@ -286,11 +290,13 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
     const addPlace = (date, id) => { const dk = date.toISOString().split('T')[0]; if (!placesByDay.has(dk)) placesByDay.set(dk, new Set()); placesByDay.get(dk).add(id); };
     for (const f of floorCheckIns) addPlace(f.date, f.locationId);
     for (const r of floorRosters) addPlace(r.date, r.locationId);
-    // Her work shift (her own, else the hospital's): the rounds outside it were not hers.
+    // The work shift she worked that day, else her usual one, else the hospital's: the rounds outside it were not hers.
     const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { defaultWorkShiftId: true } });
     const shiftId = (ctx.worker && ctx.worker.workShift && ctx.worker.workShift.id) || (org && org.defaultWorkShiftId);
     const ws = shiftId ? await prisma.workShift.findFirst({ where: { id: shiftId, orgId }, select: { startHour: true, startMin: true, endHour: true, endMin: true } }) : null;
-    const hours = ws ? { from: ws.startHour * 60 + ws.startMin, to: ws.endHour * 60 + ws.endMin } : null;
+    const hoursOf = (s) => (s ? { from: s.startHour * 60 + s.startMin, to: s.endHour * 60 + s.endMin } : null);
+    const dayShift = new Map(attendance.filter(a => a.workShift).map(a => [a.date.toISOString().split('T')[0], a.workShift]).filter(([dk]) => dk >= rules.dayShiftFrom));
+    const hours = (dk) => hoursOf(dayShift.get(dk) || ws);
     const notDone = await roomsDueNotDone(orgId, placesByDay, new Date(), hours, supervisorUserId).catch(logged('rooms due and not done', () => new Map()));
     for (const [dk, list] of notDone) { ensure(dk).notDone = list; notDoneCount += list.length; }
   }
@@ -458,6 +464,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
 }
 
 module.exports = {
+  rules,
   IST_OFFSET_MS,
   STATUS_PRIO,
   DOW,

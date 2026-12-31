@@ -6,6 +6,8 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { recalculateAndPersist, resolveWorkerShift, markSuggestion, dayShiftEnd, closeOpenDays, LIVE_CLOCK_OUT_HOURS } = require('../services/attendance-calc');
 const { IST_OFFSET_MS } = require('../services/attendance-calendar');
 const { keepsClockTimes } = require('../services/settings');
+const { correctTimes } = require('../services/clock-corrections');
+const { auditCtx } = require('../lib/audit');
 
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT', 'GENERAL'];
 
@@ -31,6 +33,16 @@ async function orgBreakNames(orgId) {
   return names;
 }
 
+// When each person's work shift of that day ends: { workerId: ISO time }.
+async function shiftEnds(orgId, dateStr, shift, workers) {
+  const out = {};
+  for (const w of workers) {
+    const end = await dayShiftEnd(orgId, w.id, dateStr, shift, w.workShiftId || null);
+    if (end) out[w.id] = end.toISOString();
+  }
+  return out;
+}
+
 // Clock times must be real (owner 2026-12-30; bug A1). A stated time is not in the future and
 // belongs to the attendance day. A clock-out pressed "now" long after the day's work shift
 // ended is not the finish (the next morning it recorded a 25-hour day): the finish time is
@@ -44,13 +56,10 @@ async function clockTimeProblem({ orgId, dateStr, shift, punchType, punchTime, w
     return null;
   }
   if (punchType !== 'OUT') return null;
-  for (const w of workers) {
-    const end = await dayShiftEnd(orgId, w.id, dateStr, shift, w.workShiftId || null);
-    if (end && now > end.getTime() + LIVE_CLOCK_OUT_HOURS * 3600000) {
-      return { error: 'This work shift ended more than ' + LIVE_CLOCK_OUT_HOURS + ' hours ago. Enter the time they finished.', code: 'FINISH_TIME_NEEDED', shiftEnd: end.toISOString() };
-    }
-  }
-  return null;
+  const ends = await shiftEnds(orgId, dateStr, shift, workers);
+  const longAgo = Object.values(ends).find((end) => now > Date.parse(end) + LIVE_CLOCK_OUT_HOURS * 3600000);
+  if (!longAgo) return null;
+  return { error: 'This work shift ended more than ' + LIVE_CLOCK_OUT_HOURS + ' hours ago. Enter the time they finished.', code: 'FINISH_TIME_NEEDED', shiftEnd: longAgo, shiftEnds: ends };
 }
 
 // A clock-in shows on the day's attendance at once ("at work since"); the hours come with the
@@ -412,7 +421,7 @@ async function timePunchRoutes(fastify, opts) {
         ? { rosterId: data.rosterId, roster: { orgId, date: dateObj, shift: data.shift } }
         : { roster: { orgId, date: dateObj, shift: data.shift } },
       select: {
-        worker: { select: { id: true, name: true, employeeId: true, type: true, defaultShift: true } }
+        worker: { select: { id: true, name: true, employeeId: true, type: true, defaultShift: true, workShiftId: true } }
       }
     });
 
@@ -433,6 +442,12 @@ async function timePunchRoutes(fastify, opts) {
       where: { orgId, date: dateObj, shift: data.shift, firstIn: { not: null } }, select: { workerId: true }
     })).map(a => a.workerId)) : null;
 
+    const openNow = data.open ? workers.filter(w => w.status === 'CLOCKED_IN' && shown.has(w.id)) : [];
+    if (openNow.length) { // each one's own work shift of that day ended at its own time
+      const ends = await shiftEnds(orgId, dateStr, data.shift, openNow);
+      for (const w of openNow) w.shiftEnd = ends[w.id] || null;
+    }
+
     const clockedIn = workers.filter(w => w.status === 'CLOCKED_IN').length;
     const clockedOut = workers.filter(w => w.status === 'CLOCKED_OUT').length;
     const notPunched = workers.filter(w => w.status === 'NOT_PUNCHED').length;
@@ -441,8 +456,48 @@ async function timePunchRoutes(fastify, opts) {
       date: dateStr,
       shift: data.shift,
       summary: { total: workers.length, clockedIn, clockedOut, notPunched },
-      workers: data.open ? workers.filter(w => w.status === 'CLOCKED_IN' && shown.has(w.id)) : workers
+      workers: data.open ? openNow : workers
     };
+  });
+
+  // ── Correct the start or finish time of a person's day, from their card (owner 31 Dec 2026) ──
+  fastify.put('/attendance/:id/times', async (request, reply) => {
+    const orgId = request.user.orgId;
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const data = z.object({
+      start: z.string().datetime().optional(),
+      finish: z.string().datetime().optional(),
+      reason: z.string().trim().min(3).max(300)
+    }).parse(request.body);
+    if (!data.start && !data.finish) return reply.code(400).send({ error: 'Enter a start or a finish time' });
+
+    const attendance = await prisma.attendance.findFirst({ where: { id, orgId }, include: { markedBy: { select: { role: true } } } });
+    if (!attendance) return reply.code(404).send({ error: 'Attendance not found' });
+    if (!(await keepsClockTimes(orgId))) return reply.code(400).send({ error: 'This hospital does not keep start and finish times' });
+    if (attendance.status !== 'PRESENT' && attendance.status !== 'HALF_DAY') return reply.code(400).send({ error: 'Only a day marked Present or Half day has a start and a finish' });
+
+    const dateStr = attendance.date.toISOString().slice(0, 10);
+    const byAdmin = request.user.role === 'ADMIN';
+    if (!byAdmin) {
+      if (attendance.date.getTime() < new Date(getISTDateStr() + 'T00:00:00Z').getTime() - 24 * 3600000) {
+        return reply.code(400).send({ error: 'Supervisors can only correct times of today or yesterday' });
+      }
+      if (attendance.source === 'admin' && ['ADMIN', 'SUPER_ADMIN'].includes(attendance.markedBy?.role)) {
+        return reply.code(403).send({ error: 'The admin set this day. Ask the admin to change it.' });
+      }
+    }
+    const start = data.start ? new Date(data.start) : null, finish = data.finish ? new Date(data.finish) : null;
+    for (const punchTime of [start, finish]) {
+      const wrong = punchTime && await clockTimeProblem({ dateStr, punchTime });
+      if (wrong) return reply.code(400).send(wrong);
+    }
+    try {
+      const result = await correctTimes({ attendance, start, finish, reason: data.reason, ctx: auditCtx(request), byAdmin, breakNames: await orgBreakNames(orgId) });
+      return { success: true, markSuggestion: markSuggestion(result) };
+    } catch (err) {
+      if (err.answer) return reply.code(err.statusCode).send({ error: err.message });
+      throw err;
+    }
   });
 
   // ── Admin: correct a punch time ──

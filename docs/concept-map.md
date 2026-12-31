@@ -24,7 +24,9 @@ What it is: a person's working hours, breaks and grace time; decides late, overt
 The one selected for the day (`Attendance.workShiftId`, judged by its copy `shiftRule`) decides that day; the
 person's usual one (`Worker.workShiftId`), then the hospital's default, is only the suggestion (dayRule in
 services/attendance-calc.js). Break buttons follow the same (getBreakTypes in supervisor-attendance).
-Places that do not follow it yet: BUGS.md section AA.
+On Attendance (supervisor-attendance) "Work shift for everyone" selects it for the day in one tap (kept on the phone for
+that day), each card changes one person; times asked there come from each person's own (dayShiftIdOf).
+Reports filtered by a work shift choose PEOPLE (usual, or worked it in the period) and count all their days.
 - Server: routes/work-shifts.js, routes/workers.js, routes/attendance.js, routes/time-punch.js,
   routes/employee360.js, routes/public.js (worker QR), services/attendance-calc.js,
   services/attendance-calendar.js, services/employee-days.js.
@@ -37,7 +39,10 @@ Places that do not follow it yet: BUGS.md section AA.
   (keepsClockTimes in services/settings.js; `org.clockTimes` in /auth/me, App.getClockTimes in pages; off for
   hospitals from before 31 Dec 2026). In Semi and Advanced an attendance photo always leaves a clock-in
   (TimePunch IN); without the setting `Attendance.firstIn` stays empty and nothing reads it.
-  Tests: live-hospital-advanced.int.test.js, e2e live-hospital.spec.js.
+  On the supervisor's card: start and finish, "Correct" (PUT /attendance/:id/times, services/clock-corrections.js:
+  the punch itself is changed, the day figured again, the audit log keeps old, new, who, when and why; the admin's
+  daily list shows it) and "Clock out all" (people whose own work shift still runs are not ticked).
+  Tests: live-hospital-advanced.int.test.js, correct-times.int.test.js, e2e live-hospital.spec.js, card-times.spec.js.
 
 ## 3. Attendance BUCKET (code: `Attendance.shift`, `DutyRoster.shift`, `TimePunch.shift`; usually GENERAL)
 What it is: part of the unique key of attendance, roster and punch rows. Not a real shift.

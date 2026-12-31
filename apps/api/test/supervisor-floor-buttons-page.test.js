@@ -28,6 +28,7 @@ async function open({ mode = 'advanced', rosters = [], lists = {}, shifts = [], 
     }
   });
   p.page.App.confirmDialog = async () => true;
+  p.page.chooseDialog = async () => 'leave'; // people ticked but not saved: she leaves (its own test is below)
   p.page.App.getAttendanceMode = async () => mode;
   await p.settle();
   p.page.advancedMode = mode !== 'basic';
@@ -175,4 +176,45 @@ test('Semi: a work shift whose breaks are part of the paid day has no buttons, a
   const semi = await open({ mode: 'semi', shifts }), adv = await open({ shifts });
   assert.deepEqual([names(semi.page.getBreakTypes(A, 'paid')), names(semi.page.getBreakTypes(A, 'unpaid'))], [[], ['Lunch']]);
   assert.deepEqual(names(adv.page.getBreakTypes(A, 'paid')), ['Lunch']);
+});
+
+// AA11 (owner 31 Dec 2026: changing floors is now one tap): people only ticked Present by default
+// are not saved yet; leaving the floor says so, once.
+test('leaving a floor with people ticked but not saved asks once; "Stay and save" stays', async () => {
+  const unsaved = (id, name) => ({ ...saved(id, name), status: null });
+  const p = await open({ rosters: [roster(2, [member(R, 'Ravi')]), roster(1, [member(A, 'Asha')])], lists: { r1: [unsaved(A, 'Asha')], r2: [saved(R, 'Ravi')] } });
+  const asked = [];
+  let pick = 'stay';
+  p.page.chooseDialog = async (msg, choices) => { asked.push([msg, Array.from(choices, (c) => c.label)]); return pick; };
+  await p.page.openMyFloor('r2');
+  assert.deepEqual(asked, [['1 person on this floor is ticked but not saved yet.', ['Stay and save', 'Leave without saving']]]);
+  assert.equal(p.page.currentRoster.id, 'r1');
+  pick = 'leave';
+  await p.page.openMyFloor('r2');
+  assert.equal(p.page.currentRoster.id, 'r2');
+  await p.page.openMyFloor('r1'); // everybody on floor 2 is saved: no question
+  await p.page.openMyFloor('r2'); // floor 1 was left that way on purpose: not asked again
+  assert.equal(p.page.currentRoster.id, 'r2');
+  assert.equal(asked.length, 2);
+});
+
+test('"Save Workers" tells the server which list this phone knew, and says when both phones changed it', async () => {
+  const p = await open({ rosters: [roster(1, [member(A, 'Asha')])], lists: { r1: [saved(A, 'Asha')] } });
+  p.page.getModalCheckedIds = () => [A, R];
+  p.requests.length = 0;
+  await p.page.saveWorkers();
+  assert.deepEqual(p.requests.find((r) => r.method === 'PUT').body, { workerIds: [A, R], was: [A] });
+});
+
+test('nobody is asked twice: not on the floor picker, and not right after a Save', async () => {
+  const unsaved = (id, name) => ({ ...saved(id, name), status: null });
+  const p = await open({ rosters: [roster(2, [member(R, 'Ravi')]), roster(1, [member(A, 'Asha')])], lists: { r1: [unsaved(A, 'Asha')], r2: [saved(R, 'Ravi')] } });
+  const asked = [];
+  p.page.chooseDialog = async (msg) => { asked.push(msg); return 'stay'; };
+  p.page.App.confirmDialog = async (msg) => { asked.push(msg); return true; };
+  p.page.changes[A] = 'ABSENT';
+  await p.page.changeFloor(); // "Switch floor anyway?" yes: the picker is open
+  await p.page.openMyFloor('r1'); // back to the same floor to save after all
+  assert.equal(asked.length, 1, asked.join(' / '));
+  assert.equal(p.$('attendView').style.display, 'block');
 });

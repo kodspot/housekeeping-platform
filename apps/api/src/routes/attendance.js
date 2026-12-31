@@ -14,6 +14,7 @@ const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-l
 const { getOrgReportSignatories, drawReportSignatories } = require('../lib/report-signatories');
 const { recalculateAndPersist, shiftToAbsoluteTimes, closeOpenDays } = require('../services/attendance-calc');
 const { keepsClockTimes } = require('../services/settings');
+const { correctionsOf } = require('../services/clock-corrections');
 // Calendar + effective-status business rules live in one place so the monthly
 // report, the individual report, the daily grid and Employee 360 can never drift.
 const {
@@ -153,17 +154,6 @@ async function resolveOrgDefaultWorkShiftId(orgId) {
   return ws ? ws.id : null;
 }
 
-function applyAttendanceWorkShiftFilter(where, workShiftId) {
-  if (!workShiftId) return;
-  where.AND = where.AND || [];
-  where.AND.push({
-    OR: [
-      { workShiftId },
-      { workShiftId: null, worker: { workShiftId } }
-    ]
-  });
-}
-
 async function ensureAttendanceEnabled(orgId, reply) {
   const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { attendanceMode: true } });
   if (!org || org.attendanceMode === 'off') {
@@ -189,7 +179,12 @@ async function resolveReportWorkerIds(orgId, fromDate, toDate, filters) {
   if (normalizedType || workShiftId) {
     const scopedWorkerWhere = { orgId };
     if (normalizedType) scopedWorkerWhere.type = normalizedType;
-    if (workShiftId) scopedWorkerWhere.workShiftId = workShiftId;
+    // The work shift chooses the people (their usual one, or worked on a day of the period), never
+    // the days: a person's days on another work shift read Absent and were missing from the pay.
+    if (workShiftId) {
+      const worked = fromDate && toDate ? { attendance: { some: { orgId, workShiftId, status: { in: ['PRESENT', 'HALF_DAY'] }, date: { gte: fromDate, lte: toDate } } } } : null;
+      scopedWorkerWhere.OR = [{ workShiftId }, ...(worked ? [worked] : [])];
+    }
 
     const typedWorkers = await prisma.worker.findMany({
       where: scopedWorkerWhere,
@@ -827,6 +822,10 @@ async function attendanceRoutes(fastify, opts) {
       for (const r of result) if (byAdmin.has(r.attendanceId)) r.adminLocked = true;
     }
 
+    // Start or finish times somebody corrected: who, when, why and what they were before.
+    const corrected = await correctionsOf(orgId, result.map(r => r.attendanceId).filter(Boolean));
+    for (const r of result) if (corrected[r.attendanceId]) r.timesCorrected = corrected[r.attendanceId];
+
     // ── Effective status overlay (display only) ──
     // Once a business day has ended, an unmarked worker is effectively ABSENT.
     // This is exposed as SEPARATE fields — `status` is deliberately left null.
@@ -1122,7 +1121,7 @@ async function attendanceRoutes(fastify, opts) {
       where: { orgId, date: dateObj, workerId: { in: data.records.map(r => r.workerId) } },
       select: {
         id: true, workerId: true, shift: true, status: true, workShiftId: true, halfDayType: true, note: true,
-        source: true, updatedAt: true, markedById: true, markedBy: { select: { name: true, role: true } }
+        source: true, updatedAt: true, lastOut: true, markedById: true, markedBy: { select: { name: true, role: true } }
       }
     });
     const savedByKey = new Map(savedRows.map(r => [r.workerId + '|' + r.shift, r]));
@@ -1286,6 +1285,18 @@ async function attendanceRoutes(fastify, opts) {
         await closeOpenDays(orgId, clockIns.map(c => c.workerId), data.date, request.user.id);
       } catch (err) {
         request.log.error({ err, date: data.date }, 'attendance save: closing earlier days without a clock-out failed');
+      }
+    }
+
+    // Another work shift for a day already clocked out: late, early leaving and overtime are
+    // figured again by it. The mark and the clock times stay.
+    for (const rec of data.records) {
+      const { key, saved, fields, recShift, same } = markOf(rec);
+      if (!saved || !saved.lastOut || same || kept.has(key) || !fields.workShiftId || saved.workShiftId === fields.workShiftId) continue;
+      try {
+        await recalculateAndPersist(orgId, rec.workerId, data.date, recShift, request.user.id, fields.workShiftId);
+      } catch (err) {
+        request.log.error({ err, workerId: rec.workerId, date: data.date }, 'attendance save: hours were not figured again for the changed work shift');
       }
     }
 
@@ -2053,7 +2064,7 @@ async function attendanceRoutes(fastify, opts) {
 
     const where = { orgId, isActive: true };
     if (normalizedType) where.type = normalizedType;
-    if (selectedWorkShiftId) where.workShiftId = selectedWorkShiftId;
+    if (selectedWorkShiftId && !fromDate) where.workShiftId = selectedWorkShiftId; // with dates: resolveReportWorkerIds
     if (workerIdFilter !== null) {
       if (!workerIdFilter.length) return { workers: [] };
       where.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
@@ -2140,7 +2151,6 @@ async function attendanceRoutes(fastify, opts) {
     // ── Build attendance filter ──
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
     if (shift && VALID_SHIFTS.includes(shift)) where.shift = shift;
-    applyAttendanceWorkShiftFilter(where, selectedWorkShiftId);
 
     if (workerIdFilter !== null) {
       if (!workerIdFilter.length) {
@@ -2190,7 +2200,6 @@ async function attendanceRoutes(fastify, opts) {
     // ── Get all workers for the org (or filtered by roster location) ──
     const workerWhere = { orgId, isActive: true };
     if (normalizedType) workerWhere.type = normalizedType;
-    if (selectedWorkShiftId) workerWhere.workShiftId = selectedWorkShiftId;
     if (workerIdFilter !== null) workerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
 
     const allWorkers = await prisma.worker.findMany({
@@ -2362,7 +2371,6 @@ async function attendanceRoutes(fastify, opts) {
     // ── Attendance + roster filtering ──
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
     if (shift && VALID_SHIFTS.includes(shift)) where.shift = shift;
-    applyAttendanceWorkShiftFilter(where, selectedWorkShiftId);
     if (workerIdFilter !== null) {
       if (!workerIdFilter.length) {
         const csv = CSV_HEADER;
@@ -2385,7 +2393,6 @@ async function attendanceRoutes(fastify, opts) {
     // ── Get all workers (including those with zero attendance) ──
     const csvWorkerWhere = { orgId, isActive: true };
     if (normalizedType) csvWorkerWhere.type = normalizedType;
-    if (selectedWorkShiftId) csvWorkerWhere.workShiftId = selectedWorkShiftId;
     if (workerIdFilter !== null) csvWorkerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
     const allCsvWorkers = await prisma.worker.findMany({
       where: csvWorkerWhere,
@@ -2541,7 +2548,6 @@ async function attendanceRoutes(fastify, opts) {
     // Build attendance filter
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
     if (shift && VALID_SHIFTS.includes(shift)) where.shift = shift;
-    applyAttendanceWorkShiftFilter(where, selectedWorkShiftId);
     if (workerIdFilter !== null) {
       if (!workerIdFilter.length) {
         const workerLabel = normalizedType === 'SUPERVISOR' ? 'Supervisors' : normalizedType === 'WORKER' ? 'Workers' : 'People';
@@ -2588,7 +2594,6 @@ async function attendanceRoutes(fastify, opts) {
     // Get all workers for this org (or filtered)
     const pdfWorkerWhere = { orgId, isActive: true };
     if (normalizedType) pdfWorkerWhere.type = normalizedType;
-    if (selectedWorkShiftId) pdfWorkerWhere.workShiftId = selectedWorkShiftId;
     if (workerIdFilter !== null) pdfWorkerWhere.id = workerIdFilter.length === 1 ? workerIdFilter[0] : { in: workerIdFilter };
 
     const allPdfWorkers = await prisma.worker.findMany({
@@ -2698,7 +2703,7 @@ async function attendanceRoutes(fastify, opts) {
     const toFmt = new Date(to + 'T00:00:00Z').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
     let infoLine = 'Period: ' + fromFmt + '  to  ' + toFmt;
     if (shift) infoLine += '   |   Shift: ' + shift.charAt(0) + shift.slice(1).toLowerCase();
-    if (selectedWorkShiftId) infoLine += '   |   Work Shift: ' + (ws.name || 'Selected Shift');
+    if (selectedWorkShiftId) infoLine += '   |   People of work shift: ' + (ws.name || 'Selected Shift');
     if (locationLabel) infoLine += '   |   Location: ' + locationLabel;
     if (normalizedType) infoLine += '   |   Type: ' + (normalizedType === 'SUPERVISOR' ? 'Supervisors' : 'Workers');
     doc.fontSize(9).fillColor('#333333').text(infoLine, { align: 'center' });
@@ -3248,7 +3253,7 @@ async function attendanceRoutes(fastify, opts) {
     // First try: find Worker linked to this User
     let worker = await prisma.worker.findFirst({
       where: { linkedUserId: userId, orgId, isActive: true },
-      select: { id: true, name: true, employeeId: true }
+      select: { id: true, name: true, employeeId: true, workShiftId: true }
     });
 
     // Fallback: match by phone/email/name (for backward compat)
@@ -3260,7 +3265,7 @@ async function attendanceRoutes(fastify, opts) {
       if (conditions.length) {
         worker = await prisma.worker.findFirst({
           where: { orgId, isActive: true, OR: conditions },
-          select: { id: true, name: true, employeeId: true }
+          select: { id: true, name: true, employeeId: true, workShiftId: true }
         });
         // Link it if found but not yet linked
         if (worker) {

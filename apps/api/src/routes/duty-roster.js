@@ -413,7 +413,11 @@ async function dutyRosterRoutes(fastify) {
     }
 
     const schema = z.object({
-      workerIds: z.array(z.string().uuid()).max(200).transform(ids => [...new Set(ids)])
+      workerIds: z.array(z.string().uuid()).max(200).transform(ids => [...new Set(ids)]),
+      // The list as this phone last read it. Changed since then on another phone (one supervisor
+      // may use two): what she added and removed here is applied to the list of now, so neither
+      // phone's change is lost. Pages from before this field do not send it: the list is replaced.
+      was: z.array(z.string().uuid()).max(500).optional()
     });
     const data = schema.parse(request.body);
 
@@ -428,15 +432,19 @@ async function dutyRosterRoutes(fastify) {
       }
     }
 
-    // Replace all roster workers in a transaction
-    await prisma.$transaction([
-      prisma.dutyRosterWorker.deleteMany({ where: { rosterId: id } }),
-      ...(data.workerIds.length > 0
-        ? [prisma.dutyRosterWorker.createMany({
-            data: data.workerIds.map(wId => ({ rosterId: id, workerId: wId }))
-          })]
-        : [])
-    ]);
+    // Replace all roster workers in a transaction; two Saves at the same moment wait for each other
+    let merged = false;
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "DutyRoster" WHERE "id" = ${id} FOR UPDATE`;
+      if (data.was) {
+        const now = (await tx.dutyRosterWorker.findMany({ where: { rosterId: id }, select: { workerId: true } })).map(w => w.workerId);
+        const was = new Set(data.was), ticked = new Set(data.workerIds);
+        merged = now.length !== was.size || now.some(w => !was.has(w));
+        if (merged) data.workerIds = [...new Set([...now.filter(w => !was.has(w) || ticked.has(w)), ...data.workerIds.filter(w => !was.has(w))])];
+      }
+      await tx.dutyRosterWorker.deleteMany({ where: { rosterId: id } });
+      if (data.workerIds.length > 0) await tx.dutyRosterWorker.createMany({ data: data.workerIds.map(wId => ({ rosterId: id, workerId: wId })) });
+    });
 
     // Return updated roster
     const updated = await prisma.dutyRoster.findFirst({
@@ -454,7 +462,7 @@ async function dutyRosterRoutes(fastify) {
 
     audit({ ...auditCtx(request), action: 'duty_roster_workers_updated', entityType: 'DutyRoster', entityId: id, newValue: { workerCount: data.workerIds.length, workerIds: data.workerIds } });
 
-    return updated;
+    return merged ? { ...updated, merged } : updated;
   });
 
   // ── Get suggested workers for a location (from WorkerAssignment defaults) ──
