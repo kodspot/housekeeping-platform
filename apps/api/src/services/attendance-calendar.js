@@ -20,9 +20,10 @@
 
 const { Prisma } = require('@prisma/client');
 const { prisma } = require('../lib/prisma');
-const { SETTINGS, valueInMonth } = require('./settings');
+const { SETTINGS, isValid, valueInMonth } = require('./settings');
 
 const OFF_DAYS_KEY = 'attendance.weeklyOffDays'; // history row: OFF_DAYS_KEY + '.months'
+const PAY_KEYS = ['attendance.holidayOnOffDay', 'attendance.unusedOffs', 'attendance.weeklyOffPaid'];
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -141,13 +142,16 @@ async function calculateCalendar(orgId, from, to, options = {}) {
     const businessDates = [];
     const days = [];
     for (const dk of allDates) {
-      const { mode, days: offWeekdays } = rule(dk.slice(0, 7)); // each month by its own rule
+      const { mode, days: offWeekdays, keepOff, pay } = rule(dk.slice(0, 7)); // each month by its own rule
       const offWeekday = offWeekdays.has(dateKeyToUtcMidnight(dk).getUTCDay());
       const holiday = holidayMap[dk] === 'full' || holidayMap[dk] === 'half' ? holidayMap[dk] : null;
+      // Offs on any day: a holiday on a counted weekday is the holiday; whether the month still
+      // gives that off is the hospital's choice (setting 'attendance.holidayOnOffDay').
+      const offKept = mode === 'FLEXIBLE' && holiday === 'full' && offWeekday && !!keepOff;
       if (mode === 'FLEXIBLE') {
         // The person works any day: an off weekday is a working day and stands for one off
         // taken on any day. A holiday on it is the holiday, not a second off.
-        if (holiday === 'full') fullHolidays++;
+        if (holiday === 'full') { fullHolidays++; if (offKept) { weeklyOffs++; flexibleOffs++; } }
         else {
           businessDates.push(dk);
           if (offWeekday) { weeklyOffs++; flexibleOffs++; }
@@ -156,7 +160,10 @@ async function calculateCalendar(orgId, from, to, options = {}) {
       } else if (offWeekday) weeklyOffs++;
       else if (holiday === 'full') fullHolidays++;
       else { businessDates.push(dk); if (holiday === 'half') halfHolidays++; }
-      days.push({ key: dk, mode, offWeekday, holiday, entry: holidayMap[dk] || null });
+      const day = { key: dk, mode, offWeekday, holiday, entry: holidayMap[dk] || null };
+      if (offKept) day.offKept = true;
+      if (pay && (!pay.offsPaid || pay.unusedLapse) && mode !== 'CLASSIC') day.pay = pay; // only where a rule differs from the usual
+      days.push(day);
     }
     return { weeklyOffs, fullHolidays, halfHolidays, flexibleOffs, businessDates, days };
   };
@@ -194,7 +201,7 @@ async function calculateCalendar(orgId, from, to, options = {}) {
     if (!views.has(k)) {
       // A month the hospital counts "as before" is counted so for everyone: own rules rest.
       const ownIn = (month) => (ruleOf(month).mode === 'CLASSIC' ? null : ownOffRule(history, month));
-      const own = layout((month) => ownIn(month) || ruleOf(month));
+      const own = layout((month) => { const h = ruleOf(month), mine = ownIn(month); return mine ? { ...mine, keepOff: h.keepOff, pay: h.pay } : h; });
       const business = own.businessDates.length - own.flexibleOffs;
       views.set(k, hidden({ businessDates: own.businessDates }, {
         days: own.days, businessSet: new Set(own.businessDates),
@@ -245,19 +252,28 @@ async function hospitalOffRuleByMonth(orgId) {
   const key = 'attendance.offCounting';
   const def = SETTINGS[key];
   const [rows, org] = await Promise.all([
-    prisma.orgSetting.findMany({ where: { orgId, key: { in: [key, key + '.months', OFF_DAYS_KEY + '.months'] } }, select: { key: true, value: true } }),
+    prisma.orgSetting.findMany({ where: { orgId, key: { in: [key, key + '.months', OFF_DAYS_KEY + '.months', ...PAY_KEYS.flatMap(k => [k, k + '.months'])] } }, select: { key: true, value: true } }),
     prisma.organization.findUnique({ where: { id: orgId }, select: { weeklyOffDays: true } })
   ]);
   const saved = (k) => (rows.find(r => r.key === k) || {}).value;
   const known = (v) => (typeof v === 'string' && Object.prototype.hasOwnProperty.call(def.choices, v) ? v : def.default);
   const modeMonths = saved(key + '.months'), dayMonths = saved(OFF_DAYS_KEY + '.months');
   const modeNow = known(saved(key));
+  // A monthly setting's value in a month: by its history, else the value saved, else the default.
+  const inMonth = (k, month) => {
+    const d = SETTINGS[k], months = saved(k + '.months');
+    const v = Array.isArray(months) && months.length ? valueInMonth(months, month, d.default) : saved(k);
+    return isValid(d, v) ? v : d.default;
+  };
   const byMonth = new Map();
   return (month) => {
     if (!byMonth.has(month)) {
       byMonth.set(month, {
         mode: Array.isArray(modeMonths) && modeMonths.length ? known(valueInMonth(modeMonths, month, def.default)) : modeNow,
-        days: new Set(offDaysOf(Array.isArray(dayMonths) && dayMonths.length ? valueInMonth(dayMonths, month, [0]) : org && org.weeklyOffDays))
+        days: new Set(offDaysOf(Array.isArray(dayMonths) && dayMonths.length ? valueInMonth(dayMonths, month, [0]) : org && org.weeklyOffDays)),
+        // The hospital's paid-day rules of the month (settings; a person's own weekly off follows them too).
+        keepOff: inMonth('attendance.holidayOnOffDay', month) === 'BOTH',
+        pay: { offsPaid: inMonth('attendance.weeklyOffPaid', month) !== false, unusedLapse: inMonth('attendance.unusedOffs', month) === 'LAPSE' }
       });
     }
     return byMonth.get(month);
@@ -334,6 +350,9 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
     }
 
     const flexible = mode === 'FLEXIBLE';
+    // The hospital's paid-day rules of the month, where they differ from the usual (settings).
+    const pay = seg.find(d => d.pay) ? seg.find(d => d.pay).pay : null;
+    const offPaid = pay && pay.offsPaid === false ? 0 : 1;
     let offs = 0; // flexible month: its offs and what may fill them
     const notWorked = [], leaveDays = [], unmarked = new Set(); // flexible month: its days not worked and its Leave days, in date order
     for (const d of seg) {
@@ -351,10 +370,11 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
       if (d.holiday === 'full' && (flexible || !d.offWeekday)) {
         out.paidHolidays++; out.payableDays += 1 + worked;
         if (worked) out.holidaysWorked++;
+        if (d.offKept) offs++; // the hospital still gives the off of that weekday
         continue;
       }
       if (!flexible && d.offWeekday) {
-        out.sundays++; out.offsAllowed++; out.payableDays += 1 + worked;
+        out.sundays++; out.offsAllowed++; out.payableDays += offPaid + worked;
         if (worked) out.offDaysWorked++; else out.offsTaken++;
         continue;
       }
@@ -388,7 +408,8 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
       out.offsTaken += taken.size;
       out.offDaysWorked += offs - taken.size;
       out.workingDays -= offs;
-      out.payableDays += offs + paidLeave;
+      // Offs taken are paid; those not taken too, unless the hospital lets them lapse; none when offs are unpaid.
+      out.payableDays += (pay && pay.unusedLapse ? taken.size : offs) * offPaid + paidLeave;
     }
   }
   const pct = out.workingDays > 0 ? Math.round(((out.present + out.halfDay * 0.5) / out.workingDays) * 100) : 0;
@@ -427,7 +448,8 @@ function flexOffDays(calendar, marks, dateOfJoin, todayStr, endKey) {
     let offs = 0;
     const notWorked = [], leave = [];
     for (const d of seg) {
-      if ((joinKey && d.key < joinKey) || (endKey && d.key > endKey) || d.holiday === 'full') continue;
+      if ((joinKey && d.key < joinKey) || (endKey && d.key > endKey)) continue;
+      if (d.holiday === 'full') { if (d.offKept) offs++; continue; }
       if (d.offWeekday) offs++;
       const st = marks[d.key];
       if (st === 'LEAVE') leave.push(d.key);

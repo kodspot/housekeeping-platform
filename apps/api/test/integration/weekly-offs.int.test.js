@@ -313,3 +313,42 @@ test('the day\'s list names the hospital\'s holiday of that day, in every counti
   assert.equal('holiday' in (await list(classic, '2026-09-15')), false);
   assert.deepEqual((await list(other, '2026-09-14')).holiday, { name: 'Their day', type: 'full' });
 });
+
+// ── The hospital's paid-day rules (settings on the Settings page, owner 2026-12-30) ──
+test('paid-day rules chosen by the admin start with their month: unpaid offs and lapsing offs from October leave September as it was; a hospital counting as before is never touched', { skip }, async () => {
+  const people = { Asha: MIXED.Asha, Sunita: MIXED.Sunita };
+  const months = (value, old) => [{ from: null, value: old }, { from: '2026-10', value }];
+  const lapse = await hospital('Offs lapse', { settings: [[KEY, 'FLEXIBLE'], ['attendance.unusedOffs', 'LAPSE'], ['attendance.unusedOffs.months', months('LAPSE', 'PAID')]], people });
+  const unpaid = await hospital('Offs unpaid', { settings: [[KEY, 'FIXED'], ['attendance.weeklyOffPaid', false], ['attendance.weeklyOffPaid.months', months(false, true)]], people });
+  const both = async (h, name) => {
+    const sepRow = (await september(h))[name];
+    const oct = (await call(h.token, 'GET', 'attendance/report?from=2026-10-01&to=2026-10-31')).json().workers.find(w => w.worker.name === name);
+    return [sepRow.payableDays, oct.payableDays, oct.offsAllowed, oct.offsTaken, oct.absent];
+  };
+  // October has no marks: 4 Sundays. Asha (offs on any day): 4 offs taken from her days not worked.
+  assert.deepEqual(await both(lapse, 'Asha'), [32, 4, 4, 4, 27], 'September: both offs not taken are paid, as before; October: the 4 offs she took');
+  assert.deepEqual(await both(unpaid, 'Sunita'), [30, 0, 4, 4, 27], 'September: 26 worked + 4 paid Sundays; October: Sundays are offs but not paid');
+  // Changed now through the settings service: this month on; September stays.
+  const { changeSetting } = require('../../src/services/settings');
+  const now = await hospital('Offs unpaid now', { settings: [[KEY, 'FIXED']], people });
+  const before = await september(now);
+  await changeSetting({ orgId: now.orgId, key: 'attendance.weeklyOffPaid', value: false, actor: { id: now.admin.id, role: 'ADMIN' }, ctx: {} });
+  await changeSetting({ orgId: now.orgId, key: 'attendance.holidayOnOffDay', value: 'BOTH', actor: { id: now.admin.id, role: 'ADMIN' }, ctx: {} });
+  assert.deepEqual(await september(now), before);
+  // "As before": the rules are saved but not used.
+  const classic = await hospital('Offs classic rules', { settings: [['attendance.weeklyOffPaid', false], ['attendance.unusedOffs', 'LAPSE'], ['attendance.holidayOnOffDay', 'BOTH']], people });
+  const plain = await hospital('Offs classic plain 2', { people });
+  assert.deepEqual({ ...(await september(classic)).Asha, worker: null }, { ...(await september(plain)).Asha, worker: null });
+});
+
+test('a holiday on a Sunday, offs on any day, through the report: the setting gives the off back', { skip }, async () => {
+  const mk = (name, extra) => hospital(name, { settings: [[KEY, 'FLEXIBLE'], ...extra], people: { Hari: { present: except(30, [...SUN]) } } });
+  const one = await mk('Offs holiday one', []), keep = await mk('Offs holiday both', [['attendance.holidayOnOffDay', 'BOTH']]);
+  for (const h of [one, keep]) await prisma.holiday.create({ data: { orgId: h.orgId, date: sep(13), name: 'Festival', type: 'full' } }); // a Sunday
+  const a = (await september(one)).Hari, b = (await september(keep)).Hari;
+  // He did not work the 3 other Sundays (his offs) nor the holiday.
+  assert.deepEqual([row(a), a.paidHolidays], [[26, 0, 0, 0, 30, 3, 3, 0, 0, 100], 1], 'as today: 26 worked + the holiday + 3 offs');
+  assert.deepEqual([row(b), b.paidHolidays], [[26, 0, 0, 0, 31, 4, 3, 1, 0, 100], 1], '4 offs as the month has 4 Sundays: the one not taken is paid as an off day worked');
+  const day = (await call(keep.token, 'GET', 'attendance?date=2026-09-13')).json().records[0];
+  assert.deepEqual([!!day.isOff, day.effectiveStatus], [false, null], 'the holiday itself is neither an off nor an absence');
+});
