@@ -240,6 +240,10 @@ test('a room saved while an older one is still uploading is sent right after it'
   await waitForRecords(request, s, s.rooms[1], 1);
 });
 
+// Its own address: with the tests above, one address would pass 10 sign-ins in 15 minutes.
+test.describe('not worse than production', () => {
+test.use({ extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.41' } });
+
 // Production-vs-dev check, 31 Dec 2026. On production every room is sent on its own; one record
 // that can never be sent must not hold back the rooms saved after it.
 test('a record that can never be sent does not hold back the next room', async ({ page, request }, testInfo) => {
@@ -288,4 +292,5 @@ test('the photo store lost a photo: she is told, as on production', async ({ pag
   await page.locator('#submitBtn').click();
   await page.locator('#_cfmYes').click();
   await expect(page.locator('.toast', { hasText: '1 image(s) failed to upload' })).toBeVisible({ timeout: 20_000 });
+});
 });

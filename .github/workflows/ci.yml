@@ -60,7 +60,7 @@ jobs:
   # photo bucket. Uses no secrets and never touches the dev or production servers.
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # usually about 2 min
+    timeout-minutes: 30 # about 14 min now; the production deploy waits for this job too
     services:
       postgres:
         image: postgres:15-alpine
