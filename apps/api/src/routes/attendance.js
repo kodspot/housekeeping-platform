@@ -461,6 +461,7 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
       (sum.autoAbsent ? (' (incl. ' + sum.autoAbsent + ' unmarked)') : '') +
       '   Leave ' + sum.leave + '   Half ' + sum.halfDay +
       '   Payable ' + num(sum.payableDays) + ' days (of ' + (sum.calendarDays || cal.totalCalendarDays) + ' calendar days)' +
+      (cal.offsCounted ? ('   Offs taken ' + sum.offsTaken + ' of ' + sum.offsAllowed + '   Days not paid ' + num(sum.daysNotPaid)) : '') +
       (sum.weeklyOffDaysWorked ? ('   Off days worked ' + sum.weeklyOffDaysWorked) : '') +
       (sum.holidaysWorked ? ('   Holidays worked ' + sum.holidaysWorked) : '') +
       '   Worked ' + formatWorkMins(report.hours.totalWorkMins) +
@@ -2298,7 +2299,8 @@ async function attendanceRoutes(fastify, opts) {
         effectiveWorkingDays,
         holidays: holidayList,
         // Offs are counted (a month not "as before"): only then does the page speak of offs taken and worked.
-        ...(reportCal.days.some(d => d.mode !== 'CLASSIC') ? { offsCounted: true } : {})
+        ...(reportCal.days.some(d => d.mode !== 'CLASSIC') ? { offsCounted: true } : {}),
+        ...(reportCal.days.some(d => d.pay && d.pay.unusedLapse) ? { offsLapse: true } : {}) // offs not taken add nothing
       },
       dateRange: { from, to },
       appliedFilters: {
@@ -2355,7 +2357,7 @@ async function attendanceRoutes(fastify, opts) {
     const csvOffs = csvCal.days.some(d => d.mode !== 'CLASSIC'), csvTimes = await keepsClockTimes(orgId);
     // New columns go at the end, so a hospital's own sheet that reads the first columns keeps working.
     const CSV_HEADER = 'Worker Name,Employee ID,Type,Total Days,Working Days,Sundays+Holidays,Present,Absent,Leave,Half Day,Unmarked,Payable Days,Attendance %'
-      + (csvOffs ? ',Offs Allowed,Offs Taken,Off Days Worked,Holidays Worked' : '') + (csvTimes ? ',Overtime Minutes,Assumed Finishes' : '');
+      + (csvOffs ? ',Offs Allowed,Offs Taken,Off Days Worked,Holidays Worked' : '') + (csvTimes ? ',Overtime Minutes,Assumed Finishes' : '') + (csvOffs ? ',Days Not Paid' : '');
 
     // ── Attendance + roster filtering ──
     const where = { orgId, date: { gte: fromDate, lte: toDate } };
@@ -2468,7 +2470,8 @@ async function attendanceRoutes(fastify, opts) {
       r.payableDays % 1 === 0 ? r.payableDays : r.payableDays.toFixed(1),
       r.attendancePercent + '%',
       ...(csvOffs ? [r.offsAllowed, r.offsTaken, r.offDaysWorked, r.holidaysWorked] : []),
-      ...(csvTimes ? [r.overtimeMins || 0, r.assumedFinishes || 0] : [])
+      ...(csvTimes ? [r.overtimeMins || 0, r.assumedFinishes || 0] : []),
+      ...(csvOffs ? [r.daysNotPaid || 0] : [])
     ].join(','));
 
     const csv = [header, ...lines].join('\n');
@@ -2789,6 +2792,12 @@ async function attendanceRoutes(fastify, opts) {
       { label: 'Payable', width: pageW * 0.085 },
       { label: 'Att. %', width: pageW * 0.13 - 20 }
     ];
+    // Where offs are counted, each person's offs and the days beyond them stand next to the payable days.
+    const pdfOffs = pdfCal.days.some(d => d.mode !== 'CLASSIC');
+    if (pdfOffs) {
+      [0, 0.185, 0.085, 0.065, 0.075, 0.07, 0.065, 0.055, 0.09, 0.075, 0.08].forEach((w, i) => { if (i) cols[i].width = pageW * w; });
+      cols.push({ label: 'Offs', width: pageW * 0.075 }, { label: 'Not paid', width: pageW * 0.08 - 20 });
+    }
     const COL_TYPE = 3, COL_PAYABLE = 9, COL_PCT = 10;
 
     function drawTableHeader(startY) {
@@ -2821,7 +2830,8 @@ async function attendanceRoutes(fastify, opts) {
         workerType,
         String(row.present), String(row.absent),
         String(row.leave), String(row.halfDay), String(row.unmarked),
-        payable, row.attendancePercent + '%'
+        payable, row.attendancePercent + '%',
+        ...(pdfOffs ? [row.offsTaken + ' of ' + row.offsAllowed, String(row.daysNotPaid || 0)] : [])
       ];
       for (let i = 0; i < cols.length; i++) {
         const align = i === 0 ? 'center' : 'left';
@@ -3129,6 +3139,7 @@ async function attendanceRoutes(fastify, opts) {
         attendancePercent,
         offsAllowed: c.offsAllowed,
         offsTaken: c.offsTaken,
+        ...(c.daysNotPaid != null ? { daysNotPaid: c.daysNotPaid } : {}),
         offsPlanned: data.days.filter(d => d.offPlanned).length, // of the offs, how many a supervisor noted in advance
         offDaysWorked: c.offDaysWorked,
         holidaysWorked: c.holidaysWorked

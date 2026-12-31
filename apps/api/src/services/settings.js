@@ -84,10 +84,10 @@ const SETTINGS = Object.freeze({
       FLEXIBLE: 'Flexible offs: each person takes them on any day'
     },
     default: 'CLASSIC', // hospitals already working when this arrived keep their counting
-    newHospitalDefault: 'FIXED',
+    newHospitalDefault: 'FLEXIBLE', // owner 2026-12-31: as many offs as the month has Sundays, on any day
     monthly: true // each change is kept with its month, so earlier months keep their counting
   },
-  // Three rules of the paid days where hospitals differ (owner 2026-12-30). Each starts as the
+  // Four rules of the paid days where hospitals differ (owner 2026-12-30). Each starts as the
   // counting is today, so no hospital's numbers move until its admin chooses. They apply to
   // "the same days for everyone" and "offs on any day", never to the old counting ("As before").
   'attendance.holidayOnOffDay': {
@@ -97,6 +97,7 @@ const SETTINGS = Object.freeze({
     type: 'choice',
     choices: { ONE: 'One paid day: the holiday', BOTH: 'The holiday, and the off is still given' },
     default: 'ONE',
+    newHospitalDefault: 'BOTH',
     monthly: true
   },
   'attendance.unusedOffs': {
@@ -106,6 +107,7 @@ const SETTINGS = Object.freeze({
     type: 'choice',
     choices: { PAID: 'Are paid (as "off days worked")', LAPSE: 'Are not paid (they lapse)' },
     default: 'PAID',
+    newHospitalDefault: 'LAPSE', // owner 2026-12-31: unused offs end with the month, no extra pay
     monthly: true
   },
   'attendance.weeklyOffPaid': {
@@ -114,6 +116,16 @@ const SETTINGS = Object.freeze({
     help: 'On: an off day adds one payable day. Off: off days are still shown as offs (never as absences) but add nothing to the payable days, for staff who are paid only for the days they work. Work on an off day counts as a day worked either way, and holidays and Leave days stay paid. Not used while the hospital counts "As before". A change starts with the month in which you make it.',
     type: 'boolean',
     default: true,
+    monthly: true
+  },
+  'attendance.leavePaid': {
+    group: 'Attendance',
+    label: 'Leave days are paid',
+    help: 'The month\'s weekly offs come first: for people who take their offs on any day, a day marked Leave uses up an off while one is left. This decides the Leave days after that (with fixed weekly off days: every Leave day). "Every Leave day" pays Regular Leave and Paid Leave alike. "Only Paid Leave" pays a day the supervisor marked Paid Leave; Regular Leave adds nothing. "No Leave day" pays neither: every day beyond the offs lowers the payable days. Leave is always shown as Leave, never as Absent. Not used while the hospital counts "As before". A change starts with the month in which you make it.',
+    type: 'choice',
+    choices: { ALL: 'Every Leave day', MARKED: 'Only Paid Leave', NONE: 'No Leave day' },
+    default: 'ALL', // as it was
+    newHospitalDefault: 'MARKED',
     monthly: true
   },
   'cleaning.vacantRooms': {

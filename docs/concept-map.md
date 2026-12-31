@@ -203,7 +203,14 @@ Never the same as: Leave (`LeaveRequest`, Attendance LEAVE), a holiday (`Holiday
   supervisor list as before; past months never change; who is off is decided per person; every
   query carries the hospital's id. One writer for the counting and the days: services/weekly-offs.js
   (the old PUT /settings/attendance.offCounting and the owner's form go through it).
-- Tests: test/integration/weekly-offs.int.test.js (hospitals A-D, changes, every screen),
+- The usual rule (owner 2026-12-31, the start of every new hospital): as many offs as the month has
+  Sundays, on any day; unused ones end with the month; only the days beyond them lower the paid days.
+  Settings: offCounting FLEXIBLE, unusedOffs LAPSE, holidayOnOffDay BOTH, leavePaid MARKED.
+- LEAVE BEYOND THE OFFS (`attendance.leavePaid`: ALL, MARKED = only `note` 'PAID_LEAVE', NONE): an off is
+  used up first, unpaid Leave before paid Leave. `daysNotPaid` = days not worked that are neither an
+  off, a holiday nor paid Leave; shown in the report, CSV (last column), PDFs and the employee page.
+- Tests: test/integration/weekly-offs-month-rule.int.test.js (28 to 31 days, joining, leaving, Leave),
+  weekly-offs.int.test.js (hospitals A-D, changes, every screen),
   weekly-offs-admin.int.test.js, planned-offs.int.test.js, attendance-off-counting.int.test.js,
   test/attendance-month-summary.test.js, test/admin-weekly-offs-page.test.js,
   test/supervisor-off-today.test.js, e2e weekly-offs-admin.spec.js and floor-rosters.spec.js.
