@@ -10,6 +10,10 @@ test.use({ extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.41' } });
 
 test('an admin changes the hospital\'s weekly off days and gives one person rotating offs', async ({ page, request }) => {
   const s = await setupHospital(request);
+  // New hospitals start with offs on any day (owner 31 Dec 2026); this hospital has chosen fixed days.
+  const h = auth(s.admin);
+  const { confirmToken } = await ok(await request.post('/api/settings/confirm-password', { headers: h, data: { password: s.password } }));
+  await ok(await request.put('/api/settings/attendance.offCounting', { headers: { ...h, 'x-confirm-token': confirmToken }, data: { value: 'FIXED' } }));
   const pageErrors = [];
   page.on('pageerror', (e) => { if (e.message) pageErrors.push(e.message); });
   await page.goto(`/${s.org.slug}/hk/admin-login`);
