@@ -68,30 +68,27 @@ test('a person added without a joining date joins today; a date that is given is
   assert.deepEqual([row.absent, row.autoAbsent], [0, 0]);
 });
 
-test('people who already have no joining date: the list says how many, and one step gives each the day it was added', { skip }, async () => {
-  const made = new Date('2026-11-09T20:00:00Z'); // 10 November, 1:30 in the night, India time
-  const old = await prisma.worker.create({ data: { orgId: A.orgId, name: 'Old Nodate', createdAt: made } });
-  const supStaff = await prisma.worker.create({ data: { orgId: A.orgId, name: 'Sup Nodate', type: 'SUPERVISOR', createdAt: made } });
-  const gone = await prisma.worker.create({ data: { orgId: A.orgId, name: 'Left Nodate', isActive: false, createdAt: made } });
-  const theirs = await prisma.worker.create({ data: { orgId: B.orgId, name: 'Other Nodate', createdAt: made } });
-  const kept = await prisma.worker.findFirst({ where: { orgId: A.orgId, name: 'Ravi Dated' } });
+// Owner 2026-12-31: past months must not change. A date filled in for someone added in an earlier month
+// takes absences out of finished months, so there is no bulk step; the list only names people added this month.
+test('the list names only the active people added this month without a joining date, and no step fills dates in bulk', { skip }, async () => {
+  const nodate = (orgId, name, more) => prisma.worker.create({ data: { orgId, name, ...more } });
+  const made = new Date('2026-08-09T20:00:00Z');
+  const old = await nodate(A.orgId, 'Old Nodate', { createdAt: made });
+  const fresh = await nodate(A.orgId, 'Fresh Nodate');
+  await nodate(A.orgId, 'Sup Nodate', { type: 'SUPERVISOR' });
+  await nodate(A.orgId, 'Left Nodate', { isActive: false });
+  await nodate(B.orgId, 'Other Nodate');
 
-  assert.equal((await call(A.tokens.admin, 'GET', 'workers?limit=5')).json().withoutJoinDate, 2, 'active people only: the worker and the supervisor\'s staff record');
-  assert.equal((await call(A.tokens.sup, 'POST', 'workers/join-dates', {})).statusCode, 403, 'not a supervisor\'s step');
-  assert.equal(await joined(old.id), null);
+  const report = async () => (await call(A.tokens.admin, 'GET', 'attendance/report?from=2026-09-01&to=2026-09-30')).json().workers.find(w => w.worker.name === 'Old Nodate');
+  const before = await report();
+  assert.ok(before.absent > 0, 'a finished month as the hospital knows it');
 
-  const res = await call(A.tokens.admin, 'POST', 'workers/join-dates', {});
-  assert.deepEqual([res.statusCode, res.json()], [200, { updated: 2 }], 'the people the list counted');
-  for (const w of [old, supStaff]) assert.equal(await joined(w.id), '2026-11-10T00:00:00.000Z', 'the India day the record was made');
-  assert.equal(await joined(gone.id), null, 'a person who has left is not touched');
-  assert.equal(await joined(kept.id), '2026-03-15T00:00:00.000Z', 'a date already entered is never changed');
-  assert.equal(await joined(theirs.id), null, 'another hospital\'s people are not touched');
-  assert.equal((await call(A.tokens.admin, 'GET', 'workers?limit=5')).json().withoutJoinDate, 0);
-  const log = await prisma.auditLog.findFirst({ where: { orgId: A.orgId, action: 'join_dates_filled' } });
-  assert.deepEqual([log.actorId, log.newValue.count], [A.admin.id, 2]);
-  assert.equal((await call(A.tokens.admin, 'POST', 'workers/join-dates', {})).json().updated, 0, 'nothing left to do: nothing recorded');
-  assert.equal(await prisma.auditLog.count({ where: { orgId: A.orgId, action: 'join_dates_filled' } }), 1);
-  assert.equal((await call(B.tokens.admin, 'GET', 'workers?limit=5')).json().withoutJoinDate, 1);
+  const list = (await call(A.tokens.admin, 'GET', 'workers?limit=5')).json();
+  assert.deepEqual([list.withoutJoinDate, list.withoutJoinDateNames], [2, ['Fresh Nodate', 'Sup Nodate']]);
+  assert.deepEqual((await call(B.tokens.admin, 'GET', 'workers?limit=5')).json().withoutJoinDateNames, ['Other Nodate'], 'each hospital its own');
+  assert.equal((await call(A.tokens.admin, 'POST', 'workers/join-dates', {})).statusCode, 404);
+  assert.deepEqual([await joined(old.id), await joined(fresh.id)], [null, null]);
+  assert.deepEqual(await report(), before, 'the past month is unchanged');
 });
 
 // Review, 30 Dec.

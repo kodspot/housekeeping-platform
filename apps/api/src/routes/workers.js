@@ -6,7 +6,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { encryptWorkerPII, decryptWorkerPII } = require('../lib/crypto');
 const { audit, auditCtx, auditInTransaction } = require('../lib/audit');
 const { joinDate } = require('../lib/join-date');
-const { toISTDateKey, dateKeyToUtcMidnight } = require('../services/attendance-calendar');
+const { getISTDateStr, dateKeyToUtcMidnight } = require('../services/attendance-calendar');
 
 // IST timezone helpers (server runs in UTC on Docker)
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -69,12 +69,17 @@ async function workerRoutes(fastify, opts) {
     }
 
     // Prisma's _count counts every hospital's cleanings on each call (load check): count only this page's workers.
-    const [rows, total, activeCount, withoutJoinDate, departments] = await Promise.all([
+    const [rows, total, activeCount, noJoinDate, departments] = await Promise.all([
       prisma.worker.findMany({ where, orderBy, select: { ...select, _count: undefined }, skip, take }),
       prisma.worker.count({ where }),
       prisma.worker.count({ where: { orgId, type: 'WORKER', isActive: true } }),
-      // People (workers and supervisors' staff records) counted from the 1st of every month: no joining date.
-      prisma.worker.count({ where: { orgId, isActive: true, dateOfJoin: null } }),
+      // People (workers and supervisors' staff records) added this month with no joining date: the
+      // month counts them from the 1st. Anyone added earlier needs none: their months are full, and a
+      // date filled in for them would change past months' reports (owner 2026-12-31).
+      prisma.worker.findMany({
+        where: { orgId, isActive: true, dateOfJoin: null, createdAt: { gte: new Date(dateKeyToUtcMidnight(getISTDateStr().slice(0, 8) + '01').getTime() - IST_OFFSET_MS) } },
+        select: { name: true }, orderBy: { name: 'asc' }
+      }),
       prisma.worker.findMany({
         where: { orgId, type: 'WORKER' },
         select: { department: true },
@@ -96,7 +101,8 @@ async function workerRoutes(fastify, opts) {
       limit: take,
       total,
       activeCount,
-      withoutJoinDate,
+      withoutJoinDate: noJoinDate.length,
+      withoutJoinDateNames: noJoinDate.slice(0, 20).map((w) => w.name),
       totalPages: Math.ceil(total / take)
     };
   });
@@ -246,36 +252,6 @@ async function workerRoutes(fastify, opts) {
   });
 
   // Update worker
-  // People with no joining date are counted from the 1st of every month. The admin's one step
-  // for them (owner 2026-12-30): each gets the day their record was made (India date). Only
-  // this hospital's active people without a date (the ones the list counted); nobody who has
-  // one is touched. One update per day of joining, not per person. Kept in the history.
-  fastify.post('/workers/join-dates', {
-    preHandler: [requireRole('ADMIN')]
-  }, async (request) => {
-    const orgId = request.user.orgId;
-    const updated = await prisma.$transaction(async (tx) => {
-      const people = await tx.worker.findMany({ where: { orgId, isActive: true, dateOfJoin: null }, select: { id: true, createdAt: true } });
-      const byDay = new Map();
-      for (const p of people) {
-        const day = toISTDateKey(p.createdAt);
-        if (!byDay.has(day)) byDay.set(day, []);
-        byDay.get(day).push(p.id);
-      }
-      for (const [day, ids] of byDay) {
-        await tx.worker.updateMany({ where: { orgId, id: { in: ids }, dateOfJoin: null }, data: { dateOfJoin: dateKeyToUtcMidnight(day) } });
-      }
-      if (people.length) {
-        await auditInTransaction(tx, {
-          ...auditCtx(request), orgId, action: 'join_dates_filled', entityType: 'Worker', entityId: null,
-          newValue: { count: people.length, workerIds: people.slice(0, 200).map((p) => p.id), from: 'the day each record was made' }
-        });
-      }
-      return people.length;
-    });
-    return { updated };
-  });
-
   fastify.patch('/workers/:id', {
     preHandler: [requireRole('ADMIN')]
   }, async (request, reply) => {

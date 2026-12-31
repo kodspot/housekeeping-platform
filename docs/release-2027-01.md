@@ -305,9 +305,9 @@ vacant rooms stay off. Past months and their reports do not change. Besides sect
 - Overtime (only where clock times are used): counted when a person stays at least 1 hour
   after the shift's end (setting "Overtime counts after"). Coming early is recorded, not
   overtime. On production every minute over the expected hours showed as overtime.
-- Workers page: a notice if people have no joining date, with one step that gives each the day
-  they were added. Nothing changes until the admin presses it. New people join today unless a
-  date is entered.
+- Workers page: a notice names people added this month without a joining date, so the admin can
+  enter it. New people join today unless a date is entered. There is no button that fills dates
+  in bulk: a date filled in for someone added earlier would change finished months.
 - An employee's page for a supervisor: her floors of the day, rooms recorded, records the
   server refused (which room, why, when she pressed) and rounds that were due on her floors
   and ended with no record.
@@ -356,8 +356,8 @@ vacant rooms stay off. Past months and their reports do not change. Besides sect
 ### 7e. Settings for the current hospital, in this order
 
 Nothing has to be changed on the first day. Let the hospital work one or two days, then:
-1. **Workers page: joining dates.** Press the one step if the notice shows. Do this before 2,
-   because the new counting gives offs only from the joining date.
+1. **Workers page: joining dates.** Only if the notice shows a name: open that person and enter
+   the date. People added in earlier months need nothing.
 2. **Settings > Weekly offs > "Set weekly offs" > "The hospital works every day and each
    person takes their offs on any day"** (your hospital: as many offs in a month as it has
    Sundays, on any days). It starts with the month it is switched in; do it in the first days
@@ -407,7 +407,6 @@ Nothing has to be changed on the first day. Let the hospital work one or two day
 | "Allow Duplicate Cleaning" | Admin > Cleaning records, the settings box | On: a second record is accepted as today and the Extra line is optional. Off: the second record needs a reason |
 | Work shifts and their breaks ("Auto-deduct" or "Manual breaks" on each shift) | Admin > Work shifts | Decides step 5 of 7e |
 | Holiday list of 2027 | Admin > Attendance > Holidays | The holiday rule in 7b starts on the first listed holiday |
-| People with no joining date | Admin > Workers, open a worker: "Date of Joining" is empty (after the release the page counts them itself) | Step 1 of 7e |
 | `RATE_LIMIT_MAX`, `ADMIN_RATE_LIMIT_MAX` | Production's `.env` (names only, no secrets) | Section 4a |
 | One photo older than 30 days opens | Admin > Cleaning records, an old record | Section 4b |
 | Free disk and memory | The deploy's "release snapshot" (GitHub Actions, the last production deploy) | Room for the dump and the new image |
@@ -417,3 +416,32 @@ Nothing has to be changed on the first day. Let the hospital work one or two day
 Is Regular Leave a paid day (kept as paid); a limit on how many people may be off on one day
 (not built; the admin sees the coming offs); one three-way choice for floor check-in (W17);
 records waiting on a phone for more than a day (M10); the items named in BUGS.md Z10 and Z11.
+
+## 8. Release plan (31 Dec 2026; not started, waits for the owner's OK)
+
+#299 is merged into dev. The release is the frozen dev commit named in the report of 31 Dec.
+
+| Step | Who | Minutes |
+|---|---|---|
+| 1. Read the production facts of 7g; `RATE_LIMIT_MAX` empty or 1000 | Owner | 10 |
+| 2. Tell supervisors: send everything, close the app, open it again after the release | Owner | 5 |
+| 3. Google Cloud: a disk snapshot of the production server, wait until it is ready (the copy that survives a lost server) | Owner | 5 to 10 |
+| 4. Pull request dev to main, its three checks | Claude, after the owner's OK | about 15 |
+| 5. Merge: tests again, build, database dump, database changes, restart | Automatic | about 20 |
+| 6. Checks below | Owner on phone and laptop, Claude on the health page | 10 |
+
+The app is away for about 6 to 20 seconds inside step 5 (measured on dev: 6; this time Caddy restarts too).
+
+**Checks at once, in this order:** the health page shows the new commit and `errors5xx: 0`; admin sign-in;
+a phone that was signed in is still signed in; scan a printed room QR; one photo and one cleaning record until
+"Sent to the office"; the admin sees it with its photo; an old photo opens; today's attendance, one mark saved;
+last month's report equals a copy downloaded before the release.
+
+**Go back when,** and it is not solved in 15 minutes: people cannot sign in; records or photos are not saved;
+attendance cannot be saved; an old figure of a finished month changed; server errors keep coming. How: first ask
+supervisors to let waiting rooms be sent, then revert the merge on main; about 35 minutes with its checks and tests.
+If the new app does not start, the deploy puts the old one back by itself within about 2 minutes.
+Restoring the database is only for damaged data: 5 seconds of work in the rehearsal, but the work since the dump is lost.
+
+**When:** not on 31 December and not on the first of a month. Best: a quiet evening from Saturday 2 January 2027,
+with the owner free the next morning.
