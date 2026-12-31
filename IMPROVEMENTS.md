@@ -337,6 +337,29 @@ Proof (✔ measured):
   Analytics, Cleaning, Tickets, Attendance, People, Setup and Records. A mock-up goes to the owner
   first; nothing is built before he approves it.
 
+## Weekly offs, the next phase (owner 31 Dec 2026: written down, NOT to be built yet)
+
+Comes with the payment model or the next attendance phase. Amounts and rates come later still. Every
+institution chooses its own way, so each line is a setting, never a rule in the code:
+
+- **W1. Unused offs end with the month** (the default; works today: "Offs not taken": they lapse).
+- **W2. Unused offs move to the next month** (how many at most, and until when: settings).
+- **W3. Offs counted for the whole year:** a person can take them at any time, even all at once.
+- **W4. When the year starts:** January, or the person's joining date (for example: offs must be used
+  within one year of joining).
+- **W5. Work on a public holiday:** today the day worked and the holiday are both paid, so the paid days can
+  be one more than the month. The owner decides it with the payment model.
+- **W6. Half days and offs:** today a half day is always half a paid day, also while offs are left.
+
+What it needs is kept from now on: every attendance mark with its day (nothing is deleted), the joining date,
+the month each setting started in, offs noted in advance, and when a person was made inactive (activity log).
+Offs allowed, taken and left are always worked out from the marks, never stored, so a balance can be worked
+out for past months too. Two things to know when building:
+- The pay of a day is decided in one place, month by month (`summarisePeriod`): a balance is a number carried
+  into a month there. `Attendance` needs no change.
+- A person without a joining date cannot have a year from joining: the Workers page must ask for it. There is
+  no leaving date, only the last day marked: add one (a new optional field).
+
 ## What is already good (keep it)
 
 - **Login and sessions:**

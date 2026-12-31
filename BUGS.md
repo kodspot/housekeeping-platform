@@ -782,6 +782,12 @@ Older points seen in the review of these screens (open):
   replaces a list changed on the other phone.
 - AA13 Changing the date while a list is loading can show the other date's list for a moment.
 
+Paid days (weekly offs, owner's rule of 31 Dec 2026; hospitals counting "as before" are not touched):
+- AA14 fixed: Leave days beyond the month's offs were always paid. Now the hospital's choice ("Leave days are paid").
+- AA15 fixed: an off taken on a half-day holiday gave one and a half paid days. It is one.
+- AA16 fixed: the monthly PDF and the employee page did not show the offs; no report showed the days not paid.
+- AA17 fixed: offs not taken that lapse were called "incl. off days worked" under the paid days.
+
 ## Not reachable today
 
 - **Leave module: no page calls it.** Its code counts Sundays and holidays as leave days, double-deducts overlapping leave, and can accrue twice a month. Fix it before adding a leave page.

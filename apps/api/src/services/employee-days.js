@@ -21,7 +21,7 @@
 
 const { prisma } = require('../lib/prisma');
 const { safeErrorMessage } = require('../lib/redact');
-const { calculateCalendar, toDateKey, flexOffDaysByWorker, offsByDay } = require('./attendance-calendar');
+const { calculateCalendar, toDateKey, flexOffDaysByWorker, offsByDay, summarisePeriod } = require('./attendance-calendar');
 const { roomsDueNotDone } = require('./rounds-due');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -432,10 +432,15 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   let tResolved = 0; for (const t of tickets) { if (t.status === 'RESOLVED' || t.status === 'CLOSED') tResolved++; }
   const ticketsSummary = { assigned: (type === 'supervisor' ? tickets.length : 0), resolved: tResolved, open: ticketsOpen };
 
+  // Where offs are counted: the paid days, by the same calculation as the monthly report.
+  const paid = workerId && view.days.some(d => d.mode !== 'CLASSIC')
+    ? summarisePeriod(view, Object.fromEntries(days.filter(d => d.status && !d.isAutoAbsent).map(d => [d.date, d.status])), ctx.worker && ctx.worker.dateOfJoin, todayKey, lastSeenKey)
+    : null;
   const months = [...monthMap.values()].sort((a, b) => a.month.localeCompare(b.month));
 
   return {
-    kpis: { present, absent, leave: leaveC, halfDay, markedDays, attendancePercent, totalWorkMins, overtimeMins, shortfallMins, avgWorkMins, lateDays, earlyOutDays, daysWithHours, autoAbsentDays, offDays: offDaysCount, startTimesEntered, finishTimesEntered },
+    kpis: { present, absent, leave: leaveC, halfDay, markedDays, attendancePercent, totalWorkMins, overtimeMins, shortfallMins, avgWorkMins, lateDays, earlyOutDays, daysWithHours, autoAbsentDays, offDays: offDaysCount, startTimesEntered, finishTimesEntered,
+      ...(paid ? { payableDays: paid.payableDays, offsAllowed: paid.offsAllowed, offsTaken: paid.offsTaken, daysNotPaid: paid.daysNotPaid } : {}) },
     // A supervisor's period: records refused, and rounds due on her floors that were not done.
     ...(isSup ? { supervisorWork: { refused: refusedCount, notDone: notDoneCount } } : {}),
     // The person's weekly off in the period's last month: the hospital's rule, or their own.

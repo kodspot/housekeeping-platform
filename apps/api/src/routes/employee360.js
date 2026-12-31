@@ -88,7 +88,8 @@ function renderEmployeePdf(emp, period, data, orgName, signatories) {
       ['Late Days', k.lateDays],
       ['Early Outs', k.earlyOutDays],
       ['Cleanings', data.cleaning.total],
-      ['Flagged', data.cleaning.flagged]
+      ['Flagged', data.cleaning.flagged],
+      ...(k.payableDays != null ? [['Paid Days', k.payableDays], ['Offs Taken', k.offsTaken + ' of ' + k.offsAllowed], ['Days Not Paid', k.daysNotPaid]] : [])
     ];
     let kx = 28, ky = 100;
     kpis.forEach(([l, v]) => {

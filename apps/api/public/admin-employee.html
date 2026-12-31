@@ -307,6 +307,7 @@ function renderSummary(){
   var k=DATA.kpis, cl=DATA.cleaning, tk=DATA.tickets, e=DATA.employee;
   var html='<div class="e360-kpis">';
   html+=kpi('k1',k.attendancePercent+'%','Attendance',k.present+'P · '+k.absent+'A · '+k.leave+'L · '+k.halfDay+'H');
+  if(k.payableDays!=null) html+=kpi('k1',k.payableDays,'Paid days','offs '+k.offsTaken+' of '+k.offsAllowed+' taken · '+k.daysNotPaid+' not paid');
   html+=kpi('k2',fmtMins(k.avgWorkMins),'Avg / day','worked '+fmtMins(k.totalWorkMins));
   html+=kpi('k3',fmtMins(k.overtimeMins),'Overtime','shortfall '+fmtMins(k.shortfallMins));
   html+=kpi('k6',k.lateDays,'Late arrivals','early-out '+k.earlyOutDays);

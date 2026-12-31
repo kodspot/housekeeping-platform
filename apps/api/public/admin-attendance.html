@@ -275,7 +275,7 @@
       </div>
       <!-- What the payable-days number stands for, so no rule is applied without being said (owner 2026-12-30) -->
       <div id="rptPartMonth" style="display:none;font-size:.78rem;margin-top:.4rem;color:#b45309">Offs are counted per whole month. For pay, choose the full month: in a part of a month some offs can read as absences.</div>
-      <div id="rptPayNote" style="display:none;font-size:.72rem;color:var(--text-muted);margin-top:.4rem;line-height:1.45">Payable days = days worked (a half day is half) + holidays + leave + the weekly offs that are paid by the hospital's own rules (Settings: weekly offs, offs not taken, a holiday on an off day). Both "Regular Leave" and "Paid Leave" count as a paid day. Payment amounts are not part of this report.</div>
+      <div id="rptPayNote" style="display:none;font-size:.72rem;color:var(--text-muted);margin-top:.4rem;line-height:1.45">Payable days = days worked (a half day is half) + holidays + the weekly offs and Leave days that are paid by the hospital's own rules (Settings, Attendance: weekly offs, offs not taken, a holiday on an off day, Leave days). "Not paid" is the number of days not worked beyond the offs, holidays and paid Leave. Payment amounts are not part of this report.</div>
       <div class="att-empty" id="reportEmpty" style="display:none">Select a date range and click Generate</div>
     </div>
 
@@ -1063,7 +1063,8 @@ async function loadReport() {
     html += '<td><span style="font-size:.62rem;background:' + typeBg + ';color:#fff;padding:1px 6px;border-radius:3px">' + typeLbl + '</span></td>';
     html += '<td style="font-weight:600">' + (w.calendarDays || 0) + '</td>';
     html += '<td style="font-weight:600">' + (w.workingDays || 0) + '</td>';
-    html += '<td style="color:#dc2626;font-weight:600">' + paidOffs + '</td>';
+    html += '<td style="color:#dc2626;font-weight:600">' + paidOffs
+      + (offsCounted ? '<div style="font-size:.6rem;font-weight:500;color:var(--text-muted);white-space:nowrap">offs taken ' + (w.offsTaken || 0) + ' of ' + (w.offsAllowed || 0) + '</div>' : '') + '</td>';
     html += '<td style="color:#10b981;font-weight:600">' + w.present + '</td>';
     html += '<td style="color:#ef4444;font-weight:600">' + w.absent + '</td>';
     html += '<td style="color:#f59e0b;font-weight:600">' + w.leave + '</td>';
@@ -1071,10 +1072,11 @@ async function loadReport() {
     html += '<td style="color:var(--text-muted);font-weight:600">' + (w.unmarked || 0) + '</td>';
     // Work on an off or on a holiday is paid on top and shown apart, for the payment model.
     var onTop = [];
-    if (offsCounted && w.offDaysWorked) onTop.push(w.offDaysWorked + ' off day' + (w.offDaysWorked !== 1 ? 's' : '') + ' worked');
+    if (offsCounted && !cal.offsLapse && w.offDaysWorked) onTop.push(w.offDaysWorked + ' off day' + (w.offDaysWorked !== 1 ? 's' : '') + ' worked');
     if (offsCounted && w.holidaysWorked) onTop.push(w.holidaysWorked + ' holiday' + (w.holidaysWorked !== 1 ? 's' : '') + ' worked');
     html += '<td style="color:var(--primary);font-weight:700;font-size:.88rem">' + payable
-      + (onTop.length ? '<div style="font-size:.6rem;font-weight:500;color:var(--text-muted);white-space:nowrap">incl. ' + onTop.join(', ') + '</div>' : '') + '</td>';
+      + (onTop.length ? '<div style="font-size:.6rem;font-weight:500;color:var(--text-muted);white-space:nowrap">incl. ' + onTop.join(', ') + '</div>' : '')
+      + (offsCounted && w.daysNotPaid ? '<div style="font-size:.6rem;font-weight:600;color:#b45309;white-space:nowrap">' + w.daysNotPaid + ' not paid</div>' : '') + '</td>';
     html += '<td><div class="att-pct-bar"><div class="att-pct-fill ' + pctCls + '" style="width:' + Math.max(pct, 8) + '%"><span class="att-pct-label">' + pct + '%</span></div></div></td>';
     html += '</tr>';
   }
@@ -1210,6 +1212,7 @@ function renderIndividualReport(d) {
     'Period: ' + esc(d.period.from) + ' to ' + esc(d.period.to),
     'Business Days: ' + (c.totalBusinessDays || 0) + ' (weekly offs ' + (c.sundays || 0) + ', holidays ' + (c.fullHolidays || 0) + ')',
     c.offsCounted && s.offsAllowed != null ? 'Offs: <b>' + (s.offsTaken || 0) + '</b> taken of ' + s.offsAllowed + (s.offsPlanned ? ' (' + s.offsPlanned + ' noted in advance)' : '') : null,
+    s.daysNotPaid ? 'Days not paid: <b>' + s.daysNotPaid + '</b>' : null,
     s.weeklyOffDaysWorked ? 'Off days worked: <b>' + s.weeklyOffDaysWorked + '</b>' : null,
     s.holidaysWorked ? 'Holidays worked: <b>' + s.holidaysWorked + '</b>' : null,
     // A supervisor's hand-entered clock times in the period: nobody approves them, the admin sees how often.

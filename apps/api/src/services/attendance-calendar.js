@@ -23,7 +23,7 @@ const { prisma } = require('../lib/prisma');
 const { SETTINGS, isValid, valueInMonth } = require('./settings');
 
 const OFF_DAYS_KEY = 'attendance.weeklyOffDays'; // history row: OFF_DAYS_KEY + '.months'
-const PAY_KEYS = ['attendance.holidayOnOffDay', 'attendance.unusedOffs', 'attendance.weeklyOffPaid'];
+const PAY_KEYS = ['attendance.holidayOnOffDay', 'attendance.unusedOffs', 'attendance.weeklyOffPaid', 'attendance.leavePaid'];
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -125,6 +125,7 @@ async function calculateCalendar(orgId, from, to, options = {}) {
   // options (the weekly-offs preview only): a rule not saved yet. hospitalRule: month => rule
   // or null; ownRules: Map(workerId => history).
   const ruleOf = options.hospitalRule ? (month) => options.hospitalRule(month) || savedRuleOf(month) : savedRuleOf;
+  const paidLeaveById = await paidLeaveDays(orgId, fromKey, toKey, ruleOf);
   const holidayMap = {};
   const holidayList = [];
   for (const h of holidays) {
@@ -162,7 +163,7 @@ async function calculateCalendar(orgId, from, to, options = {}) {
       else { businessDates.push(dk); if (holiday === 'half') halfHolidays++; }
       const day = { key: dk, mode, offWeekday, holiday, entry: holidayMap[dk] || null };
       if (offKept) day.offKept = true;
-      if (pay && (!pay.offsPaid || pay.unusedLapse) && mode !== 'CLASSIC') day.pay = pay; // only where a rule differs from the usual
+      if (pay && (!pay.offsPaid || pay.unusedLapse || (pay.leave && pay.leave !== 'ALL')) && mode !== 'CLASSIC') day.pay = pay; // only where a rule differs from the usual
       days.push(day);
     }
     return { weeklyOffs, fullHolidays, halfHolidays, flexibleOffs, businessDates, days };
@@ -183,15 +184,16 @@ async function calculateCalendar(orgId, from, to, options = {}) {
   // person's own weekly off in the months it applies. Counting one person always goes through
   // forWorker(workerId): { days, businessDates, businessSet, planned, and the totals sundays,
   // fullHolidays, halfHolidays, totalBusinessDays, effectiveWorkingDays }. planned: the
-  // person's offs noted in advance in the period, Map(day => note), or undefined.
+  // person's offs noted in advance in the period, Map(day => note), or undefined. paidLeave: the
+  // days marked Paid Leave (a Set), only where the hospital pays that Leave alone.
   const ownById = new Map(ownRules.map(w => [w.id, w.weeklyOff]));
   for (const [id, history] of options.ownRules || []) ownById.set(id, history);
   const views = new Map(); // one layout per different rule, shared by the people who have it
-  const withNotes = new Map(); // workerId => the person's view carrying their planned offs
+  const withNotes = new Map(); // workerId => the person's view carrying their planned offs and paid leave
   const forWorker = (workerId) => {
-    const planned = plannedById.get(workerId);
-    if (!planned) return ruleView(workerId);
-    if (!withNotes.has(workerId)) withNotes.set(workerId, hidden(Object.create(ruleView(workerId)), { planned }));
+    const planned = plannedById.get(workerId), paidLeave = paidLeaveById.get(workerId);
+    if (!planned && !paidLeave) return ruleView(workerId);
+    if (!withNotes.has(workerId)) withNotes.set(workerId, hidden(Object.create(ruleView(workerId)), { planned, paidLeave }));
     return withNotes.get(workerId);
   };
   const ruleView = (workerId) => {
@@ -223,6 +225,31 @@ function hidden(obj, props) {
   for (const [k, value] of Object.entries(props)) Object.defineProperty(obj, k, { value, enumerable: false });
   return obj;
 }
+
+// The days marked Paid Leave in the months where the hospital pays only that Leave:
+// Map(workerId => Set of days). Every other hospital: nothing is read.
+// shortcut: Leave given from a leave balance (routes/leave.js, no screen uses it) counts as Regular
+// Leave here; when a screen for leave balances arrives, take its paid policies too.
+async function paidLeaveDays(orgId, fromKey, toKey, ruleOf) {
+  const out = new Map(), months = new Set();
+  for (let d = dateKeyToUtcMidnight(fromKey.slice(0, 7) + '-01'); d <= dateKeyToUtcMidnight(toKey); d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) months.add(d.toISOString().slice(0, 7));
+  if (![...months].some(m => ruleOf(m).pay && ruleOf(m).pay.leave === 'MARKED')) return out;
+  const rows = await prisma.attendance.findMany({
+    where: { orgId, date: { gte: dateKeyToUtcMidnight(fromKey), lte: dateKeyToUtcMidnight(toKey) }, status: 'LEAVE', note: 'PAID_LEAVE' },
+    select: { workerId: true, date: true }
+  });
+  for (const r of rows) {
+    if (!out.has(r.workerId)) out.set(r.workerId, new Set());
+    out.get(r.workerId).add(r.date.toISOString().split('T')[0]);
+  }
+  return out;
+}
+
+// Whether a person's Leave day is a paid day, by the hospital's rule of that month (pay: day.pay).
+const leaveIsPaid = (pay, view, key) => {
+  const rule = (pay && pay.leave) || 'ALL';
+  return rule === 'ALL' || (rule === 'MARKED' && !!view.paidLeave && view.paidLeave.has(key));
+};
 
 // Whether a person's view can have days that read "Off" by their attendance: a month of offs on
 // any day, or a note (a swapped off of a person with fixed off days). Else nothing is looked up.
@@ -277,7 +304,7 @@ async function hospitalOffRuleByMonth(orgId) {
         days: new Set(offDaysOf(Array.isArray(dayMonths) && dayMonths.length ? valueInMonth(dayMonths, month, [0]) : org && org.weeklyOffDays)),
         // The hospital's paid-day rules of the month (settings; a person's own weekly off follows them too).
         keepOff: inMonth('attendance.holidayOnOffDay', month) === 'BOTH',
-        pay: { offsPaid: inMonth('attendance.weeklyOffPaid', month) !== false, unusedLapse: inMonth('attendance.unusedOffs', month) === 'LAPSE' }
+        pay: { offsPaid: inMonth('attendance.weeklyOffPaid', month) !== false, unusedLapse: inMonth('attendance.unusedOffs', month) === 'LAPSE', leave: inMonth('attendance.leavePaid', month) }
       });
     }
     return byMonth.get(month);
@@ -302,6 +329,8 @@ async function offCountingByMonth(orgId) {
  * FLEXIBLE: the month's offs (as many as it has off weekdays) are taken on any day. Days not
  * worked fill them first, unmarked and Absent days before Leave days; only the rest is Absent
  * or (paid) Leave. Offs not taken are "off days worked".
+ * daysNotPaid (FIXED and FLEXIBLE only): the days not worked that are neither an off, a holiday
+ * nor paid Leave. Half days are not in it: each counts as half a paid day.
  *
  * calendar: the person's own view (calendar.forWorker(workerId)), or a hand-made { days }.
  * marks: { 'YYYY-MM-DD': status } (the best status per day). endKey: the last day to expect
@@ -353,11 +382,13 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
       continue;
     }
 
+    out.daysNotPaid = out.daysNotPaid || 0;
     const flexible = mode === 'FLEXIBLE';
     // The hospital's paid-day rules of the month, where they differ from the usual (settings).
     const pay = seg.find(d => d.pay) ? seg.find(d => d.pay).pay : null;
     const offPaid = pay && pay.offsPaid === false ? 0 : 1;
     let offs = 0; // flexible month: its offs and what may fill them
+    const halfOff = new Set(); // days not worked on a half-day holiday: half a paid day of their own
     const notWorked = [], leaveDays = [], unmarked = new Set(); // flexible month: its days not worked and its Leave days, in date order
     for (const d of seg) {
       const st = marks[d.key];
@@ -388,18 +419,22 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
       out.workingDays++;
       if (flexible && d.offWeekday) offs++;
       let value = worked;
-      if (st === 'LEAVE') { if (flexible) leaveDays.push(d.key); else { out.leave++; value = 1; } }
-      else if (st === 'ABSENT') { if (flexible) notWorked.push(d.key); else out.absent++; }
+      if (st === 'LEAVE') { if (flexible) leaveDays.push(d.key); else { out.leave++; if (leaveIsPaid(pay, calendar, d.key)) value = 1; else out.daysNotPaid++; } }
+      else if (st === 'ABSENT') { if (flexible) notWorked.push(d.key); else { out.absent++; out.daysNotPaid++; } }
       else if (!st) {
         if (d.key >= todayStr) out.unmarked++;
         else if (flexible) { notWorked.push(d.key); unmarked.add(d.key); }
-        else { out.absent++; out.autoAbsent++; }
+        else { out.absent++; out.autoAbsent++; out.daysNotPaid++; }
       }
       if (d.holiday === 'half') {
         out.halfHolidays++;
         // The half holiday tops the day up to one day at most. A flexible month's Leave day is
         // paid as an off or as Leave (one day) below, so it gets no half on top.
-        if (!(flexible && st === 'LEAVE')) value = Math.min(1, value + 0.5);
+        if (!value && (st || d.key < todayStr)) halfOff.add(d.key);
+        if (!(flexible && st === 'LEAVE')) {
+          value = Math.min(1, value + 0.5);
+          if (halfOff.has(d.key)) out.daysNotPaid -= 0.5;
+        }
       }
       out.payableDays += value;
     }
@@ -408,18 +443,28 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
       // Off, not Absent, and the off day worked is an ordinary day worked. The pay is the same.
       for (const k of swappedOffs(seg, marks, calendar.planned, joinKey, endKey, todayStr)) {
         out.absent--; if (!marks[k]) out.autoAbsent--;
+        out.daysNotPaid -= halfOff.has(k) ? 0.5 : 1;
         out.offsTaken++; out.offDaysWorked--;
       }
     }
     if (flexible) {
       // The same days as flexOffDays. Where offs are not paid days, a Leave day is never made an
       // off: it stays the paid Leave day it is everywhere else.
-      const taken = new Set(pickOffs(offs, notWorked, offPaid ? leaveDays : [], calendar.planned));
+      const isPaid = (k) => leaveIsPaid(pay, calendar, k);
+      const taken = new Set(pickOffs(offs, notWorked, offPaid ? leaveDays : [], calendar.planned, isPaid));
       const absences = notWorked.filter(k => !taken.has(k));
-      const paidLeave = leaveDays.filter(k => !taken.has(k)).length;
+      const leaveLeft = leaveDays.filter(k => !taken.has(k)), paidLeave = leaveLeft.filter(isPaid).length;
+      out.daysNotPaid += absences.length + leaveLeft.length - paidLeave;
+      for (const k of halfOff) {
+        const leave = marks[k] === 'LEAVE';
+        // An off on a half-day holiday is one paid day, not one and a half.
+        if (taken.has(k)) { if (!leave) { out.daysNotPaid += 0.5; if (offPaid) out.payableDays -= 0.5; } }
+        // Leave that is not paid keeps the half holiday, as an absence does.
+        else if (leave && !isPaid(k)) { out.daysNotPaid -= 0.5; out.payableDays += 0.5; }
+      }
       out.absent += absences.length;
       out.autoAbsent += absences.filter(k => unmarked.has(k)).length;
-      out.leave += paidLeave;
+      out.leave += leaveLeft.length;
       out.sundays += offs; out.offsAllowed += offs;
       out.offsTaken += taken.size;
       out.offDaysWorked += offs - taken.size;
@@ -434,13 +479,14 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
 }
 
 // Which days of a flexible month are the person's offs: of the days not worked (unmarked or
-// Absent) as many as the month has offs, then Leave days for the offs still left. Within each,
+// Absent) as many as the month has offs, then Leave days for the offs still left (Leave that is
+// not paid before Leave that is). Within each,
 // the days noted in advance (planned: a Map or Set of days) come first, then by date: so a
 // planned off reads Off and the day nobody knew about reads Absent when the offs run out. How
 // many days are offs, absences and paid Leave never depends on the notes.
-function pickOffs(offs, notWorked, leave, planned) {
+function pickOffs(offs, notWorked, leave, planned, isPaid = () => true) {
   const first = (keys) => (planned ? [...keys.filter(k => planned.has(k)), ...keys.filter(k => !planned.has(k))] : keys);
-  return [...first(notWorked).slice(0, offs), ...first(leave).slice(0, Math.max(0, offs - notWorked.length))];
+  return [...first(notWorked).slice(0, offs), ...[...first(leave.filter(k => !isPaid(k))), ...first(leave.filter(isPaid))].slice(0, Math.max(0, offs - notWorked.length))];
 }
 
 // Swapped offs (owner 2026-12-30): a person with fixed off days works one of them and takes
@@ -495,7 +541,8 @@ function flexOffDays(calendar, marks, dateOfJoin, todayStr, endKey) {
       else if (st === 'ABSENT' || (!st && d.key < todayStr)) notWorked.push(d.key);
     }
     const offsPaid = !seg.some(d => d.pay && d.pay.offsPaid === false); // not paid: Leave days stay Leave (see summarisePeriod)
-    for (const dk of pickOffs(offs, notWorked, offsPaid ? leave : [], calendar.planned)) out.set(dk, 0);
+    const pay = (seg.find(d => d.pay) || {}).pay;
+    for (const dk of pickOffs(offs, notWorked, offsPaid ? leave : [], calendar.planned, k => leaveIsPaid(pay, calendar, k))) out.set(dk, 0);
     [...out.keys()].filter(k => k.slice(0, 7) === seg[0].key.slice(0, 7)).sort().forEach((k, i) => out.set(k, i + 1));
   }
   return out;
