@@ -1850,16 +1850,15 @@ async function addIndiaPreset() {
   var y = holCurrentYear;
   var holidays = [
     { date: y + '-01-26', name: 'Republic Day', type: 'full' },
-    { date: y + '-03-14', name: 'Holi', type: 'full' },
     { date: y + '-04-14', name: 'Dr. Ambedkar Jayanti', type: 'full' },
     { date: y + '-05-01', name: 'May Day', type: 'full' },
     { date: y + '-08-15', name: 'Independence Day', type: 'full' },
     { date: y + '-10-02', name: 'Gandhi Jayanti', type: 'full' },
-    { date: y + '-10-12', name: 'Dussehra', type: 'full' },
-    { date: y + '-11-01', name: 'Diwali', type: 'full' },
     { date: y + '-12-25', name: 'Christmas', type: 'full' }
   ];
-  if (!(await App.confirmDialog('Add ' + holidays.length + ' India public holidays for ' + y + '?\n(Existing duplicates will be skipped)'))) return;
+  // Only holidays that fall on the same date every year. Holi, Dussehra, Diwali, Eid and other
+  // festivals move each year: a fixed date here made paid holidays on the wrong days (BUGS.md A17).
+  if (!(await App.confirmDialog('Add ' + holidays.length + ' India public holidays for ' + y + '?\n(Existing duplicates will be skipped)\n\nFestivals whose date changes every year (Holi, Dussehra, Diwali, Eid and others) are not in this list. Add each of them yourself with this year\'s date.'))) return;
   var res = await App.apiFetch('/holidays/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ holidays: holidays }) });
   if (res && res.ok) {
     var data = await res.json();
