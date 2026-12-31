@@ -90,6 +90,14 @@ for (const how of ['Change floor button', 'floor 2 QR scanned on the Attendance 
     }
     await skipOwnShiftStart(page);
     await expect(page.locator('#rosterLoc')).toContainText('Floor 2');
+    // The new floor's list offers the team she was with (31 Dec 2026: on production her team moved
+    // with her). Another team works here: she unticks them.
+    if (!(await page.locator('#wsList').isVisible())) await page.getByTitle('Manage workers').click();
+    for (const w of [asha, ravi]) {
+      const box = page.locator('#wsList label', { hasText: w.name }).locator('input');
+      await expect(box).toBeChecked();
+      await box.uncheck();
+    }
     await addAndSave(page, [meena]);
 
     expect(await rostersByFloor(request, s)).toEqual({ 'Floor 1': 2, 'Floor 2': 1 });

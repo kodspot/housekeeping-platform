@@ -2,7 +2,8 @@
 
 Production runs the version of 19 October 2026 (commit `9684978`). This release brings
 everything merged to `dev` since then: pull requests #12 to #298 (sections 1 to 6 were written
-for #12 to #248; section 7 covers #249 to #298 and is the newer one where they differ). The December candidate
+for #12 to #248; section 7 covers #249 to #298 and is the newer one where they differ; section 9 is about a hospital
+in attendance mode Advanced, the live one, and wins over all others). The December candidate
 (`docs/release-2026-12.md`, #12 to #97) was never released; its points are kept here where they
 are still true. This page says what a working hospital will notice, what was checked and how,
 what only you can check, and how the release and a roll-back go.
@@ -439,9 +440,77 @@ last month's report equals a copy downloaded before the release.
 
 **Go back when,** and it is not solved in 15 minutes: people cannot sign in; records or photos are not saved;
 attendance cannot be saved; an old figure of a finished month changed; server errors keep coming. How: first ask
-supervisors to let waiting rooms be sent, then revert the merge on main; about 35 minutes with its checks and tests.
+supervisors to let waiting rooms be sent. Then GitHub > Actions > "Go back to the version before" > Run workflow >
+type `GO BACK`. It starts the version that ran before on the same data, in about half a minute (section 9d).
 If the new app does not start, the deploy puts the old one back by itself within about 2 minutes.
 Restoring the database is only for damaged data: 5 seconds of work in the rehearsal, but the work since the dump is lost.
 
 **When:** not on 31 December and not on the first of a month. Best: a quiet evening from Saturday 2 January 2027,
 with the owner free the next morning.
+
+## 9. A hospital already in attendance mode Advanced (31 Dec 2026; read this one first for the live hospital)
+
+Sections 1 to 8 were checked with hospitals in Basic and Semi. The live hospital works in **Advanced**: supervisors
+mark their workers with a photo, nobody presses Punch IN or OUT, it is paid by the day. A copy of that way of working
+(invented people) showed problems, so the version named in section 8 was not ready for it. This section replaces what
+sections 7b and 7e say for such a hospital.
+
+### 9a. What was found, and what was done
+
+- Every attendance photo has always left a clock-in in the background that no screen shows. The new clock-time
+  features would have taken months of these as "came, never left": the first Save would have closed old days with
+  assumed finish times, asked for start times, and asked who forgot to clock out. **Now a hospital setting decides:
+  "Keep start and finish times"** (Settings page). It is **off** for every hospital that exists today and on for new
+  ones. Off means: no question about times, nobody clocked in by a Save, no old day touched, no hours shown.
+- One person has one mark a day, whatever round's name an admin chose in the edit form. A supervisor's change no
+  longer makes a second row beside it.
+- Her own first Save whose answer was lost can be sent again without "someone else changed this".
+- After midnight a night supervisor stays on her night: the Attendance page opens on it and she is not asked for a
+  second mark. A small button starts the new day.
+- When she moves to another floor her team is offered there, ticked, as on production.
+- On a listed holiday nobody is ticked Present beforehand; the Save names who is not marked.
+- If the camera inside the page does not start, "Use the phone's camera" takes the photo, then a written reason.
+- Night round: a second pass after midnight is accepted, also when the first one was still waiting on another phone.
+  A cleaning that waited on a phone up to a week keeps the time she pressed Submit (was 24 hours).
+- "Extra cleaning" shows only when the server says the room was already cleaned in this round. Where duplicate
+  cleaning is allowed that never happens, so a second record is simply saved, as today.
+- Last night's missed rooms show in the morning on the dashboard, room board, PDF and assistant. The period report
+  counts a night on the day it began. The heatmap, the room history and the NABH report still file a cleaning at
+  01:00 under the new day, as production does.
+- The floor QR page never changes a mark a supervisor or the admin made. New setting **"People mark their own attendance
+  from the floor QR"**: on where it was on, off for new hospitals.
+- The monthly CSV has exactly the columns it has today, until offs or clock times are switched on.
+
+### 9b. What supervisors and admins see on the first morning
+
+**Supervisor:** the same steps and the same questions in the same order (a browser test compares them). New: "Cleaning
+Saved!" at once, photos sent in the background; rooms opened before also work without network; only new or changed
+marks are sent, so the second Save of the day asks nothing about workers already saved; changing a saved mark asks for
+a reason (a photo taken now is the reason when the person has come after all); a mark set by the admin can only be
+changed by the admin, said at the first tap.
+**Admin:** the same figures for past months; new pages and menu entries (Settings, Weekly offs, Floor check-ins);
+old open complaints that were hidden after some days show again.
+
+### 9c. Which settings to use, and when
+
+First day: change nothing. After one or two quiet days, one at a time:
+1. "People mark their own attendance from the floor QR": off, if workers never do.
+2. Weekly offs: 7e steps 2 to 4, in the first days of a month.
+3. "Keep start and finish times": leave off while people are paid by the day and nobody records the end of work.
+   If it is switched on later, days before that stay as they are.
+
+### 9d. The way back
+
+`infrastructure/go-back.sh`, run by the workflow "Go back to the version before" (by hand, only on `main`): starts the
+image that ran before the last deploy; if it does not start, the newer one is started again. Tested with real
+containers on every pull request; the database part (production's version on the upgraded data, no earlier row changed)
+is part of the upgrade rehearsal. Limits: it works until the next deploy; not later than 25 days after the release
+(the older version deletes photos older than 30 days when it starts); rooms still waiting on phones must be sent first.
+To go forward again: run "Deploy to Production". Until the release is accepted, do not edit supervisors' accounts or switch
+on new settings: the older version does not know them.
+
+### 9e. Left as it is
+
+- A second supervisor's different mark for the same person is kept from the first one and named (not overwritten).
+- The admin's "Reset" of a day leaves its background clock-ins, as today.
+- An empty mark (nobody saved it) still reads Absent after the day, as today.
