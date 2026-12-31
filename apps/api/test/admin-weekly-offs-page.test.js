@@ -165,3 +165,18 @@ test('review: the password pass ran out while the dialog was open: the field com
   assert.equal($('woPwWrap').style.display, '');
   assert.equal(sent.filter((r) => r.method === 'PUT').length, 1, 'nothing more was saved');
 });
+
+// Owner 2026-12-30: many people off on the same day should be seen before the day comes.
+test('the offs noted for the coming days are listed day by day with how many are off', async () => {
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  const p = openPage('admin-weekly-offs.html', { answer: ({ url }) => (url === '/settings/weekly-offs' ? { body: DATA }
+    : url.startsWith('/attendance/planned-offs?from=' + today + '&to=') ? { body: { plannedOffs: [
+      { id: 'a', date: today, worker: { id: 'w1', name: 'Ravi' } }, { id: 'b', date: today, worker: { id: 'w2', name: 'Asha <i>' } }, { id: 'c', date: '2099-01-05', worker: { id: 'w3', name: 'Mohan' } }] } } : null) });
+  await p.settle();
+  const html = p.$('woComing').innerHTML;
+  assert.match(html, /\(today\) · 2 off:<\/b> Ravi, Asha &lt;i&gt;/, 'names are escaped');
+  assert.match(html, /· 1 off:<\/b> Mohan/);
+  const none = openPage('admin-weekly-offs.html', { answer: ({ url }) => (url === '/settings/weekly-offs' ? { body: DATA } : url.startsWith('/attendance/planned-offs') ? { body: { plannedOffs: [] } } : null) });
+  await none.settle();
+  assert.match(none.$('woComing').innerHTML, /^None noted for the next two weeks\./);
+});
