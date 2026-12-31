@@ -122,3 +122,55 @@ test('the server keeps the refusal itself: a record for a floor she has not chec
   assert.deepEqual([rows[0].newValue.code, rows[0].newValue.locationName, rows[0].newValue.shift, rows[0].newValue.floorName], ['CHECK_IN_REQUIRED', 'Ward 201', 'GENERAL', 'Floor 2']);
   assert.equal(await prisma.cleaningRecord.count({ where: { orgId: h.orgId, locationId: h.rooms['Ward 201'].id } }), 0, 'and nothing was recorded');
 });
+
+// ── Independent review, 30 Dec 2026 ──
+test('review: a night round is one night: cleaned after midnight it was done; a cleaning before dawn belongs to the night before', { skip }, async () => {
+  const day = '2026-09-20';
+  const floor3 = await prisma.location.create({ data: { orgId: h.orgId, name: 'Floor 3', type: 'FLOOR', qrCode: 'f3-' + crypto.randomUUID() } });
+  const nightRoom = async (n) => {
+    const r = await prisma.location.create({ data: { orgId: h.orgId, name: n, type: 'ROOM', parentId: floor3.id, qrCode: n.replace(' ', '') + crypto.randomUUID() } });
+    await prisma.cleaningSchedule.create({ data: { orgId: h.orgId, locationId: r.id, frequency: 'TWICE_DAILY', shifts: ['NIGHT'] } });
+    return r;
+  };
+  const icu1 = await nightRoom('ICU 301'), icu2 = await nightRoom('ICU 302');
+  await prisma.dutyRoster.create({ data: { orgId: h.orgId, date: new Date(day + 'T00:00:00Z'), shift: 'GENERAL', locationId: floor3.id, supervisorId: h.sup.id } });
+  const rec = (room, hhmm, d) => prisma.cleaningRecord.create({ data: { orgId: h.orgId, locationId: room.id, supervisorId: h.sup.id, shift: 'NIGHT', cleanedAt: at(hhmm, d) } });
+  await rec(icu1, '01:30', '2026-09-21'); // the night that began on the 20th, cleaned after midnight
+  await rec(icu2, '01:30', day);          // the night that began on the 19th: not the 20th's round
+  const d = (await report(h.tokens.admin, h.sup.id)).json().days.find(x => x.date === day);
+  assert.deepEqual(d.notDone, [{ room: 'ICU 302', floor: 'Floor 3', round: 'NIGHT' }]);
+});
+
+test('review: a refused record that reached the server after the period ended is still on the day she pressed, once', { skip }, async () => {
+  await prisma.auditLog.create({ data: {
+    orgId: h.orgId, actorType: 'supervisor', actorId: h.sup.id, action: 'cleaning_record_refused', entityType: 'Location', entityId: h.rooms['Ward 102'].id,
+    newValue: { code: 'DUPLICATE_CLEANING', locationName: 'Ward 102', shift: 'EVENING', clientRef: null, at: at('23:50', '2026-09-30').toISOString() },
+    createdAt: at('00:20', '2026-10-01') // the phone found its network after midnight
+  } });
+  const sep = (await report(h.tokens.admin, h.sup.id)).json();
+  assert.deepEqual(sep.days.find(d => d.date === '2026-09-30').refused.map(r => [r.room, r.round]), [['Ward 102', 'EVENING']]);
+  const oct = (await report(h.tokens.admin, h.sup.id, 'from=2026-10-01&to=2026-10-31')).json();
+  assert.equal(oct.supervisorWork.refused, 0, 'not counted again in October');
+});
+
+test('review: only a known round is kept with a refusal', { skip }, async () => {
+  const boundary = '----sw' + crypto.randomUUID();
+  const field = (k, v) => `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`;
+  const res = await app.inject({
+    method: 'POST', url: '/api/cleaning-records',
+    payload: field('locationId', h.rooms['Ward 201'].id) + field('shift', '<b>NOON</b>') + field('clientRef', crypto.randomUUID()) + `--${boundary}--\r\n`,
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, authorization: `Bearer ${h.tokens.sup}` }
+  });
+  assert.equal(res.json().code, 'CHECK_IN_REQUIRED', res.body);
+  await new Promise(r => setTimeout(r, 300)); // the history row is written after the answer
+  const rows = await prisma.auditLog.findMany({ where: { orgId: h.orgId, actorId: h.sup.id, action: 'cleaning_record_refused', entityId: h.rooms['Ward 201'].id }, orderBy: { createdAt: 'desc' } });
+  assert.deepEqual([rows.length, rows[0].newValue.shift], [2, null]);
+});
+
+test('review: a round still running or still to come is not "not done"', { skip }, async () => {
+  const { roomsDueNotDone } = require('../../src/services/rounds-due');
+  const floor1 = await prisma.location.findFirst({ where: { orgId: h.orgId, name: 'Floor 1' } });
+  const places = new Map([[DAY, new Set([floor1.id])]]);
+  assert.equal((await roomsDueNotDone(h.orgId, places, at('10:00'))).size, 0, 'the morning round is running, the evening round has not begun');
+  assert.deepEqual((await roomsDueNotDone(h.orgId, places, at('15:00'))).get(DAY), [{ room: 'Ward 104', floor: 'Floor 1', round: 'MORNING' }], 'the morning round has ended');
+});

@@ -219,7 +219,9 @@ async function loadComing() {
   $('woComing').innerHTML = order.length ? order.map(function(d) {
     var day = new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
     return '<div><b>' + esc(day) + (d === today ? ' (today)' : '') + ' · ' + byDay[d].length + ' off:</b> ' + esc(byDay[d].join(', ')) + '</div>';
-  }).join('') : 'None noted for the next two weeks. Supervisors note an off on their Attendance screen ("Note an off" or "Swapped off").';
+  }).join('') : (data && data.hospital.mode === 'CLASSIC' && !(data.hospital.next && data.hospital.next.mode !== 'CLASSIC')
+    ? 'None. Offs can be noted once the hospital no longer counts weekly offs "as before".'
+    : 'None noted for the next two weeks. Supervisors note an off on their Attendance screen ("Note an off" or "Swapped off").');
 }
 function formRule() { var h = data.hospital; return h.next ? { mode: h.next.mode, days: h.next.days } : { mode: h.mode, days: h.days }; }
 function modeText(m) { return m === 'FLEXIBLE' ? 'offs on any day' : m === 'FIXED' ? 'the same days for everyone' : 'as before'; }
@@ -340,8 +342,7 @@ document.addEventListener('change', function(e) { if (e.target.name === 'hMode' 
 $('woCancel').onclick = closeModal;
 $('woSave').onclick = save;
 $('woPassword').addEventListener('keydown', function(e) { if (e.key === 'Enter') save(); });
-load();
-loadComing();
+load().then(loadComing);
 </script>
 </body>
 </html>

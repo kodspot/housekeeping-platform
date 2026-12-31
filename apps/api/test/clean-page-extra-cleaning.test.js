@@ -53,3 +53,17 @@ test('the waiting-records queue sends the reason too, and keeps why a record was
     assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', page + '.html'), 'utf8'), /\/js\/outbox\.js\?v=11"/, page);
   }
 });
+
+// Review, 30 Dec: a reason nobody chose must never be saved.
+test('review: the box ticked without a reason: nothing is assumed, and Submit asks for the reason', async () => {
+  const p = await open();
+  p.$('extraOn').checked = true; // as after a refusal for "already cleaned"
+  assert.equal(p.page.extraReasonValue(), '', 'no reason chosen yet');
+  assert.doesNotMatch(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'supervisor-clean.html'), 'utf8'), /name="extraReason" value="\w+" checked/, 'no reason is pre-chosen in the form');
+  let shown = '';
+  p.page.App.showError = (id, msg) => { shown = msg; };
+  const sentBefore = p.requests.length;
+  await p.$('cleanForm').listeners.submit[0]({ preventDefault() {} });
+  assert.match(shown, /Choose why the room was cleaned again/);
+  assert.equal(p.requests.length, sentBefore, 'nothing was sent');
+});

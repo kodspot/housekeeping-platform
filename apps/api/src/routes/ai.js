@@ -739,7 +739,7 @@ async function buildOrgDataContext(orgId) {
     safe(prisma.worker.count({ where: { orgId, isActive: true } }), 0),
     safe(prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }), 0),
     safe(prisma.cleaningRecord.groupBy({ by: ['shift', 'isLate', 'status'], where: today, _count: true }), []),
-    safe(prisma.cleaningRecord.findMany({ where: today, distinct: ['locationId'], select: { location: { select: { name: true } } } }), []),
+    safe(prisma.cleaningRecord.findMany({ where: { ...today, extraReason: null }, distinct: ['locationId'], select: { location: { select: { name: true } } } }), []), // an extra cleaning is not the round's cleaning
     safe(prisma.cleaningRecord.groupBy({ by: ['supervisorId'], where: today, _count: true }), []),
     safe(prisma.cleaningRecord.groupBy({
       by: ['shift'],

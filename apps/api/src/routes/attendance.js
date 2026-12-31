@@ -400,7 +400,7 @@ function renderIndividualAttendancePdf(report, orgName, signatories) {
     doc.fontSize(6.5).font('Helvetica').fillColor('#777777').text(
       'Absent includes business days that ended without any attendance being marked. Weekly offs, holidays, days before joining, and — for an ' +
       'inactive employee — days after their last recorded day are excluded. Shaded rows are non-business days. ' +
-      'Payable Days = Present + Half×0.5 + Leave + Weekly Offs + Holidays, so a day worked on a weekly off counts towards both.',
+      'Payable Days = Present + Half×0.5 + Leave + Holidays + the paid Weekly Offs, by the hospital\'s rules for weekly offs (Settings); a day worked on a paid weekly off counts towards both.',
       L, y, { width: pageW }
     );
     y += 18;
@@ -2489,7 +2489,6 @@ async function attendanceRoutes(fastify, opts) {
     const pdfHolidayMap = pdfCal.holidayMap;
     const pdfHolidayList = pdfCal.holidayList;
     const pdfSundays = pdfCal.sundays, pdfFullHolidays = pdfCal.fullHolidays, pdfHalfHolidays = pdfCal.halfHolidays;
-    const pdfBusinessDates = pdfCal.businessDates;
     const pdfTotalBusinessDays = pdfCal.totalBusinessDays;
     const pdfOffWeekday = new Set(pdfCal.days.filter(d => d.offWeekday).map(d => d.key)); // each month by its own weekly off days
 
@@ -2663,7 +2662,7 @@ async function attendanceRoutes(fastify, opts) {
     doc.moveDown(0.5);
 
     // Calendar breakdown line
-    let calLine = 'Calendar Days: ' + (pdfBusinessDates.length + pdfSundays + pdfFullHolidays) + '   |   Weekly offs: ' + pdfSundays + '   |   Holidays: ' + pdfFullHolidays;
+    let calLine = 'Calendar Days: ' + pdfCalendarDays + '   |   Weekly offs: ' + pdfSundays + '   |   Holidays: ' + pdfFullHolidays;
     if (pdfHalfHolidays > 0) calLine += '   |   Half Holidays: ' + pdfHalfHolidays;
     calLine += '   |   Business Days: ' + pdfTotalBusinessDays;
     doc.fontSize(8).fillColor('#555555').text(calLine, { align: 'center' });
@@ -2683,7 +2682,7 @@ async function attendanceRoutes(fastify, opts) {
     // Row 1: Calendar breakdown (Total → Sundays → Holidays → Business Days)
     const row1Y = boxY + 8;
     const calItems = [
-      ['Total Days', String(pdfBusinessDates.length + pdfSundays + pdfFullHolidays)],
+      ['Total Days', String(pdfCalendarDays)], // (business days + offs + holidays counted the offs of an any-day month twice)
       ['Weekly Offs', String(pdfSundays)],
       ['Holidays', String(pdfFullHolidays)]
     ];

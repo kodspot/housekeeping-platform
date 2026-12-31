@@ -9,7 +9,7 @@
 
 const { prisma } = require('../lib/prisma');
 const { toISTDateKey, IST_OFFSET_MS } = require('./attendance-calendar');
-const { orgRoundTimes, roundState } = require('./round-times');
+const { orgRoundTimes, roundState, roundOccurrence } = require('./round-times');
 const { vacantRounds } = require('./room-vacancy');
 const { weeklyRounds } = require('./weekly-rounds');
 
@@ -44,12 +44,13 @@ async function roomsDueNotDone(orgId, placesByDay, now = new Date()) {
     if (list.length) hers.set(dk, list);
   }
   if (!ids.size) return out;
-  const from = indiaDayStart(dates[0]), to = new Date(indiaDayStart(dates[dates.length - 1]).getTime() + DAY_MS - 1);
+  // A day more at the end: a night round is one night, and its cleaning after midnight belongs to the day it started on.
+  const from = indiaDayStart(dates[0]), to = new Date(indiaDayStart(dates[dates.length - 1]).getTime() + 2 * DAY_MS - 1);
   const [records, times, vac, weekly] = await Promise.all([
     prisma.cleaningRecord.findMany({ where: { orgId, extraReason: null, locationId: { in: [...ids] }, cleanedAt: { gte: from, lte: to } }, select: { locationId: true, shift: true, cleanedAt: true } }), // an extra cleaning (extraReason set) never counts as the round's cleaning
     orgRoundTimes(prisma, orgId), vacantRounds(orgId, from, to), weeklyRounds(orgId, from, to)
   ]);
-  const done = new Set(records.map((r) => r.locationId + '|' + toISTDateKey(r.cleanedAt) + '|' + r.shift));
+  const done = new Set(records.map((r) => r.locationId + '|' + toISTDateKey(roundOccurrence(times, r.shift, r.cleanedAt).from) + '|' + r.shift));
   for (const [dk, list] of hers) {
     const missed = [];
     for (const { loc, place } of list) {

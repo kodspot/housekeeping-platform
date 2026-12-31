@@ -157,7 +157,7 @@
     <div class="form-section">
       <label class="form-check" style="font-size:.84rem"><input type="checkbox" id="extraOn"> Extra cleaning: this room was already cleaned in this round</label>
       <div id="extraWrap" style="display:none;margin-top:.45rem;font-size:.82rem">
-        <label class="form-check"><input type="radio" name="extraReason" value="SPILL" checked> Spill or soiling</label>
+        <label class="form-check"><input type="radio" name="extraReason" value="SPILL"> Spill or soiling</label>
         <label class="form-check"><input type="radio" name="extraReason" value="DISCHARGE"> Patient discharged or moved</label>
         <label class="form-check"><input type="radio" name="extraReason" value="COMPLAINT"> Complaint or request</label>
         <label class="form-check"><input type="radio" name="extraReason" value="OTHER"> Other (say it in the notes)</label>
@@ -538,7 +538,7 @@ function saveDraft() {
     var key = draftKey();
     Outbox.store('drafts', 'readwrite', function (st) {
       if (empty) st.delete(key);
-      else st.put({ key: key, shift: $('shift').value, workerChoices: workerChoices, notes: $('notes').value, lateReason: $('lateReason').value, extraReason: extraReasonValue(), photos: photos.slice(), savedAt: Date.now() });
+      else st.put({ key: key, shift: $('shift').value, workerChoices: workerChoices, notes: $('notes').value, lateReason: $('lateReason').value, extraOn: $('extraOn').checked, extraReason: extraReasonValue(), photos: photos.slice(), savedAt: Date.now() });
     }).catch(function (e) { console.error('draft: could not save', e); });
   }, 300);
 }
@@ -560,8 +560,8 @@ function reopenRefused() {
     var choices = Object.assign({}, item.workerChoices);
     (item.workerIds || []).forEach(function (id) { choices[id] = true; });
     return Outbox.store('drafts', 'readwrite', function (st) {
-      // Refused because the round already has its record: opened again as an extra cleaning, reason still to choose.
-      st.put({ key: draftKey(), shift: item.shift, workerChoices: choices, notes: item.notes || '', lateReason: item.lateReason || '', extraReason: item.extraReason || (item.code === 'DUPLICATE_CLEANING' ? 'SPILL' : ''), photos: item.photos || [], savedAt: Date.now() });
+      // Refused because the round already has its record: opened again as an extra cleaning, the reason still for her to choose.
+      st.put({ key: draftKey(), shift: item.shift, workerChoices: choices, notes: item.notes || '', lateReason: item.lateReason || '', extraOn: item.code === 'DUPLICATE_CLEANING' || !!item.extraReason, extraReason: item.extraReason || '', photos: item.photos || [], savedAt: Date.now() });
     }).then(function () {
       reopenedError = item.error || '';
       return Outbox.remove(ref);
@@ -577,7 +577,7 @@ draftReady.then(function (d) {
   renderPhotos();
   $('notes').value = d.notes || '';
   $('lateReason').value = d.lateReason || '';
-  if (d.extraReason) showExtra(d.extraReason);
+  if (d.extraOn || d.extraReason) showExtra(d.extraReason);
   if (photos.length) App.toast('Restored ' + photos.length + (photos.length === 1 ? ' photo' : ' photos') + ' you took before', 'success');
 });
 
@@ -889,11 +889,12 @@ window.removePhoto = function(idx) {
 $('notes').addEventListener('input', saveDraft);
 $('lateReason').addEventListener('input', saveDraft);
 
-// Extra cleaning: the reason when the box is ticked, else ''.
+// Extra cleaning: the reason she chose when the box is ticked, else ''. No reason is ever
+// assumed: Submit asks for one (review, 30 Dec).
 function extraReasonValue() {
   if (!$('extraOn').checked) return '';
   var r = document.querySelector('input[name=extraReason]:checked');
-  return r ? r.value : 'OTHER';
+  return r ? r.value : '';
 }
 function showExtra(reason) {
   $('extraOn').checked = true;
@@ -902,6 +903,7 @@ function showExtra(reason) {
   if (r) r.checked = true;
 }
 $('extraOn').addEventListener('change', function () { $('extraWrap').style.display = this.checked ? '' : 'none'; saveDraft(); });
+$('extraWrap').addEventListener('change', saveDraft); // the reason chosen is kept in the draft too
 
 function buildCleaningPayload(workerIds, lateVal) {
   return {
@@ -1052,6 +1054,12 @@ function showSubmitError(err) {
 $('cleanForm').addEventListener('submit', async function(e) {
   e.preventDefault();
   App.hideError('formError');
+
+  // An extra cleaning needs its reason: none is assumed.
+  if ($('extraOn').checked && !extraReasonValue()) {
+    App.showError('formError', 'Choose why the room was cleaned again (under "Extra cleaning").');
+    return;
+  }
 
   if (photosPreparing > 0) {
     App.toast('Photos are still being prepared. Please try again in a moment.', 'warning');

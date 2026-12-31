@@ -371,7 +371,9 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
       }
       if (st === 'PRESENT') out.present++;
       else if (st === 'HALF_DAY') out.halfDay++;
-      if (d.holiday === 'full' && (flexible || !d.offWeekday)) {
+      // A full holiday is a paid holiday. On a fixed off day it is that off day's one paid day,
+      // unless the hospital's offs are not paid days: then it is the holiday that is paid.
+      if (d.holiday === 'full' && (flexible || !d.offWeekday || !offPaid)) {
         out.paidHolidays++; out.payableDays += 1 + worked;
         if (worked) out.holidaysWorked++;
         if (d.offKept) offs++; // the hospital still gives the off of that weekday
@@ -410,7 +412,9 @@ function summarisePeriod(calendar, marks, dateOfJoin, todayStr, endKey) {
       }
     }
     if (flexible) {
-      const taken = new Set(pickOffs(offs, notWorked, leaveDays, calendar.planned)); // the same days as flexOffDays
+      // The same days as flexOffDays. Where offs are not paid days, a Leave day is never made an
+      // off: it stays the paid Leave day it is everywhere else.
+      const taken = new Set(pickOffs(offs, notWorked, offPaid ? leaveDays : [], calendar.planned));
       const absences = notWorked.filter(k => !taken.has(k));
       const paidLeave = leaveDays.filter(k => !taken.has(k)).length;
       out.absent += absences.length;
@@ -490,7 +494,8 @@ function flexOffDays(calendar, marks, dateOfJoin, todayStr, endKey) {
       if (st === 'LEAVE') leave.push(d.key);
       else if (st === 'ABSENT' || (!st && d.key < todayStr)) notWorked.push(d.key);
     }
-    for (const dk of pickOffs(offs, notWorked, leave, calendar.planned)) out.set(dk, 0);
+    const offsPaid = !seg.some(d => d.pay && d.pay.offsPaid === false); // not paid: Leave days stay Leave (see summarisePeriod)
+    for (const dk of pickOffs(offs, notWorked, offsPaid ? leave : [], calendar.planned)) out.set(dk, 0);
     [...out.keys()].filter(k => k.slice(0, 7) === seg[0].key.slice(0, 7)).sort().forEach((k, i) => out.set(k, i + 1));
   }
   return out;

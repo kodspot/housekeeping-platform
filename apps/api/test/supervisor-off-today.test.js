@@ -215,3 +215,13 @@ test('a person with fixed off days can have a swapped off noted: no count of off
   await off.page.planOff(RAVI);
   assert.deepEqual(off.asked[0].labels.map((l) => l.replace(/ on .*$/, '')), ['Off', 'Another day', 'Cancel'], 'only the next day and another day are offered');
 });
+
+test('review: a "no photo" reason given for a person who is off today ticks them Present, as a photo does', async () => {
+  const p = await open([row(RAVI, 'Ravi', { offRule: 'FIXED', offToday: 'weekly' })]);
+  p.page.supCamTarget = RAVI;
+  p.page.supCamClose = () => {};
+  p.page.App.promptDialog = async () => 'lens broken';
+  await p.page.supCamNoPhoto();
+  assert.equal(p.page.changes[RAVI], 'PRESENT');
+  assert.equal(p.page.noSelfieReasons[RAVI], 'Camera not working: lens broken');
+});

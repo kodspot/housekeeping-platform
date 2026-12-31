@@ -274,7 +274,7 @@
         </table>
       </div>
       <!-- What the payable-days number stands for, so no rule is applied without being said (owner 2026-12-30) -->
-      <div style="font-size:.72rem;color:var(--text-muted);margin-top:.4rem;line-height:1.45">Payable days = days worked (a half day is half) + weekly offs + holidays + leave. Both "Regular Leave" and "Paid Leave" count as a paid day. Payment amounts are not part of this report. The hospital's own rules for weekly offs and holidays are on Settings.</div>
+      <div style="font-size:.72rem;color:var(--text-muted);margin-top:.4rem;line-height:1.45">Payable days = days worked (a half day is half) + holidays + leave + the weekly offs that are paid by the hospital's own rules (Settings: weekly offs, offs not taken, a holiday on an off day). Both "Regular Leave" and "Paid Leave" count as a paid day. Payment amounts are not part of this report.</div>
       <div class="att-empty" id="reportEmpty" style="display:none">Select a date range and click Generate</div>
     </div>
 
@@ -1207,10 +1207,7 @@ function renderIndividualReport(d) {
     s.holidaysWorked ? 'Holidays worked: <b>' + s.holidaysWorked + '</b>' : null,
     // A supervisor's hand-entered clock times in the period: nobody approves them, the admin sees how often.
     d.hours && d.hours.startTimesEntered ? 'Start times entered by hand: <b>' + d.hours.startTimesEntered + '</b>' : null,
-    d.hours && d.hours.finishTimesEntered ? 'Finish times entered later: <b>' + d.hours.finishTimesEntered + '</b>' : null,
-    // A supervisor's cleaning work that did not get recorded (the days are on the employee's page).
-    d.supervisorWork && d.supervisorWork.refused ? 'Cleaning records refused: <b>' + d.supervisorWork.refused + '</b>' : null,
-    d.supervisorWork && d.supervisorWork.notDone ? 'Rounds due on her floors, not done: <b>' + d.supervisorWork.notDone + '</b>' : null
+    d.hours && d.hours.finishTimesEntered ? 'Finish times entered later: <b>' + d.hours.finishTimesEntered + '</b>' : null
   ].filter(Boolean).join(' &nbsp;•&nbsp; ');
 
   if (d.cleaning && d.cleaning.truncated) {
@@ -1248,8 +1245,6 @@ function renderIndividualReport(d) {
     if (x.note) remarks.push(esc(x.note));
     if (x.isOff) remarks.push(x.offSwapped ? 'off in place of an off day worked' : 'off ' + x.offNumber + ' of the month' + (x.offPlanned ? ', noted in advance' : ''));
     if (x.floors && x.floors.length) remarks.push('floors: ' + x.floors.map(function (f) { return esc(f.floor); }).join(', '));
-    if (x.refused && x.refused.length) remarks.push(x.refused.length + ' record' + (x.refused.length === 1 ? '' : 's') + ' refused');
-    if (x.notDone && x.notDone.length) remarks.push(x.notDone.length + ' round' + (x.notDone.length === 1 ? '' : 's') + ' due, not done');
     if (x.isAutoAbsent) remarks.push('not marked');
     if (x.holiday) remarks.push(x.holiday === 'half' ? 'half holiday' : 'holiday');
     if (x.leave && x.leave.length) remarks.push('leave: ' + esc(x.leave.map(function (l) { return l.code || l.type; }).join(',')));

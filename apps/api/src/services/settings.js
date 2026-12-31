@@ -77,7 +77,7 @@ const SETTINGS = Object.freeze({
   'attendance.holidayOnOffDay': {
     group: 'Attendance',
     label: 'A holiday on a day that counts for offs',
-    help: 'For people who take their offs on any day: a month gives as many offs as it has of the counted weekdays (Sundays). When a holiday falls on one of those days: "One paid day" pays the holiday, and that Sunday gives no off (the month then has one off less). "The holiday, and the off is still given" pays the holiday and keeps as many offs as the month has Sundays. People with fixed off days are not affected: their off day is the paid day. Not used while the hospital counts "As before". A change starts with the month in which you make it.',
+    help: 'For people who take their offs on any day: a month gives as many offs as it has of the counted weekdays (Sundays). When a holiday falls on one of those days: "One paid day" pays the holiday, and that Sunday gives no off (the month then has one off less). "The holiday, and the off is still given" pays the holiday and keeps as many offs as the month has Sundays. People with fixed off days are not affected: their off day is the one paid day (the holiday itself is paid where weekly offs are not paid days). Not used while the hospital counts "As before". A change starts with the month in which you make it.',
     type: 'choice',
     choices: { ONE: 'One paid day: the holiday', BOTH: 'The holiday, and the off is still given' },
     default: 'ONE',
@@ -95,7 +95,7 @@ const SETTINGS = Object.freeze({
   'attendance.weeklyOffPaid': {
     group: 'Attendance',
     label: 'Weekly offs are paid days',
-    help: 'On: an off day adds one payable day. Off: off days are still shown as offs (never as absences) but add nothing to the payable days, for staff who are paid only for the days they work. Work on an off day counts as a day worked either way. Not used while the hospital counts "As before". A change starts with the month in which you make it.',
+    help: 'On: an off day adds one payable day. Off: off days are still shown as offs (never as absences) but add nothing to the payable days, for staff who are paid only for the days they work. Work on an off day counts as a day worked either way, and holidays and Leave days stay paid. Not used while the hospital counts "As before". A change starts with the month in which you make it.',
     type: 'boolean',
     default: true,
     monthly: true
