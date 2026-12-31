@@ -85,7 +85,7 @@ function openPage(page, { answer = () => null } = {}) {
       getElementById: $, querySelectorAll: () => [], querySelector: () => null, createElement: () => element(''),
       addEventListener() {}, body: element('body'), documentElement: element('html')
     },
-    addEventListener() {}, removeEventListener() {}, confirm: () => true, alert() {}
+    addEventListener() {}, removeEventListener() {}, confirm: () => true, alert() {}, history: { replaceState() {} }
   };
   sandbox.window = sandbox;
   vm.createContext(sandbox);

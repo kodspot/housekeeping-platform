@@ -78,6 +78,79 @@ test('a slow answer for the floor she left is not drawn on the floor she is on',
   assert.match(p.$('rosterMeta').textContent, /^0 workers/);
 });
 
+// Review of 31 Dec: on a slow network the buttons let her leave while an answer was still to land.
+const hold = (p, pattern) => {
+  const real = p.page.App.supFetch;
+  const h = {};
+  p.page.App.supFetch = async (url, o) => { if (pattern.test(url) && (o || {}).method) await new Promise((r) => { h.release = r; }); return real(url, o); };
+  return h;
+};
+const heldButtons = (p) => (p.$('floorBar').innerHTML.match(/ disabled>/g) || []).length;
+
+test('while the marks are being saved the floor buttons wait: no mark made on another floor is lost', async () => {
+  const p = await open({ mode: 'basic', rosters: [roster(2, [member(R, 'Ravi')]), roster(1, [member(A, 'Asha')])], lists: { r1: [{ ...saved(A, 'Asha'), status: null }], r2: [saved(R, 'Ravi')] } });
+  p.page.document.querySelector = (q) => (q === `input[name="att_${A}"]:checked` ? { value: 'PRESENT' } : null);
+  const h = hold(p, /^\/attendance\/bulk/);
+  const saving = p.page.submitAttendance();
+  await p.settle();
+  assert.ok(h.release, 'the save is on its way');
+  assert.equal(heldButtons(p), 4);
+  await p.page.openMyFloor('r2');
+  assert.equal(p.page.currentRoster.id, 'r1');
+  h.release();
+  await saving;
+  p.page.showView('attend');
+  assert.equal(heldButtons(p), 0);
+  await p.page.openMyFloor('r2');
+  assert.equal(p.page.currentRoster.id, 'r2');
+});
+
+test('while a floor is being opened the others wait; when that fails they work again', async () => {
+  const p = await open({ rosters: [roster(1, [member(A, 'Asha')])], lists: { r1: [saved(A, 'Asha')] } });
+  p.page.showView('setup');
+  p.page.selectedLocId = 'l2';
+  const h = hold(p, /^\/duty-roster$/);
+  const opening = p.page.createRoster();
+  await p.settle();
+  assert.equal(heldButtons(p), 3);
+  p.page.App.supFetch = async () => { throw new Error('no network'); };
+  h.release();
+  await opening;
+  assert.equal(heldButtons(p), 0);
+});
+
+test('Scan QR: a camera that opens after she tapped a floor is switched off, and one in use stops', async () => {
+  const p = await open({ rosters: [roster(1, [member(A, 'Asha')])], lists: { r1: [saved(A, 'Asha')] } });
+  const cameras = [];
+  const camera = () => { const c = { on: true }; cameras.push(c); return { getTracks: () => [{ stop() { c.on = false; } }] }; };
+  let ready;
+  p.page.navigator.mediaDevices = { getUserMedia: () => new Promise((r) => { ready = () => r(camera()); }) };
+  p.$('qrVideo').play = async () => {};
+  p.page.BarcodeDetector = class { async detect() { return []; } };
+  await p.page.scanFloor();
+  await p.page.openMyFloor('r1');
+  ready();
+  await p.settle();
+  await p.page.scanFloor();
+  ready();
+  await p.settle();
+  await p.page.openMyFloor('r1');
+  assert.deepEqual(cameras.map((c) => c.on), [false, false]);
+});
+
+test('Save Workers waits until the list of this floor is there', async () => {
+  const p = await open({ rosters: [roster(2, []), roster(1, [member(A, 'Asha')])], lists: { r1: [saved(A, 'Asha')] } });
+  const real = p.page.App.supFetch;
+  let release;
+  p.page.App.supFetch = async (url, o) => { if (url.startsWith('/duty-roster/suggested-workers')) await new Promise((r) => { release = r; }); return real(url, o); };
+  p.page.openWorkerModal();
+  await p.settle();
+  assert.equal(p.$('wsSaveBtn').disabled, true);
+  release();
+  await p.settle();
+  assert.equal(p.$('wsSaveBtn').disabled, false);
+});
+
 const LUNCH = { name: 'Lunch', startHour: 13, startMin: 0, durationMins: 30 };
 const shift = (id, breaks, more = {}) => ({ id, name: id, startHour: 8, startMin: 0, endHour: 10, endMin: 0, breaks, autoDeductBreaks: true, ...more });
 const names = (list) => Array.from(list, (t) => t.name);

@@ -47,6 +47,7 @@
 /* The supervisor's floors of the day, as buttons */
 .floor-bar{display:none;flex-wrap:wrap;gap:.4rem;margin-bottom:.65rem}
 .floor-btn{min-height:44px;padding:.35rem .75rem;border:1.5px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font-size:.82rem;font-weight:600;line-height:1.2;text-align:left;cursor:pointer}
+.floor-btn:disabled{opacity:.5}
 .floor-btn small{display:block;font-size:.72rem;font-weight:400;color:var(--text-muted)}
 .floor-btn[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:#fff}
 .floor-btn[aria-pressed=true] small{color:inherit}
@@ -568,7 +569,7 @@ var _actionLock = {}; // prevents concurrent actions on same target
   if (qrParam) {
     await resolveQrAndStart(qrParam.toUpperCase().trim());
     // The buttons of her other floors of today; the scanned one is open already.
-    if (currentRoster) fetchRosterByShift($('dateSelect').value, getShiftEnum()).then(renderFloorBar).catch(function(e) { console.warn('attendance: her other floors could not be read', e); });
+    if (currentRoster) fetchRosterByShift($('dateSelect').value, currentRoster.shift).then(renderFloorBar).catch(function(e) { console.warn('attendance: her other floors could not be read', e); });
   } else {
     await checkRoster();
   }
@@ -733,6 +734,10 @@ function showView(v) {
 // ── Her floors of the day, one button each (owner 31 Dec 2026: changing floor was a small
 // picture). Tapping one opens that floor's own list; nothing is moved between floors. ──
 var myRosters = []; // this supervisor's floors of the chosen day
+// While a floor is being opened or saved its answer still has to land on this floor: the floor
+// buttons wait, so no mark made on another floor in between is lost.
+var floorsHeld = 0;
+function holdFloors(n) { floorsHeld += n; renderFloorBar(); }
 function keepRoster(roster) {
   for (var i = 0; i < myRosters.length; i++) {
     if (myRosters[i].id === roster.id) { myRosters[i] = roster; renderFloorBar(); return; }
@@ -743,16 +748,17 @@ function keepRoster(roster) {
 function renderFloorBar() {
   var el = $('floorBar'), picking = $('setupView').style.display === 'block';
   if (!myRosters.length || $('successView').style.display === 'block') { el.style.display = 'none'; return; }
+  var held = floorsHeld ? ' disabled' : '';
   var names = myRosters.map(function(r) { return r.location ? r.location.name : ''; });
   el.innerHTML = myRosters.map(function(r, i) {
     // Two buildings may both have a "Floor 1": then the building is said too.
     var twice = names.indexOf(names[i]) !== names.lastIndexOf(names[i]) && r.location && r.location.parent;
     var n = (r.workers || []).length;
-    return '<button type="button" class="floor-btn" aria-pressed="' + (!picking && !!currentRoster && currentRoster.id === r.id) + '" onclick="openMyFloor(\'' + esc(r.id) + '\')">'
+    return '<button type="button" class="floor-btn" aria-pressed="' + (!picking && !!currentRoster && currentRoster.id === r.id) + '" onclick="openMyFloor(\'' + esc(r.id) + '\')"' + held + '>'
       + esc((twice ? r.location.parent.name + ' ' : '') + names[i]) + '<small>' + (n === 1 ? '1 person' : n + ' people') + '</small></button>';
   }).join('')
-    + '<button type="button" class="floor-btn" title="Change floor" onclick="changeFloor()">+ Floor</button>'
-    + '<button type="button" class="floor-btn" onclick="scanFloor()">Scan QR</button>';
+    + '<button type="button" class="floor-btn" title="Change floor" onclick="changeFloor()"' + held + '>+ Floor</button>'
+    + '<button type="button" class="floor-btn" onclick="scanFloor()"' + held + '>Scan QR</button>';
   el.style.display = 'flex';
 }
 async function openMyFloor(rosterId) {
@@ -771,6 +777,7 @@ async function scanFloor() {
 // Opens a floor's list. A floor with nobody on it yet starts empty: the people of the floor she
 // came from stayed on the screen under the new floor's name and "0 workers".
 async function openRoster(roster) {
+  stopQrScan();
   currentRoster = roster;
   activeRosterShift = roster.shift || activeRosterShift || 'GENERAL';
   workers = [];
@@ -933,6 +940,7 @@ async function createRoster() {
 
   var btn = $('startRosterBtn');
   btn.disabled = true; btn.textContent = 'Creating…';
+  holdFloors(1);
 
   try {
     var data = await openFloorRoster(date, shift, selectedLocId);
@@ -947,7 +955,7 @@ async function createRoster() {
   } catch(e) {
     btn.disabled = false; btn.textContent = 'Start Roster';
     App.toast('Failed to create roster', 'error');
-  }
+  } finally { holdFloors(-1); }
 }
 
 // ── Attendance View ──
@@ -2105,6 +2113,7 @@ async function submitAttendance() {
 
   var btn = $('submitBtn');
   btn.disabled = true; btn.textContent = 'Saving…';
+  holdFloors(1);
 
   try {
     var res = await App.supFetch('/attendance/bulk', {
@@ -2193,7 +2202,7 @@ async function submitAttendance() {
       showView('success');
       $('successMsg').textContent = 'Marked attendance for ' + records.length + ' worker' + (records.length !== 1 ? 's' : '');
     }
-  } catch (e) { App.toast('Failed to save', 'error'); }
+  } catch (e) { App.toast('Failed to save', 'error'); } finally { holdFloors(-1); }
   btn.disabled = false; btn.textContent = 'Save Attendance';
 }
 
@@ -2480,6 +2489,7 @@ function resetAfterSave() { clearDraftChanges(); attendanceDraftContextKey = '';
 function refreshAll() { currentRoster ? loadAttendance() : checkRoster(); }
 // Leaving a floor's list: asks first when something is not saved. false: she stays.
 async function leaveFloor() {
+  if (floorsHeld) return false;
   var hasChanges = Object.keys(changes).length > 0 || Object.keys(workShiftChanges).length > 0;
   var hasPhotos = Object.keys(workerPhotos).length > 0;
   if (hasChanges || hasPhotos) {
@@ -2490,6 +2500,7 @@ async function leaveFloor() {
     workerPhotos = {};
   }
   if (breakTimerInterval) { clearInterval(breakTimerInterval); breakTimerInterval = null; }
+  stopQrScan();
   return true;
 }
 async function changeFloor() { if (await leaveFloor()) showSetup(); }
@@ -2501,6 +2512,7 @@ async function openWorkerModal() {
   $('wsList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Loading…</div>';
   if (!currentRoster) return;
   var rosterId = currentRoster.id;
+  $('wsSaveBtn').disabled = true; // the ticks of the floor before must not be saved here
 
   try {
     var res = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(currentRoster.locationId)
@@ -2537,6 +2549,7 @@ async function openWorkerModal() {
   for (var sid in sugIds) if (sugIds[sid]) modalWorkerSelection[sid] = true;
   renderWorkerModal();
   updateWsCount();
+  $('wsSaveBtn').disabled = false;
   } catch(e) {
     $('wsList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Failed to load workers</div>';
   }
@@ -2584,6 +2597,7 @@ async function saveWorkers() {
   var ids = getModalCheckedIds();
   var btn = $('wsSaveBtn');
   btn.disabled = true; btn.textContent = 'Saving…';
+  holdFloors(1);
 
   try {
     var res = await App.supFetch('/duty-roster/' + encodeURIComponent(currentRoster.id) + '/workers', {
@@ -2602,11 +2616,13 @@ async function saveWorkers() {
   } catch(e) {
     btn.disabled = false; btn.textContent = 'Save Workers';
     App.toast('Failed to save workers', 'error');
-  }
+  } finally { holdFloors(-1); }
 }
 
 // ── QR Scanner for attendance QR codes ──
+var qrTry = 0; // a camera or a code that arrives after she stopped scanning is not used
 async function startQrScan() {
+  var mine = ++qrTry;
   var videoEl = $('qrVideo');
   var wrap = $('qrVideoWrap');
   var statusEl = $('qrStatus');
@@ -2616,9 +2632,12 @@ async function startQrScan() {
   wrap.style.display = 'block';
 
   try {
-    qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } } });
+    var stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } } });
+    if (mine !== qrTry) { stream.getTracks().forEach(function(t) { t.stop(); }); return; }
+    qrStream = stream;
     videoEl.srcObject = qrStream;
     await videoEl.play().catch(function(){});
+    if (mine !== qrTry) return;
     qrScanning = true;
 
     if ('BarcodeDetector' in window) {
@@ -2631,16 +2650,18 @@ async function startQrScan() {
       App.toast('QR scanning not supported on this browser', 'error');
     }
   } catch(e) {
+    if (mine !== qrTry) return;
     stopQrScan();
     App.toast('Camera access denied', 'error');
   }
 }
 
 async function qrScanLoop(detector, videoEl) {
-  while (qrScanning) {
+  var mine = qrTry;
+  while (qrScanning && mine === qrTry) {
     try {
       var barcodes = await detector.detect(videoEl);
-      if (barcodes.length > 0) {
+      if (barcodes.length > 0 && mine === qrTry) {
         var raw = barcodes[0].rawValue;
         if (raw) { qrScanning = false; stopQrScan(); handleQrResult(raw); return; }
       }
@@ -2652,7 +2673,8 @@ async function qrScanLoop(detector, videoEl) {
 async function qrScanLoopJsQR(videoEl) {
   var canvas = $('qrCanvas');
   var ctx = canvas.getContext('2d', { willReadFrequently: true });
-  while (qrScanning) {
+  var mine = qrTry;
+  while (qrScanning && mine === qrTry) {
     if (videoEl.readyState === videoEl.HAVE_ENOUGH_DATA) {
       canvas.width = videoEl.videoWidth;
       canvas.height = videoEl.videoHeight;
@@ -2666,6 +2688,7 @@ async function qrScanLoopJsQR(videoEl) {
 }
 
 function stopQrScan() {
+  qrTry++;
   qrScanning = false;
   if (qrStream) {
     qrStream.getTracks().forEach(function(t) { t.stop(); });
@@ -2689,6 +2712,7 @@ function handleQrResult(raw) {
 }
 
 async function resolveQrAndStart(code) {
+  holdFloors(1);
   // Resolve QR code to location via supervisor API
   try {
     var res = await App.supFetch('/locations/qr/' + encodeURIComponent(code));
@@ -2725,7 +2749,7 @@ async function resolveQrAndStart(code) {
     App.toast('Error loading location', 'error');
     $('qrStatus').style.display = 'none';
     await checkRoster();
-  }
+  } finally { holdFloors(-1); }
 }
 
 // ── Supervisor Self Check-in ──

@@ -259,6 +259,7 @@ var roomAnswer = params.get('room');
 if (roomAnswer) { params.delete('room'); history.replaceState(null, '', location.pathname + '?' + params); }
 // "Room empty": the small button above the form, or, pressed on the Scan screen, only the photo.
 function offerEmpty() {
+  if (roomAnswer === 'not empty') return;
   $('vacantMark').style.display = '';
   if (roomAnswer !== 'empty') return;
   $('vacantMark').style.textAlign = 'center';
@@ -277,28 +278,33 @@ async function vacantInit() {
     console.warn('vacant rooms: could not check', e);
   }
   if (!info) { // no network: offer the button if the hospital uses it; the server decides
+    if (roomAnswer === 'occupied') $('vacantOccupiedBtn').click();
     if (localStorage.getItem(VACANT_ON_KEY) === '1') offerEmpty();
     return;
   }
   if (info.vacancy) {
     var since = App.fmtWhen(info.vacancy.vacantAt);
     $('vacantBannerText').textContent = 'Marked empty on ' + since + (info.vacancy.byName ? ' by ' + info.vacancy.byName : '') + '. Is a patient in this room now?';
-    $('cleanForm').style.display = 'none';
+    $('vacantMark').style.display = $('cleanForm').style.display = 'none';
     $('vacantBanner').style.display = '';
     if (roomAnswer === 'occupied') $('vacantOccupiedBtn').click();
     if (roomAnswer === 'still') showCleanForm();
   } else if (info.canMark) {
     offerEmpty();
+  } else if (roomAnswer === 'empty') { // it cannot be marked after all
+    $('vacantMark').style.display = 'none';
+    showCleanForm();
   }
 }
-checkInGate().then(function (gated) { if (!gated) vacantInit(); });
+if (roomAnswer === 'empty') offerEmpty(); // at once: on a slow network the cleaning form stood here first
+checkInGate().then(function (gated) { if (gated) $('vacantMark').style.display = 'none'; else vacantInit(); });
 
 function showCleanForm() {
   $('vacantBanner').style.display = 'none';
   $('cleanForm').style.display = '';
 }
 $('vacantStillBtn').addEventListener('click', showCleanForm);
-$('vacantNotBtn').addEventListener('click', function () { this.style.display = $('vacantMark').style.display = 'none'; showCleanForm(); });
+$('vacantNotBtn').addEventListener('click', function () { roomAnswer = 'not empty'; this.style.display = $('vacantMark').style.display = 'none'; showCleanForm(); });
 $('vacantOccupiedBtn').addEventListener('click', async function () {
   var btn = this;
   btn.disabled = true;

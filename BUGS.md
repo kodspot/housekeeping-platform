@@ -774,6 +774,14 @@ Where the day's work shift does not decide yet (open):
 - AA9 Employee page: a supervisor's "rounds due and not done" are taken from the usual work shift, not the day's
   (services/employee-days.js).
 
+Older points seen in the review of these screens (open):
+- AA10 A supervisor's own running break shows as not started after the page is loaded again (the break status is
+  read for the floor's list only).
+- AA11 Leaving a floor whose people are only ticked Present by default, not saved, gives no warning.
+- AA12 One supervisor using two phones: a floor button opens the list this phone last read; "Save Workers" there
+  replaces a list changed on the other phone.
+- AA13 Changing the date while a list is loading can show the other date's list for a moment.
+
 ## Not reachable today
 
 - **Leave module: no page calls it.** Its code counts Sundays and holidays as leave days, double-deducts overlapping leave, and can accrue twice a month. Fix it before adding a leave page.
