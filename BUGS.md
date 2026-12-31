@@ -781,9 +781,10 @@ Start and finish times (owner 31 Dec 2026), built on dev:
 Older points seen in the review of these screens (open):
 - AA10 A supervisor's own running break shows as not started after the page is loaded again (the break status is
   read for the floor's list only).
-- AA11 Leaving a floor whose people are only ticked Present by default, not saved, gives no warning.
-- AA12 One supervisor using two phones: a floor button opens the list this phone last read; "Save Workers" there
-  replaces a list changed on the other phone.
+- AA11 fixed: leaving a floor whose people are only ticked Present by default gave no warning. She is asked once
+  per floor and day: "Stay and save" or "Leave without saving".
+- AA12 fixed: one supervisor using two phones: "Save Workers" from an older list replaced the list changed on the
+  other phone. Both phones' changes are now kept, and she is told.
 - AA13 Changing the date while a list is loading can show the other date's list for a moment.
 
 Paid days (weekly offs, owner's rule of 31 Dec 2026; hospitals counting "as before" are not touched):

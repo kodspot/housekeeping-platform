@@ -2623,6 +2623,7 @@ function supCamClose(skipDoneCallback) {
 function resetAfterSave() { clearDraftChanges(); attendanceDraftContextKey = ''; workerPhotos = {}; refreshAll(); } // stays on this floor
 function refreshAll() { currentRoster ? loadAttendance() : checkRoster(); }
 // Leaving a floor's list: asks first when something is not saved. false: she stays.
+var leftUnsaved = {}; // floors she already chose to leave with people not saved
 async function leaveFloor() {
   if (floorsHeld) return false;
   var hasChanges = Object.keys(changes).length > 0 || Object.keys(workShiftChanges).length > 0;
@@ -2633,6 +2634,15 @@ async function leaveFloor() {
     clearDraftChanges();
     attendanceDraftContextKey = '';
     workerPhotos = {};
+  } else if (currentRoster) {
+    // Ticked Present by default is not saved yet: said once for this floor and day, not at every tap.
+    var n = countPendingDefaultPresent(), key = currentRoster.id + '|' + $('dateSelect').value + '|' + n;
+    if (n && !leftUnsaved[key]) {
+      var pick = await chooseDialog((n === 1 ? '1 person on this floor is' : n + ' people on this floor are') + ' ticked but not saved yet.', [
+        { label: 'Stay and save', value: 'stay', primary: true }, { label: 'Leave without saving', value: 'leave' }]);
+      if (pick !== 'leave') return false;
+      leftUnsaved[key] = 1;
+    }
   }
   if (breakTimerInterval) { clearInterval(breakTimerInterval); breakTimerInterval = null; }
   stopQrScan();
@@ -2736,7 +2746,7 @@ async function saveWorkers() {
 
   try {
     var res = await App.supFetch('/duty-roster/' + encodeURIComponent(currentRoster.id) + '/workers', {
-      method: 'PUT', body: JSON.stringify({ workerIds: ids })
+      method: 'PUT', body: JSON.stringify({ workerIds: ids, was: (currentRoster.workers || []).map(function(x) { return x.worker.id; }) })
     });
     btn.disabled = false; btn.textContent = 'Save Workers';
     if (!res) return;
@@ -2746,7 +2756,7 @@ async function saveWorkers() {
     currentRoster = data;
     keepRoster(data);
     closeWorkerModal();
-    App.toast('Workers updated', 'success');
+    App.toast(data.merged ? 'This list was also changed on another phone. Both changes are kept.' : 'Workers updated', 'success', data.merged ? 6000 : undefined);
     await loadAttendance();
   } catch(e) {
     btn.disabled = false; btn.textContent = 'Save Workers';
