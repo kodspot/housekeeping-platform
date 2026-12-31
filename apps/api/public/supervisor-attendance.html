@@ -1158,7 +1158,8 @@ async function planOff(workerId) {
   if (pick === 'pick') pick = await pickDayDialog('Which day is ' + name + ' off?');
   if (!pick) return;
   if (pick.indexOf('undo:') === 0) {
-    var del = await App.supFetch('/attendance/planned-offs/' + encodeURIComponent(pick.slice(5)), { method: 'DELETE' });
+    // App.supFetch throws when the network is gone (after its own "Network error" message).
+    var del = await App.supFetch('/attendance/planned-offs/' + encodeURIComponent(pick.slice(5)), { method: 'DELETE' }).catch(function(e) { console.warn('note an off: no network', e); return null; });
     if (!del || !del.ok) { App.toast(del ? 'Could not take the note back' : 'No connection. Try again.', 'error'); return; }
     App.toast('Note taken back');
     loadAttendance();
@@ -1166,7 +1167,7 @@ async function planOff(workerId) {
   }
   if (anyDay && left <= 0 && pick.slice(0, 7) === date.slice(0, 7) &&
       !(await App.confirmDialog(name + ' has no offs left this month (' + (w.monthOffsAllowed || 0) + ' of ' + (w.monthOffsAllowed || 0) + '). A day off now counts as an absence. Note it anyway?'))) return;
-  var res = await App.supFetch('/attendance/planned-offs', { method: 'POST', body: JSON.stringify({ workerId: workerId, date: pick }) });
+  var res = await App.supFetch('/attendance/planned-offs', { method: 'POST', body: JSON.stringify({ workerId: workerId, date: pick }) }).catch(function(e) { console.warn('note an off: no network', e); return null; });
   if (!res) { App.toast('No connection. Note it again later: the month is counted correctly either way.', 'error'); return; }
   var data = await res.json().catch(function(e) { console.error('note an off: bad answer', e); return {}; });
   if (!res.ok) { App.toast(data.error || 'Could not note the off', 'error'); return; }

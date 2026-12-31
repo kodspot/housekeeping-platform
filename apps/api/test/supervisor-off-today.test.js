@@ -109,6 +109,12 @@ test('no connection: she is told the count is right either way, and nothing is t
   await p.page.planOff(RAVI);
   assert.equal(p.toasts.at(-1).msg, 'No connection. Note it again later: the month is counted correctly either way.');
   assert.equal(p.reloaded, undefined);
+  // The real helper throws when the network is gone (after its own message): she is told the same.
+  p.page.App.supFetch = async () => { throw new TypeError('Failed to fetch'); };
+  p.page.chooseDialog = async () => DAY;
+  p.toasts.length = 0;
+  await p.page.planOff(RAVI);
+  assert.equal(p.toasts.at(-1).msg, 'No connection. Note it again later: the month is counted correctly either way.');
 });
 
 // Independent review, 30 Dec 2026.
