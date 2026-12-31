@@ -1,7 +1,8 @@
 # January 2027 release: review notes for the owner
 
 Production runs the version of 19 October 2026 (commit `9684978`). This release brings
-everything merged to `dev` since then: pull requests #12 to #248. The December candidate
+everything merged to `dev` since then: pull requests #12 to #298 (sections 1 to 6 were written
+for #12 to #248; section 7 covers #249 to #298 and is the newer one where they differ). The December candidate
 (`docs/release-2026-12.md`, #12 to #97) was never released; its points are kept here where they
 are still true. This page says what a working hospital will notice, what was checked and how,
 what only you can check, and how the release and a roll-back go.
@@ -218,9 +219,10 @@ the app during a restart with this release, so users may still see errors for 10
 this time; from the next release on, requests wait a few seconds instead.
 
 **Not yet in the production deploy:** a database dump before the migrations. The dev deploy
-does this since #209 and stops if the dump fails; production's `deploy.yml` does not. Adding
-the same lines needs your OK (question 1). Without it, the only copy from before the migration
-is a GCP disk snapshot, which has never been restored (question 5).
+does this since #209 and stops if the dump fails; production's `deploy.yml` does not. The same
+lines are ready in pull request #299 (tested, not merged): it needs your OK (question 1).
+Without it, the only copy from before the migration is a GCP disk snapshot, which has never
+been restored (question 5).
 
 **After the release:** `https://app.kodspot.in/api/health/live` must show the new `commit`;
 open the dashboard, one cleaning record with photos, the attendance page; ask a supervisor to
@@ -260,3 +262,158 @@ rehearsal (3a) was taken on c90e271 and must be run again on the final release c
 - Smaller open findings (`BUGS.md`): overlapping
   breaks in admin edit (A28d), HEIC photos refused only after upload (C8b), the Submit bar that
   does not stay at the bottom (U7).
+
+## 7. Added 29 to 31 Dec 2026 (pull requests #249 to #298): attendance, weekly offs, the open points
+
+Sections 1 to 6 were written on 28 Dec for #12 to #248. This section covers what came after
+and answers the seven release questions of 30 Dec. Where it differs from an earlier section,
+this section is the newer one. Nothing here has been done on production.
+
+### 7a. Is the dev version ready?
+
+Ready to be reviewed by you for release. Nothing known blocks it. Before your OK:
+1. Your own test of dev (the checklist is in the final report of 31 Dec).
+2. Pull request #299: the production deploy takes a database dump before it changes the
+   database. It is not merged; it needs your yes because it changes how production deploys.
+3. The production facts in 7g, because three first-day points depend on them.
+4. No hospital should be moved to attendance mode "Advanced" yet (BUGS.md Z11).
+
+### 7b. What the current hospital sees differently on the first day
+
+The hospital keeps its counting ("As before"), its work shifts, its rounds; floor check-in and
+vacant rooms stay off. Past months and their reports do not change. Besides section 1:
+
+**Supervisors (phone)**
+- Attendance, Save: only the people she changed or marked new are written. A mark an admin
+  corrected cannot be overwritten by her Save. Changing a saved mark asks for a reason and
+  keeps the old value in the history.
+- Attendance on a holiday from the hospital's holiday list: nobody is ticked Present at the
+  start; a banner names the holiday. She ticks who works. "All Present" still works after a
+  question. (On production a quick Save marked the whole team as working on the holiday.)
+- Cleaning form: one new line, "Extra cleaning: this room was already cleaned in this round".
+  A second record for the same room and round is refused as today, and the message now says
+  how to record it as an extra cleaning with a reason (spill, discharge, complaint, other).
+  Extra cleanings are listed with their reason and never count as a round done.
+- If the hospital uses clock times (attendance mode Semi or Advanced, see 7g): the start time
+  is saved with the mark; clocking out never changes Present to Half day by itself (the page
+  asks); "Clock out all"; a finish entered later or assumed at the shift's end is labelled.
+- A supervisor is no longer pre-ticked as one of the cleaners of a room.
+
+**Admins**
+- Settings has a row "Weekly offs" with the link "Set weekly offs". It shows "As before" and
+  changes nothing until the admin chooses (7e).
+- Overtime (only where clock times are used): counted when a person stays at least 1 hour
+  after the shift's end (setting "Overtime counts after"). Coming early is recorded, not
+  overtime. On production every minute over the expected hours showed as overtime.
+- Workers page: a notice if people have no joining date, with one step that gives each the day
+  they were added. Nothing changes until the admin presses it. New people join today unless a
+  date is entered.
+- An employee's page for a supervisor: her floors of the day, rooms recorded, records the
+  server refused (which room, why, when she pressed) and rounds that were due on her floors
+  and ended with no record.
+- Monthly attendance PDF: the column and totals say "Weekly offs" where they said "Sundays"; a
+  line says what payable days include. Individual PDF: the remark says which off it was.
+- Holiday list: the "India holidays" preset no longer adds Holi, Dussehra and Diwali with a
+  fixed date (their dates change every year); it says so and the admin adds them.
+- Terms page: photos are kept at least one year (it said 7 days; the Privacy page and the
+  product already said one year).
+
+### 7c. What is backed up, and the way back
+
+- Before the release: with #299 the deploy itself takes a database dump on the server one
+  minute before the database changes, checks it can be read, and stops if it cannot. Without
+  #299 the only copy is the GCP disk snapshot (never restored so far): then take a snapshot by
+  hand just before the release.
+- Photos are not touched by the release (they are in the photo bucket; no change to it).
+- The database changes only add: since section 3a, five more, all empty for existing rows:
+  `20261230100000_add_attendance_shift_rule`, `20261230110000_add_attendance_finish_assumed`,
+  `20261231100000_add_worker_weekly_off`, `20261231110000_add_planned_off` (new table),
+  `20261231120000_add_cleaning_extra_reason`. No existing row is changed.
+- Way back: revert the merge on `main` and let the deploy run (section 5). The old version
+  runs on the upgraded database (rehearsed again, see 7f). Work done on the new version stays.
+  What the old version does not know and simply ignores: extra-cleaning reasons (it shows
+  those records as ordinary records), offs noted in advance, a person's own weekly off, the
+  new settings. A dump is only needed if the database itself is damaged; restoring one loses
+  the work done after it, so it is the last resort: `docs/backup-and-restore.md`.
+
+### 7d. Phones: can waiting records be lost, will people sign in again?
+
+- Cleaning records: production's version keeps none on the phone. A record is sent when
+  Submit is pressed or it is not saved at all, so there is nothing this release could lose.
+  Release when no one is in the middle of a form (see 7f).
+- Attendance marked by workers through the room QR without network (only where that is
+  used): production's page keeps these marks in the phone's browser. The new page reads the
+  same store in the same form and sends them the next time it opens or the network returns
+  (production's page sent them only at the moment the network came back).
+- Sign-ins are kept. The rehearsal signs in on production's version, upgrades, and the same
+  sign-in keeps working; also after going back. (An earlier note of mine said people would
+  need to sign in again: that was wrong.)
+- Phones pick up the new pages by themselves the next time they open a screen on network.
+  A phone still showing an old page can submit a room to the new server (rehearsed).
+- After the release records can wait on the phone (the outbox). That matters only for a
+  roll-back: section 5, "Before a roll-back".
+
+### 7e. Settings for the current hospital, in this order
+
+Nothing has to be changed on the first day. Let the hospital work one or two days, then:
+1. **Workers page: joining dates.** Press the one step if the notice shows. Do this before 2,
+   because the new counting gives offs only from the joining date.
+2. **Settings > Weekly offs > "Set weekly offs" > "The hospital works every day and each
+   person takes their offs on any day"** (your hospital: as many offs in a month as it has
+   Sundays, on any days). It starts with the month it is switched in; do it in the first days
+   of a month, before the month's report is used. Earlier months keep the old counting. The
+   page shows before saving whose figures change.
+3. On the same page, under "Other rules of the paid days": **"A holiday on a day that counts
+   for offs" = "The holiday, and the off is still given"**, so the offs equal the month's
+   Sundays also when a holiday falls on a Sunday.
+4. Leave **"Offs not taken by the end of the month" = "Are paid"** and **"Weekly offs are
+   paid days" = on** as they are, unless the hospital says otherwise.
+5. Only if clock times are used: Work shifts, each shift, **"Tea and lunch breaks are" =
+   "Part of the paid day (nothing is cut)"** (a 9 to 5 shift then counts 8 hours), and
+   Settings, **"Overtime counts after" = "1 hour"** (it starts as 1 hour).
+6. Later, when you want them: floor check-in and vacant rooms (section 2).
+
+### 7f. When and how to release, and what to watch
+
+- When: an evening with the least activity, between rounds, not on the last or first day of a
+  month, with you free the next morning. Section 5 suggested Saturday evening; it still holds.
+- How: merge #299 into dev first (if you agree). Then one pull request from `dev` into
+  `main`, opened only on your explicit OK. The deploy runs every test again, takes the dump,
+  changes the database while the old app keeps serving, then replaces the app; if the new app
+  is not ready in 120 seconds it puts the old one back by itself.
+- Watch, in this order: `https://app.kodspot.in/api/health/live` shows the new `commit`, and
+  under `served` the requests answered and `errors5xx: 0` (new: the server's own count since
+  it started); the dashboard opens; one cleaning record with its photo opens; the attendance
+  page opens with today's marks; a supervisor submits one room and sees "Cleaning Saved!";
+  next morning the first attendance Save and the first round.
+- Checks on the final code (31 Dec 2026, dev `c5bd180`, the same files that were tested):
+
+| Check | Result |
+|---|---|
+| Unit and database tests | 1,197 of 1,197, in UTC and in India time |
+| Code checker | 275 warnings, as before (no new one) |
+| Browser journeys | 99 pass, 4 skipped (the Android-only ones) |
+| 2 GB Android phone (emulator) | 3 of 3: one room with 5 photos on 3G; Chrome closed by Android with a record waiting; Chrome closed while the camera is open. Chrome's memory at most 254 MB |
+| Upgrade rehearsal, run twice | Production's version makes three demo hospitals and starts a working day; upgrade; the day carries on with the same sign-in; an old cached cleaning page submits; going back works. 90 answers compared: 53 identical, 37 differ, every one a new field or a correction already listed in sections 1 and 3a. For all 22 people of the three hospitals every existing figure of the monthly attendance report is identical; four new fields are added. The monthly CSV keeps its columns and values and gets six new columns at the end. First run: one first request to a dashboard took 309 ms (111 ms before); second run: no problems (246 ms) |
+| Independent review | 12 reviewers on #288 to #297; about 20 findings, none about the separation between hospitals; fixed in #298, #288, #289 (BUGS.md Z12) |
+| CI on every pull request | The three required checks green on each before its merge. Three checks failed first for reasons outside the change and passed when run again (BUGS.md X9, K3, K5) |
+
+### 7g. Facts needed from production, and the screen that shows each
+
+| Fact | Where to read it | Why it matters |
+|---|---|---|
+| Attendance mode (Off, Basic, Semi, Advanced) | Super admin > Organizations > the hospital > Edit | Semi or Advanced: the clock-time points in 7b apply. Advanced: read BUGS.md Z11 first |
+| Weekly off days | The same form | They become the starting days on the new Weekly offs page |
+| "Allow Duplicate Cleaning" | Admin > Cleaning records, the settings box | On: a second record is accepted as today and the Extra line is optional. Off: the second record needs a reason |
+| Work shifts and their breaks ("Auto-deduct" or "Manual breaks" on each shift) | Admin > Work shifts | Decides step 5 of 7e |
+| Holiday list of 2027 | Admin > Attendance > Holidays | The holiday rule in 7b starts on the first listed holiday |
+| People with no joining date | Admin > Workers, open a worker: "Date of Joining" is empty (after the release the page counts them itself) | Step 1 of 7e |
+| `RATE_LIMIT_MAX`, `ADMIN_RATE_LIMIT_MAX` | Production's `.env` (names only, no secrets) | Section 4a |
+| One photo older than 30 days opens | Admin > Cleaning records, an old record | Section 4b |
+| Free disk and memory | The deploy's "release snapshot" (GitHub Actions, the last production deploy) | Room for the dump and the new image |
+
+### 7h. Left open on purpose (your decisions; none is worse than production)
+
+Is Regular Leave a paid day (kept as paid); a limit on how many people may be off on one day
+(not built; the admin sees the coming offs); one three-way choice for floor check-in (W17);
+records waiting on a phone for more than a day (M10); the items named in BUGS.md Z10 and Z11.
