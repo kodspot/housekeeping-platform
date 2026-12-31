@@ -153,6 +153,18 @@
       <textarea class="form-textarea" id="notes" rows="2" placeholder="Any additional observations…" maxlength="500" style="font-size:.82rem"></textarea>
     </div>
 
+    <!-- Extra cleaning (owner 2026-12-30): the room was already cleaned in this round and was cleaned again -->
+    <div class="form-section">
+      <label class="form-check" style="font-size:.84rem"><input type="checkbox" id="extraOn"> Extra cleaning: this room was already cleaned in this round</label>
+      <div id="extraWrap" style="display:none;margin-top:.45rem;font-size:.82rem">
+        <label class="form-check"><input type="radio" name="extraReason" value="SPILL" checked> Spill or soiling</label>
+        <label class="form-check"><input type="radio" name="extraReason" value="DISCHARGE"> Patient discharged or moved</label>
+        <label class="form-check"><input type="radio" name="extraReason" value="COMPLAINT"> Complaint or request</label>
+        <label class="form-check"><input type="radio" name="extraReason" value="OTHER"> Other (say it in the notes)</label>
+        <div style="font-size:.72rem;color:var(--text-muted);margin-top:.25rem">Kept as an extra cleaning beside the round's own record. It does not count as a second round.</div>
+      </div>
+    </div>
+
     <div id="formError" class="error-msg"></div>
 
     <div class="submit-section">
@@ -173,7 +185,7 @@
 <script src="/js/app.js?v=39"></script>
 <script src="/js/custom-select.js"></script>
 <script src="/js/photo-shrink.js?v=2" defer></script>
-<script src="/js/outbox.js?v=10"></script>
+<script src="/js/outbox.js?v=11"></script>
 <script>
 if (!App.initSupervisor()) throw '';
 App.initNotifications(App.supFetch, 'supervisor');
@@ -526,7 +538,7 @@ function saveDraft() {
     var key = draftKey();
     Outbox.store('drafts', 'readwrite', function (st) {
       if (empty) st.delete(key);
-      else st.put({ key: key, shift: $('shift').value, workerChoices: workerChoices, notes: $('notes').value, lateReason: $('lateReason').value, photos: photos.slice(), savedAt: Date.now() });
+      else st.put({ key: key, shift: $('shift').value, workerChoices: workerChoices, notes: $('notes').value, lateReason: $('lateReason').value, extraReason: extraReasonValue(), photos: photos.slice(), savedAt: Date.now() });
     }).catch(function (e) { console.error('draft: could not save', e); });
   }, 300);
 }
@@ -548,7 +560,8 @@ function reopenRefused() {
     var choices = Object.assign({}, item.workerChoices);
     (item.workerIds || []).forEach(function (id) { choices[id] = true; });
     return Outbox.store('drafts', 'readwrite', function (st) {
-      st.put({ key: draftKey(), shift: item.shift, workerChoices: choices, notes: item.notes || '', lateReason: item.lateReason || '', photos: item.photos || [], savedAt: Date.now() });
+      // Refused because the round already has its record: opened again as an extra cleaning, reason still to choose.
+      st.put({ key: draftKey(), shift: item.shift, workerChoices: choices, notes: item.notes || '', lateReason: item.lateReason || '', extraReason: item.extraReason || (item.code === 'DUPLICATE_CLEANING' ? 'SPILL' : ''), photos: item.photos || [], savedAt: Date.now() });
     }).then(function () {
       reopenedError = item.error || '';
       return Outbox.remove(ref);
@@ -564,6 +577,7 @@ draftReady.then(function (d) {
   renderPhotos();
   $('notes').value = d.notes || '';
   $('lateReason').value = d.lateReason || '';
+  if (d.extraReason) showExtra(d.extraReason);
   if (photos.length) App.toast('Restored ' + photos.length + (photos.length === 1 ? ' photo' : ' photos') + ' you took before', 'success');
 });
 
@@ -875,6 +889,20 @@ window.removePhoto = function(idx) {
 $('notes').addEventListener('input', saveDraft);
 $('lateReason').addEventListener('input', saveDraft);
 
+// Extra cleaning: the reason when the box is ticked, else ''.
+function extraReasonValue() {
+  if (!$('extraOn').checked) return '';
+  var r = document.querySelector('input[name=extraReason]:checked');
+  return r ? r.value : 'OTHER';
+}
+function showExtra(reason) {
+  $('extraOn').checked = true;
+  $('extraWrap').style.display = '';
+  var r = reason ? document.querySelector('input[name=extraReason][value="' + reason + '"]') : null;
+  if (r) r.checked = true;
+}
+$('extraOn').addEventListener('change', function () { $('extraWrap').style.display = this.checked ? '' : 'none'; saveDraft(); });
+
 function buildCleaningPayload(workerIds, lateVal) {
   return {
     locationId: locationId,
@@ -882,6 +910,7 @@ function buildCleaningPayload(workerIds, lateVal) {
     notes: $('notes').value.trim(),
     workerIds: workerIds.slice(),
     lateReason: lateVal || '',
+    extraReason: extraReasonValue(),
     photos: photos.slice(),
     locationName: decodeURIComponent(locName) || 'Location'
   };
@@ -894,6 +923,7 @@ function buildCleaningFormData(payload) {
   fd.append('notes', payload.notes || '');
   fd.append('workerIds', JSON.stringify(payload.workerIds || []));
   if (payload.lateReason) fd.append('lateReason', payload.lateReason);
+  if (payload.extraReason) fd.append('extraReason', payload.extraReason);
   fd.append('clientRef', payload.clientRef);
   fd.append('submittedAt', String(payload.submittedAt));
   fd.append('sentAt', String(Date.now()));
@@ -1005,7 +1035,10 @@ function showSavedOnPhone(payload, ref) {
 function showSubmitError(err) {
   var data = err && err.data ? err.data : {};
   if (data.code === 'DUPLICATE_CLEANING') {
-    App.showError('formError', '⚠️ ' + data.error + ' If you need to re-clean, ask your admin to switch on "Allow Duplicate Cleaning" (Cleaning Settings on the admin Cleaning page).');
+    // The round already has its record. If the room was cleaned again, it is an extra cleaning:
+    // the box is ticked for her, she chooses the reason and submits again (the server's text says so).
+    App.showError('formError', '⚠️ ' + data.error);
+    showExtra();
     return;
   }
   if (data.code === 'UPLOAD_FAILED') {
@@ -1061,6 +1094,7 @@ $('cleanForm').addEventListener('submit', async function(e) {
       var ref = await Outbox.add({
         locationId: payload.locationId, locationName: payload.locationName, shift: payload.shift,
         notes: payload.notes, workerIds: payload.workerIds, lateReason: payload.lateReason,
+        extraReason: payload.extraReason,
         photos: payload.photos,
         workerChoices: Object.assign({}, workerChoices), floorId: floorId, // for "Open again" if refused
         // After a direct send whose answer was lost, keep its ref and time so the server knows it.

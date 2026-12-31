@@ -46,7 +46,7 @@ async function roomsDueNotDone(orgId, placesByDay, now = new Date()) {
   if (!ids.size) return out;
   const from = indiaDayStart(dates[0]), to = new Date(indiaDayStart(dates[dates.length - 1]).getTime() + DAY_MS - 1);
   const [records, times, vac, weekly] = await Promise.all([
-    prisma.cleaningRecord.findMany({ where: { orgId, locationId: { in: [...ids] }, cleanedAt: { gte: from, lte: to } }, select: { locationId: true, shift: true, cleanedAt: true } }),
+    prisma.cleaningRecord.findMany({ where: { orgId, extraReason: null, locationId: { in: [...ids] }, cleanedAt: { gte: from, lte: to } }, select: { locationId: true, shift: true, cleanedAt: true } }), // an extra cleaning (extraReason set) never counts as the round's cleaning
     orgRoundTimes(prisma, orgId), vacantRounds(orgId, from, to), weeklyRounds(orgId, from, to)
   ]);
   const done = new Set(records.map((r) => r.locationId + '|' + toISTDateKey(r.cleanedAt) + '|' + r.shift));

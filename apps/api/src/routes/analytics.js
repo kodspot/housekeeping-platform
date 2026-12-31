@@ -346,7 +346,7 @@ async function analyticsRoutes(fastify, opts) {
       }),
       // Today's cleaning records (shift + location) for progress
       prisma.cleaningRecord.findMany({
-        where: { orgId, cleanedAt: { gte: rounds.from, lte: todayEnd } },
+        where: { orgId, extraReason: null, cleanedAt: { gte: rounds.from, lte: todayEnd } }, // an extra cleaning (extraReason set) never counts as the round's cleaning
         select: { locationId: true, shift: true, cleanedAt: true }
       }),
       // Org shift config
@@ -748,7 +748,7 @@ async function analyticsRoutes(fastify, opts) {
         locationId: true,
         shift: true,
         cleanedAt: true,
-        supervisorId: true,
+        supervisorId: true, extraReason: true,
         supervisor: { select: { id: true, name: true } }
       }
     })).filter(rounds.counts);
@@ -760,7 +760,7 @@ async function analyticsRoutes(fastify, opts) {
         completedMap.set(rec.locationId, { shifts: new Set(), lastRecord: null });
       }
       const entry = completedMap.get(rec.locationId);
-      entry.shifts.add(rec.shift);
+      if (!rec.extraReason) entry.shifts.add(rec.shift);
       if (!entry.lastRecord || rec.cleanedAt > entry.lastRecord.cleanedAt) {
         entry.lastRecord = rec;
       }
@@ -872,7 +872,7 @@ async function analyticsRoutes(fastify, opts) {
     let todayRecords = [];
     if (scheduledLocationIds.length > 0) {
       todayRecords = (await prisma.cleaningRecord.findMany({
-        where: { orgId, locationId: { in: scheduledLocationIds }, cleanedAt: { gte: rounds.from, lte: todayEnd } },
+        where: { orgId, extraReason: null, locationId: { in: scheduledLocationIds }, cleanedAt: { gte: rounds.from, lte: todayEnd } },
         select: { locationId: true, shift: true, cleanedAt: true }
       })).filter(rounds.counts);
     }
@@ -995,7 +995,7 @@ async function analyticsRoutes(fastify, opts) {
         cleaningSchedules: { select: { shifts: true }, where: { isActive: true } },
         cleaningRecords: {
           where: { cleanedAt: { gte: rounds.from, lte: dayEnd } },
-          select: { shift: true, cleanedAt: true, supervisor: { select: { name: true } } },
+          select: { shift: true, cleanedAt: true, extraReason: true, supervisor: { select: { name: true } } },
           orderBy: { cleanedAt: 'desc' }
         }
       },
@@ -1016,7 +1016,7 @@ async function analyticsRoutes(fastify, opts) {
     return locations.map(loc => {
       loc.cleaningRecords = loc.cleaningRecords.filter(rounds.counts);
       let requiredShifts = loc.cleaningSchedules[0]?.shifts || [];
-      let completedShifts = loc.cleaningRecords.map(r => r.shift);
+      let completedShifts = loc.cleaningRecords.filter(r => !r.extraReason).map(r => r.shift);
 
       // If shift filter is active, narrow to that single shift
       if (shift) {
@@ -1126,7 +1126,7 @@ async function analyticsRoutes(fastify, opts) {
         // made long periods ("This Year") OOM the API. Worker and supervisor
         // rankings are aggregated separately below.
         select: {
-          id: true, shift: true, status: true, cleanedAt: true,
+          id: true, shift: true, status: true, cleanedAt: true, extraReason: true,
           locationId: true, supervisorId: true,
           _count: { select: { images: true } }
         }
@@ -1235,7 +1235,7 @@ async function analyticsRoutes(fastify, opts) {
       const dayKey = new Date(r.cleanedAt.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
       const key = r.locationId + '|' + dayKey;
       if (!locDayShiftMap.has(key)) locDayShiftMap.set(key, new Set());
-      locDayShiftMap.get(key).add(r.shift);
+      if (!r.extraReason) locDayShiftMap.get(key).add(r.shift);
     }
 
     // Vacant rooms: a round the room was vacant for at its start, and not cleaned, is not
@@ -1521,7 +1521,7 @@ async function analyticsRoutes(fastify, opts) {
       where: {
         orgId,
         locationId: { in: locationIds },
-        cleanedAt: { gte: periodStart, lte: periodEnd }
+        cleanedAt: { gte: periodStart, lte: periodEnd }, extraReason: null
       },
       select: { locationId: true, shift: true, cleanedAt: true }
     });
@@ -1628,7 +1628,7 @@ async function analyticsRoutes(fastify, opts) {
     const records = await prisma.cleaningRecord.findMany({
       where: { locationId: id, orgId, cleanedAt: { gte: since } },
       select: {
-        id: true, shift: true, cleanedAt: true, status: true, notes: true,
+        id: true, shift: true, cleanedAt: true, status: true, notes: true, extraReason: true,
         supervisor: { select: { name: true } },
         workers: { select: { name: true }, orderBy: { name: 'asc' } }, // a fixed order (seen once in CI)
         images: { select: { id: true } }
@@ -1651,7 +1651,7 @@ async function analyticsRoutes(fastify, opts) {
     for (const r of records) {
       const dateKey = new Date(r.cleanedAt.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
       if (!dailyMap.has(dateKey)) dailyMap.set(dateKey, []);
-      dailyMap.get(dateKey).push(r.shift);
+      if (!r.extraReason) dailyMap.get(dateKey).push(r.shift);
     }
 
     const vac = await vacantRounds(orgId, since, new Date());

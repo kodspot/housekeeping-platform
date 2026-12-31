@@ -15,6 +15,9 @@ const { heavyGate } = require('../lib/heavy-gate');
 const { Readable } = require('node:stream');
 const { checkInNeeded, roomQrCheckIn } = require('../services/floor-check-in');
 
+// Why a room was cleaned again within the same round (CleaningRecord.extraReason).
+const EXTRA_REASONS = ['SPILL', 'DISCHARGE', 'COMPLAINT', 'OTHER'];
+
 function normalizeImageMime(file) {
   const raw = (file && file.mimetype ? String(file.mimetype) : '').toLowerCase().trim();
   if (raw === 'image/jpg') return 'image/jpeg';
@@ -160,6 +163,10 @@ async function cleaningRoutes(fastify, opts) {
     const notes = fieldValue(request.body.notes);
     const lateReason = fieldValue(request.body.lateReason);
     const clientRef = fieldValue(request.body.clientRef) || null;
+    // Extra cleaning (owner 2026-12-30): the room was already cleaned in this round and was
+    // cleaned again, for one of these reasons. Kept apart from the round's own record.
+    const extraReason = fieldValue(request.body.extraReason) || null;
+    if (extraReason && !EXTRA_REASONS.includes(extraReason)) return reply.code(400).send({ error: 'Choose the reason for the extra cleaning' });
     const submittedAt = Number(fieldValue(request.body.submittedAt));
     const sentAt = Number(fieldValue(request.body.sentAt));
 
@@ -260,7 +267,10 @@ async function cleaningRoutes(fastify, opts) {
       select: { allowDuplicateCleaning: true }
     });
 
-    if (!org?.allowDuplicateCleaning) {
+    // An extra cleaning is one only when the round already has its record; a reason sent for a
+    // room not yet cleaned in this round is simply the round's cleaning.
+    let isExtra = false;
+    if (!org?.allowDuplicateCleaning || extraReason) {
       // Once per round: the India day, or the whole night for a round over midnight (bug N3).
       const round = roundOccurrence(shiftConfigs, shift, at);
       const existingRecord = await prisma.cleaningRecord.findFirst({
@@ -276,16 +286,18 @@ async function cleaningRoutes(fastify, opts) {
           supervisor: { select: { name: true } }
         }
       });
-      if (existingRecord) {
+      isExtra = !!existingRecord && !!extraReason;
+      if (existingRecord && !isExtra && !org?.allowDuplicateCleaning) {
         // The same record sent again while its first copy was being saved: answer with that copy.
         const saved = clientRef && await findByClientRef(orgId, clientRef);
         if (saved) return saved;
         const time = existingRecord.cleanedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
         noteRefusal('DUPLICATE_CLEANING', { existingRecordId: existingRecord.id });
         return reply.code(409).send({
-          error: `This location was already cleaned for the ${shift} round today at ${time} by ${existingRecord.supervisor?.name || 'a supervisor'}.`,
+          error: `This location was already cleaned for the ${shift} round today at ${time} by ${existingRecord.supervisor?.name || 'a supervisor'}. If it was cleaned again, tick "Extra cleaning" on the form, choose the reason and submit again.`,
           code: 'DUPLICATE_CLEANING',
-          existingRecordId: existingRecord.id
+          existingRecordId: existingRecord.id,
+          canBeExtra: true
         });
       }
     }
@@ -349,7 +361,7 @@ async function cleaningRoutes(fastify, opts) {
       // Re-check duplicate inside transaction. A read then a write is not enough on its own: two
       // supervisors at the same moment both read nothing (bug C7). Lock this room and round until
       // the transaction ends, so the second one waits and then sees the first record.
-      if (!org?.allowDuplicateCleaning) {
+      if (!org?.allowDuplicateCleaning && !isExtra) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orgId + '|' + locationId + '|' + shift}))`;
         const round = roundOccurrence(shiftConfigs, shift, at);
         const dup = await tx.cleaningRecord.findFirst({
@@ -358,7 +370,7 @@ async function cleaningRoutes(fastify, opts) {
         });
         if (dup) {
           const time = dup.cleanedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
-          const err = new Error(`This location was already cleaned for the ${shift} round today at ${time} by ${dup.supervisor?.name || 'a supervisor'}.`);
+          const err = new Error(`This location was already cleaned for the ${shift} round today at ${time} by ${dup.supervisor?.name || 'a supervisor'}. If it was cleaned again, tick "Extra cleaning" on the form, choose the reason and submit again.`);
           err.statusCode = 409;
           err.code = 'DUPLICATE_CLEANING';
           err.existingRecordId = dup.id;
@@ -374,6 +386,7 @@ async function cleaningRoutes(fastify, opts) {
           expectedShift: isLate ? expectedShift : null,
           isLate,
           lateReason: isLate ? (lateReason || '').trim() : null,
+          extraReason: isExtra ? extraReason : null,
           notes: notes || null,
           cleanedAt: at,
           clientRef,
@@ -409,7 +422,7 @@ async function cleaningRoutes(fastify, opts) {
       return { ...record, _warning: `${uploadFailures} image(s) failed to upload. The cleaning record was saved with ${uploadedUrls.length} image(s).` };
     }
 
-    audit({ ...auditCtx(request), action: 'cleaning_record_submitted', entityType: 'CleaningRecord', entityId: record.id, newValue: { locationId, locationName: record.location?.name, shift, workerCount: workerIdList.length, imageCount: uploadedUrls.length, isLate } });
+    audit({ ...auditCtx(request), action: 'cleaning_record_submitted', entityType: 'CleaningRecord', entityId: record.id, newValue: { locationId, locationName: record.location?.name, shift, workerCount: workerIdList.length, imageCount: uploadedUrls.length, isLate, ...(isExtra ? { extraReason } : {}) } });
 
     return record;
   });
@@ -542,7 +555,7 @@ async function cleaningRoutes(fastify, opts) {
       return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
 
-    const header = 'Date,Time,Location,Type,Shift,Supervisor,Workers,Status,Late,Late Reason,Notes';
+    const header = 'Date,Time,Location,Type,Shift,Supervisor,Workers,Status,Late,Late Reason,Notes,Extra Cleaning';
     const row = (r) => {
       const d = new Date(r.cleanedAt);
       return [
@@ -556,7 +569,8 @@ async function cleaningRoutes(fastify, opts) {
         r.status,
         r.isLate ? 'Yes' : 'No',
         esc(r.lateReason),
-        esc(r.notes)
+        esc(r.notes),
+        r.extraReason || '' // SPILL, DISCHARGE, COMPLAINT or OTHER: cleaned again within the round
       ].join(',');
     };
 
@@ -772,6 +786,7 @@ async function cleaningRoutes(fastify, opts) {
           notes: true,
           expectedShift: true,
           lateReason: true,
+          extraReason: true,
           flagReason: true,
           location: { select: { id: true, name: true, type: true, parent: { select: { name: true } } } },
           images: { select: { id: true, imageUrl: true } },
@@ -807,8 +822,9 @@ async function cleaningRoutes(fastify, opts) {
       return !!c && c.endHour * 60 + (c.endMin || 0) < c.startHour * 60 + (c.startMin || 0);
     };
     // Workers and photos are already loaded; Prisma's _count counted every hospital's rows (load check).
-    const cleaningRecords = cleaningRows.map(r => ({
+    const cleaningRecords = cleaningRows.map(({ extraReason, ...r }) => ({
       ...r,
+      ...(extraReason ? { extraReason } : {}), // only on an extra cleaning; every other record's answer is as it always was
       _count: { workers: r.workers.length, images: r.images.length },
       nightRound: overMidnight(r.shift),
       roundDate: toISTDateKey(roundOccurrence(times, r.shift, r.cleanedAt).from)

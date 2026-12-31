@@ -446,6 +446,8 @@ async function loadRecords(page) {
     var workerCount = r.workers ? r.workers.length : 0;
     var statusClass = r.status === 'FLAGGED' ? 'badge-danger' : 'badge-success';
     var lateBadge = r.isLate ? ' <span class="badge badge-warning" title="Expected: ' + esc(r.expectedShift || '') + '">Late</span>' : '';
+    // An extra cleaning: the room already had this round's record and was cleaned again.
+    if (r.extraReason) lateBadge += ' <span class="badge" title="The room already had this round\'s record and was cleaned again. Not counted as a second round.">Extra: ' + esc({ SPILL: 'spill', DISCHARGE: 'discharge', COMPLAINT: 'complaint', OTHER: 'other' }[r.extraReason] || 'other') + '</span>';
     var rowClass = r.status === 'FLAGGED' ? ' class="cr-row-flagged"' : '';
     var locType = r.location && r.location.type ? r.location.type.toLowerCase() : '';
     var locFloor = r.location && r.location.parent ? r.location.parent.name : null;

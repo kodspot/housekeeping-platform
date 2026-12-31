@@ -20,6 +20,15 @@ test('the waiting note never covers the cleaning Submit button', async ({ page, 
   await page.route('**/api/cleaning-records', (r) => (r.request().method() === 'POST' ? r.abort('internetdisconnected') : r.continue()));
   await page.evaluate((room) => window.Outbox.add({ locationId: room.id, locationName: room.name, shift: 'GENERAL', workerIds: [], photos: [], submittedAt: Date.now() }), s.rooms[0]);
 
+  // This test is the form scrolled to its end before the worker list has arrived; the next
+  // test is the form fully loaded. The list is held back until the check is made: when it
+  // arrived between the scroll and the check, the form grew under the finger and the result
+  // hung on a few pixels (it began to fail on CI when the form got its "Extra cleaning" line,
+  // 30 Dec 2026; that in-between state is recorded under BUGS.md U7).
+  let listMayCome;
+  const held = new Promise((resolve) => { listMayCome = resolve; });
+  await page.route('**/api/workers**', async (r) => { await held; r.continue().catch(() => {}); });
+
   await page.goto(`/s/${s.rooms[1].qrCode}`);
   await expect(page.locator('#locName')).toHaveText(s.rooms[1].name);
   await expect(page.locator('#outboxBadge')).toContainText('1 room waiting to send');
@@ -31,6 +40,7 @@ test('the waiting note never covers the cleaning Submit button', async ({ page, 
     return !!el && (el === b || b.contains(el));
   });
   expect(hit, 'the middle of Submit is covered by the waiting note').toBe(true);
+  listMayCome();
 });
 
 // U6, second case (found 2026-12-23): the Submit bar does not really stay at the bottom of
