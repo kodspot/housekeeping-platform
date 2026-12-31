@@ -559,3 +559,16 @@ the owner can delete it there.
 
 The upgrade rehearsal now compares every person's present, absent, leave, half and paid days in the three last complete
 months and the month so far, on production's version and on this one. All are the same.
+
+### 10d. Memory and number of hospitals, measured on this version (31 Dec 2026, a dev PC, app held to 2 cores)
+
+- **One hospital of this size** (150 cleanings a day, 240 days, 36,000 records), both versions in a container with
+  production's 400 MB limit: highest use 268 MB on this version and 264 MB on production's, after the dashboard five times, all
+  reports of 30, 90 and 200 days, and five reports at once. Neither was stopped.
+- **15 hospitals on a normal busy day** (each making about 400 cleanings a day, 90 days of history): highest use 258 MB,
+  dashboard 0.2 s and saving a cleaning 0.2 s for 95 of 100. No errors.
+- **15 hospitals far busier than that, 10 asking for five 90-day reports each at the same moment:** nothing failed on the everyday
+  screens and every cleaning was saved, but slowly (4 s), many reports answered "busy, try again", and memory went to about
+  800 MB. With production's 400 MB the app would be restarted. Three such hospitals, one asking for all reports at once: 498 MB.
+- So: today's server is enough for this hospital. **Before the third hospital, or a much bigger one, raise the app's memory limit
+  to 1 GB** (check the server's own memory first), and repeat this measurement.
