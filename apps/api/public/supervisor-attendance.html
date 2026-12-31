@@ -44,6 +44,13 @@
 .roster-hdr-meta{font-size:.72rem;color:var(--text-muted)}
 .roster-hdr-actions{display:flex;gap:.3rem;flex-shrink:0}
 
+/* The supervisor's floors of the day, as buttons */
+.floor-bar{display:none;flex-wrap:wrap;gap:.4rem;margin-bottom:.65rem}
+.floor-btn{min-height:44px;padding:.35rem .75rem;border:1.5px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font-size:.82rem;font-weight:600;line-height:1.2;text-align:left;cursor:pointer}
+.floor-btn small{display:block;font-size:.72rem;font-weight:400;color:var(--text-muted)}
+.floor-btn[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:#fff}
+.floor-btn[aria-pressed=true] small{color:inherit}
+
 /* Summary stats */
 .att-stats{display:flex;gap:.35rem;margin-bottom:.85rem;flex-wrap:wrap}
 .att-stat{flex:1;text-align:center;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:.5rem .25rem;min-width:55px}
@@ -244,6 +251,9 @@
     <select id="shiftSelect" onchange="onDateShiftChange()"><option value="">Loading…</option></select>
   </div>
 
+  <!-- The floors this supervisor opened that day (renderFloorBar) -->
+  <div class="floor-bar" id="floorBar"></div>
+
   <!-- Phase 1: Setup — Select Floor -->
   <div id="setupView" style="display:none">
     <div class="setup-card">
@@ -289,12 +299,7 @@
         <div class="roster-hdr-meta" id="rosterMeta">—</div>
       </div>
       <div class="roster-hdr-actions">
-        <button class="btn btn-sm btn-outline" onclick="openWorkerModal()" title="Manage workers">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
-        </button>
-        <button class="btn btn-sm btn-ghost" onclick="changeFloor()" title="Change floor">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
-        </button>
+        <button class="btn btn-sm btn-outline" onclick="openWorkerModal()" title="Manage workers">Add or remove</button>
       </div>
     </div>
 
@@ -413,6 +418,7 @@ var selectedLocId = '';
 var allWorkersCache = [];
 var modalWorkerSelection = {}; // workerId -> true while worker modal is open
 var advancedMode = false;
+var semiMode = false; // Semi: breaks that are part of the paid day are not recorded
 var clockTimes = false; // the hospital keeps start and finish times (Settings): only then are they asked for
 var workerPhotos = {}; // workerId → Blob
 var noSelfieReasons = {}; // workerId -> reason text when attendance is marked without selfie
@@ -550,6 +556,7 @@ var _actionLock = {}; // prevents concurrent actions on same target
     var attMode = await App.getAttendanceMode();
     if (attMode === 'off') { location.href = App.orgPath('supervisor-scan'); return; }
     advancedMode = (attMode === 'advanced' || attMode === 'semi');
+    semiMode = attMode === 'semi';
     clockTimes = advancedMode && await App.getClockTimes();
   } catch(e) {}
   await loadShifts();
@@ -560,6 +567,8 @@ var _actionLock = {}; // prevents concurrent actions on same target
   var qrParam = new URLSearchParams(location.search).get('qr');
   if (qrParam) {
     await resolveQrAndStart(qrParam.toUpperCase().trim());
+    // The buttons of her other floors of today; the scanned one is open already.
+    if (currentRoster) fetchRosterByShift($('dateSelect').value, getShiftEnum()).then(renderFloorBar).catch(function(e) { console.warn('attendance: her other floors could not be read', e); });
   } else {
     await checkRoster();
   }
@@ -589,6 +598,7 @@ async function stayOnTheNight() {
 
 function onDateShiftChange() {
   currentRoster = null;
+  myRosters = [];
   selectedTopWorkShiftId = getSelectedWorkShiftId();
   activeRosterShift = 'GENERAL';
   attendanceDraftContextKey = '';
@@ -717,6 +727,62 @@ function showView(v) {
   $('setupView').style.display = v === 'setup' ? 'block' : 'none';
   $('attendView').style.display = v === 'attend' ? 'block' : 'none';
   $('successView').style.display = v === 'success' ? 'block' : 'none';
+  renderFloorBar();
+}
+
+// ── Her floors of the day, one button each (owner 31 Dec 2026: changing floor was a small
+// picture). Tapping one opens that floor's own list; nothing is moved between floors. ──
+var myRosters = []; // this supervisor's floors of the chosen day
+function keepRoster(roster) {
+  for (var i = 0; i < myRosters.length; i++) {
+    if (myRosters[i].id === roster.id) { myRosters[i] = roster; renderFloorBar(); return; }
+  }
+  myRosters.push(roster);
+  renderFloorBar();
+}
+function renderFloorBar() {
+  var el = $('floorBar'), picking = $('setupView').style.display === 'block';
+  if (!myRosters.length || $('successView').style.display === 'block') { el.style.display = 'none'; return; }
+  var names = myRosters.map(function(r) { return r.location ? r.location.name : ''; });
+  el.innerHTML = myRosters.map(function(r, i) {
+    // Two buildings may both have a "Floor 1": then the building is said too.
+    var twice = names.indexOf(names[i]) !== names.lastIndexOf(names[i]) && r.location && r.location.parent;
+    var n = (r.workers || []).length;
+    return '<button type="button" class="floor-btn" aria-pressed="' + (!picking && !!currentRoster && currentRoster.id === r.id) + '" onclick="openMyFloor(\'' + esc(r.id) + '\')">'
+      + esc((twice ? r.location.parent.name + ' ' : '') + names[i]) + '<small>' + (n === 1 ? '1 person' : n + ' people') + '</small></button>';
+  }).join('')
+    + '<button type="button" class="floor-btn" title="Change floor" onclick="changeFloor()">+ Floor</button>'
+    + '<button type="button" class="floor-btn" onclick="scanFloor()">Scan QR</button>';
+  el.style.display = 'flex';
+}
+async function openMyFloor(rosterId) {
+  var roster = myRosters.filter(function(r) { return r.id === rosterId; })[0];
+  if (!roster || (currentRoster && currentRoster.id === rosterId && $('attendView').style.display === 'block')) return;
+  if (!(await leaveFloor())) return;
+  rememberFloor($('dateSelect').value, roster.locationId);
+  await openRoster(roster);
+}
+async function scanFloor() {
+  if (!(await leaveFloor())) return;
+  showSetup();
+  startQrScan();
+}
+
+// Opens a floor's list. A floor with nobody on it yet starts empty: the people of the floor she
+// came from stayed on the screen under the new floor's name and "0 workers".
+async function openRoster(roster) {
+  currentRoster = roster;
+  activeRosterShift = roster.shift || activeRosterShift || 'GENERAL';
+  workers = [];
+  punchStatus = {};
+  breakStatus = {};
+  if (roster.workers && roster.workers.length) return loadAttendance();
+  updateStats({});
+  $('openFinishes').style.display = 'none';
+  showAttendView();
+  renderWorkers();
+  renderBreakPanel();
+  openWorkerModal();
 }
 
 // The floor this supervisor last opened, per day, kept on the phone: going back to an earlier
@@ -735,8 +801,13 @@ async function fetchRosterByShift(date, shift) {
   if (!res || !res.ok) return null;
   var data = await res.json();
   var rosters = (data && data.rosters) || [];
+  myRosters = rosters;
   var last = lastFloorId(date);
   return rosters.filter(function (r) { return last && r.locationId === last; })[0] || (rosters.length ? rosters[rosters.length - 1] : null);
+}
+
+function rememberFloor(date, locationId) {
+  try { localStorage.setItem(lastFloorKey(), date + '|' + locationId); } catch (e) { console.warn('attendance: could not remember the floor', e); }
 }
 
 // Opens this floor's roster for the day, or starts one. A roster is never moved to another
@@ -748,7 +819,8 @@ async function openFloorRoster(date, shift, locationId) {
   if (!res) return null;
   var data = await res.json();
   if (data.error) { App.toast(data.error, 'error'); return null; }
-  try { localStorage.setItem(lastFloorKey(), date + '|' + locationId); } catch (e) { console.warn('attendance: could not remember the floor', e); }
+  rememberFloor(date, locationId);
+  keepRoster(data);
   return data;
 }
 
@@ -785,14 +857,7 @@ async function checkRoster() {
   try {
     var data = await findExistingRosterByDate(date);
     if (data && data.id) {
-      currentRoster = data;
-      activeRosterShift = data.shift || activeRosterShift || 'GENERAL';
-      if (!data.workers || !data.workers.length) {
-        showAttendView();
-        openWorkerModal();
-      } else {
-        await loadAttendance();
-      }
+      await openRoster(data);
     } else {
       currentRoster = null;
       activeRosterShift = 'GENERAL';
@@ -878,12 +943,7 @@ async function createRoster() {
     activeRosterShift = data.shift || shift || 'GENERAL';
     // Optional one-step helper: mark supervisor PRESENT + punch IN after floor/shift selection.
     await maybeAutoSelfCheckinAndPunch();
-    if (!data.workers || !data.workers.length) {
-      showAttendView();
-      openWorkerModal();
-    } else {
-      await loadAttendance();
-    }
+    await openRoster(data);
   } catch(e) {
     btn.disabled = false; btn.textContent = 'Start Roster';
     App.toast('Failed to create roster', 'error');
@@ -903,6 +963,9 @@ function showAttendView() {
 
 async function loadAttendance() {
   if (!currentRoster) return;
+  // On a slow network she may be on another floor when the answer comes: it is not drawn there.
+  var rosterId = currentRoster.id;
+  var left = function() { return !currentRoster || currentRoster.id !== rosterId; };
   showAttendView();
   var date = $('dateSelect').value, shift = getShiftEnum();
   var selectedWorkShiftId = getSelectedWorkShiftId();
@@ -923,8 +986,10 @@ async function loadAttendance() {
     // newly-marked attendance (see submitAttendance).
     var url = '/attendance?date=' + encodeURIComponent(date) + '&rosterId=' + encodeURIComponent(currentRoster.id) + '&shift=' + encodeURIComponent(shift);
     var res = await App.supFetch(url);
+    if (left()) return;
     if (!res) { renderWorkers(); return; }
     var data = await res.json();
+    if (left()) return;
     dayHoliday = data.holiday || null;
 
     // Backward compatibility: older records may live in a different enum shift bucket.
@@ -937,6 +1002,7 @@ async function loadAttendance() {
       var fRes = await App.supFetch(fallbackUrl);
       if (fRes && fRes.ok) {
         var fData = await fRes.json();
+        if (left()) return;
         var fallbackRecords = fData.records || [];
         var mergedCount = mergeMissingAttendanceFromFallback(firstPass, fallbackRecords);
         if (!mergedCount) noOtherBuckets(nextDraftContext);
@@ -953,10 +1019,12 @@ async function loadAttendance() {
       }
     }
 
+    if (left()) return;
     workers = data.records || [];
     pruneDraftChanges();
     updateStats(data.summary || {});
   } catch(e) {
+    if (left()) return;
     workers = [];
     $('workerList').innerHTML = '<div style="text-align:center;padding:2rem;color:var(--text-muted)">Failed to load attendance. Pull down to refresh.</div>';
     renderOffStrip();
@@ -969,6 +1037,7 @@ async function loadAttendance() {
       var pRes = await App.supFetch('/time-punch/status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id));
       if (pRes && pRes.ok) {
         var pData = await pRes.json();
+        if (left()) return;
         if (pData.workers) {
           for (var pi = 0; pi < pData.workers.length; pi++) {
             var pw = pData.workers[pi];
@@ -979,6 +1048,8 @@ async function loadAttendance() {
     } catch (e) { console.warn('Failed to load punch status:', e); }
   }
 
+  if (left()) return;
+
   // Load break status (semi/advanced mode)
   breakStatus = {};
   breakConfig = [];
@@ -988,6 +1059,7 @@ async function loadAttendance() {
       var bRes = await App.supFetch('/time-punch/break-status?date=' + encodeURIComponent(date) + '&shift=' + encodeURIComponent(shift) + '&rosterId=' + encodeURIComponent(currentRoster.id));
       if (bRes && bRes.ok) {
         var bData = await bRes.json();
+        if (left()) return;
         breakStatus = bData.workers || {};
         breakConfig = bData.breakConfig || [];
         breaksPaid = !!bData.breaksPaid;
@@ -995,6 +1067,7 @@ async function loadAttendance() {
     } catch (e) { console.warn('Failed to load break status:', e); }
   }
 
+  if (left()) return;
   renderWorkers();
   renderBreakPanel();
   startBreakTimers();
@@ -1212,7 +1285,7 @@ async function planOff(workerId) {
 function renderWorkers() {
   var el = $('workerList');
   if (!workers.length) {
-    el.innerHTML = '<div class="att-empty"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg><p style="margin-top:.5rem">No workers in roster.<br><span style="font-size:.75rem">Tap the + button above to add workers.</span></p></div>';
+    el.innerHTML = '<div class="att-empty"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg><p style="margin-top:.5rem">Nobody is on the list of this floor yet.</p><button type="button" class="btn btn-primary" onclick="openWorkerModal()">Add people</button></div>';
     $('quickActions').style.display = 'none';
     $('submitBar').style.display = 'none';
     renderOffStrip();
@@ -1300,7 +1373,7 @@ function renderWorkers() {
     }
     // Inline break toggles (show for PRESENT workers in semi/advanced mode)
     if (advancedMode && isPresent) {
-      var types = getBreakTypes();
+      var types = getBreakTypes(wId, workerWorkShiftVal);
       html += '<div class="att-break-toggles">';
       for (var bi = 0; bi < types.length; bi++) {
         var bt = types[bi];
@@ -2405,19 +2478,21 @@ function supCamClose(skipDoneCallback) {
 
 function resetAfterSave() { clearDraftChanges(); attendanceDraftContextKey = ''; workerPhotos = {}; refreshAll(); } // stays on this floor
 function refreshAll() { currentRoster ? loadAttendance() : checkRoster(); }
-async function changeFloor() {
+// Leaving a floor's list: asks first when something is not saved. false: she stays.
+async function leaveFloor() {
   var hasChanges = Object.keys(changes).length > 0 || Object.keys(workShiftChanges).length > 0;
   var hasPhotos = Object.keys(workerPhotos).length > 0;
   if (hasChanges || hasPhotos) {
     var msg = 'You have unsaved ' + (hasChanges && hasPhotos ? 'attendance changes and photos' : hasChanges ? 'attendance changes' : 'photos') + '. Switch floor anyway?';
-    if (!(await App.confirmDialog(msg))) return;
+    if (!(await App.confirmDialog(msg))) return false;
     clearDraftChanges();
     attendanceDraftContextKey = '';
     workerPhotos = {};
   }
   if (breakTimerInterval) { clearInterval(breakTimerInterval); breakTimerInterval = null; }
-  showSetup();
+  return true;
 }
+async function changeFloor() { if (await leaveFloor()) showSetup(); }
 
 // ── Worker Modal ──
 async function openWorkerModal() {
@@ -2425,12 +2500,14 @@ async function openWorkerModal() {
   $('wsSearch').value = '';
   $('wsList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Loading…</div>';
   if (!currentRoster) return;
+  var rosterId = currentRoster.id;
 
   try {
     var res = await App.supFetch('/duty-roster/suggested-workers?locationId=' + encodeURIComponent(currentRoster.locationId)
       + (currentRoster.workers && currentRoster.workers.length ? '' : '&date=' + encodeURIComponent($('dateSelect').value)));
     if (!res) { $('wsList').innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-muted)">Failed to load workers</div>'; return; }
     var data = await res.json();
+    if (!currentRoster || currentRoster.id !== rosterId) return; // she is on another floor by now
     allWorkersCache = data.allWorkers || [];
 
   // Build set of already-rostered worker IDs
@@ -2518,6 +2595,7 @@ async function saveWorkers() {
     if (data.error) { App.toast(data.error, 'error'); return; }
 
     currentRoster = data;
+    keepRoster(data);
     closeWorkerModal();
     App.toast('Workers updated', 'success');
     await loadAttendance();
@@ -2627,11 +2705,8 @@ async function resolveQrAndStart(code) {
     var date = $('dateSelect').value, shift = getShiftEnum();
     if (!date || !shift) { await checkRoster(); return; }
 
-    var rosterData = await openFloorRoster(date, shift, loc.id);
-    if (rosterData) {
-      currentRoster = rosterData;
-      activeRosterShift = rosterData.shift || shift || 'GENERAL';
-    }
+    currentRoster = await openFloorRoster(date, shift, loc.id);
+    if (currentRoster) activeRosterShift = currentRoster.shift || shift || 'GENERAL';
 
     // Clear qr param from URL to avoid re-trigger on refresh
     if (location.search.indexOf('qr=') !== -1) {
@@ -2644,14 +2719,8 @@ async function resolveQrAndStart(code) {
       await maybeAutoSelfCheckinAndPunch();
     }
 
-    if (currentRoster && currentRoster.workers && currentRoster.workers.length) {
-      await loadAttendance();
-    } else if (currentRoster) {
-      showAttendView();
-      openWorkerModal();
-    } else {
-      showSetup();
-    }
+    if (currentRoster) await openRoster(currentRoster);
+    else showSetup();
   } catch(e) {
     App.toast('Error loading location', 'error');
     $('qrStatus').style.display = 'none';
@@ -2710,7 +2779,7 @@ async function loadSelfCheckin() {
         selfHtml += '</div>';
 
         // Break toggles
-        var types = getBreakTypes();
+        var types = getBreakTypes(myId, att.workShift && att.workShift.id);
         selfHtml += '<div class="att-break-toggles" style="padding:0 .5rem .4rem">';
         for (var bi = 0; bi < types.length; bi++) {
           var bt = types[bi];
@@ -2924,95 +2993,56 @@ async function maybeAutoSelfCheckinAndPunch() {
 }
 
 // ── Break Management ──
-var DEFAULT_BREAK_TYPES = [
-  { name: 'Tea Break', icon: '☕', cls: 'tea' },
-  { name: 'Lunch Break', icon: '🍽', cls: 'lunch' }
-];
-
-function getBreakTypes() {
-  if (breaksPaid) return [];
-  // Merge time windows from WorkShift breakConfig into defaults
-  if (!breakConfig || !breakConfig.length) return DEFAULT_BREAK_TYPES;
-  var types = [];
-  for (var i = 0; i < breakConfig.length; i++) {
-    var c = breakConfig[i];
-    var icon = '☕', cls = 'tea';
-    if (c.name && c.name.toLowerCase().indexOf('lunch') >= 0) { icon = '🍽'; cls = 'lunch'; }
-    else if (c.name && c.name.toLowerCase().indexOf('tea') < 0) { icon = '⏸'; cls = 'tea'; }
-    var timeStr = '';
-    if (c.startHour != null) {
-      var sh = c.startHour, sm = c.startMin || 0;
-      var startLabel = (sh > 12 ? sh - 12 : sh || 12) + ':' + (sm < 10 ? '0' : '') + sm + (sh >= 12 ? 'pm' : 'am');
-      timeStr = startLabel;
-      if (c.durationMins) timeStr += ' · ' + c.durationMins + 'min';
-    }
-    types.push({ name: c.name, icon: icon, cls: cls, timeWindow: timeStr, durationMins: c.durationMins || 0 });
-  }
-  return types.length ? types : DEFAULT_BREAK_TYPES;
+// The breaks of the work shift this person works that day (owner 31 Dec 2026): a work shift
+// without breaks has no Break buttons. A break already recorded always shows, so one that is
+// running can be ended. Without a work shift: the hospital's most used one, as the server says.
+function getBreakTypes(workerId, workShiftId) {
+  var ws = workShifts.filter(function(w) { return w.id === workShiftId; })[0] || getSelectedWorkShift();
+  var paid = ws ? semiMode && ws.autoDeductBreaks === false : breaksPaid;
+  var types = paid ? [] : ((ws ? ws.breaks : breakConfig) || []).map(breakType);
+  (breakStatus[workerId] || []).forEach(function(b) {
+    if (!types.some(function(t) { return t.name === b.name; })) types.push(breakType(b));
+  });
+  return types;
+}
+function breakType(c) {
+  var name = (c.name || '').toLowerCase(), icon = '☕', cls = 'tea', timeStr = '';
+  if (name.indexOf('lunch') >= 0) { icon = '🍽'; cls = 'lunch'; }
+  else if (name.indexOf('tea') < 0) icon = '⏸';
+  if (c.startHour != null) timeStr = breakStart(c) + (c.durationMins ? ' · ' + c.durationMins + 'min' : '');
+  return { name: c.name, icon: icon, cls: cls, timeWindow: timeStr, startHour: c.startHour, startMin: c.startMin, durationMins: c.durationMins || 0 };
+}
+function breakStart(c) {
+  var h = c.startHour, m = c.startMin || 0;
+  return (h > 12 ? h - 12 : h || 12) + ':' + (m < 10 ? '0' : '') + m + (h >= 12 ? 'pm' : 'am');
 }
 
-function getPresent() {
-  var list = [];
-  for (var i = 0; i < workers.length; i++) {
-    var w = workers[i];
-    var wId = w.worker.id;
-    var status = changes[wId] || w.status;
-    if (status === 'PRESENT') list.push(w.worker);
-  }
-  return list;
-}
-
-function getBreakState(breakName) {
-  // Returns: 'idle' | 'active' | 'done'
-  var present = getPresent();
-  if (!present.length) return { state: 'idle', onBreak: 0, done: 0, total: present.length };
-  var onBreak = 0, done = 0;
-  for (var i = 0; i < present.length; i++) {
-    var wBreaks = breakStatus[present[i].id];
-    if (!wBreaks) continue;
-    for (var j = 0; j < wBreaks.length; j++) {
-      if (wBreaks[j].name === breakName) {
-        if (wBreaks[j].active) onBreak++;
-        else if (wBreaks[j].durationMins != null) done++;
-      }
-    }
-  }
-  return { state: onBreak > 0 ? 'active' : done > 0 ? 'done' : 'idle', onBreak: onBreak, done: done, total: present.length };
-}
-
+// One line above the list: how many are on each break, of the people whose work shift has it.
 function renderBreakPanel() {
-  var panel = $('breakPanel');
-  if (!advancedMode || !workers.length) {
-    panel.classList.remove('visible');
-    return;
-  }
-
-  var present = getPresent();
-  if (!present.length) {
-    panel.classList.remove('visible');
-    return;
-  }
-
-  var types = getBreakTypes();
-  if (!types.length) { panel.classList.remove('visible'); return; }
-  panel.classList.add('visible');
-  var html = '';
-  for (var i = 0; i < types.length; i++) {
-    var bt = types[i];
-    var bs = getBreakState(bt.name);
-    html += '<span>' + bt.icon + ' ';
-    if (bs.state === 'active') {
-      html += '<b>' + bs.onBreak + '/' + bs.total + '</b> on break';
-    } else if (bs.state === 'done') {
-      var skipped = bs.total - bs.done;
-      html += '<b>' + bs.done + '</b> taken' + (skipped > 0 ? ' · ' + skipped + ' skipped' : '');
-    } else {
-      html += '0/' + bs.total;
-    }
-    if (bt.timeWindow) html += ' <span class="break-time-window">' + esc(bt.timeWindow) + '</span>';
-    html += '</span>';
-  }
-  $('breakRows').innerHTML = html;
+  var panel = $('breakPanel'), seen = [];
+  if (advancedMode) workers.forEach(function(w) {
+    var id = w.worker.id;
+    if ((changes[id] || w.status) !== 'PRESENT') return;
+    getBreakTypes(id, getEffectiveWorkShiftIdForWorker(w)).forEach(function(t) {
+      var s = seen.filter(function(x) { return x.name === t.name; })[0];
+      if (!s) seen.push(s = { name: t.name, icon: t.icon, timeWindow: t.timeWindow, onBreak: 0, done: 0, total: 0 });
+      if (s.timeWindow !== t.timeWindow) s.timeWindow = ''; // two work shifts, two times
+      s.total++;
+      (breakStatus[id] || []).forEach(function(b) {
+        if (b.name !== t.name) return;
+        if (b.active) s.onBreak++;
+        else if (b.durationMins != null) s.done++;
+      });
+    });
+  });
+  panel.classList.toggle('visible', seen.length > 0);
+  $('breakRows').innerHTML = seen.map(function(s) {
+    return '<span>' + s.icon + ' '
+      + (s.onBreak ? '<b>' + s.onBreak + '/' + s.total + '</b> on break'
+        : s.done ? '<b>' + s.done + '</b> taken' + (s.total > s.done ? ' · ' + (s.total - s.done) + ' skipped' : '')
+        : '0/' + s.total)
+      + (s.timeWindow ? ' <span class="break-time-window">' + esc(s.timeWindow) + '</span>' : '') + '</span>';
+  }).join('');
 }
 
 function getISTNow() {
@@ -3041,21 +3071,16 @@ function startBreakTimers() {
   }, 15000);
 }
 
-function getBreakTimingToast(breakName) {
-  if (!breakConfig || !breakConfig.length) return '';
-  var cfg = null;
-  for (var i = 0; i < breakConfig.length; i++) {
-    if (breakConfig[i].name === breakName) { cfg = breakConfig[i]; break; }
-  }
+function getBreakTimingToast(cfg) {
   if (!cfg || cfg.startHour == null) return '';
+  var breakName = cfg.name;
   var ist = getISTNow();
   var nowMins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
   var startMins = cfg.startHour * 60 + (cfg.startMin || 0);
   var endMins = startMins + (cfg.durationMins || 30);
   if (nowMins >= startMins && nowMins <= endMins) return '';
   var diff = nowMins < startMins ? startMins - nowMins : nowMins - endMins;
-  var sh = cfg.startHour, sm = cfg.startMin || 0;
-  var label = (sh > 12 ? sh - 12 : sh || 12) + ':' + (sm < 10 ? '0' : '') + sm + (sh >= 12 ? 'pm' : 'am');
+  var label = breakStart(cfg);
   if (nowMins < startMins) {
     return breakName + ' is scheduled at ' + label + ' (' + diff + 'm from now)';
   }
@@ -3092,7 +3117,8 @@ async function toggleBreak(workerId, breakName) {
 
   // Soft timing warning (toast, not blocking)
   if (action === 'start') {
-    var warn = getBreakTimingToast(breakName);
+    var row = getWorkerById(workerId);
+    var warn = getBreakTimingToast(getBreakTypes(workerId, row && getEffectiveWorkShiftIdForWorker(row)).filter(function(t) { return t.name === breakName; })[0]);
     if (warn) App.toast(warn, 'warning');
   }
 
