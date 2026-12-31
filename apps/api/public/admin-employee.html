@@ -235,6 +235,10 @@ async function load(){
 /* ── Formatting ── */
 function fmtMins(m){ if(m==null) return '—'; var h=Math.floor(m/60), mm=m%60; return h+'h'+(mm?(' '+mm+'m'):''); }
 function fmtClock(ts){ if(!ts) return '—'; var d=new Date(new Date(ts).getTime()+5.5*3600*1000); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0'); }
+// Why the server refused a cleaning record, in words.
+function refusalText(code){
+  return ({CHECK_IN_REQUIRED:'no floor check-in',DUPLICATE_CLEANING:'already cleaned in that round',FUTURE_SHIFT:'round not started',SHIFT_MISMATCH:'outside the round, no reason given'})[code]||'refused';
+}
 // The person's weekly off in words: the hospital's rule or their own (set on Settings > Weekly offs).
 function weeklyOffText(w){
   var names=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], days=(w.days||[]).map(function(d){return names[d];}).join(', ');
@@ -375,6 +379,8 @@ function renderDaily(){
     if(d.tickets.length) tags+='<span class="e360-tag ticket">🎫 '+d.tickets.length+'</span>';
     if(d.leave.length) tags+='<span class="e360-tag leave">🌴 '+d.leave.length+'</span>';
     if(d.audit.length) tags+='<span class="e360-tag edit">✎ '+d.audit.length+'</span>';
+    if(d.refused&&d.refused.length) tags+='<span class="e360-tag edit">⛔ '+d.refused.length+' refused</span>';
+    if(d.notDone&&d.notDone.length) tags+='<span class="e360-tag ticket">⚠ '+d.notDone.length+' not done</span>';
     if(d.attendancePhoto) tags+='<span class="e360-tag">📷</span>';
     html+='<div class="e360-day" id="day-'+esc(d.date)+'">';
     html+='<div class="e360-day-head" onclick="toggleDay(\''+esc(d.date)+'\')">';
@@ -408,6 +414,9 @@ function dayDetailHtml(d){
   h+=kv('Marked By',d.markedBy||'—');
   // A supervisor's floor check-ins that day, in time order (not attendance: where she worked).
   if(d.floors&&d.floors.length) h+=kv('Floors checked in',d.floors.map(function(f){ return f.floor+' ('+fmtClock(f.at)+')'; }).join(', ')); // kv() escapes
+  // What did not get recorded: records the server refused, and rounds due on her floors that ended with no record.
+  if(d.refused&&d.refused.length) h+=kv('Records refused',d.refused.map(function(r){ return r.room+(r.round?' · '+shiftLabel(r.round):'')+' ('+refusalText(r.code)+', '+fmtClock(r.at)+')'; }).join('; '));
+  if(d.notDone&&d.notDone.length) h+=kv('Due on her floors, not done',d.notDone.map(function(r){ return r.room+' · '+shiftLabel(r.round); }).join('; '));
   h+=kv('Source',d.source||'—');
   h+='</div>';
   if(d.note) h+='<div style="font-size:.74rem;margin-top:.4rem"><span class="e360-muted">Remarks:</span> '+esc(d.note)+'</div>';

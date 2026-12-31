@@ -22,6 +22,7 @@
 const { prisma } = require('../lib/prisma');
 const { safeErrorMessage } = require('../lib/redact');
 const { calculateCalendar, toDateKey, flexOffDaysByWorker, offsByDay } = require('./attendance-calendar');
+const { roomsDueNotDone } = require('./rounds-due');
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -199,15 +200,21 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   // times she entered by hand in the period (start times given with the Save, finish times
   // entered later). Nobody approves those; the admin sees how often it happens.
   const isSup = type === 'supervisor' && !!supervisorUserId;
-  const [floorCheckIns, startTimesEntered, finishTimesEntered] = isSup ? await Promise.all([
+  const [floorCheckIns, startTimesEntered, finishTimesEntered, floorRosters, refusals] = isSup ? await Promise.all([
     prisma.floorCheckIn.findMany({
       where: { orgId, supervisorId: supervisorUserId, date: { gte: fromDate, lte: toDate } },
       orderBy: { scannedAt: 'asc' },
-      select: { date: true, scannedAt: true, method: true, location: { select: { name: true } } }
+      select: { date: true, scannedAt: true, method: true, locationId: true, location: { select: { name: true } } }
     }).catch(logged('floor check-ins', () => [])),
     prisma.timePunch.count({ where: { orgId, markedById: supervisorUserId, date: { gte: fromDate, lte: toDate }, note: { startsWith: 'Start time entered' } } }).catch(logged('start times entered', () => 0)),
-    prisma.timePunch.count({ where: { orgId, markedById: supervisorUserId, date: { gte: fromDate, lte: toDate }, note: { startsWith: 'Finish entered later' } } }).catch(logged('finish times entered', () => 0))
-  ]) : [[], 0, 0];
+    prisma.timePunch.count({ where: { orgId, markedById: supervisorUserId, date: { gte: fromDate, lte: toDate }, note: { startsWith: 'Finish entered later' } } }).catch(logged('finish times entered', () => 0)),
+    // What she handled (owner 2026-12-30): the floor rosters she held, and her cleaning records that were refused.
+    prisma.dutyRoster.findMany({ where: { orgId, supervisorId: supervisorUserId, date: { gte: fromDate, lte: toDate } }, select: { date: true, locationId: true } }).catch(logged('floor rosters', () => [])),
+    prisma.auditLog.findMany({
+      where: { orgId, actorId: supervisorUserId, action: 'cleaning_record_refused', createdAt: { gte: cFrom, lte: cTo } },
+      orderBy: { createdAt: 'asc' }, take: 500, select: { createdAt: true, newValue: true }
+    }).catch(logged('refused records', () => []))
+  ]) : [[], 0, 0, [], []];
 
   // Only count the full set when the cap was actually hit — no cost otherwise.
   const cleaningTruncated = cleaningWhere ? cleaning.length >= CLEANING_RECORD_LIMIT : false;
@@ -260,6 +267,26 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
   for (const lx of leaveTx) ensure(lx.date ? lx.date.toISOString().split('T')[0] : istDayKeyFromTs(lx.createdAt)).leave.push(lx);
   for (const au of audit) ensure(istDayKeyFromTs(au.createdAt)).audit.push(au);
   for (const f of floorCheckIns) { const e = ensure(f.date.toISOString().split('T')[0]); (e.floors = e.floors || []).push({ floor: f.location ? f.location.name : 'Floor', at: f.scannedAt, method: f.method }); }
+  // A supervisor's refused records (when she pressed, also for a record that waited on the phone),
+  // and the rounds that were due on her floors of the day and ended with no record by anyone.
+  let refusedCount = 0, notDoneCount = 0;
+  for (const a of refusals) {
+    const v = a.newValue || {};
+    const at = v.at && !isNaN(Date.parse(v.at)) ? new Date(v.at) : a.createdAt;
+    const dk = istDayKeyFromTs(at);
+    if (dk < fromStr || dk > toStr) continue;
+    const e = ensure(dk);
+    (e.refused = e.refused || []).push({ room: v.locationName || 'Room', round: v.shift || null, code: v.code || null, at });
+    refusedCount++;
+  }
+  if (isSup) {
+    const placesByDay = new Map();
+    const addPlace = (date, id) => { const dk = date.toISOString().split('T')[0]; if (!placesByDay.has(dk)) placesByDay.set(dk, new Set()); placesByDay.get(dk).add(id); };
+    for (const f of floorCheckIns) addPlace(f.date, f.locationId);
+    for (const r of floorRosters) addPlace(r.date, r.locationId);
+    const notDone = await roomsDueNotDone(orgId, placesByDay).catch(logged('rooms due and not done', () => new Map()));
+    for (const [dk, list] of notDone) { ensure(dk).notDone = list; notDoneCount += list.length; }
+  }
 
   // ── Auto-absent: ended business days with no attendance row ──
   // Uses the same calendar the monthly report uses, so the two can never drift.
@@ -354,6 +381,8 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
       ...(offDays.get(dk) === 'swap' ? { offSwapped: true } : {}), // fixed off days: taken in place of an off day worked
       ...(isOff && view.planned && view.planned.has(dk) ? { offPlanned: true } : {}), // noted in advance by a supervisor
       floors: d.floors || [], // a supervisor's floor check-ins that day, in time order
+      ...(d.refused ? { refused: d.refused } : {}), // her cleaning records the server refused that day
+      ...(d.notDone ? { notDone: d.notDone } : {}), // rounds due on her floors that ended with no record
       isBusinessDay: view.businessSet.has(dk),
       holiday: calendar.holidayMap[dk] || null,
       location: attLocation || (rooms.length === 1 ? rooms[0] : null),
@@ -400,6 +429,8 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
 
   return {
     kpis: { present, absent, leave: leaveC, halfDay, markedDays, attendancePercent, totalWorkMins, overtimeMins, shortfallMins, avgWorkMins, lateDays, earlyOutDays, daysWithHours, autoAbsentDays, offDays: offDaysCount, startTimesEntered, finishTimesEntered },
+    // A supervisor's period: records refused, and rounds due on her floors that were not done.
+    ...(isSup ? { supervisorWork: { refused: refusedCount, notDone: notDoneCount } } : {}),
     // The person's weekly off in the period's last month: the hospital's rule, or their own.
     weeklyOff: workerId ? (({ mode, days, own }) => ({ mode, days: [...days].sort(), own }))(view.offRule(toStr.slice(0, 7))) : null,
     cleaning: {

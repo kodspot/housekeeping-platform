@@ -1,0 +1,69 @@
+'use strict';
+
+// A supervisor's rooms that were due and not done (owner 2026-12-30). For the floors she worked
+// on a day (a floor check-in, or a floor roster she held), the scheduled rounds of the rooms
+// under them that ended with no cleaning record by anyone. The rule is the room heatmap's
+// (routes/analytics.js): the round was scheduled for that India date, the room was not vacant
+// at its start, a weekly room was not cleaned earlier that week, and the round has ended.
+// Read only. Two supervisors on one floor both see the same rooms.
+
+const { prisma } = require('../lib/prisma');
+const { toISTDateKey, IST_OFFSET_MS } = require('./attendance-calendar');
+const { orgRoundTimes, roundState } = require('./round-times');
+const { vacantRounds } = require('./room-vacancy');
+const { weeklyRounds } = require('./weekly-rounds');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const indiaDayStart = (key) => new Date(Date.parse(key + 'T00:00:00Z') - IST_OFFSET_MS);
+
+// placesByDay: Map(India date => Set of location ids she worked from: floors, or any place a
+// roster was opened on). Gives Map(date => [{ room, floor, round }]) for the days that have any.
+async function roomsDueNotDone(orgId, placesByDay, now = new Date()) {
+  const out = new Map();
+  const dates = [...placesByDay.keys()].sort();
+  if (!dates.length) return out;
+  const locations = await prisma.location.findMany({
+    where: { orgId, isActive: true },
+    select: { id: true, name: true, type: true, parentId: true, cleaningSchedules: { where: { isActive: true }, select: { shifts: true }, take: 1 } }
+  });
+  const byId = new Map(locations.map((l) => [l.id, l]));
+  // The place of the day's set that a room sits under (itself included), or null.
+  const under = (loc, places) => {
+    for (let l = loc, n = 0; l && n < 12; l = byId.get(l.parentId), n++) if (places.has(l.id)) return l;
+    return null;
+  };
+  const rooms = locations.filter((l) => l.type !== 'BUILDING' && l.type !== 'FLOOR' && l.cleaningSchedules[0] && l.cleaningSchedules[0].shifts.length);
+  const hers = new Map(); // date => [{ loc, place }]
+  const ids = new Set();
+  for (const dk of dates) {
+    const list = [];
+    for (const loc of rooms) {
+      const place = under(loc, placesByDay.get(dk));
+      if (place) { list.push({ loc, place }); ids.add(loc.id); }
+    }
+    if (list.length) hers.set(dk, list);
+  }
+  if (!ids.size) return out;
+  const from = indiaDayStart(dates[0]), to = new Date(indiaDayStart(dates[dates.length - 1]).getTime() + DAY_MS - 1);
+  const [records, times, vac, weekly] = await Promise.all([
+    prisma.cleaningRecord.findMany({ where: { orgId, locationId: { in: [...ids] }, cleanedAt: { gte: from, lte: to } }, select: { locationId: true, shift: true, cleanedAt: true } }),
+    orgRoundTimes(prisma, orgId), vacantRounds(orgId, from, to), weeklyRounds(orgId, from, to)
+  ]);
+  const done = new Set(records.map((r) => r.locationId + '|' + toISTDateKey(r.cleanedAt) + '|' + r.shift));
+  for (const [dk, list] of hers) {
+    const missed = [];
+    for (const { loc, place } of list) {
+      for (const round of loc.cleaningSchedules[0].shifts) {
+        if (done.has(loc.id + '|' + dk + '|' + round)) continue;
+        if (roundState(times, round, dk, now) !== 'ended') continue; // still to come or running: not missed
+        if (vac.isVacant(loc.id, dk, round) || weekly.notDue(loc.id, dk, round)) continue;
+        missed.push({ room: loc.name, floor: place.name, round });
+      }
+    }
+    missed.sort((a, b) => a.room.localeCompare(b.room) || a.round.localeCompare(b.round));
+    if (missed.length) out.set(dk, missed);
+  }
+  return out;
+}
+
+module.exports = { roomsDueNotDone };

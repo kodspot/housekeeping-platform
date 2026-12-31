@@ -3101,6 +3101,8 @@ async function attendanceRoutes(fastify, opts) {
         startTimesEntered: k.startTimesEntered || 0,
         finishTimesEntered: k.finishTimesEntered || 0
       },
+      // A supervisor's period: records refused, and rounds due on her floors that were not done.
+      ...(data.supervisorWork ? { supervisorWork: data.supervisorWork } : {}),
       punctuality: { lateDays: k.lateDays, earlyOutDays: k.earlyOutDays },
       cleaning: data.cleaning,
       tickets: data.tickets,
