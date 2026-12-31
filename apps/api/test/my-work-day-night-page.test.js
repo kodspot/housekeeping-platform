@@ -91,5 +91,6 @@ test('a ticket shows its date and time too', async () => {
   const { page, $, settle } = openMyWork();
   await settle();
   page.renderTickets([{ id: 't1', title: 'Tap leaking', status: 'RESOLVED', priority: 'NORMAL', resolvedAt: at(dayKey(1), '18:20'), location: { name: 'Ward 2' } }]);
-  assert.ok(plain($('ticketList').innerHTML).toLowerCase().includes(`${dayMonth(dayKey(1))}, 6:20 pm`.toLowerCase()));
+  // On 1 January yesterday is in another year, and the app then writes the year too.
+  assert.match(plain($('ticketList').innerHTML), new RegExp(`${dayMonth(dayKey(1))}( \\d{4})?, 6:20 pm`, 'i'));
 });

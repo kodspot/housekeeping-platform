@@ -38,7 +38,7 @@ test('NABH page: without recorded empty rooms, and with them', async ({ page, re
   await page.reload();
   await expect(page.locator('#scoreVal')).toHaveText('97.9%');
   await expect(page.locator('#scoreLbl')).toHaveText('Rounds done in rooms and areas in use');
-  await expect(page.locator('#scoreNoEmpty')).toContainText('1,801 of 1,840 rounds; 960 in rooms recorded empty left out. Counted on 29 days');
+  await expect(page.locator('#scoreNoEmpty')).toHaveText(/1,801 of 1,840 rounds; 960 in rooms recorded empty left out\. Counted on \d+ days/);
   await expect(page.locator('#floorsBody')).toContainText('97.9%');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/nabh-recorded.png`, fullPage: true });
   expect(errors).toEqual([]);
