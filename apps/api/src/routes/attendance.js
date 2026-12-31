@@ -27,6 +27,7 @@ const {
   STATUS_PRIO: SHARED_STATUS_PRIO
 } = require('../services/attendance-calendar');
 const { offInfoForDay } = require('../services/weekly-offs');
+const { joinDate } = require('../lib/join-date');
 // Per-employee day-by-day data, shared with Employee 360.
 const {
   resolveEmployee,
@@ -3211,7 +3212,7 @@ async function attendanceRoutes(fastify, opts) {
           employeeId: user.employeeId, department: user.department,
           designation: user.designation || 'Supervisor',
           gender: user.gender, bloodGroup: user.bloodGroup,
-          dateOfBirth: user.dateOfBirth, dateOfJoin: user.dateOfJoin,
+          dateOfBirth: user.dateOfBirth, dateOfJoin: joinDate(user.dateOfJoin),
           address: user.address, aadharNo: user.aadharNo
         },
         select: { id: true, name: true, employeeId: true }

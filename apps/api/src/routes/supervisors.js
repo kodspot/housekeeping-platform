@@ -5,6 +5,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { BCRYPT_COST, passwordSchema } = require('../lib/security');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
+const { joinDate } = require('../lib/join-date');
 // A supervisor's Aadhaar number and blood group are stored encrypted, like a worker's (bug S5).
 // Rows stored as typed before this are read as they are and encrypted on their next save.
 const { encryptField, encryptWorkerPII, decryptWorkerPII } = require('../lib/crypto');
@@ -144,7 +145,7 @@ async function supervisorRoutes(fastify, opts) {
         gender: data.gender || null,
         bloodGroup: encryptField(data.bloodGroup) || null,
         dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
-        dateOfJoin: data.dateOfJoin ? new Date(data.dateOfJoin) : null,
+        dateOfJoin: joinDate(data.dateOfJoin), // none given means today, as on the staff record below
         address: data.address || null,
         aadharNo: encryptField(data.aadharNo) || null,
         notes: data.notes || null,
@@ -165,7 +166,7 @@ async function supervisorRoutes(fastify, opts) {
             gender: data.gender || null,
             bloodGroup: encryptField(data.bloodGroup) || null,
             dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
-            dateOfJoin: data.dateOfJoin ? new Date(data.dateOfJoin) : null,
+            dateOfJoin: joinDate(data.dateOfJoin), // the staff record's: none given means today
             address: data.address || null,
             aadharNo: encryptField(data.aadharNo) || null,
             notes: data.notes || null
@@ -276,7 +277,9 @@ async function supervisorRoutes(fastify, opts) {
       if (data.gender !== undefined) syncFields.gender = data.gender;
       if (data.bloodGroup !== undefined) syncFields.bloodGroup = stored.bloodGroup;
       if (data.dateOfBirth !== undefined) syncFields.dateOfBirth = data.dateOfBirth;
-      if (data.dateOfJoin !== undefined) syncFields.dateOfJoin = data.dateOfJoin;
+      // Only a date that is given: the form sends an empty one for a login that never had a
+      // date, and that must not erase the staff record's joining date (review, 30 Dec).
+      if (data.dateOfJoin) syncFields.dateOfJoin = data.dateOfJoin;
       if (data.address !== undefined) syncFields.address = data.address;
       if (data.aadharNo !== undefined) syncFields.aadharNo = stored.aadharNo;
       if (data.notes !== undefined) syncFields.notes = data.notes;
@@ -297,7 +300,7 @@ async function supervisorRoutes(fastify, opts) {
               gender: data.gender !== undefined ? data.gender : user.gender,
               bloodGroup: data.bloodGroup !== undefined ? stored.bloodGroup : user.bloodGroup,
               dateOfBirth: data.dateOfBirth !== undefined ? data.dateOfBirth : user.dateOfBirth,
-              dateOfJoin: data.dateOfJoin !== undefined ? data.dateOfJoin : user.dateOfJoin,
+              dateOfJoin: joinDate(data.dateOfJoin !== undefined ? data.dateOfJoin : user.dateOfJoin),
               address: data.address !== undefined ? data.address : user.address,
               aadharNo: data.aadharNo !== undefined ? stored.aadharNo : user.aadharNo,
               notes: data.notes !== undefined ? data.notes : user.notes,

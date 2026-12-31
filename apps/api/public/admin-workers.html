@@ -185,6 +185,8 @@
   </div>
 
   <div id="summaryBar"></div>
+  <!-- People with no joining date are counted from the 1st of every month -->
+  <div id="joinNotice" style="display:none;margin:.5rem 0;padding:.6rem .75rem;border-radius:var(--radius-sm);background:rgba(245,158,11,.12);font-size:.82rem;line-height:1.4"></div>
 
   <div class="wk-filters">
     <input class="form-input wk-search" type="search" id="searchInput" placeholder="Search name, ID, phone…" oninput="debounceSearch()">
@@ -397,6 +399,14 @@ async function loadWorkers(page) {
     $('deptSuggestions').innerHTML = dlHtml;
   }
 
+  // People with no joining date (workers and supervisors' staff records).
+  var noDate = data.withoutJoinDate || 0;
+  $('joinNotice').style.display = noDate ? '' : 'none';
+  if (noDate) {
+    $('joinNotice').innerHTML = '<b>' + noDate + (noDate === 1 ? ' person has' : ' people have') + ' no joining date.</b> Every month counts them from the 1st, so the days before they were added can show as absences or as offs already used. ' +
+      'Open each one and enter the date, or <button type="button" class="btn btn-outline btn-sm" onclick="fillJoinDates(' + noDate + ')">use the day each was added</button>';
+  }
+
   // Summary bar
   var active = data.activeCount || 0;
   var inactive = total - active;
@@ -499,9 +509,21 @@ function setBulkMode(on) {
 }
 $('bulkToggle').addEventListener('click', function(e) { e.preventDefault(); setBulkMode(!bulkMode); });
 
+// The admin's one step for people with no joining date: each gets the day their record was made.
+async function fillJoinDates(n) {
+  if (!(await App.confirmDialog('Give ' + n + (n === 1 ? ' person' : ' people') + ' the day they were added as their joining date?\nIn the month each was added, the days before that day are then left out of the count: they are no longer absences and, in months counted the new way, no longer paid offs or holidays either. A date you entered yourself is never changed, and you can correct any of them afterwards.'))) return;
+  var res = await App.apiFetch('/workers/join-dates', { method: 'POST', body: '{}' });
+  if (!res || !res.ok) { App.toast(res ? 'Could not set the dates' : 'No connection. Try again.', 'error'); return; }
+  var out = await res.json();
+  App.toast('Joining date set for ' + out.updated + (out.updated === 1 ? ' person' : ' people'), 'success');
+  loadWorkers(currentPage);
+}
+
 function openAdd() {
   $('modalTitle').textContent = 'Add Worker';
   $('workerForm').reset();
+  // Joins today unless another date is entered (a person with no date is counted from the 1st of the month).
+  $('wDoj').value = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
   $('bulkToggle').style.display = 'inline-block'; setBulkMode(false);
   $('wId').value = '';
   $('wGender').value = '';
