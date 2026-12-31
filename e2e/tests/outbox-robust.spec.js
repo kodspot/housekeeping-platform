@@ -242,7 +242,7 @@ test('a room saved while an older one is still uploading is sent right after it'
 
 // Its own address: with the tests above, one address would pass 10 sign-ins in 15 minutes.
 test.describe('not worse than production', () => {
-test.use({ extraHTTPHeaders: { 'X-Forwarded-For': '10.99.0.41' } });
+test.use({ extraHTTPHeaders: { 'X-Forwarded-For': '10.99.1.41' } });
 
 // Production-vs-dev check, 31 Dec 2026. On production every room is sent on its own; one record
 // that can never be sent must not hold back the rooms saved after it.
