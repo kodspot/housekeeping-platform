@@ -95,6 +95,10 @@ test('the admin switches clock times on: from then on people are clocked in, and
 const save = (token, records, more = {}) => call(token, 'POST', 'attendance/bulk', { date: india(), shift: 'GENERAL', records, ...more });
 const person = (name) => prisma.worker.create({ data: { orgId: h.orgId, name } });
 const mark = (w) => prisma.attendance.findMany({ where: { workerId: w.id, date: midnight(india()) } });
+const qrMark = (floor, workerId) => {
+  const b = '----x' + crypto.randomUUID(), f = (k, v) => `--${b}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`;
+  return app.inject({ method: 'POST', url: '/api/public/attendance/mark', payload: f('locationCode', floor.qrCode) + f('workerId', workerId) + f('status', 'PRESENT') + `--${b}--\r\n`, headers: { 'content-type': `multipart/form-data; boundary=${b}` } });
+};
 const second = async () => {
   const u = await prisma.user.create({ data: { orgId: h.orgId, name: 'Meena', role: 'SUPERVISOR', email: `meena-${crypto.randomUUID().slice(0, 8)}@example.invalid`, passwordHash: 'x' } });
   return { ...u, token: require('jsonwebtoken').sign({ userId: u.id, orgId: h.orgId, role: 'SUPERVISOR' }, process.env.JWT_SECRET, { expiresIn: '1h' }) };
@@ -147,16 +151,61 @@ test('the floor QR page: a mark a supervisor made is never changed by it; the ad
   const w = await person('Decided'), free = await person('Free');
   await save(h.sup, [{ workerId: w.id, status: 'ABSENT' }]);
   const floor = await prisma.location.create({ data: { orgId: h.orgId, name: 'Floor 9', type: 'FLOOR', qrCode: 'QR' + crypto.randomUUID().slice(0, 8).toUpperCase() } });
-  const send = (workerId) => {
-    const b = '----x' + crypto.randomUUID(), f = (k, v) => `--${b}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`;
-    return app.inject({ method: 'POST', url: '/api/public/attendance/mark', payload: f('locationCode', floor.qrCode) + f('workerId', workerId) + f('status', 'PRESENT') + `--${b}--\r\n`, headers: { 'content-type': `multipart/form-data; boundary=${b}` } });
-  };
-  assert.equal((await send(w.id)).statusCode, 200);
+  const send = (workerId) => qrMark(floor, workerId);
+  const answer = await send(w.id);
+  assert.equal(answer.statusCode, 200);
+  assert.equal(answer.json().status, 'ABSENT', 'the page can say what is saved, not "Present"');
   assert.deepEqual((await mark(w)).map(a => [a.status, a.source]), [['ABSENT', 'supervisor']]);
   assert.equal((await send(free.id)).json().success, true, 'on, as it was: an unmarked person can be marked');
   await prisma.orgSetting.create({ data: { orgId: h.orgId, key: 'attendance.workerQr', value: false } });
   assert.equal((await send(free.id)).statusCode, 403);
   assert.equal((await app.inject({ method: 'GET', url: '/api/public/attendance/workers?locationCode=' + floor.qrCode })).statusCode, 403);
+});
+
+// ── The second review (31 Dec 2026) ──
+test('her list had switched to the round the admin chose: her correction still changes the one mark of the day', { skip }, async () => {
+  const w = await person('Same row'), locked = await person('Locked row');
+  await save(h.sup, [{ workerId: w.id, status: 'PRESENT', was: null }]);
+  await prisma.attendance.create({ data: { orgId: h.orgId, workerId: locked.id, markedById: h.adminUser.id, source: 'admin', date: midnight(india()), shift: 'GENERAL', status: 'ABSENT' } });
+  const res = await save(h.sup, [{ workerId: w.id, status: 'ABSENT', was: 'PRESENT' }, { workerId: locked.id, status: 'PRESENT', was: null }], { shift: 'MORNING', reason: 'went home' });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.deepEqual((await mark(w)).map(a => [a.shift, a.status]), [['GENERAL', 'ABSENT']]);
+  assert.deepEqual([(await mark(locked)).map(a => a.status), res.json().kept.map(k => k.workerId)], [['ABSENT'], [locked.id]]);
+});
+
+test('she changes only the half of a mark the admin set, which her list showed: it is named as kept, not reported as saved', { skip }, async () => {
+  const w = await person('Half');
+  await prisma.attendance.create({ data: { orgId: h.orgId, workerId: w.id, markedById: h.adminUser.id, source: 'admin', date: midnight(india()), shift: 'GENERAL', status: 'HALF_DAY', halfDayType: 'FIRST_HALF' } });
+  const res = (await save(h.sup, [{ workerId: w.id, status: 'HALF_DAY', halfDayType: 'SECOND_HALF', was: 'HALF_DAY' }])).json();
+  assert.deepEqual([res.kept.map(k => [k.workerId, k.locked]), (await mark(w))[0].halfDayType], [[[w.id, true]], 'FIRST_HALF']);
+});
+
+test('the admin corrects the work shift of a day that has a real clock-in and clock-out: the day is worked out again, as always', { skip }, async () => {
+  const w = await person('Real times');
+  await save(h.sup, [{ workerId: w.id, status: 'PRESENT' }]);
+  const at = (hh) => new Date(midnight(india()).getTime() - 330 * 60000 - DAY + hh * 3600000); // yesterday, India time
+  const date = midnight(india(1));
+  await prisma.attendance.create({ data: { orgId: h.orgId, workerId: w.id, markedById: h.adminUser.id, date, shift: 'GENERAL', status: 'PRESENT', source: 'supervisor' } });
+  for (const [punchType, hh] of [['IN', 12], ['OUT', 20]]) await prisma.timePunch.create({ data: { orgId: h.orgId, workerId: w.id, markedById: h.adminUser.id, date, shift: 'GENERAL', punchType, punchTime: at(hh) } });
+  const late = await prisma.workShift.create({ data: { orgId: h.orgId, name: '12 to 8', startHour: 12, endHour: 20 } });
+  const res = await call(h.admin, 'POST', 'attendance/admin-edit-full', { workerId: w.id, date: india(1), currentShift: 'GENERAL', targetShift: 'GENERAL', status: 'PRESENT', workShiftId: late.id, editReason: 'right shift' });
+  assert.equal(res.statusCode, 200, res.body);
+  const a = await prisma.attendance.findFirst({ where: { workerId: w.id, date } });
+  assert.deepEqual([a.workShiftId, a.totalWorkMins, a.lateByMins || 0], [late.id, 480, 0]);
+});
+
+test('clock times kept: a clock-in made before the Save, or by the floor QR, also shows on the mark, so the day can be closed', { skip }, async () => {
+  await prisma.orgSetting.deleteMany({ where: { orgId: h.orgId, key: { in: ['attendance.clockTimes', 'attendance.workerQr'] } } });
+  await prisma.orgSetting.create({ data: { orgId: h.orgId, key: 'attendance.clockTimes', value: true } });
+  const first = await person('Clocked first'), qr = await person('By QR');
+  assert.equal((await call(h.sup, 'POST', 'time-punch', { workerId: first.id, date: india(), shift: 'GENERAL', punchType: 'IN' })).statusCode, 200);
+  await save(h.sup, [{ workerId: first.id, status: 'PRESENT', was: null }]);
+  const punch = await prisma.timePunch.findFirst({ where: { workerId: first.id } });
+  assert.deepEqual((await mark(first))[0].firstIn, punch.punchTime);
+  const floor = await prisma.location.create({ data: { orgId: h.orgId, name: 'Floor 8', type: 'FLOOR', qrCode: 'QT' + crypto.randomUUID().slice(0, 8).toUpperCase() } });
+  assert.equal((await qrMark(floor, qr.id)).statusCode, 200);
+  assert.ok((await mark(qr))[0].firstIn);
+  await prisma.orgSetting.deleteMany({ where: { orgId: h.orgId, key: 'attendance.clockTimes' } });
 });
 
 test('she moves to another floor: its empty list offers the people of the floor she was on; not to another supervisor', { skip }, async () => {

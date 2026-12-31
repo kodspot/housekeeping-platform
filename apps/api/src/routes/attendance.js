@@ -1131,7 +1131,7 @@ async function attendanceRoutes(fastify, opts) {
       for (const rec of data.records) {
         const bucket = rec.shift || data.shift;
         const own = savedRows.filter(r => r.workerId === rec.workerId);
-        if (bucket === 'GENERAL' && own.length === 1 && own[0].shift !== bucket) rec.shift = own[0].shift;
+        if (own.length === 1 && own[0].shift !== bucket) rec.shift = own[0].shift;
       }
     }
     const leftAlone = new Set(); // "workerId|bucket" of marks sent again unchanged
@@ -1165,8 +1165,9 @@ async function attendanceRoutes(fastify, opts) {
       // Changed by someone else since her page was loaded. Her own mark is never "someone else's":
       // when the answer of her first Save was lost, her page still shows the person unsaved.
       const byOther = !!saved && rec.was !== undefined && rec.was !== saved.status && saved.markedById !== request.user.id;
-      // Two people saying the same (Present and Present) is no conflict: the saved mark stays, a photo is still added.
-      const same = !!saved && saved.status === fields.status && (locked || byOther
+      // Two people saying the same (Present and Present) is no conflict: the saved mark stays, a photo is still
+      // added. When her page did show the mark, a change of the half, leave type or work shift is a real change.
+      const same = !!saved && saved.status === fields.status && (byOther || (locked && rec.was !== saved.status)
         || (saved.workShiftId === fields.workShiftId && saved.halfDayType === fields.halfDayType && saved.note === fields.note));
       return { recShift, fields, key, saved, same, locked, byOther };
     };
@@ -1198,14 +1199,17 @@ async function attendanceRoutes(fastify, opts) {
       }
     }
     const clockIns = [];
+    const clockedInAt = new Map(); // "workerId|bucket" -> a clock-in made before this Save
     const timesKept = ['semi', 'advanced'].includes((await prisma.organization.findUnique({ where: { id: orgId }, select: { attendanceMode: true } }))?.attendanceMode)
       && await keepsClockTimes(orgId);
     if (timesKept) {
       const present = data.records.filter(rec => rec.status === 'PRESENT' && !kept.has(markOf(rec).key) && !markOf(rec).same);
-      const punched = present.length ? new Set((await prisma.timePunch.findMany({
+      const punches = present.length ? await prisma.timePunch.findMany({
         where: { orgId, date: dateObj, workerId: { in: present.map(r => r.workerId) }, isAutoBreak: false },
-        select: { workerId: true, shift: true }
-      })).map(p => p.workerId + '|' + p.shift)) : new Set();
+        select: { workerId: true, shift: true, punchType: true, punchTime: true }, orderBy: { punchTime: 'asc' }
+      }) : [];
+      const punched = new Set(punches.map(p => p.workerId + '|' + p.shift));
+      for (const p of punches) if (p.punchType === 'IN' && !clockedInAt.has(p.workerId + '|' + p.shift)) clockedInAt.set(p.workerId + '|' + p.shift, p.punchTime);
       for (const rec of present) {
         const { recShift, fields, key } = markOf(rec);
         if (punched.has(key)) continue; // already has clock times that day
@@ -1254,6 +1258,7 @@ async function attendanceRoutes(fastify, opts) {
           // A clock-in shows on the day's attendance at once ("at work since").
           const clockIn = clockIns.find(c => c.workerId === rec.workerId && c.shift === recShift);
           if (clockIn) fields.firstIn = clockIn.punchTime;
+          else if (clockedInAt.has(key) && !saved?.firstIn) fields.firstIn = clockedInAt.get(key);
           if (loneClockIns.has(key)) fields.firstIn = null;
           return prisma.attendance.upsert({
             where: { workerId_date_shift: { workerId: rec.workerId, date: dateObj, shift: recShift } },
@@ -1788,10 +1793,10 @@ async function attendanceRoutes(fastify, opts) {
     }
 
     // Without clock times nothing is worked out from a photo's hidden clock-in when the admin only
-    // changes the mark: an Absent day used to get hours.
+    // changes the mark: an Absent day used to get hours. A day with a real clock-out is.
     let recalcResult = null;
     try {
-      if (hasTimingEdit || await keepsClockTimes(orgId)) recalcResult = await recalculateAndPersist(orgId, data.workerId, data.date, data.targetShift, request.user.id, effectiveWorkShiftId);
+      if (hasTimingEdit || oldPunches.some(p => p.punchType === 'OUT') || await keepsClockTimes(orgId)) recalcResult = await recalculateAndPersist(orgId, data.workerId, data.date, data.targetShift, request.user.id, effectiveWorkShiftId);
     } catch (recalcErr) {
       fastify.log.error({ err: recalcErr, workerId: data.workerId, date: data.date, shift: data.targetShift }, 'recalculateAndPersist failed (admin full edit)');
     }

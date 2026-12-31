@@ -565,8 +565,9 @@ function reopenRefused() {
     return Outbox.store('drafts', 'readwrite', function (st) {
       // Refused because the round already has its record: opened again as an extra cleaning, the reason still for her to choose.
       st.put({ key: draftKey(), shift: item.shift, workerChoices: choices, notes: item.notes || '', lateReason: item.lateReason || '', extraOn: item.code === 'DUPLICATE_CLEANING' || !!item.extraReason, extraReason: item.extraReason || '', photos: item.photos || [], savedAt: Date.now(), reopened: true,
-        // The cleaning was done when she first pressed Submit, unless its round had not begun then.
-        pressedAt: item.code === 'FUTURE_SHIFT' ? null : item.submittedAt });
+        // The cleaning was done when she first pressed Submit, unless its round had not begun then, or
+        // she had not checked in on the floor yet (the check-in she makes now is after that press).
+        pressedAt: item.code === 'FUTURE_SHIFT' || item.code === 'CHECK_IN_REQUIRED' ? null : item.submittedAt });
     }).then(function () {
       reopenedError = item.error || '';
       return Outbox.remove(ref);
@@ -666,6 +667,14 @@ async function loadShiftConfig() {
   roundKnown(expected);
   var draft = await draftReady;
   if (draft) {
+    // Opened again the next morning: its round (yesterday's) has not begun today, and it is still that round's record.
+    if (draft.pressedAt && shiftsToShow.indexOf(draft.shift) === -1) {
+      var own = document.createElement('option');
+      own.value = draft.shift;
+      own.textContent = shiftLabels[draft.shift] || draft.shift;
+      sel.appendChild(own);
+      shiftsToShow.push(draft.shift);
+    }
     if (shiftsToShow.indexOf(draft.shift) !== -1) sel.value = draft.shift;
     workerChoices = draft.workerChoices || {};
   }

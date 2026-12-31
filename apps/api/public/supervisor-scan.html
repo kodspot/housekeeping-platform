@@ -258,6 +258,9 @@ async function _markedLastEvening() {
   return data && data.attendance && ['PRESENT', 'HALF_DAY'].indexOf(data.attendance.status) !== -1 ? data.attendance : null;
 }
 
+// She worked yesterday and starts early today (before 5:30): today's own mark.
+function startNewDay() { _myAttMarked = false; renderAttendanceSection(false, null); renderCheckIn(); }
+
 // A night supervisor marks attendance before midnight, dated that day; after midnight the
 // phone's date has moved on. Yesterday's own row counts for floor check-in while its work
 // shift crosses midnight and is still running (as checkInEndsAt, services/floor-check-in.js).
@@ -525,7 +528,8 @@ async function loadAttendanceContext() {
     var lastEvening = !alreadyMarked && myWorker ? await _markedLastEvening() : null;
     _myAttMarked = alreadyMarked || !!lastEvening;
     if (lastEvening) {
-      $('attSection').innerHTML = '<div class="att-section-label">My Attendance</div><div class="att-status-msg">✓ Your attendance for this night is marked</div>';
+      $('attSection').innerHTML = '<div class="att-section-label">My Attendance</div><div class="att-status-msg">✓ Your attendance for this night is marked</div>'
+        + '<button type="button" class="btn btn-outline btn-block" style="font-size:.78rem;margin-top:.5rem" onclick="startNewDay()">Starting a new day? Mark today</button>';
     } else renderAttendanceSection(alreadyMarked, meData && meData.attendance);
     renderCheckIn();
     // Only where floor check-in is asked for, and after the attendance box is shown: one more

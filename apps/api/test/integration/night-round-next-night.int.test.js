@@ -25,9 +25,9 @@ class FixedDate extends RealDate {
 
 let prisma, app, fakeS3, photo, room, worker, supToken;
 
-const submitNight = () => {
+const submitNight = (more = {}) => {
   const boundary = `----n3${crypto.randomUUID()}`;
-  const fields = { locationId: room.id, workerIds: JSON.stringify([worker.id]), shift: 'NIGHT' };
+  const fields = { locationId: room.id, workerIds: JSON.stringify([worker.id]), shift: 'NIGHT', ...more };
   const parts = Object.entries(fields).map(([k, v]) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`));
   parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="p.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`), photo, Buffer.from(`\r\n--${boundary}--\r\n`));
   return app.inject({
@@ -77,6 +77,12 @@ after(async () => {
 test('a room cleaned at 1 AM in last night\'s round can be cleaned in tonight\'s round', { skip }, async () => {
   const res = await submitNight();
   assert.equal(res.statusCode, 200, res.body);
+});
+
+test('a first pass of 11 PM that waited on another phone is still saved after the second pass of 1 AM (review, 31 Dec)', { skip }, async () => {
+  const res = await submitNight({ clientRef: crypto.randomUUID(), sentAt: String(FIXED_NOW), submittedAt: String(Date.parse('2026-09-16T23:00:00+05:30')) });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(new RealDate(res.json().cleanedAt).toISOString(), '2026-09-16T17:30:00.000Z');
 });
 
 test('a second cleaning in the same night is still refused', { skip }, async () => {

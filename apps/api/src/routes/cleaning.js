@@ -148,6 +148,9 @@ async function cleaningRoutes(fastify, opts) {
   // round over midnight a second pass after midnight is accepted (this hospital does two), and a
   // cleaning at 01:00 still does not block the round of the next evening (bug N3).
   const sameRoundFrom = (round, at) => new Date(Math.max(round.from.getTime(), dateKeyToUtcMidnight(toISTDateKey(at)).getTime() - IST_OFFSET_MS));
+  // ... and until when: the end of that India day. A second pass at 00:30 does not block the first
+  // one of 23:00 that was still waiting on another phone.
+  const sameRoundTo = (round, at) => new Date(Math.min(round.to.getTime(), dateKeyToUtcMidnight(toISTDateKey(at)).getTime() - IST_OFFSET_MS + 24 * 60 * 60 * 1000));
   const TEXT_MAX = 500; // note and late reason (supervisor-clean.html maxlength)
   // Said only to a page that has the box (it sends a record number); an old page open since before the update keeps its old text.
   const againHint = (clientRef) => (clientRef ? ' If it was cleaned again, tick "Extra cleaning" on the form, choose the reason and submit again.' : '');
@@ -202,7 +205,7 @@ async function cleaningRoutes(fastify, opts) {
     // Every check below is made at the moment Submit was pressed on the phone (outbox sends
     // may arrive later). Only the phone's "how long ago" is used (sentAt - submittedAt, both
     // from the phone's clock), so a wrong or changed phone clock cannot move the time; the
-    // same correction analytics SDKs use. Up to 24 hours back; otherwise the arrival time.
+    // same correction analytics SDKs use. Up to a week back; otherwise the arrival time.
     // Arrival = when the request came in, not after its photos were read (bug O1).
     const receivedMs = request.receivedAt;
     const waitedMs = sentAt - submittedAt;
@@ -287,7 +290,7 @@ async function cleaningRoutes(fastify, opts) {
           orgId,
           locationId,
           shift,
-          cleanedAt: { gte: sameRoundFrom(round, at), lt: round.to }
+          cleanedAt: { gte: sameRoundFrom(round, at), lt: sameRoundTo(round, at) }
         },
         select: {
           id: true,
@@ -375,7 +378,7 @@ async function cleaningRoutes(fastify, opts) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orgId + '|' + locationId + '|' + shift}))`;
         const round = roundOccurrence(shiftConfigs, shift, at);
         const dup = await tx.cleaningRecord.findFirst({
-          where: { orgId, locationId, shift, cleanedAt: { gte: sameRoundFrom(round, at), lt: round.to } },
+          where: { orgId, locationId, shift, cleanedAt: { gte: sameRoundFrom(round, at), lt: sameRoundTo(round, at) } },
           select: { id: true, cleanedAt: true, supervisor: { select: { name: true } } }
         });
         if (dup) {

@@ -4,7 +4,7 @@ const { prisma } = require('../lib/prisma');
 const { heavyGate } = require('../lib/heavy-gate');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { getWorkerPerformance } = require('../services/worker-performance');
-const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState, notStartedToday, roundDay, todaysRounds } = require('../services/round-times');
+const { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, roundState, notStartedToday, roundDay, nightOf, todaysRounds } = require('../services/round-times');
 const { vacantRounds } = require('../services/room-vacancy');
 const { weeklyRounds } = require('../services/weekly-rounds');
 const { checkInRules } = require('../services/floor-check-in');
@@ -968,20 +968,11 @@ async function analyticsRoutes(fastify, opts) {
     // For past dates, all shifts are considered started/due
     // For today, check current IST time against shift windows
     const isFuture = dayStart > new Date();
-    const nowMins = istHourMin();
+    const boardNow = new Date();
     function hasShiftStarted(s) {
       if (isFuture) return false; // future dates: no shifts are due yet
       if (!isToday) return true; // past dates: all shifts are finalized
-      if (s === 'GENERAL') return true;
-      const c = shiftConfigs[s];
-      if (!c) return true;
-      const startMins = c.startHour * 60 + c.startMin;
-      const endMins = c.endHour * 60 + c.endMin;
-      if (endMins > startMins) {
-        return nowMins >= startMins;
-      } else {
-        return nowMins >= startMins || nowMins < endMins;
-      }
+      return !notStartedToday(shiftConfigs, s, targetDateStr, boardNow); // as the dashboard, PDF and AI
     }
 
     // Today, a night round shows the night running now, or the one that ended this morning (bug N5).
@@ -1248,13 +1239,14 @@ async function analyticsRoutes(fastify, opts) {
 
     // Vacant rooms: a round the room was vacant for at its start, and not cleaned, is not
     // required. Weekly rooms cannot be marked vacant.
-    const vac = await vacantRounds(orgId, periodStart, periodEnd);
+    const vac = await vacantRounds(orgId, periodStart, periodEnd, true);
     const vacantByLoc = new Map(); // locationId → vacant rounds in the period
     const doneByLoc = new Map(); // locationId → required rounds that were done (bug R5)
     // Rounds not started yet (today's later rounds, future days) are not required (bug R2).
     const upcomingByLoc = new Map();
     const reportNow = new Date();
-    const notStarted = (s, dateKey) => roundState(reportTimes, s, dateKey, reportNow) === 'upcoming';
+    // Today's night begins this evening, also when it is 02:00 now (that is last night, yesterday's).
+    const notStarted = (s, dateKey) => roundState(reportTimes, s, dateKey, reportNow) === 'upcoming' || reportNow < nightOf(reportTimes, s, dateKey)?.from;
 
     // Compute shift completion rates across all locations and days
     for (const loc of locations) {

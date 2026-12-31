@@ -56,6 +56,16 @@ function roundState(times, shift, dateStr, now) {
   return mins >= start || mins < end ? 'running' : 'upcoming';
 }
 
+// The night of a round over midnight that begins on an India date, as { from, to }; null for a daytime round.
+function nightOf(times, shift, dateStr) {
+  const c = shift === 'GENERAL' ? null : times[shift];
+  if (!c) return null;
+  const start = c.startHour * 60 + (c.startMin || 0), end = c.endHour * 60 + (c.endMin || 0);
+  if (end >= start) return null;
+  const day = Date.parse(dateStr + 'T00:00:00Z') - IST_OFFSET_MS;
+  return { from: new Date(day + start * 60000), to: new Date(day + (end + 1440) * 60000) };
+}
+
 // Today's screens: has this round nothing to show yet? A round over midnight never: between its end
 // and its next start the records counted are last night's, so its rooms are required and the ones
 // not done were missed (they were left out, and the night read 60 of 60).
@@ -102,4 +112,4 @@ function forgetRoundTimes(orgId) {
   cache.delete(orgId);
 }
 
-module.exports = { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, forgetRoundTimes, roundState, notStartedToday, roundOccurrence, roundDay, todaysRounds };
+module.exports = { DEFAULT_ROUND_TIMES, roundTimes, orgRoundTimes, forgetRoundTimes, roundState, notStartedToday, roundOccurrence, roundDay, nightOf, todaysRounds };

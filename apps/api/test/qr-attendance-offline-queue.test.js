@@ -65,5 +65,5 @@ test('a mark saved on an earlier day is not sent: it would mark the wrong day', 
   const page = open({ queue: [{ ...saved('w1'), savedAt: TODAY - 2 * 86400000 }, saved('w2')], mark: async () => json(200, { success: true }) });
   await tick();
   assert.deepEqual(page.sent.map((b) => b.get('workerId')), ['w2']);
-  assert.deepEqual(page.waiting(), []);
+  assert.deepEqual(page.waiting().map((m) => m.workerId), ['w1'], 'not thrown away unseen: the page says so, and OK takes it off the phone');
 });

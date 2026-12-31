@@ -291,7 +291,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
     const shiftId = (ctx.worker && ctx.worker.workShift && ctx.worker.workShift.id) || (org && org.defaultWorkShiftId);
     const ws = shiftId ? await prisma.workShift.findFirst({ where: { id: shiftId, orgId }, select: { startHour: true, startMin: true, endHour: true, endMin: true } }) : null;
     const hours = ws ? { from: ws.startHour * 60 + ws.startMin, to: ws.endHour * 60 + ws.endMin } : null;
-    const notDone = await roomsDueNotDone(orgId, placesByDay, new Date(), hours).catch(logged('rooms due and not done', () => new Map()));
+    const notDone = await roomsDueNotDone(orgId, placesByDay, new Date(), hours, supervisorUserId).catch(logged('rooms due and not done', () => new Map()));
     for (const [dk, list] of notDone) { ensure(dk).notDone = list; notDoneCount += list.length; }
   }
 

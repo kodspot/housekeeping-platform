@@ -11,7 +11,7 @@ const { emailAdmins, escHtml } = require('../lib/email');
 const crypto = require('crypto');
 const { MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_MB } = require('../lib/upload-limits');
 const { getISTDateStr, IST_OFFSET_MS } = require('../services/attendance-calendar');
-const { settingOf } = require('../services/settings');
+const { settingOf, keepsClockTimes } = require('../services/settings');
 
 // Minutes since midnight in India, whatever zone the server's own clock is set to (bug C11).
 const indiaMinutes = (now) => Math.floor(((now.getTime() + IST_OFFSET_MS) % 86400000) / 60000);
@@ -1339,8 +1339,8 @@ async function publicRoutes(fastify, opts) {
     const dateObj = new Date(dateStr + 'T00:00:00Z');
 
     // A mark already made by a supervisor or the admin stays as it is, whatever is sent here.
-    const decided = await prisma.attendance.findFirst({ where: { orgId, workerId: worker.id, date: dateObj, OR: [{ source: { not: 'self' } }, { source: null }] }, select: { id: true } });
-    if (decided) return { success: true, attendanceId: decided.id, duplicate: true, message: 'Attendance already marked' };
+    const decided = await prisma.attendance.findFirst({ where: { orgId, workerId: worker.id, date: dateObj, OR: [{ source: { not: 'self' } }, { source: null }] }, select: { id: true, status: true } });
+    if (decided) return { success: true, attendanceId: decided.id, duplicate: true, status: decided.status, message: 'Attendance already marked' };
 
     // Handle photo
     let photoUrl = null, photoHash = null;
@@ -1471,6 +1471,7 @@ async function publicRoutes(fastify, opts) {
           };
           if (effectiveWorkShiftId) punchData.workShiftId = effectiveWorkShiftId;
           await prisma.timePunch.create({ data: punchData });
+          if (await keepsClockTimes(orgId)) await prisma.attendance.updateMany({ where: { id: attendance.id, orgId, firstIn: null }, data: { firstIn: punchData.punchTime } });
         }
       }
 
