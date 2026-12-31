@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Dashboard — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=20">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <script src="/js/modules.js?v=1"></script>
 <style>
 /* ── Dashboard KPI Cards ── */
@@ -1244,7 +1244,7 @@ async function loadImageGallery() {
   }
 
   var records = data.records;
-  $('photoBadge').textContent = records.length + ' record' + (records.length !== 1 ? 's' : '');
+  $('photoBadge').textContent = (records.length === 500 ? 'the newest ' : '') + records.length + ' record' + (records.length !== 1 ? 's' : '');
 
   if (records.length === 0) {
     var isToday = _imgSelectedDate === getDateISO(0);

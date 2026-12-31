@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>AI Assistant — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=20">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 /* ── AI Page Layout ── */
 .ai-page-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1.5rem;flex-wrap:wrap}
@@ -290,7 +290,7 @@ function _loadChatHistory() {
     // Restore chat history or show welcome message
     _chatHistory = _loadChatHistory();
     if (_chatHistory.length > 0) {
-      _chatHistory.forEach(function(m) { addChatMessage(m.type, m.text, true, m.source || null); });
+      _chatHistory.forEach(function(m) { addChatMessage(m.type, m.text, true, m.source || null, m.ts); });
     } else {
       addChatMessage('bot', "Hey there! 👋 I'm your Kodspot AI Assistant. Try the insight cards above for quick reports, or ask me anything — like \"How's today's progress?\" or a worker's name for their details.\n\nI'm here to help! 😊");
     }
@@ -442,7 +442,8 @@ async function loadChatSuggestions() {
   } catch(e) { /* non-critical */ }
 }
 
-function addChatMessage(type, text, skipSave, source) {
+// savedAt: a kept answer shown again. Its figures are of that moment, so it says when that was.
+function addChatMessage(type, text, skipSave, source, savedAt) {
   var el = document.createElement('div');
   el.className = 'ai-chat-msg ai-chat-msg-' + type;
   if (type === 'user') {
@@ -456,6 +457,10 @@ function addChatMessage(type, text, skipSave, source) {
       srcHtml = '<div style="font-size:.6rem;color:#059669;font-weight:600;margin-bottom:.3rem;letter-spacing:.3px">⚡ INSTANT RESPONSE</div>';
     } else if (source === 'ai') {
       srcHtml = '<div style="font-size:.6rem;color:#2563eb;font-weight:600;margin-bottom:.3rem;letter-spacing:.3px">🤖 AI RESPONSE</div>';
+    }
+    if (savedAt) {
+      srcHtml = '<div style="font-size:.7rem;color:var(--text-muted);margin-bottom:.3rem">Answer of ' +
+        esc(new Date(savedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + '. Ask again for today\'s figures.</div>' + srcHtml;
     }
     el.innerHTML = srcHtml + formatAiResponse(text);
   }

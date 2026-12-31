@@ -10,7 +10,7 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then((cache) =>
       cache.addAll([
         OFFLINE_URL,
-        '/css/design-system.css?v=20',
+        '/css/design-system.css?v=21',
         '/js/modules.js?v=1',
         '/js/app.js?v=40',
         '/js/report-signatories.js?v=1',

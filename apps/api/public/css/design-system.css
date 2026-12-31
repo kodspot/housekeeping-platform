@@ -388,8 +388,10 @@ button { font-family: var(--font); }
 .btn-outline:hover:not(:disabled) { background: var(--primary-light); }
 .btn-outline-danger { background: var(--surface); color: var(--danger); border-color: var(--danger); }
 .btn-outline-danger:hover:not(:disabled) { background: var(--danger-bg); }
-.btn-ghost { background: transparent; color: rgba(255,255,255,.8); border: 1px solid rgba(255,255,255,.2); }
-.btn-ghost:hover:not(:disabled) { background: rgba(255,255,255,.1); color: #fff; }
+.btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+.btn-ghost:hover:not(:disabled) { background: var(--bg); }
+.topbar .btn-ghost { color: rgba(255,255,255,.8); border-color: rgba(255,255,255,.2); }
+.topbar .btn-ghost:hover:not(:disabled) { background: rgba(255,255,255,.1); color: #fff; }
 /* SA buttons */
 .btn-sa { background: var(--sa-primary); color: #fff; }
 .btn-sa:hover:not(:disabled) { background: var(--sa-hover); }

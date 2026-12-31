@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Locations — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=20">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Playfair+Display:wght@700&display=swap">
 <style>
 /* ── Location Tree ── */
@@ -258,10 +258,9 @@
     <form id="schedForm">
       <input type="hidden" id="schedLocId">
       <p id="schedLocName" class="fw-bold mb-md"></p>
-      <div class="form-group"><label class="form-label">Frequency</label>
+      <div class="form-group"><label class="form-label" for="schedFreq">How often</label>
         <select class="form-select" id="schedFreq" required>
-          <option value="ONCE_DAILY">Once Daily</option><option value="TWICE_DAILY">Twice Daily</option>
-          <option value="THRICE_DAILY">Thrice Daily</option><option value="WEEKLY">Weekly</option><option value="CUSTOM">Custom</option>
+          <option value="DAILY">Every day, in each ticked round</option><option value="WEEKLY">Once a week, in each ticked round</option>
         </select>
       </div>
       <label class="form-label">Required Cleaning Rounds</label>
@@ -680,10 +679,11 @@ function openScheduleModal(locId, locName) {
   $('schedLocId').value = locId; $('schedLocName').textContent = locName;
   App.hideError('schedError');
   $('sMorning').checked = false; $('sAfternoon').checked = false; $('sEvening').checked = false; $('sNight').checked = false; $('sGeneral').checked = false;
+  $('schedFreq').value = 'DAILY'; // not the previous room's
   App.apiFetch('/locations/' + locId + '/schedule').then(async function(res) {
     if (res && res.ok) {
       var sched = await res.json();
-      $('schedFreq').value = sched.frequency;
+      $('schedFreq').value = sched.frequency === 'WEEKLY' ? 'WEEKLY' : 'DAILY';
       for (var i = 0; i < sched.shifts.length; i++) {
         var s = sched.shifts[i];
         if (s === 'MORNING') $('sMorning').checked = true;
@@ -707,7 +707,9 @@ $('schedForm').addEventListener('submit', async function(e) {
   if ($('sNight').checked) shifts.push('NIGHT');
   if ($('sGeneral').checked) shifts.push('GENERAL');
   if (shifts.length === 0) { App.showError('schedError', 'Select at least one cleaning round'); return; }
-  var res = await App.apiFetch('/locations/' + locId + '/schedule', { method: 'PUT', body: JSON.stringify({ frequency: $('schedFreq').value, shifts: shifts }) });
+  // The ticked rounds decide how many cleanings a day; the stored word only follows them.
+  var frequency = $('schedFreq').value === 'WEEKLY' ? 'WEEKLY' : ['', 'ONCE_DAILY', 'TWICE_DAILY', 'THRICE_DAILY'][shifts.length] || 'CUSTOM';
+  var res = await App.apiFetch('/locations/' + locId + '/schedule', { method: 'PUT', body: JSON.stringify({ frequency: frequency, shifts: shifts }) });
   if (!res) return;
   if (!res.ok) { var d = await res.json(); App.showError('schedError', d.error || 'Failed'); return; }
   App.closeModal('scheduleModal'); App.toast('Schedule saved', 'success'); loadTree();

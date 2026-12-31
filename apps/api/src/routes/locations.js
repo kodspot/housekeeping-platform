@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const QRCode = require('qrcode');
 const { z } = require('zod');
-const { auditInTransaction, auditCtx } = require('../lib/audit');
+const { audit, auditInTransaction, auditCtx } = require('../lib/audit');
 const { prisma } = require('../lib/prisma');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { isUnsafeSvg, UNSAFE_SVG_ERROR, replaceOrgLogo } = require('../lib/org-logo');
@@ -641,6 +641,7 @@ async function locationRoutes(fastify, opts) {
     });
 
     const data = schema.parse(request.body);
+    const before = await prisma.cleaningSchedule.findFirst({ where: { locationId: id, orgId }, select: { frequency: true, shifts: true, isActive: true } });
 
     const schedule = await prisma.cleaningSchedule.upsert({
       where: { locationId: id },
@@ -648,6 +649,12 @@ async function locationRoutes(fastify, opts) {
       update: data,
       include: { location: { select: { id: true, name: true, type: true } } }
     });
+
+    // Reports count past days by today's schedule, so who changed it, when, and from what is kept.
+    const now = { frequency: schedule.frequency, shifts: schedule.shifts, isActive: schedule.isActive };
+    if (JSON.stringify(before) !== JSON.stringify(now)) {
+      audit({ ...auditCtx(request), action: 'cleaning_schedule_changed', entityType: 'Location', entityId: id, oldValue: before, newValue: { locationName: location.name, ...now } });
+    }
 
     return schedule;
   });

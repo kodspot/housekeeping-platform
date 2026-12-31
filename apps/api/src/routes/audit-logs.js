@@ -81,24 +81,15 @@ async function auditLogRoutes(fastify, opts) {
   // Get distinct action types for filter dropdown
   fastify.get('/audit-logs/actions', async (request) => {
     const orgId = request.user.orgId;
-    const logs = await prisma.auditLog.findMany({
-      where: { orgId },
-      select: { action: true },
-      distinct: ['action'],
-      orderBy: { action: 'asc' }
-    });
+    // Grouped in the database: "distinct" loaded every audit row of the hospital into the app.
+    const logs = await prisma.auditLog.groupBy({ by: ['action'], where: { orgId }, orderBy: { action: 'asc' } });
     return logs.map(l => l.action);
   });
 
   // Get distinct entity types for filter dropdown
   fastify.get('/audit-logs/entity-types', async (request) => {
     const orgId = request.user.orgId;
-    const logs = await prisma.auditLog.findMany({
-      where: { orgId, entityType: { not: null } },
-      select: { entityType: true },
-      distinct: ['entityType'],
-      orderBy: { entityType: 'asc' }
-    });
+    const logs = await prisma.auditLog.groupBy({ by: ['entityType'], where: { orgId, entityType: { not: null } }, orderBy: { entityType: 'asc' } });
     return logs.map(l => l.entityType);
   });
 }

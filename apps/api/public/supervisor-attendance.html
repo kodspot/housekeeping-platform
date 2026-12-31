@@ -10,7 +10,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Attendance — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=20">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 .sv-shell{max-width:640px;margin:0 auto;padding:1rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -1285,7 +1285,7 @@ function renderWorkers() {
       if (hasPhoto && workerPhotos[wId]) {
         html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img src="' + URL.createObjectURL(workerPhotos[wId]) + '"></div>';
       } else if (w.photoUrl) {
-        html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img src="' + esc(App.imgUrl(w.photoUrl)) + '"></div>';
+        html += '<div class="att-photo-preview" id="photoPreview_' + wId + '" style="display:block"><img loading="lazy" src="' + esc(App.imgUrl(w.photoUrl)) + '"></div>';
       }
       // Time-punch IN/OUT buttons — only for PRESENT workers
       if (isPresent) {

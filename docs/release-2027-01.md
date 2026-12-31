@@ -13,8 +13,9 @@ Nothing here has been done on production. The release happens only on your expli
 ## 1. What existing users will notice on day one
 
 The live hospital keeps its way of working: floor check-in and vacant rooms stay off for
-hospitals that already exist (section 2). It runs a Night round (8 PM to 6 AM), so the
-night-round fixes below apply to it.
+hospitals that already exist (section 2). Its places use the Morning, Afternoon and General
+rounds. The Evening and Night rounds have times there but no place uses them, so they are never
+counted as missed, and the night-round points below do not touch it (section 10).
 
 **Supervisors (phone)**
 - After Submit the screen says "Cleaning Saved!" at once; the record and photos are kept on
@@ -229,8 +230,9 @@ been restored (question 5).
 open the dashboard, one cleaning record with photos, the attendance page; ask a supervisor to
 submit one room.
 
-**Roll-back later, if needed:** revert the merge on `main` and let the deploy run (the dev
-deploy of 28 Dec took 17 minutes with its tests). The database changes stay; the rehearsal
+**Roll-back later, if needed:** the workflow "Go back to the version before" (section 9d). **Never go back by reverting the
+merge on `main` and deploying:** the older version, started the usual way, deletes every photo older than 30 days
+half a minute after it starts, also those the new version kept. The workflow starts it with that switched off. The database changes stay; the rehearsal
 shows the old version runs on the upgraded database and sees work done on the new one. The old
 version does not know the first-login flag, so users created meanwhile sign in with the
 password you gave them.
@@ -330,7 +332,9 @@ vacant rooms stay off. Past months and their reports do not change. Besides sect
   `20261230100000_add_attendance_shift_rule`, `20261230110000_add_attendance_finish_assumed`,
   `20261231100000_add_worker_weekly_off`, `20261231110000_add_planned_off` (new table),
   `20261231120000_add_cleaning_extra_reason`. No existing row is changed.
-- Way back: revert the merge on `main` and let the deploy run (section 5). The old version
+- Way back: the workflow "Go back to the version before" (section 9d). **Never go back by reverting the
+  merge on `main` and deploying:** the older version, started the usual way, deletes every photo older than 30 days
+  half a minute after it starts, also those the new version kept. The workflow starts it with that switched off. The old version
   runs on the upgraded database (rehearsed again, see 7f). Work done on the new version stays.
   What the old version does not know and simply ignores: extra-cleaning reasons (it shows
   those records as ordinary records), offs noted in advance, a person's own weekly off, the
@@ -451,7 +455,7 @@ with the owner free the next morning.
 ## 9. A hospital already in attendance mode Advanced (31 Dec 2026; read this one first for the live hospital)
 
 Sections 1 to 8 were checked with hospitals in Basic and Semi. The live hospital works in **Advanced**: supervisors
-mark their workers with a photo, nobody presses Punch IN or OUT, it is paid by the day. A copy of that way of working
+mark their workers with a photo, Punch OUT is pressed for a few people only, it is paid by the day. A copy of that way of working
 (invented people) showed problems, so the version named in section 8 was not ready for it. This section replaces what
 sections 7b and 7e say for such a hospital.
 
@@ -515,3 +519,40 @@ on new settings: the older version does not know them.
 - A second supervisor's different mark for the same person is kept from the first one and named (not overwritten).
 - The admin's "Reset" of a day leaves its background clock-ins, as today.
 - An empty mark (nobody saved it) still reads Absent after the day, as today.
+
+## 10. Corrected facts of the live hospital, and what changed because of them (31 Dec 2026)
+
+The owner checked the hospital's own screens. Sections 1 to 9 were written before that. What was different:
+no Night round (Evening and Night only have times); four work shifts; two rounds a day for rooms and washrooms, one
+(General) for corridors and nurse stations; the same round may be cleaned again and often is; a few people are clocked out;
+only some of the supervisors work every day. The demo hospital "Demo Big Hospital" is now built this way (invented names)
+and the upgrade rehearsal uses it. "Demo Photo Hospital", built from the older facts, stays on dev but gets no new days.
+
+### 10a. Decisions looked at again
+
+- **"Keep start and finish times" off for existing hospitals:** still right. The clock-outs that are made go on working.
+- **Clock-outs and break ends never lower a mark.** Production works the day out again at a clock-out, a break end
+  or a corrected time and can turn Present into Half day or Absent by the hours. This release keeps the supervisor's mark and
+  only suggests. Days production already lowered stay as they are stored: nothing old is changed.
+- **Night-round work (section 9a)** stays for hospitals that use it; nothing in it runs for a hospital without night places.
+
+### 10b. What this last build changes
+
+- **NABH report.** The score is counted as before. New: a short "How to read these figures" on the screen and in the PDF;
+  the records split into rounds done, repeat cleanings and records outside the schedule; places never cleaned are named;
+  "Recorded by a Supervisor" in place of "Supervisor Verification" and "Cleaning Staff" in place of "Active
+  Workers" (the old words said more than the app knows); the score without empty rooms beside the score, once empty rooms
+  are recorded. The page starts with periods that end yesterday, so an unfinished day does not lower them.
+  **The attendance figure changes:** finished days only, and people without one mark in the whole period are left out and counted
+  in a line of their own.
+- **A changed cleaning schedule is written in the audit log** (old and new). Past percentages are counted with today's
+  schedule, as on production, so a change moves them; now it can be seen why.
+- Room form: "How often" asks only daily or once a week; how many times a day follows from the ticked rounds.
+- Buttons with pale text on a white page can be read; a saved assistant answer shows when it was given; the assistant says
+  how many places were cleaned at least once; photo lists load a photo when it is scrolled to; the audit log's filters no
+  longer read every row; the photo tab shows 500 instead of 200 a day and says so.
+
+### 10c. Pay
+
+The upgrade rehearsal now compares every person's present, absent, leave, half and paid days in the three last complete
+months and the month so far, on production's version and on this one. All are the same.

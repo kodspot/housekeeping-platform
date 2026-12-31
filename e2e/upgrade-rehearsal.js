@@ -17,7 +17,8 @@
 //      difference is listed and must be one the release intends;
 //   6. every screen is opened on the upgraded data (tests/pages-open.spec.js);
 //   7. the OLD version is started again on the upgraded database (a roll-back): it must still
-//      answer every screen and see the work done on the new version.
+//      answer every screen and see the work done on the new version;
+//   8. the paid days of every person in the last three complete months are the same before and after.
 // Speed of each screen answer is compared too (DEMO_DAYS=45 gives more history).
 // Exit code 1 when a step fails or a screen that answered before no longer does. Results:
 // e2e/.upgrade-rehearsal/ (changed.json lists the differences).
@@ -109,7 +110,7 @@ const SCREENS = [
 const timings = {}; // label -> screen -> milliseconds
 async function capture(label) {
   const out = {};
-  for (const [who, email] of [['city', 'admin.city@example.com'], ['care', 'admin.care@example.com'], ['night', 'admin.night@example.com'], ['photo', 'admin.photo@example.com']]) {
+  for (const [who, email] of [['city', 'admin.city@example.com'], ['care', 'admin.care@example.com'], ['night', 'admin.night@example.com'], ['big', 'admin.big@example.com']]) {
     const login = await api('POST', '/auth/login', null, { email, password: PASSWORD });
     if (login.status !== 200) throw new Error(`${label}: sign-in ${email} -> ${login.status} ${login.text.slice(0, 200)}`);
     const token = login.json().token;
@@ -212,7 +213,7 @@ async function afternoonOnNewVersion() {
   check('new version: the day still shows 3 present', r.status === 200 && r.json().present === 3, r.text.slice(0, 120));
 }
 
-// ── The hospital set up like the live one (mode Advanced; Demo Photo Hospital): supervisors mark
+// ── The hospital set up like the live one (mode Advanced; Demo Big Hospital): supervisors mark
 // workers with photos, each photo has always left a clock-in nobody sees, nobody clocks out. The
 // morning is half done on the old version, goes on after the upgrade, and again after going back.
 let sql; // set in main: runs one query on the rehearsal database
@@ -235,14 +236,14 @@ async function markWithPhotos(token, list, extra = {}) { // the page's Save, the
   }
   return null;
 }
-const todayRows = async () => (await sql(`SELECT count(*) FILTER (WHERE a.status='PRESENT') present, count("photoUrl") photos, count("firstIn") first_in, count("lastOut") last_out FROM "Attendance" a JOIN "Organization" o ON o.id=a."orgId" WHERE o.slug='demo-photo-hospital' AND date='${today}'`)).rows[0];
+const todayRows = async () => (await sql(`SELECT count(*) FILTER (WHERE a.status='PRESENT') present, count("photoUrl") photos, count("firstIn") first_in, count("lastOut") last_out FROM "Attendance" a JOIN "Organization" o ON o.id=a."orgId" WHERE o.slug='demo-big-hospital' AND date='${today}'`)).rows[0];
 async function photoHospital(step) {
   const d = photoDay;
   if (step === 'old') {
-    const admin = (await api('POST', '/auth/login', null, { email: 'admin.photo@example.com', password: PASSWORD })).json().token;
+    const admin = (await api('POST', '/auth/login', null, { email: 'admin.big@example.com', password: PASSWORD })).json().token;
     const ws = (await api('GET', '/workers?limit=100', admin)).json(); d.workers = (ws.workers || ws).filter((w) => !w.type || w.type === 'WORKER');
-    d.sup1 = (await api('POST', '/auth/login', null, { email: 'supervisor1.photo@example.com', password: PASSWORD })).json().token;
-    d.sup2 = (await api('POST', '/auth/login', null, { email: 'supervisor2.photo@example.com', password: PASSWORD })).json().token;
+    d.sup1 = (await api('POST', '/auth/login', null, { email: 'supervisor1.big@example.com', password: PASSWORD })).json().token;
+    d.sup2 = (await api('POST', '/auth/login', null, { email: 'supervisor2.big@example.com', password: PASSWORD })).json().token;
     const err = await markWithPhotos(d.sup1, d.workers.slice(0, 4));
     d.oldRefuses = !!err && /future dates/.test(err);
     if (d.oldRefuses) log('   note: the OLD version refuses attendance for today before 05:30 India time (known)');
@@ -262,6 +263,39 @@ async function photoHospital(step) {
   check(`Advanced hospital, ${step} version: today has ${want} present with photos, First in and Last out empty as always`, Number(t.present) === want && Number(t.photos) === want && Number(t.first_in) === 0 && Number(t.last_out) === 0, JSON.stringify(t));
   const after = await pastRows();
   check(`Advanced hospital, ${step} version: no row of an earlier day changed (all hospitals)`, JSON.stringify(before) === JSON.stringify(after) && JSON.stringify(after) === JSON.stringify(d.past), `${JSON.stringify(d.past)} / ${JSON.stringify(after)}`);
+}
+
+// ── Pay: complete past months. The history of about two weeks is copied back over the months before
+// (same weekdays), with some leave, absent and half days, a full and a half holiday, and a person who
+// joined in the middle of a month. The paid days of every person must be the same before and after.
+const monthsBack = (n) => { const [y, m] = day(0).split('-').map(Number); const at = (d) => d.toISOString().slice(0, 10); return { from: at(new Date(Date.UTC(y, m - 1 - n, 1))), to: at(new Date(Date.UTC(y, m - n, 0))) }; };
+const PAY_MONTHS = [monthsBack(3), monthsBack(2), monthsBack(1), ...(day(0) > monthsBack(0).from ? [{ from: monthsBack(0).from, to: day(1) }] : [])];
+async function fillPastMonths() {
+  for (const table of ['Attendance', 'TimePunch']) {
+    const cols = (await sql(`SELECT column_name c, data_type t FROM information_schema.columns WHERE table_name='${table}' ORDER BY ordinal_position`)).rows;
+    for (let back = 14; back <= 126; back += 14) {
+      const pick = cols.map(({ c, t }) => c === 'id' ? 'gen_random_uuid()::text' : t === 'date' ? `"${c}" - ${back}` : t.startsWith('timestamp') ? `"${c}" - interval '${back} days'` : `"${c}"`);
+      await sql(`INSERT INTO "${table}" (${cols.map(({ c }) => `"${c}"`).join(',')}) SELECT ${pick.join(',')} FROM "${table}" WHERE date BETWEEN '${day(14)}' AND '${day(1)}' ON CONFLICT DO NOTHING`);
+    }
+  }
+  const chance = `('x' || substr(md5(id), 1, 4))::bit(16)::int % 100`;
+  await sql(`UPDATE "Attendance" SET status = (CASE WHEN ${chance} < 5 THEN 'LEAVE' WHEN ${chance} < 10 THEN 'ABSENT' ELSE 'HALF_DAY' END)::"AttendanceStatus", "halfDayType" = CASE WHEN ${chance} >= 12 THEN 'FIRST_HALF' END WHERE ${chance} < 15 AND date < '${day(14)}'`);
+  await sql(`UPDATE "Worker" SET "createdAt" = "createdAt" - interval '200 days'`);
+  await sql(`UPDATE "Organization" SET "createdAt" = "createdAt" - interval '200 days'`);
+  await sql(`UPDATE "Worker" SET "dateOfJoin" = '${PAY_MONTHS[1].from.slice(0, 8)}16' WHERE id IN (SELECT DISTINCT ON ("orgId") id FROM "Worker" WHERE type = 'WORKER' ORDER BY "orgId", name DESC)`);
+  await sql(`INSERT INTO "Holiday" (id, "orgId", date, name, type) SELECT gen_random_uuid()::text, id, d::date, 'Rehearsal holiday', k FROM "Organization", (VALUES ('${PAY_MONTHS[0].from.slice(0, 8)}14', 'full'), ('${PAY_MONTHS[1].from.slice(0, 8)}12', 'half'), ('${PAY_MONTHS[2].from.slice(0, 8)}10', 'full')) v(d, k) ON CONFLICT DO NOTHING`);
+}
+async function paidDays() { // hospital, month, person -> the figures salaries are made from
+  const out = {};
+  for (const code of ['city', 'care', 'night', 'big']) {
+    const token = (await api('POST', '/auth/login', null, { email: `admin.${code}@example.com`, password: PASSWORD })).json().token;
+    for (const { from, to } of PAY_MONTHS) {
+      const r = await api('GET', `/attendance/report?from=${from}&to=${to}`, token);
+      if (r.status !== 200) throw new Error(`paid days ${code} ${from} -> ${r.status} ${r.text.slice(0, 200)}`);
+      for (const w of r.json().workers) out[`${code} ${from.slice(0, 7)} ${w.worker.name}`] = ['present', 'absent', 'leave', 'halfDay', 'payableDays'].map((k) => `${k} ${w[k]}`).join(', ');
+    }
+  }
+  return out;
 }
 
 // ── A phone that still shows the OLD cleaning page (opened before the upgrade, or cached)
@@ -335,17 +369,23 @@ async function oldPageOnNewServer() {
       let o = ''; c.stdout.on('data', (d) => { o += d; }); c.stderr.on('data', (d) => { o += d; });
       c.on('exit', (code) => { log('seed:', o.trim().split('\n').slice(-4).join(' | ')); code === 0 ? res() : rej(new Error('demo data script failed')); });
     });
+    await fillPastMonths();
     log('2b. a working day starts on the production version');
     await morningOnOldVersion();
     await photoHospital('old');
     photoDay.past = await pastRows();
     const before = await capture('before'); // includes this morning's work
+    const paidBefore = await paidDays();
     await stopApp(app); app = null;
 
     log('3. upgrade: the dev version\'s migrations on the same database');
     prisma(NEW, 'migrate', 'deploy');
     app = await startApp(NEW, 'new');
     const after = await capture('after'); // before anything new is done
+    const paidAfter = await paidDays(), people = Object.keys(paidBefore);
+    const payChanged = [...new Set([...people, ...Object.keys(paidAfter)])].filter((k) => paidBefore[k] !== paidAfter[k]);
+    fs.writeFileSync(path.join(OUT, 'paid-days.json'), JSON.stringify({ paidBefore, paidAfter }, null, 1));
+    check(`paid days of ${PAY_MONTHS.map((m) => m.from.slice(0, 7)).join(', ')} are the same for every person (${people.length} month figures)`, people.length > 0 && !payChanged.length, `${payChanged.length} differ, first: ${payChanged[0]}: ${paidBefore[payChanged[0]]} -> ${paidAfter[payChanged[0]]}`);
     log('3b. the same day goes on after the upgrade');
     await afternoonOnNewVersion();
     await photoHospital('new');

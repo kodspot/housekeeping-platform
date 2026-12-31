@@ -10,7 +10,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>My Work — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=20">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 .sv-shell{max-width:640px;margin:0 auto;padding:1.1rem .75rem;min-height:calc(100dvh - 56px)}
 
@@ -398,8 +398,9 @@ window.closeLightbox = function() {
 };
 
 load(TODAY);
-// Refresh every 30s while user is on the page
-setInterval(function(){ if (!document.hidden) load($('dayPicker').value || TODAY); }, 30000);
+// Refresh every 30s while user is on the page, only for today: a past day or a 30-day list does not
+// change, and was downloaded again each time.
+setInterval(function(){ if (!document.hidden && _rangeDays === 1 && ($('dayPicker').value || TODAY) === TODAY) load(TODAY); }, 30000);
 </script>
 </body>
 </html>
