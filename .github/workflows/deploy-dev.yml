@@ -419,6 +419,18 @@ jobs:
         run: |
           set -o pipefail
           npx playwright test -c playwright.dev.config.js 2>&1 | tee "$RUNNER_TEMP/dev-check.log"
+      # Proof after real use: the server itself says how many requests it answered since this
+      # deploy and how many with a server error (the request log is not written at dev's log level).
+      - name: The server answered the check without a server error
+        run: |
+          live="$(curl -fsS --max-time 20 https://app.dev.kodspot.in/api/health/live)"
+          echo "$live"
+          requests="$(echo "$live" | jq -r '.served.requests // -1')"
+          errors="$(echo "$live" | jq -r '.served.errors5xx // -1')"
+          busy="$(echo "$live" | jq -r '.served.busy503 // 0')"
+          echo "served since this deploy: requests=$requests server_errors=$errors busy_try_again=$busy" | tee -a "$RUNNER_TEMP/dev-check.log"
+          [ "$requests" -gt 0 ] || { echo "::error::the server reports no requests: the check did not reach it"; exit 1; }
+          [ "$errors" -eq 0 ] || { echo "::error::the server answered $errors request(s) with a server error"; exit 1; }
       - name: Summary
         if: always()
         shell: bash
@@ -426,7 +438,7 @@ jobs:
           {
             echo "### Dev check for ${GITHUB_SHA:0:7}"
             echo '```'
-            grep -E "^ +(ok|x|-|✓|✘) |passed|failed|flaky|did not run|^ +\+ " "$RUNNER_TEMP/dev-check.log" 2>/dev/null | head -60 || echo "the check did not run"
+            grep -E "^ +(ok|x|-|✓|✘) |passed|failed|flaky|did not run|^ +\+ |^served since" "$RUNNER_TEMP/dev-check.log" 2>/dev/null | head -60 || echo "the check did not run"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep screenshots of failed screens

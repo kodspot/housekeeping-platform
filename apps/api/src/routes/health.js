@@ -1,4 +1,5 @@
 const { prisma } = require('../lib/prisma');
+const { served } = require('../lib/served');
 
 // Readiness must answer before Docker's 10 s health-check timeout, so a hung
 // or saturated database (Prisma waits up to 10 s for a pool connection)
@@ -43,7 +44,8 @@ async function healthRoutes(fastify, opts) {
     status: 'ok',
     time: new Date().toISOString(),
     uptimeSec: Math.round(process.uptime()),
-    commit: process.env.GIT_SHA || null // the commit this image was built from (set by the deploy)
+    commit: process.env.GIT_SHA || null, // the commit this image was built from (set by the deploy)
+    served: served() // API requests answered since the start, and how many with a server error
   }));
 }
 
