@@ -56,7 +56,7 @@ async function hospital(mode, usual) {
     return { shift: a.shiftRule && a.shiftRule.name, late: a.lateByMins, early: a.earlyByMins, overtime: a.overtimeMins, status: a.status };
   };
   const month = async (more = '') => (await call('GET', '/attendance/report?from=2026-09-14&to=2026-09-20' + more)).workers.find((w) => w.worker.id === worker.id);
-  return { mark, finish, day, month, shifts, call, worker, orgId };
+  return { mark, finish, day, month, shifts, call, worker, orgId, token };
 }
 
 const GOOD = { late: 0, early: 0, overtime: 0, status: 'PRESENT' };
@@ -100,4 +100,69 @@ test('the supervisor\'s page gets each work shift\'s own breaks and whether they
   const of = (id) => shifts.find((s) => s.id === id);
   assert.deepEqual([of(h.shifts.Day).breaks.length, of(h.shifts.Day).autoDeductBreaks], [1, false]);
   assert.deepEqual([(of(h.shifts['Two hours']).breaks || []).length, of(h.shifts['Two hours']).autoDeductBreaks], [0, true]);
+});
+
+// ── The day's work shift decides everywhere (BUGS.md AA5, AA6, AA8, AA9) ──
+test('a work shift corrected after the clock-out: late, early leaving and overtime follow the corrected one', { skip }, async () => {
+  const h = await hospital('semi', 'Day');
+  await h.mark('2026-09-19', 'Day', '09:00'); await h.finish('2026-09-19', '14:00');
+  assert.deepEqual(await h.day('2026-09-19'), { shift: 'Day', late: 0, early: 180, overtime: 0, status: 'PRESENT' });
+  await h.mark('2026-09-19', 'Saturday half');
+  assert.deepEqual(await h.day('2026-09-19'), { shift: 'Saturday half', ...GOOD });
+  // Not clocked out yet: nothing is figured before the finish is known.
+  await h.mark('2026-09-20', 'Day', '10:00'); await h.mark('2026-09-20', 'Sunday');
+  assert.deepEqual(await h.day('2026-09-20'), { shift: null, late: null, early: null, overtime: null, status: 'PRESENT' });
+});
+
+test('the report for one work shift shows the people who work it, with all their days', { skip }, async () => {
+  const h = await hospital('semi', 'Day');
+  const [night, fixed] = await Promise.all([['Bina', 'Night'], ['Chetan', 'Sunday']].map(([name, s]) => prisma.worker.create({ data: { orgId: h.orgId, name, workShiftId: h.shifts[s] } })));
+  await h.mark('2026-09-14', 'Day'); await h.mark('2026-09-15', 'Night'); await h.mark('2026-09-16', 'Two hours');
+  const all = await h.month();
+  assert.equal(all.present, 3);
+  const names = async (shift) => (await h.call('GET', '/attendance/report?from=2026-09-14&to=2026-09-20&workShiftId=' + h.shifts[shift])).workers.map((w) => w.worker.name).sort();
+  for (const shift of ['Day', 'Night', 'Two hours']) {
+    const own = await h.month('&workShiftId=' + h.shifts[shift]);
+    assert.deepEqual([own.present, own.absent, own.payableDays], [all.present, all.absent, all.payableDays], shift);
+    const csv = (await app.inject({ url: '/api/attendance/report/csv?from=2026-09-14&to=2026-09-20&workShiftId=' + h.shifts[shift], headers: { authorization: `Bearer ${h.token}` } })).body.split('\n').find((l) => l.startsWith('Asha')).split(',');
+    assert.deepEqual([Number(csv[6]), Number(csv[11])], [all.present, all.payableDays], shift + ' CSV');
+  }
+  assert.deepEqual(await names('Night'), ['Asha', night.name]);
+  assert.deepEqual(await names('Sunday'), [fixed.name], 'Asha never works it');
+  const pick = await h.call('GET', '/attendance/report/workers?from=2026-09-14&to=2026-09-20&workShiftId=' + h.shifts['Two hours']);
+  assert.deepEqual(pick.workers.map((w) => w.name), ['Asha']);
+  const other = await hospital('semi', 'Day');
+  const res = await app.inject({ url: '/api/attendance/report?from=2026-09-14&to=2026-09-20&workShiftId=' + h.shifts.Day, headers: { authorization: `Bearer ${other.token}` } });
+  assert.ok(res.statusCode >= 400, 'another hospital\'s work shift is refused');
+});
+
+test('a finish asked for later: each person\'s own work shift gives the time that is suggested', { skip }, async () => {
+  const h = await hospital('semi', 'Day');
+  const bina = await prisma.worker.create({ data: { orgId: h.orgId, name: 'Bina', workShiftId: h.shifts.Day } });
+  const d = '2026-09-14', end = (t) => new Date(`${d}T${t}:00+05:30`).toISOString();
+  await h.mark(d, 'Two hours', '08:00');
+  await h.call('POST', '/attendance/bulk', { date: d, shift: 'GENERAL', records: [{ workerId: bina.id, status: 'PRESENT', workShiftId: h.shifts['Saturday half'], startTime: end('09:00') }] });
+  const res = await app.inject({ method: 'POST', url: '/api/time-punch/bulk', headers: { authorization: `Bearer ${h.token}` }, payload: { date: d, shift: 'GENERAL', punchType: 'OUT', workerIds: [h.worker.id, bina.id] } });
+  assert.equal(res.json().code, 'FINISH_TIME_NEEDED');
+  assert.deepEqual(res.json().shiftEnds, { [h.worker.id]: end('10:00'), [bina.id]: end('14:00') });
+  const sup = await prisma.user.create({ data: { orgId: h.orgId, name: 'Sup', role: 'SUPERVISOR', email: `sup-${crypto.randomUUID()}@example.invalid`, passwordHash: 'x' } });
+  const floor = await prisma.location.create({ data: { orgId: h.orgId, name: 'Floor', type: 'FLOOR', qrCode: crypto.randomBytes(5).toString('hex').toUpperCase() } });
+  await prisma.dutyRoster.create({ data: { orgId: h.orgId, date: new Date(d + 'T00:00:00Z'), shift: 'GENERAL', locationId: floor.id, supervisorId: sup.id, workers: { create: [{ workerId: h.worker.id }, { workerId: bina.id }] } } });
+  const open = await h.call('GET', `/time-punch/status?date=${d}&shift=GENERAL&open=1`);
+  assert.deepEqual(Object.fromEntries(open.workers.map((w) => [w.name, w.shiftEnd])), { Asha: end('10:00'), Bina: end('14:00') });
+});
+
+test('a supervisor\'s rounds not done are judged by the work shift of that day, not her usual one', { skip }, async () => {
+  const h = await hospital('semi', 'Day'); // Asha's name for the staff record is only a name: here she is the supervisor
+  const sup = await prisma.user.create({ data: { orgId: h.orgId, name: 'Sup', role: 'SUPERVISOR', email: `sup-${crypto.randomUUID()}@example.invalid`, passwordHash: 'x' } });
+  await prisma.worker.update({ where: { id: h.worker.id }, data: { type: 'SUPERVISOR', linkedUserId: sup.id } });
+  for (const [shift, startHour, endHour] of [['MORNING', 6, 12], ['EVENING', 18, 22]]) await prisma.shiftConfig.create({ data: { orgId: h.orgId, shift, startHour, startMin: 0, endHour, endMin: 0 } });
+  const qr = () => crypto.randomBytes(5).toString('hex').toUpperCase();
+  const floor = await prisma.location.create({ data: { orgId: h.orgId, name: 'Floor', type: 'FLOOR', qrCode: qr() } });
+  const room = await prisma.location.create({ data: { orgId: h.orgId, name: 'Ward', type: 'ROOM', parentId: floor.id, qrCode: qr() } });
+  await prisma.cleaningSchedule.create({ data: { orgId: h.orgId, locationId: room.id, frequency: 'TWICE_DAILY', shifts: ['MORNING', 'EVENING'] } });
+  for (const d of ['2026-09-14', '2026-09-15']) await prisma.dutyRoster.create({ data: { orgId: h.orgId, date: new Date(d + 'T00:00:00Z'), shift: 'GENERAL', locationId: floor.id, supervisorId: sup.id } });
+  await h.mark('2026-09-14', 'Day'); await h.mark('2026-09-15', 'Night');
+  const { days } = await h.call('GET', `/employee360/${sup.id}/days?type=supervisor&from=2026-09-14&to=2026-09-15`);
+  assert.deepEqual(['2026-09-14', '2026-09-15'].map((d) => days.find((x) => x.date === d).notDone.map((r) => r.round)), [['MORNING'], ['EVENING']]);
 });

@@ -31,6 +31,16 @@ async function orgBreakNames(orgId) {
   return names;
 }
 
+// When each person's work shift of that day ends: { workerId: ISO time }.
+async function shiftEnds(orgId, dateStr, shift, workers) {
+  const out = {};
+  for (const w of workers) {
+    const end = await dayShiftEnd(orgId, w.id, dateStr, shift, w.workShiftId || null);
+    if (end) out[w.id] = end.toISOString();
+  }
+  return out;
+}
+
 // Clock times must be real (owner 2026-12-30; bug A1). A stated time is not in the future and
 // belongs to the attendance day. A clock-out pressed "now" long after the day's work shift
 // ended is not the finish (the next morning it recorded a 25-hour day): the finish time is
@@ -44,13 +54,10 @@ async function clockTimeProblem({ orgId, dateStr, shift, punchType, punchTime, w
     return null;
   }
   if (punchType !== 'OUT') return null;
-  for (const w of workers) {
-    const end = await dayShiftEnd(orgId, w.id, dateStr, shift, w.workShiftId || null);
-    if (end && now > end.getTime() + LIVE_CLOCK_OUT_HOURS * 3600000) {
-      return { error: 'This work shift ended more than ' + LIVE_CLOCK_OUT_HOURS + ' hours ago. Enter the time they finished.', code: 'FINISH_TIME_NEEDED', shiftEnd: end.toISOString() };
-    }
-  }
-  return null;
+  const ends = await shiftEnds(orgId, dateStr, shift, workers);
+  const longAgo = Object.values(ends).find((end) => now > Date.parse(end) + LIVE_CLOCK_OUT_HOURS * 3600000);
+  if (!longAgo) return null;
+  return { error: 'This work shift ended more than ' + LIVE_CLOCK_OUT_HOURS + ' hours ago. Enter the time they finished.', code: 'FINISH_TIME_NEEDED', shiftEnd: longAgo, shiftEnds: ends };
 }
 
 // A clock-in shows on the day's attendance at once ("at work since"); the hours come with the
@@ -412,7 +419,7 @@ async function timePunchRoutes(fastify, opts) {
         ? { rosterId: data.rosterId, roster: { orgId, date: dateObj, shift: data.shift } }
         : { roster: { orgId, date: dateObj, shift: data.shift } },
       select: {
-        worker: { select: { id: true, name: true, employeeId: true, type: true, defaultShift: true } }
+        worker: { select: { id: true, name: true, employeeId: true, type: true, defaultShift: true, workShiftId: true } }
       }
     });
 
@@ -433,6 +440,12 @@ async function timePunchRoutes(fastify, opts) {
       where: { orgId, date: dateObj, shift: data.shift, firstIn: { not: null } }, select: { workerId: true }
     })).map(a => a.workerId)) : null;
 
+    const openNow = data.open ? workers.filter(w => w.status === 'CLOCKED_IN' && shown.has(w.id)) : [];
+    if (openNow.length) { // each one's own work shift of that day ended at its own time
+      const ends = await shiftEnds(orgId, dateStr, data.shift, openNow);
+      for (const w of openNow) w.shiftEnd = ends[w.id] || null;
+    }
+
     const clockedIn = workers.filter(w => w.status === 'CLOCKED_IN').length;
     const clockedOut = workers.filter(w => w.status === 'CLOCKED_OUT').length;
     const notPunched = workers.filter(w => w.status === 'NOT_PUNCHED').length;
@@ -441,7 +454,7 @@ async function timePunchRoutes(fastify, opts) {
       date: dateStr,
       shift: data.shift,
       summary: { total: workers.length, clockedIn, clockedOut, notPunched },
-      workers: data.open ? workers.filter(w => w.status === 'CLOCKED_IN' && shown.has(w.id)) : workers
+      workers: data.open ? openNow : workers
     };
   });
 

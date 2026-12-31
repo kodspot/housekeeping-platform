@@ -132,7 +132,7 @@
 /* ── Advanced photo capture ── */
 .att-photo-btn{display:none;border:none;background:rgba(14,165,164,.12);color:var(--primary);font-size:.72rem;font-weight:600;padding:.3rem .55rem;border-radius:var(--radius-sm);cursor:pointer;margin-top:.4rem;transition:all .15s}
 .att-photo-btn:active{background:rgba(14,165,164,.2)}
-/* Employee Work Shift box: theme colours (it was white on the dark screen), the whole name, easy to tap */
+/* Work shift box: theme colours (it was white on the dark screen), the whole name, easy to tap */
 .att-ws-label{display:block;margin-top:.45rem;font-size:.75rem;color:var(--text-muted);font-weight:600}
 .att-ws-select{display:block;margin-top:.2rem;width:100%;min-height:42px;padding:.45rem .6rem;border:1px solid var(--border);border-radius:var(--radius);font-size:.88rem;background:var(--surface);color:var(--text)}
 .att-photo-btn.has-photo{background:rgba(16,185,129,.12);color:var(--success)}
@@ -248,9 +248,11 @@
   </div>
 
   <div class="att-filters">
-    <input type="date" id="dateSelect" onchange="onDateShiftChange()">
-    <select id="shiftSelect" onchange="onDateShiftChange()"><option value="">Loading…</option></select>
+    <input type="date" id="dateSelect" aria-label="Date" onchange="onDateChange()">
   </div>
+  <!-- One tap for everyone; one person is changed on their own card (owner's main rule, 31 Dec 2026) -->
+  <label class="att-ws-label" for="shiftSelect" style="margin-top:0">Work shift for everyone</label>
+  <select id="shiftSelect" class="att-ws-select" style="margin:.2rem 0 .75rem" onchange="onEveryoneShiftChange(this.value)"><option value="">Loading…</option></select>
 
   <!-- The floors this supervisor opened that day (renderFloorBar) -->
   <div class="floor-bar" id="floorBar"></div>
@@ -413,7 +415,8 @@ var attendanceDraftContextKey = ''; // date|rosterShift|rosterId|selectedWorkShi
 var punchStatus = {}; // workerId → { lastPunchType, lastPunchTime, punchCount }
 var shiftConfigs = [];
 var workShifts = []; // WorkShift objects from /attendance/work-shifts
-var selectedTopWorkShiftId = '';
+var selectedTopWorkShiftId = ''; // the work shift chosen for everyone that day; '' = each person's usual one
+var fallbackWorkShiftId = ''; // for people without a usual one: the hospital's default, else the one running now
 var activeRosterShift = 'GENERAL'; // DutyRoster/Attendance shift bucket (enum)
 var selectedLocId = '';
 var allWorkersCache = [];
@@ -459,13 +462,17 @@ function getWorkerById(workerId) {
   return null;
 }
 
+// The work shift of a person's day before a change on their card: the saved one; not saved yet,
+// the one chosen for everyone, else their usual one (a suggestion), else the hospital's default.
 function getAssignedWorkShiftId(workerRow) {
-  // Prefer the work shift stored on the day's attendance record so a supervisor's
-  // per-day change (e.g. 9-5 → 8-4, a non-default shift) is reflected after save/reload.
-  // Fall back to the worker's assigned work shift when the day is still unmarked.
-  if (workerRow && workerRow.workShift && workerRow.workShift.id) return workerRow.workShift.id;
-  return (workerRow && workerRow.worker && workerRow.worker.workShiftId) ? workerRow.worker.workShiftId : '';
+  if (!workerRow) return '';
+  var usual = workerRow.worker && workerRow.worker.workShiftId || '';
+  var away = workerRow.status !== 'PRESENT' && workerRow.status !== 'HALF_DAY'; // not saved, Absent or Leave: no day worked yet
+  if (away && getSelectedWorkShiftId()) return getSelectedWorkShiftId();
+  if (workerRow.workShift && workerRow.workShift.id) return workerRow.workShift.id;
+  return workerRow.status ? usual : suggestedShiftId(usual);
 }
+function suggestedShiftId(usual) { return getSelectedWorkShiftId() || usual || fallbackWorkShiftId; }
 
 function getEffectiveWorkShiftIdForWorker(workerRow) {
   var wId = workerRow && workerRow.worker ? workerRow.worker.id : '';
@@ -507,13 +514,43 @@ function onWorkerWorkShiftChange(workerId, workShiftId) {
   updateSubmitBar();
 }
 
+// "Work shift for everyone": all the people on this list, and those not saved yet on her other
+// floors of the day. People already saved change with the next Save. Left alone: a mark of the
+// admin, and people who are away (Absent, Leave, off).
+function onEveryoneShiftChange(id) {
+  selectedTopWorkShiftId = id || '';
+  rememberDayShift();
+  workShiftChanges = {};
+  var n = 0;
+  for (var i = 0; i < workers.length && id; i++) {
+    var w = workers[i], st = getEffectiveStatusForWorker(w);
+    if (st !== 'PRESENT' && st !== 'HALF_DAY') continue;
+    if (w.adminLocked) continue;
+    n++;
+    if (w.status && getAssignedWorkShiftId(w) !== id) workShiftChanges[w.worker.id] = id;
+  }
+  if (!workers.length) return;
+  renderWorkers();
+  renderBreakPanel();
+  var ws = shiftById(id);
+  App.toast((ws ? ws.name + ' for ' + (n === 1 ? '1 person' : n + ' people') : 'Each person\'s usual work shift') + '. Then press Save. For one person, change it on their card.', 'info', 5000);
+}
+
+// The choice for everyone is for one day: kept on this phone, so it is still there after a refresh.
+function dayShiftKey() { return 'attShift:' + ((App.getSupUser() || {}).id || ''); }
+function rememberDayShift() {
+  try { localStorage.setItem(dayShiftKey(), $('dateSelect').value + '|' + selectedTopWorkShiftId); } catch (e) { console.warn('attendance: could not remember the work shift', e); }
+}
+function restoreDayShift() {
+  var v = (localStorage.getItem(dayShiftKey()) || '').split('|');
+  selectedTopWorkShiftId = v[0] === $('dateSelect').value && shiftById(v[1]) ? v[1] : '';
+  $('shiftSelect').value = selectedTopWorkShiftId;
+}
+
 function renderPerWorkerWorkShiftOptions(selectedWorkShiftId) {
   var selected = selectedWorkShiftId || '';
-  // The empty choice was called "Unassigned", which it never saved: Save sends the work shift
-  // chosen at the top of this page for that worker, and with none chosen the server uses the
-  // worker's own, then the hospital's default. It now says so (owner review 29 Dec 2026).
-  var pageShift = getSelectedWorkShift();
-  var html = '<option value="">' + esc(pageShift ? 'Same as this page: ' + pageShift.name : 'Worker\'s own or the hospital\'s default') + '</option>';
+  // Every card says the work shift that will be saved. None at all: the hospital has no work shifts.
+  var html = selected ? '' : '<option value="">Not selected</option>';
   var found = !selected;
   for (var i = 0; i < workShifts.length; i++) {
     var ws = workShifts[i];
@@ -529,19 +566,15 @@ function renderPerWorkerWorkShiftOptions(selectedWorkShiftId) {
   return html;
 }
 
-function getSelectedWorkShiftId() {
-  var sel = $('shiftSelect');
-  if (!sel) return selectedTopWorkShiftId || '';
-  return sel.value || selectedTopWorkShiftId || '';
-}
-
-function getSelectedWorkShift() {
-  var id = getSelectedWorkShiftId();
-  if (!id) return null;
-  for (var i = 0; i < workShifts.length; i++) {
-    if (workShifts[i].id === id) return workShifts[i];
-  }
-  return null;
+function getSelectedWorkShiftId() { return selectedTopWorkShiftId || ''; }
+function shiftById(id) { return workShifts.filter(function(w) { return w.id === id; })[0] || null; }
+function getSelectedWorkShift() { return shiftById(getSelectedWorkShiftId()) || shiftById(fallbackWorkShiftId); }
+// The work shift a person works that day (someone on this list, or the supervisor herself).
+var myDayShiftId = '';
+function dayShiftIdOf(workerId) {
+  var row = getWorkerById(workerId);
+  if (row) return getEffectiveWorkShiftIdForWorker(row);
+  return myWorker && myWorker.id === workerId ? myDayShiftId || suggestedShiftId(myWorker.workShiftId) : '';
 }
 
 // ── Break Management State ──
@@ -563,6 +596,7 @@ var _actionLock = {}; // prevents concurrent actions on same target
   await loadShifts();
   setDefaultDate();
   await stayOnTheNight();
+  restoreDayShift();
 
   // Check for ?qr=CODE param (from attendance.html supervisor redirect)
   var qrParam = new URLSearchParams(location.search).get('qr');
@@ -597,10 +631,10 @@ async function stayOnTheNight() {
   } catch (e) { console.warn('attendance: the evening before could not be read', e); }
 }
 
-function onDateShiftChange() {
+function onDateChange() {
   currentRoster = null;
   myRosters = [];
-  selectedTopWorkShiftId = getSelectedWorkShiftId();
+  restoreDayShift();
   activeRosterShift = 'GENERAL';
   attendanceDraftContextKey = '';
   clearDraftChanges();
@@ -630,7 +664,7 @@ async function loadShifts() {
   } catch(e) {}
 
   var sel = $('shiftSelect');
-  sel.innerHTML = '';
+  sel.innerHTML = '<option value="">Each person\'s usual work shift</option>';
   var istNow = getISTNow();
   var curMin = istNow.getUTCHours()*60 + istNow.getUTCMinutes(), detected = '';
 
@@ -644,20 +678,9 @@ async function loadShifts() {
     if (!defaultWorkShiftId && ws.isDefault) defaultWorkShiftId = ws.id;
   }
 
-  var hasSavedSelection = false;
-  if (selectedTopWorkShiftId) {
-    for (var si = 0; si < workShifts.length; si++) {
-      if (workShifts[si].id === selectedTopWorkShiftId) { hasSavedSelection = true; break; }
-    }
-  }
+  fallbackWorkShiftId = defaultWorkShiftId || detected || (workShifts[0] ? workShifts[0].id : '');
 
-  if (hasSavedSelection) sel.value = selectedTopWorkShiftId;
-  else if (defaultWorkShiftId) sel.value = defaultWorkShiftId;
-  else if (detected) sel.value = detected;
-  else if (sel.options.length) sel.selectedIndex = 0;
-  selectedTopWorkShiftId = sel.value || '';
-
-  if (sel.options.length === 0) {
+  if (!workShifts.length) {
     sel.innerHTML = '<option value="">No work shifts configured</option>';
     App.toast('No active work shifts found. Ask admin to configure Work Shifts.', 'error');
   }
@@ -685,16 +708,16 @@ function getShiftEnum() {
   return activeRosterShift || 'GENERAL';
 }
 
-// Prefer selected work shift timing for early punch detection.
-function getShiftTiming() {
-  var ws = getSelectedWorkShift();
+// The hours of a work shift (a person's: dayShiftIdOf); without one, the cleaning round's.
+function getShiftTiming(workShiftId) {
+  var ws = shiftById(workShiftId) || getSelectedWorkShift();
   if (ws) {
     return {
       startHour: ws.startHour,
       startMin: ws.startMin,
       endHour: ws.endHour,
       endMin: ws.endMin,
-      graceMinutes: ws.graceMinutes || 10
+      graceMinutes: ws.graceMinutes != null ? ws.graceMinutes : 10
     };
   }
   var shift = getShiftEnum();
@@ -705,17 +728,6 @@ function getShiftTiming() {
     }
   }
   return null;
-}
-
-// Get the display label for currently selected work shift
-function getSelectedShiftLabel() {
-  var ws = getSelectedWorkShift();
-  if (ws) return formatShiftLabel(ws);
-  var shift = getShiftEnum();
-  for (var i = 0; i < shiftConfigs.length; i++) {
-    if (shiftConfigs[i].shift === shift) return formatShiftLabel(shiftConfigs[i]);
-  }
-  return '—';
 }
 
 function shiftLabelFromEnum(shift) {
@@ -965,7 +977,7 @@ function showAttendView() {
   var loc = currentRoster.location;
   $('rosterLoc').textContent = loc && loc.parent ? loc.parent.name + ' → ' + loc.name : (loc ? loc.name : '—');
   var wc = (currentRoster.workers || []).length;
-  $('rosterMeta').textContent = wc + ' worker' + (wc !== 1 ? 's' : '') + ' · ' + getSelectedShiftLabel();
+  $('rosterMeta').textContent = wc + ' worker' + (wc !== 1 ? 's' : '');
   loadSelfCheckin();
 }
 
@@ -976,9 +988,8 @@ async function loadAttendance() {
   var left = function() { return !currentRoster || currentRoster.id !== rosterId; };
   showAttendView();
   var date = $('dateSelect').value, shift = getShiftEnum();
-  var selectedWorkShiftId = getSelectedWorkShiftId();
   App.showSkeletonCards('workerList', 4);
-  var nextDraftContext = date + '|' + shift + '|' + (currentRoster.id || '') + '|' + selectedWorkShiftId;
+  var nextDraftContext = date + '|' + shift + '|' + (currentRoster.id || '');
   if (attendanceDraftContextKey !== nextDraftContext) {
     attendanceDraftContextKey = nextDraftContext;
     clearDraftChanges();
@@ -1336,7 +1347,7 @@ function renderWorkers() {
     html += '<div class="att-worker-id">' + esc(wk.employeeId || '—') + ' <span class="att-worker-saved">· ✓ Saved</span></div>';
     html += offLine(w);
     var workerWorkShiftVal = getEffectiveWorkShiftIdForWorker(w);
-    html += '<div><label class="att-ws-label" for="workShift_' + wId + '">Employee Work Shift</label>' +
+    html += '<div><label class="att-ws-label" for="workShift_' + wId + '">Work shift</label>' +
       '<select id="workShift_' + wId + '" class="att-ws-select" onchange="onWorkerWorkShiftChange(\'' + wId + '\', this.value)">' + renderPerWorkerWorkShiftOptions(workerWorkShiftVal) + '</select></div>';
     html += '</div></div>';
     html += '<div class="att-options">';
@@ -1531,22 +1542,23 @@ function ownMarkKept(data) {
   return true;
 }
 
-// A sheet with one time box per person, all filled with the same time; "Set everyone to"
-// changes them together. o: { title, help, list: [{ id, name }], defaultTime: 'HH:MM',
+// A sheet with one time box per person, filled with their own time (their work shift's) or the
+// default; "Set everyone to" changes them together. o: { title, help, list: [{ id, name, time }], defaultTime: 'HH:MM',
 // nowLabel (a button that answers 'NOW'), reason (true: a reason is asked and required) }.
 // Gives { times: { id: 'HH:MM' }, reason }, 'NOW', or null when closed.
 function timesDialog(o) {
   return new Promise(function(resolve) {
+    var sameTime = o.list.every(function(w) { return !w.time || w.time === o.defaultTime; });
     var overlay = document.createElement('div');
     overlay.className = 'modal-overlay show';
     overlay.style.zIndex = '150';
     var html = '<div class="modal" style="max-width:380px"><p style="margin-bottom:.5rem;font-size:.95rem;font-weight:600;color:var(--text)">' + esc(o.title) + '</p>'
       + '<p style="margin-bottom:.75rem;font-size:.8rem;line-height:1.4;color:var(--text-muted)">' + esc(o.help) + '</p>'
-      + '<label style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem;font-size:.85rem;font-weight:600">Set everyone to <input type="time" class="form-input" id="_stAll" value="' + esc(o.defaultTime) + '" style="width:8.5rem"></label>'
+      + '<label style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem;font-size:.85rem;font-weight:600">Set everyone to <input type="time" class="form-input" id="_stAll" value="' + (sameTime ? esc(o.defaultTime) : '') + '" style="width:8.5rem"></label>'
       + '<div style="max-height:40vh;overflow-y:auto;border-top:1px solid var(--border);padding-top:.4rem">';
     for (var i = 0; i < o.list.length; i++) {
       html += '<label style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.35rem;font-size:.85rem">' + esc(o.list[i].name)
-        + ' <input type="time" class="form-input" data-w="' + esc(o.list[i].id) + '" value="' + esc(o.defaultTime) + '" style="width:8.5rem"></label>';
+        + ' <input type="time" class="form-input" data-w="' + esc(o.list[i].id) + '" value="' + esc(o.list[i].time || o.defaultTime) + '" style="width:8.5rem"></label>';
     }
     html += '</div>' + (o.reason ? '<input type="text" class="form-input" id="_stWhy" maxlength="200" placeholder="Reason (required)" style="margin-top:.6rem">' : '')
       + '<div style="display:flex;flex-direction:column;gap:.5rem;margin-top:.75rem">'
@@ -1557,7 +1569,7 @@ function timesDialog(o) {
     document.body.appendChild(overlay);
     overlay.querySelector('#_stAll').onchange = function() {
       var boxes = overlay.querySelectorAll('input[data-w]');
-      for (var b = 0; b < boxes.length; b++) boxes[b].value = this.value;
+      for (var b = 0; b < boxes.length && this.value; b++) boxes[b].value = this.value;
     };
     overlay.addEventListener('click', function(e) {
       var btn = e.target.closest ? e.target.closest('button[data-act]') : null;
@@ -1611,10 +1623,13 @@ function finishInstant(date, hhmm, clockedInAt) {
 }
 
 // Clocks the listed workers out at finish times the supervisor enters (one request per time).
-// answer: the server's "finish time needed" answer, or { shiftEnd } for yesterday's list.
+// shiftEnd: when the work shift ended; shiftEnds: { workerId: time } when each has their own.
 // Gives the number clocked out; 0 when she closed the sheet or a time was refused.
-async function enterFinishTimes(list, date, shift, shiftEnd, clockIns) {
-  var entered = await finishTimesDialog(list, istHHMM(shiftEnd));
+async function enterFinishTimes(list, date, shift, shiftEnd, clockIns, shiftEnds) {
+  // Someone's work shift may still be running: then the time now is suggested.
+  var suggest = function(end) { return istHHMM(Math.min(new Date(end).getTime(), Date.now())); };
+  list = list.map(function(w) { return { id: w.id, name: w.name, time: suggest((shiftEnds || {})[w.id] || shiftEnd) }; });
+  var entered = await finishTimesDialog(list, list[0].time);
   if (!entered) return 0;
   var byTime = {};
   for (var i = 0; i < list.length; i++) {
@@ -1681,7 +1696,7 @@ async function punchWorker(workerId, punchType, opts) {
 
   // Check if punching early (before shift start/end) — ask for reason
   var note = null;
-  var sc = getShiftTiming();
+  var sc = getShiftTiming(dayShiftIdOf(workerId));
   if (sc) {
     var now = new Date();
     var nowIST = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
@@ -1735,7 +1750,7 @@ async function punchWorker(workerId, punchType, opts) {
     if (data.code === 'FINISH_TIME_NEEDED') {
       // Long after the work shift ended: "now" is not the finish. She enters the real time.
       var clockIn = {}; clockIn[workerId] = punchStatus[workerId] && punchStatus[workerId].lastPunchTime;
-      if (await enterFinishTimes([{ id: workerId, name: workerName || 'Worker' }], date, shift, data.shiftEnd, clockIn)) {
+      if (await enterFinishTimes([{ id: workerId, name: workerName || 'Worker' }], date, shift, data.shiftEnd, clockIn, data.shiftEnds)) {
         App.toast('Finish time saved', 'success');
         await loadAttendance();
         loadSelfCheckin();
@@ -1786,7 +1801,7 @@ async function punchOutAll() {
     if (!res) return;
     var data = await res.json();
     if (data.code === 'FINISH_TIME_NEEDED') {
-      if (await enterFinishTimes(list, date, shift, data.shiftEnd, clockIns)) { App.toast('Finish times saved', 'success'); await loadAttendance(); }
+      if (await enterFinishTimes(list, date, shift, data.shiftEnd, clockIns, data.shiftEnds)) { App.toast('Finish times saved', 'success'); await loadAttendance(); }
       return;
     }
     if (data.error) { App.toast(data.error, 'error'); return; }
@@ -1825,7 +1840,7 @@ async function loadOpenFinishes(date, shift) {
     var seen = {};
     for (var i = 0; i < openClockIns.length; i++) {
       var w = openClockIns[i];
-      if (w.status === 'CLOCKED_IN' && !seen[w.id] && getWorkerById(w.id)) { seen[w.id] = 1; openYesterday.push({ id: w.id, name: w.name, lastPunchTime: w.lastPunchTime }); }
+      if (w.status === 'CLOCKED_IN' && !seen[w.id] && getWorkerById(w.id)) { seen[w.id] = 1; openYesterday.push({ id: w.id, name: w.name, lastPunchTime: w.lastPunchTime, shiftEnd: w.shiftEnd }); }
     }
   }
   var el = $('openFinishes');
@@ -1842,9 +1857,9 @@ async function enterYesterdayFinishes() {
   if (!openYesterday.length || !st) return;
   var y = new Date(new Date(date + 'T00:00:00Z').getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   var shiftEnd = new Date(y + 'T' + (st.endHour < 10 ? '0' : '') + st.endHour + ':' + (st.endMin < 10 ? '0' : '') + st.endMin + ':00+05:30');
-  var clockIns = {};
-  for (var i = 0; i < openYesterday.length; i++) clockIns[openYesterday[i].id] = openYesterday[i].lastPunchTime;
-  if (await enterFinishTimes(openYesterday, y, shift, shiftEnd, clockIns)) {
+  var clockIns = {}, shiftEnds = {};
+  for (var i = 0; i < openYesterday.length; i++) { clockIns[openYesterday[i].id] = openYesterday[i].lastPunchTime; shiftEnds[openYesterday[i].id] = openYesterday[i].shiftEnd; }
+  if (await enterFinishTimes(openYesterday, y, shift, shiftEnd, clockIns, shiftEnds)) {
     App.toast('Finish times saved', 'success');
     openAskedFor = ''; // ask again: some are closed now
     await loadOpenFinishes(date, shift);
@@ -1947,7 +1962,6 @@ function updateSubmitBar() {
 // ── Submit attendance ──
 async function submitAttendance() {
   var date = $('dateSelect').value, shift = getShiftEnum();
-  var selectedWorkShiftId = getSelectedWorkShiftId();
   if (!date || !shift) { App.toast('Select date and work shift', 'error'); return; }
 
   var records = [];
@@ -1955,10 +1969,9 @@ async function submitAttendance() {
     var wId = workers[i].worker.id;
     var r = document.querySelector('input[name="att_' + wId + '"]:checked');
     if (r) {
-      var workShiftEl = document.getElementById('workShift_' + wId);
       var rec = { workerId: wId, shift: shift, status: r.value };
-      if (workShiftEl && workShiftEl.value) rec.workShiftId = workShiftEl.value;
-      else if (selectedWorkShiftId) rec.workShiftId = selectedWorkShiftId;
+      var recShiftId = getEffectiveWorkShiftIdForWorker(workers[i]);
+      if (recShiftId) rec.workShiftId = recShiftId;
       if (r.value === 'HALF_DAY') {
         var hd = document.querySelector('input[name="hd_' + wId + '"]:checked');
         if (hd) rec.halfDayType = hd.value;
@@ -2082,23 +2095,27 @@ async function submitAttendance() {
   // Start times, where the hospital keeps clock times: asked when workers are saved as Present
   // after their work shift began (she arrived after them), or for a day that is not today.
   // Not asked: the server clocks them in at the moment of saving.
-  var st = clockTimes ? getShiftTiming() : null;
+  // Each person by the start of their own work shift of that day.
   var starters = [];
-  for (var si = 0; si < records.length; si++) {
-    if (records[si].status === 'PRESENT' && records[si].was !== 'PRESENT') starters.push(getWorkerById(records[si].workerId).worker);
-  }
-  if (st && starters.length) {
+  if (clockTimes) {
     var nowIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
     var isToday = date === nowIST.toISOString().slice(0, 10);
     var nowMins = nowIST.getUTCHours() * 60 + nowIST.getUTCMinutes();
-    if (!isToday || nowMins > st.startHour * 60 + st.startMin + (st.graceMinutes || 0)) {
-      var pad = function(n) { return (n < 10 ? '0' : '') + n; };
-      var picked = await startTimesDialog(starters, pad(st.startHour) + ':' + pad(st.startMin), isToday);
+    var pad = function(n) { return (n < 10 ? '0' : '') + n; };
+    for (var si = 0; si < records.length; si++) {
+      var own = getShiftTiming(records[si].workShiftId);
+      if (!own || records[si].status !== 'PRESENT' || records[si].was === 'PRESENT') continue;
+      if (isToday && nowMins <= own.startHour * 60 + own.startMin + (own.graceMinutes || 0)) continue;
+      starters.push({ id: records[si].workerId, name: getWorkerById(records[si].workerId).worker.name, time: pad(own.startHour) + ':' + pad(own.startMin) });
+    }
+    if (starters.length) {
+      var picked = await startTimesDialog(starters, starters[0].time, isToday);
       if (!picked) return; // closed: nothing is saved
       if (picked !== 'NOW') {
         for (var sj = 0; sj < records.length; sj++) {
           var hhmm = picked[records[sj].workerId];
           if (!hhmm) continue;
+          var st = getShiftTiming(records[sj].workShiftId);
           var startedAt = new Date(date + 'T' + hhmm + ':00+05:30');
           // A work shift over midnight (22:00-06:00): a time up to its end is the next morning.
           var typedMins = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -2777,6 +2794,7 @@ async function loadSelfCheckin() {
     }
 
     var att = data.attendance;
+    myDayShiftId = att && att.workShift && att.workShift.id || '';
     var initials = getInitials(myWorker.name);
     if (att && att.status) {
       if (advancedMode && att.status === 'PRESENT' && !punchStatus[myWorker.id]) {
@@ -2940,6 +2958,7 @@ async function maybeAutoSelfCheckinAndPunch() {
     var data = await res.json();
     if (!data || !data.worker) return;
     myWorker = data.worker;
+    myDayShiftId = data.attendance && data.attendance.workShift && data.attendance.workShift.id || '';
 
     var alreadyPresent = !!(data.attendance && data.attendance.status === 'PRESENT');
     await loadPunchStateForWorker(myWorker.id);
@@ -2950,7 +2969,7 @@ async function maybeAutoSelfCheckinAndPunch() {
     var hasProof = alreadyPresent && (data.attendance.source === 'admin' || data.attendance.photoUrl || (data.attendance.note || '').indexOf('No-selfie reason:') >= 0);
     if (alreadyPresent && (alreadyIn || (!clockTimes && hasProof))) return;
 
-    var shiftLabel = getSelectedShiftLabel();
+    var shiftLabel = formatShiftLabel(shiftById(dayShiftIdOf(myWorker.id)));
     var confirmMsg = 'Start your shift now?\n\nThis will mark your attendance as PRESENT and Punch IN for ' + shiftLabel + '.';
     if (!(await App.confirmDialog(confirmMsg))) return;
 
@@ -3021,7 +3040,7 @@ async function maybeAutoSelfCheckinAndPunch() {
 // without breaks has no Break buttons. A break already recorded always shows, so one that is
 // running can be ended. Without a work shift: the hospital's most used one, as the server says.
 function getBreakTypes(workerId, workShiftId) {
-  var ws = workShifts.filter(function(w) { return w.id === workShiftId; })[0] || getSelectedWorkShift();
+  var ws = shiftById(workShiftId) || getSelectedWorkShift();
   var paid = ws ? semiMode && ws.autoDeductBreaks === false : breaksPaid;
   var types = paid ? [] : ((ws ? ws.breaks : breakConfig) || []).map(breakType);
   (breakStatus[workerId] || []).forEach(function(b) {

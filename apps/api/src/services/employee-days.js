@@ -172,7 +172,7 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
         id: true, date: true, status: true, halfDayType: true, shift: true, source: true, note: true, photoUrl: true,
         firstIn: true, lastOut: true, totalWorkMins: true, totalBreakMins: true, overtimeMins: true, shortfallMins: true,
         lateByMins: true, earlyByMins: true, locationId: true,
-        workShift: { select: { name: true } }, markedBy: { select: { name: true } }
+        workShift: { select: { name: true, startHour: true, startMin: true, endHour: true, endMin: true } }, markedBy: { select: { name: true } }
       },
       orderBy: { date: 'desc' }
     }) : [],
@@ -286,11 +286,13 @@ async function buildEmployeeDays(orgId, ctx, fromStr, toStr) {
     const addPlace = (date, id) => { const dk = date.toISOString().split('T')[0]; if (!placesByDay.has(dk)) placesByDay.set(dk, new Set()); placesByDay.get(dk).add(id); };
     for (const f of floorCheckIns) addPlace(f.date, f.locationId);
     for (const r of floorRosters) addPlace(r.date, r.locationId);
-    // Her work shift (her own, else the hospital's): the rounds outside it were not hers.
+    // The work shift she worked that day, else her usual one, else the hospital's: the rounds outside it were not hers.
     const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { defaultWorkShiftId: true } });
     const shiftId = (ctx.worker && ctx.worker.workShift && ctx.worker.workShift.id) || (org && org.defaultWorkShiftId);
     const ws = shiftId ? await prisma.workShift.findFirst({ where: { id: shiftId, orgId }, select: { startHour: true, startMin: true, endHour: true, endMin: true } }) : null;
-    const hours = ws ? { from: ws.startHour * 60 + ws.startMin, to: ws.endHour * 60 + ws.endMin } : null;
+    const hoursOf = (s) => (s ? { from: s.startHour * 60 + s.startMin, to: s.endHour * 60 + s.endMin } : null);
+    const dayShift = new Map(attendance.filter(a => a.workShift).map(a => [a.date.toISOString().split('T')[0], a.workShift]));
+    const hours = (dk) => hoursOf(dayShift.get(dk) || ws);
     const notDone = await roomsDueNotDone(orgId, placesByDay, new Date(), hours, supervisorUserId).catch(logged('rooms due and not done', () => new Map()));
     for (const [dk, list] of notDone) { ensure(dk).notDone = list; notDoneCount += list.length; }
   }

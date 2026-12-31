@@ -24,7 +24,9 @@ What it is: a person's working hours, breaks and grace time; decides late, overt
 The one selected for the day (`Attendance.workShiftId`, judged by its copy `shiftRule`) decides that day; the
 person's usual one (`Worker.workShiftId`), then the hospital's default, is only the suggestion (dayRule in
 services/attendance-calc.js). Break buttons follow the same (getBreakTypes in supervisor-attendance).
-Places that do not follow it yet: BUGS.md section AA.
+On Attendance (supervisor-attendance) "Work shift for everyone" selects it for the day in one tap (kept on the phone for
+that day), each card changes one person; times asked there come from each person's own (dayShiftIdOf).
+Reports filtered by a work shift choose PEOPLE (usual, or worked it in the period) and count all their days.
 - Server: routes/work-shifts.js, routes/workers.js, routes/attendance.js, routes/time-punch.js,
   routes/employee360.js, routes/public.js (worker QR), services/attendance-calc.js,
   services/attendance-calendar.js, services/employee-days.js.
