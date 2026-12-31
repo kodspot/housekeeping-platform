@@ -101,3 +101,16 @@ test('persistent 503 gives up after the retry budget, keeps the session', async 
   assert.equal(calls.length, 4, 'safe-method retry budget');
   assert.equal(store.get('token'), 'existing-session-token');
 });
+
+test('a big report waits for its turn while another one runs (REPORT_BUSY); any other 503 stops after 4 tries', async () => {
+  const busy = () => ({ status: 503, body: { code: 'REPORT_BUSY' }, headers: { 'retry-after': '3' } });
+  const waited = loadApp([...Array.from({ length: 8 }, busy), { status: 200, body: { report: 1 } }]);
+  assert.equal((await waited.App.apiFetch('/nabh/preview')).status, 200);
+  assert.equal(waited.calls.length, 9);
+  const never = loadApp(Array.from({ length: 20 }, busy));
+  assert.equal((await never.App.apiFetch('/nabh/preview')).status, 503);
+  assert.equal(never.calls.length, 12, 'it gives up in the end');
+  const down = loadApp(Array.from({ length: 8 }, () => ({ status: 503, body: {} })));
+  assert.equal((await down.App.apiFetch('/analytics/dashboard')).status, 503);
+  assert.equal(down.calls.length, 4);
+});

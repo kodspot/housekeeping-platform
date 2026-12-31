@@ -428,7 +428,7 @@ records waiting on a phone for more than a day (M10); the items named in BUGS.md
 
 | Step | Who | Minutes |
 |---|---|---|
-| 1. Read the production facts of 7g; `RATE_LIMIT_MAX` empty or 1000 | Owner | 10 |
+| 1. GitHub > Settings > Secrets and variables > Actions > `RATE_LIMIT_MAX` > Update > `1000` (it is 100 today, see 10e) | Owner | 2 |
 | 2. Tell supervisors: send everything, close the app, open it again after the release | Owner | 5 |
 | 3. Google Cloud: a disk snapshot of the production server, wait until it is ready (the copy that survives a lost server) | Owner | 5 to 10 |
 | 4. Pull request dev to main, its three checks | Claude, after the owner's OK | about 15 |
@@ -449,8 +449,8 @@ type `GO BACK`. It starts the version that ran before on the same data, in about
 If the new app does not start, the deploy puts the old one back by itself within about 2 minutes.
 Restoring the database is only for damaged data: 5 seconds of work in the rehearsal, but the work since the dump is lost.
 
-**When:** not on 31 December and not on the first of a month. Best: a quiet evening from Saturday 2 January 2027,
-with the owner free the next morning.
+**When:** the owner chose the evening of 31 December 2026, from about 19:00 (the hospital has no evening or night rounds).
+The change of month and year was rehearsed (10e).
 
 ## 9. A hospital already in attendance mode Advanced (31 Dec 2026; read this one first for the live hospital)
 
@@ -541,13 +541,11 @@ the owner can delete it there.
 
 ### 10b. What this last build changes
 
-- **NABH report.** The score is counted as before. New: a short "How to read these figures" on the screen and in the PDF;
+- **NABH report.** (Its score: see 10e, decided later the same day.) New: a short "How to read these figures" on the screen and in the PDF;
   the records split into rounds done, repeat cleanings and records outside the schedule; places never cleaned are named;
   "Recorded by a Supervisor" in place of "Supervisor Verification" and "Cleaning Staff" in place of "Active
-  Workers" (the old words said more than the app knows); the score without empty rooms beside the score, once empty rooms
-  are recorded. The page starts with periods that end yesterday, so an unfinished day does not lower them.
-  **The attendance figure changes:** finished days only, and people without one mark in the whole period are left out and counted
-  in a line of their own.
+  Workers" (the old words said more than the app knows). The page starts with periods that end yesterday, so an unfinished day does not lower them.
+  **The attendance figure changes:** finished days only; for people who come only at times see 10e.
 - **A changed cleaning schedule is written in the audit log** (old and new). Past percentages are counted with today's
   schedule, as on production, so a change moves them; now it can be seen why.
 - Room form: "How often" asks only daily or once a week; how many times a day follows from the ticked rounds.
@@ -572,3 +570,22 @@ months and the month so far, on production's version and on this one. All are th
   800 MB. With production's 400 MB the app would be restarted. Three such hospitals, one asking for all reports at once: 498 MB.
 - So: today's server is enough for this hospital. **Before the third hospital, or a much bigger one, raise the app's memory limit
   to 1 GB** (check the server's own memory first), and repeat this measurement.
+
+### 10e. The last changes before the release (evening of 31 December 2026)
+
+- **NABH: the result is for the rooms and areas in use** (owner, 31 Dec, in place of his decision of 23 Dec). It is counted on the
+  days on which the hospital records its empty rooms, from the first full day after "Vacant rooms" is switched on.
+  Before that nobody knows which rooms were empty: the report then gives the rounds done, a percentage for areas that cannot
+  be marked empty (corridors, washrooms, nurse stations), and "On days with a cleaning" (of a room's rounds on the days it was cleaned
+  at least once, how many were done), and says why patient rooms have no percentage. Nothing is estimated.
+- **Starting "Vacant rooms":** after a few quiet days, best on a morning: Settings > Cleaning > Vacant rooms. On the first day the supervisors
+  mark each empty room once (scan, "Room empty (no patient)", one photo). It stays empty until "Patient is here now".
+- **NABH attendance:** a day without a mark is an absence only for somebody marked on 3 or more of the 7 days before it. People
+  marked only at times (interns, a worker sent elsewhere) are left out on the other days; the report says how many. Attendance
+  reports, exports and paid days are not touched.
+- **Several big reports at once:** one runs at a time for each hospital. The page now waits for its turn (up to about 35 s)
+  before it says "busy". Production runs them all together.
+- **Cleaning export over a long period** takes longer than on production because it is complete: production stops at 5,000 rows without
+  saying so.
+- **Request limit:** production's `RATE_LIMIT_MAX` is 100 a minute (seen in its public answers), and there all signed-in users share it.
+  In this version each user has their own allowance, photos included. 1000 (the default, as on dev) keeps an admin with many photos from waiting.

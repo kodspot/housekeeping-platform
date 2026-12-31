@@ -111,4 +111,33 @@ async function vacantRounds(orgId, from, to, wholeNights = false) {
   };
 }
 
-module.exports = { VACANT_TYPES, MARK_ERRORS, vacancyEnabled, notMarkable, openVacancies, endVacancies, roundStart, vacantAtRoundStart, vacantRounds };
+// The periods of India days on which the hospital records its empty rooms: [{ from, to }] (to null:
+// until now), [] when it never did. From the first full day after the setting was switched on until
+// the last full day before it was switched off. Every change of the setting is in the audit log; a
+// hospital without a change there has it as it began (or since the first mark, whichever is earlier).
+async function recordedDays(orgId) {
+  const [row, first, changes, org] = await Promise.all([
+    prisma.orgSetting.findUnique({ where: { orgId_key: { orgId, key: 'cleaning.vacantRooms' } }, select: { value: true, updatedAt: true } }),
+    prisma.roomVacancy.findFirst({ where: { orgId, rejectedAt: null }, orderBy: { vacantAt: 'asc' }, select: { vacantAt: true } }),
+    prisma.auditLog.findMany({ where: { orgId, action: 'setting_changed', entityType: 'OrgSetting', entityId: 'cleaning.vacantRooms' }, orderBy: { createdAt: 'asc' }, select: { createdAt: true, oldValue: true, newValue: true } }),
+    prisma.organization.findUnique({ where: { id: orgId }, select: { createdAt: true } })
+  ]);
+  const day = (d, plus) => new Date(d.getTime() + 330 * 60000 + plus * 86400000).toISOString().slice(0, 10);
+  if (!changes.length) {
+    const on = !!row && row.value === true;
+    const starts = [on ? row.updatedAt : null, first ? first.vacantAt : null].filter(Boolean).sort((a, b) => a - b);
+    return starts.length ? [{ from: day(starts[0], 1), to: on || !row ? null : day(row.updatedAt, -1) }] : [];
+  }
+  const isOn = (v) => !!v && v.value === true;
+  const periods = [];
+  let since = isOn(changes[0].oldValue) ? org.createdAt : null;
+  for (const c of changes) {
+    if (isOn(c.newValue)) { since = since || c.createdAt; continue; }
+    if (since) periods.push({ from: day(since, 1), to: day(c.createdAt, -1) });
+    since = null;
+  }
+  if (since) periods.push({ from: day(since, 1), to: null });
+  return periods;
+}
+
+module.exports = { recordedDays, VACANT_TYPES, MARK_ERRORS, vacancyEnabled, notMarkable, openVacancies, endVacancies, roundStart, vacantAtRoundStart, vacantRounds };

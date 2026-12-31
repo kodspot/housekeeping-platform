@@ -92,8 +92,9 @@ A patient room (type ROOM, ICU or WARD, with a daily schedule; not WEEKLY) with 
 - Tests: test/integration/room-vacancies.int.test.js, both hospital-wall tests, audit-labels.
 - Sums (V3): `vacantRounds(orgId, from, to)` in services/room-vacancy.js answers "vacant at this
   round's start?" for every screen: analytics dashboard, overdue, problem-locations, room-status,
-  report (shiftCompletion + locationBreakdown), room-heatmap, room history; nabh.js (adds
-  vacantRounds + rateExcludingVacant; the score itself is unchanged); reports.js gatherReportData;
+  report (shiftCompletion + locationBreakdown), room-heatmap, room history; nabh.js (the
+  report's result is for rooms in use, counted on the days given by `recordedDays()`; without such a day
+  patient rooms get no percentage; owner 2026-12-31, in place of 2026-12-23; complianceRate unchanged); reports.js gatherReportData;
   ai.js fetchDashboardData / fetchOverdueData / fetchRoomStatusData / sqlRoomInfo. `required`
   in those answers is after the deduction. Vacancy fields (`vacant`, `vacantRounds`,
   `vacantShifts`, status `VACANT`) appear only for hospitals that have a vacancy in the period,
@@ -106,7 +107,7 @@ A patient room (type ROOM, ICU or WARD, with a daily schedule; not WEEKLY) with 
   end / reject / undo with a reason, CSV made in the page. Dashboard: counts under the
   completion %, `vacantRoomsNow`, vacant colour on the room board and room history (with the
   room's vacant periods, `vacancies`). Analytics: vacant per round and per room. NABH screen and
-  PDF: "Done excl. vacant rooms" beside the score, never as the score. PDF report: one line.
+  PDF: the result itself (see Sums). PDF report: one line.
   Tests: e2e vacant-rooms.spec.js (phone), vacant-rooms-admin.spec.js (phone → admin → reject).
 - Not built: weekly rooms, bed-level vacancy, enforced discharge cleaning, reminders.
 - Started-rounds reporting (bugs R2, R4, R5, R6) is separate work needing the owner's approval.

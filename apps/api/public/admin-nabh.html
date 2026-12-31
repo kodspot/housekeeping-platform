@@ -113,7 +113,7 @@
       <div class="nabh-score">
         <div class="nabh-score-card">
           <div class="nabh-score-val" id="scoreVal">—</div>
-          <div class="nabh-score-lbl">Overall Compliance</div>
+          <div class="nabh-score-lbl" id="scoreLbl">Rooms and areas in use</div>
           <div class="nabh-score-tier" id="scoreTier"></div>
           <div class="nabh-kpi-sub" id="scoreNoEmpty"></div>
         </div>
@@ -133,10 +133,10 @@
 
     <!-- Round adherence -->
     <div class="nabh-section">
-      <div class="nabh-section-title">Schedule Adherence by Cleaning Round</div>
+      <div class="nabh-section-title">Result by cleaning round</div>
       <div class="nabh-scroll">
         <table class="nabh-tbl">
-          <thead><tr><th>Round</th><th style="text-align:center">Scheduled</th><th style="text-align:center">Completed</th><th>Adherence</th></tr></thead>
+          <thead><tr><th>Round</th><th style="text-align:center">Rounds in use</th><th style="text-align:center">Done</th><th>Result</th></tr></thead>
           <tbody id="shiftsBody"></tbody>
         </table>
       </div>
@@ -145,10 +145,10 @@
 
     <!-- Area type coverage -->
     <div class="nabh-section">
-      <div class="nabh-section-title">Coverage by Area Type</div>
+      <div class="nabh-section-title">Result by area type</div>
       <div class="nabh-scroll">
         <table class="nabh-tbl">
-          <thead><tr><th>Area Type</th><th style="text-align:center">Scheduled</th><th style="text-align:center">Completed</th><th>Adherence</th></tr></thead>
+          <thead><tr><th>Area Type</th><th style="text-align:center">Rounds in use</th><th style="text-align:center">Done</th><th>Result</th></tr></thead>
           <tbody id="typesBody"></tbody>
         </table>
       </div>
@@ -157,10 +157,10 @@
 
     <!-- Floor coverage -->
     <div class="nabh-section">
-      <div class="nabh-section-title">Floor / Department Coverage</div>
+      <div class="nabh-section-title">Result by floor / department</div>
       <div class="nabh-scroll">
         <table class="nabh-tbl">
-          <thead><tr><th>Floor / Department</th><th style="text-align:center">Locations</th><th style="text-align:center">Scheduled</th><th style="text-align:center">Completed</th><th>Adherence</th></tr></thead>
+          <thead><tr><th>Floor / Department</th><th style="text-align:center">Locations</th><th style="text-align:center">Rounds in use</th><th style="text-align:center">Done</th><th>Result</th></tr></thead>
           <tbody id="floorsBody"></tbody>
         </table>
       </div>
@@ -188,7 +188,7 @@
   </div>
 </main>
 
-<script src="/js/app.js?v=40"></script>
+<script src="/js/app.js?v=41"></script>
 <script src="/js/report-signatories.js?v=1"></script>
 <script>
 if (!App.initAdmin('admin-nabh')) throw '';
@@ -223,6 +223,7 @@ function setPreset(key, btn) {
   loadPreview();
 }
 
+var _previewAsked = 0;
 async function loadPreview() {
   var from = $('nabhFrom').value, to = $('nabhTo').value;
   if (!from || !to) { App.toast('Select date range', 'error'); return; }
@@ -230,9 +231,11 @@ async function loadPreview() {
 
   $('loadingArea').style.display = 'block';
   $('previewArea').style.display = 'none';
+  var asked = ++_previewAsked; // a slow answer of a period chosen before must not replace this one
 
   try {
     var res = await App.apiFetch('/nabh/preview?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to));
+    if (asked !== _previewAsked) return;
     if (!res || !res.ok) {
       var err = null; try { err = await res.json(); } catch(e) {}
       App.toast((err && err.error) || 'Failed to load preview', 'error');
@@ -240,8 +243,10 @@ async function loadPreview() {
       return;
     }
     var data = await res.json();
+    if (asked !== _previewAsked) return;
     renderPreview(data);
   } catch(e) {
+    if (asked !== _previewAsked) return;
     App.toast('Failed to load preview', 'error');
     $('loadingArea').style.display = 'none';
   }
@@ -252,18 +257,24 @@ function renderPreview(data) {
   $('previewArea').style.display = 'block';
 
   var s = data.summary || {};
-  var score = s.complianceRate;
+  // The result is for the rooms and areas in use; without recorded empty rooms there is no percentage.
+  var use = s.inUse, known = use.required != null;
+  var n = function(x) { return Number(x || 0).toLocaleString('en-IN'); };
+  var score = use.rate;
   var scoreEl = $('scoreVal');
-  scoreEl.textContent = (score == null) ? '—' : score + '%';
+  scoreEl.textContent = !known ? n(use.done) : score == null ? '—' : score + '%';
+  $('scoreLbl').textContent = known ? 'Rounds done in rooms and areas in use' : 'Cleaning rounds done';
   scoreEl.className = 'nabh-score-val';
   var tier = '';
-  if (score == null) { scoreEl.className += ' tier-none'; tier = 'No scheduled rounds in period'; }
-  else if (score >= 90) { tier = 'Excellent: 90% or more of scheduled rounds done'; }
-  else if (score >= 75) { tier = 'Good: 75% or more of scheduled rounds done'; }
+  if (!known) { tier = 'No percentage: empty rooms were not recorded in this period'; }
+  else if (score == null) { scoreEl.className += ' tier-none'; tier = 'No rounds in use in this period'; }
+  else if (score >= 90) { tier = 'Excellent: 90% or more of the rounds in use done'; }
+  else if (score >= 75) { tier = 'Good: 75% or more of the rounds in use done'; }
   else if (score >= 60) { scoreEl.className += ' tier-ok'; tier = 'On track — continuous improvement underway'; }
   else { scoreEl.className += ' tier-ok'; tier = 'Continuous improvement initiative in progress'; }
   $('scoreTier').textContent = tier;
-  $('scoreNoEmpty').textContent = s.vacantRounds > 0 && s.rateExcludingVacant != null ? s.rateExcludingVacant + '% without rooms recorded empty' : '';
+  $('scoreNoEmpty').textContent = !known ? '' : n(use.done) + ' of ' + n(use.required) + ' rounds' + (use.recorded ? '; ' + n(use.vacant) + ' in rooms recorded empty left out' : '') +
+    (use.recorded && use.days < data.period.days ? '. Counted on ' + use.days + ' days, ' + fmtDate(use.from) + ' to ' + fmtDate(use.to) : '');
 
   // Period info
   $('periodInfo').innerHTML = '<b>' + esc(data.org && data.org.name || '') + '</b> &nbsp;·&nbsp; ' +
@@ -287,17 +298,13 @@ function renderPreview(data) {
     ['Cleaning Records', s.totalRecords || 0, s.repeatRecords == null ? '' : s.totalDone + ' rounds done, ' + s.repeatRecords + ' cleaned again, ' + s.otherRecords + ' outside today\'s schedule'],
     ['Complaints Received', s.totalTickets || 0, (s.openTickets || 0) + ' open'],
     ['Avg. Resolution Time', s.mttrHours == null ? '—' : s.mttrHours + ' hrs', ''],
-    ['Attendance Rate', s.attendanceRate == null ? '—' : s.attendanceRate + '%', s.neverMarkedPeople ? s.neverMarkedPeople + ' never marked, left out' : ''],
-    ['Rounds Completed', (s.totalDone || 0) + ' / ' + (s.totalRequired || 0), 'scheduled vs done']
+    ['Attendance Rate', s.attendanceRate == null ? '—' : s.attendanceRate + '%', s.leftOutPeople ? s.leftOutPeople + ' without regular marks: left out on the days without a mark' : ''],
+    ['If every room were in use', n(s.totalRequired), 'rounds would be scheduled; ' + n(s.totalDone) + ' done']
   ];
-  // Vacant rooms (only sent when the period has any). The score above counts these rounds
-  // as not done; this is the hospital's own additional figure, not part of the score.
-  if (s.vacantRounds != null) {
-    ops.push(['Done, excluding vacant rooms', s.rateExcludingVacant == null ? '—' : s.rateExcludingVacant + '%',
-      s.vacantRounds + ' round' + (s.vacantRounds === 1 ? '' : 's') + ' in rooms recorded vacant with a photo; not part of the score']);
-  }
+  if (use.areas) ops.push(['Corridors, washrooms, other areas', use.areas.rate == null ? '—' : use.areas.rate + '%', n(use.areas.done) + ' of ' + n(use.areas.required) + ' scheduled rounds']);
+  if (use.cleanedDays) ops.push(['On days with a cleaning', use.cleanedDays.rate + '%', 'of a room\'s rounds on the days it was cleaned at least once']);
   if (s.neverCleaned) {
-    ops.push(['Places never cleaned', s.neverCleaned.count, s.neverCleaned.names.join(', ') + (s.neverCleaned.count > s.neverCleaned.names.length ? ' …' : '')]);
+    ops.push(['Places never cleaned', s.neverCleaned.count, s.neverCleaned.names.join(', ') + (s.neverCleaned.count > s.neverCleaned.names.length ? ' …' : '') + (known ? '' : '. A patient room may have been empty all the time')]);
   }
   $('opsGrid').innerHTML = ops.map(kpiCard).join('');
   $('howToRead').innerHTML = (data.howToRead || []).map(function(l) { return '<li>' + esc(l) + '</li>'; }).join('');
@@ -308,9 +315,7 @@ function renderPreview(data) {
     $('shiftsBody').innerHTML = data.shifts.map(function(sh) {
       return '<tr>' +
         '<td style="font-weight:600">' + esc(shiftLbl[sh.shift] || sh.shift) + '</td>' +
-        '<td style="text-align:center">' + sh.required + '</td>' +
-        '<td style="text-align:center;color:#10b981;font-weight:600">' + sh.done + '</td>' +
-        '<td>' + pctBar(sh.rate) + '</td>' +
+        useCells(sh) +
         '</tr>';
     }).join('');
     $('shiftsEmpty').style.display = 'none';
@@ -324,9 +329,7 @@ function renderPreview(data) {
     $('typesBody').innerHTML = data.types.map(function(t) {
       return '<tr>' +
         '<td style="font-weight:600">' + esc(typeLabel(t.type)) + '</td>' +
-        '<td style="text-align:center">' + t.required + '</td>' +
-        '<td style="text-align:center;color:#10b981;font-weight:600">' + t.done + '</td>' +
-        '<td>' + pctBar(t.rate) + '</td>' +
+        useCells(t) +
         '</tr>';
     }).join('');
     $('typesEmpty').style.display = 'none';
@@ -341,9 +344,7 @@ function renderPreview(data) {
       return '<tr>' +
         '<td style="font-weight:600">' + esc(f.name) + '</td>' +
         '<td style="text-align:center">' + f.locCount + '</td>' +
-        '<td style="text-align:center">' + f.required + '</td>' +
-        '<td style="text-align:center;color:#10b981;font-weight:600">' + f.done + '</td>' +
-        '<td>' + pctBar(f.rate) + '</td>' +
+        useCells(f) +
         '</tr>';
     }).join('');
     $('floorsEmpty').style.display = 'none';
@@ -353,6 +354,11 @@ function renderPreview(data) {
   }
 }
 
+function useCells(g) {
+  return '<td style="text-align:center">' + (g.inUse.required == null ? '—' : Number(g.inUse.required).toLocaleString('en-IN')) + '</td>' +
+    '<td style="text-align:center;color:#10b981;font-weight:600">' + Number(g.inUse.done).toLocaleString('en-IN') + '</td>' +
+    '<td>' + pctBar(g.inUse.rate) + '</td>';
+}
 function kpiCard(item) {
   var sub = item[2] ? '<div class="nabh-kpi-sub">' + esc(item[2]) + '</div>' : '';
   return '<div class="nabh-kpi"><div class="nabh-kpi-val">' + esc(String(item[1])) + '</div><div class="nabh-kpi-lbl">' + esc(item[0]) + '</div>' + sub + '</div>';

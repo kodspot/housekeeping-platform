@@ -2,6 +2,12 @@
   "floors": [
     {
       "done": 50,
+      "inUse": {
+        "done": 50,
+        "rate": null,
+        "required": null,
+        "vacant": 0
+      },
       "locCount": 3,
       "name": "Floor 1",
       "rate": 78.1,
@@ -9,6 +15,12 @@
     },
     {
       "done": 53,
+      "inUse": {
+        "done": 53,
+        "rate": null,
+        "required": null,
+        "vacant": 0
+      },
       "locCount": 3,
       "name": "Floor 2",
       "rate": 82.8,
@@ -16,11 +28,12 @@
     }
   ],
   "howToRead": [
-    "Score: rounds done out of the rounds scheduled, by the cleaning schedule of each place as it is today. Only rounds that have started are counted.",
-    "The 103 cleaning records are: 103 rounds done, 0 further cleanings of a round already done, and 0 outside today's schedule (a round or a place that is not in it). Only the first group raises the score.",
-    "No room is recorded as empty in this period: a room that stood empty and was not cleaned counts as not done.",
-    "On time: of the cleanings recorded, those not made after their round had ended (a General round and an extra cleaning are never late). Rounds never cleaned are not in this figure; they lower the score.",
-    "Attendance: finished working days only. 2 active people with no attendance recorded in the period or in the 30 days before it are left out.",
+    "Empty rooms were not recorded in this period, so the app cannot tell an empty room from a missed one and gives no percentage for patient rooms. Areas that cannot be marked empty (corridors, washrooms, nurse stations) have a percentage, of all their scheduled rounds.",
+    "All figures use the cleaning schedule of each place as it is today, and count only rounds that have started.",
+    "If every room had been in use on every day of the period, 128 rounds would have been scheduled.",
+    "The 103 cleaning records are: 103 rounds done, 0 further cleanings of a round already done, and 0 outside today's schedule (a round or a place that is not in it). Only the first group raises the result.",
+    "On time: of the cleanings recorded, those not made after their round had ended (a General round and an extra cleaning are never late). Rounds never cleaned are not in this figure.",
+    "Attendance: finished working days only. Somebody who was not marked on a day counts as absent only if their attendance was marked on 3 or more of the 7 days before it. 2 people without regular attendance marks are left out on the days without a mark.",
     "Complaints: those received in this period."
   ],
   "org": {
@@ -64,12 +77,24 @@
   "shifts": [
     {
       "done": 75,
+      "inUse": {
+        "done": 75,
+        "rate": null,
+        "required": null,
+        "vacant": 0
+      },
       "rate": 78.1,
       "required": 96,
       "shift": "MORNING"
     },
     {
       "done": 28,
+      "inUse": {
+        "done": 28,
+        "rate": 87.5,
+        "required": 32,
+        "vacant": 0
+      },
       "rate": 87.5,
       "required": 32,
       "shift": "EVENING"
@@ -83,8 +108,20 @@
     "complianceRate": 80.5,
     "documentationRate": 100,
     "flaggedRecords": 2,
+    "inUse": {
+      "areas": {
+        "done": 52,
+        "rate": 81.3,
+        "required": 64
+      },
+      "done": 103,
+      "rate": null,
+      "recorded": false,
+      "required": null,
+      "vacant": 0
+    },
+    "leftOutPeople": 2,
     "mttrHours": 5,
-    "neverMarkedPeople": 2,
     "onTimeRate": 94.2,
     "openTickets": 5,
     "otherRecords": 0,
@@ -103,12 +140,24 @@
   "types": [
     {
       "done": 51,
+      "inUse": {
+        "done": 51,
+        "rate": null,
+        "required": null,
+        "vacant": 0
+      },
       "rate": 79.7,
       "required": 64,
       "type": "ROOM"
     },
     {
       "done": 52,
+      "inUse": {
+        "done": 52,
+        "rate": 81.3,
+        "required": 64,
+        "vacant": 0
+      },
       "rate": 81.3,
       "required": 64,
       "type": "WASHROOM"

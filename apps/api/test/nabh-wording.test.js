@@ -14,6 +14,6 @@ test('the NABH report and screen do not claim an NABH benchmark for the score', 
   for (const f of ['src/routes/nabh.js', 'public/admin-nabh.html']) {
     const text = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
     assert.doesNotMatch(text, /NABH (expectations|benchmarks?)/i, f);
-    assert.match(text, /90% or more of scheduled rounds done/, f + ': states the figure plainly');
+    assert.match(text, /90% or more of the rounds in use done/, f + ': states the figure plainly');
   }
 });
