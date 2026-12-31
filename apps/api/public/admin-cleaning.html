@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Cleaning Records — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=20">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 /* ── Toggle Switch ── */
 .toggle-switch{position:relative;display:inline-block;width:40px;height:22px;cursor:pointer}
@@ -426,7 +426,7 @@ async function loadRecords(page) {
 
   // Summary bar
   $('summaryBar').innerHTML = '<div class="cr-summary">' +
-    '<span class="cr-summary-item"><b>' + total + '</b> total records</span>' +
+    '<span class="cr-summary-item"><b>' + total + '</b> ' + (from || to ? 'total records' : 'records in the last 30 days (choose dates for older ones)') + '</span>' +
     (flaggedCount > 0 ? '<span class="cr-summary-item"><b class="cr-flagged">' + flaggedCount + '</b> flagged</span>' : '') +
     (lateCount > 0 ? '<span class="cr-summary-item"><b class="cr-late">' + lateCount + '</b> late</span>' : '') +
     '<span class="cr-summary-item">Page <b>' + currentPage + '</b> of <b>' + totalPages + '</b></span>' +

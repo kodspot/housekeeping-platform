@@ -50,7 +50,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   // Attendance is no longer fetched here — it comes from the shared
   // getEffectiveAttendance() below, which applies the platform-wide
   // unmarked→absent interpretation.
-  const [org, locations, cleaningRecords, tickets, workersAgg, supervisorsAgg, shiftConfigRows] = await Promise.all([
+  const [org, locations, cleaningRecords, tickets, workersAgg, supervisorsAgg, shiftConfigRows, cleaningStaff, firstVacancy] = await Promise.all([
     prisma.organization.findUnique({
       where: { id: orgId },
       select: { id: true, name: true, slug: true, type: true, address: true, phone: true, email: true, logoUrl: true }
@@ -58,7 +58,7 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     prisma.location.findMany({
       where: { orgId, isActive: true },
       select: {
-        id: true, name: true, type: true, parentId: true,
+        id: true, name: true, type: true, parentId: true, createdAt: true,
         parent: { select: { id: true, name: true, type: true } },
         cleaningSchedules: { where: { isActive: true }, select: { shifts: true, frequency: true } }
       }
@@ -78,7 +78,9 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     }),
     prisma.worker.count({ where: { orgId, isActive: true } }),
     prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }),
-    prisma.shiftConfig.findMany({ where: { orgId }, select: { shift: true, startHour: true, startMin: true, endHour: true, endMin: true } })
+    prisma.shiftConfig.findMany({ where: { orgId }, select: { shift: true, startHour: true, startMin: true, endHour: true, endMin: true } }),
+    prisma.worker.count({ where: { orgId, isActive: true, type: { not: 'SUPERVISOR' } } }), // workersAgg also counts the supervisors' attendance entries
+    prisma.roomVacancy.findFirst({ where: { orgId, rejectedAt: null }, orderBy: { vacantAt: 'asc' }, select: { vacantAt: true } })
   ]);
 
   // Only count cleanable leaf locations (exclude BUILDING/FLOOR) for compliance math
@@ -113,11 +115,16 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   const typeStats = {}; // type → { required, done }
   // Per-floor breakdown (parent name)
   const floorStats = new Map(); // parentName → { name, required, done, locCount }
+  const scheduledRounds = new Set(); // "locId|SHIFT"
+  const cleanedPlaces = new Set(cleaningRecords.map(r => r.locationId));
+  const neverCleaned = []; // places that existed all the period, are scheduled and have no record in it (not those empty all of it)
+  let weeklyPlaces = false;
 
   for (const loc of cleanableLocations) {
     const sch = loc.cleaningSchedules[0];
     if (!sch || !sch.shifts || !sch.shifts.length) continue;
     const isWeekly = sch.frequency === 'WEEKLY';
+    if (isWeekly) weeklyPlaces = true;
 
     // Number of "expected occurrences" in this period for this location
     const occurrences = isWeekly ? Math.max(1, Math.ceil(daysInPeriod / 7)) : daysInPeriod;
@@ -129,8 +136,10 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     floor.locCount++;
 
     if (!typeStats[loc.type]) typeStats[loc.type] = { required: 0, done: 0 };
+    const countedBefore = totalRequired - totalVacant;
 
     for (const shift of sch.shifts) {
+      scheduledRounds.add(loc.id + '|' + shift);
       if (!shiftStats[shift]) shiftStats[shift] = { required: 0, done: 0 };
       // Daily rooms: one round for each day on which this round has started (or was cleaned).
       const startedDays = isWeekly ? null : allDates.filter(d => hasStarted(shift, d) || recordsByLocDayShift.has(loc.id + '|' + d + '|' + shift));
@@ -169,12 +178,18 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
         totalDone += done;
       }
     }
+    if (!cleanedPlaces.has(loc.id) && loc.createdAt <= fromDate && totalRequired - totalVacant > countedBefore) neverCleaned.push(loc.name);
   }
 
   const complianceRate = totalRequired > 0 ? Math.round((totalDone / totalRequired) * 1000) / 10 : null;
 
   // Cleaning records summary
   const totalRecords = cleaningRecords.length;
+  // Every record is one of three: a scheduled round done, the same round cleaned again (an extra cleaning
+  // too), or a cleaning outside today's schedule (a round or a place that is not in it).
+  const onScheduleRecords = cleaningRecords.filter(r => scheduledRounds.has(r.locationId + '|' + r.shift)).length;
+  const repeatRecords = onScheduleRecords - totalDone;
+  const otherRecords = totalRecords - onScheduleRecords;
   const recordsWithPhotos = cleaningRecords.filter(r => (r._count?.images || 0) > 0).length;
   const documentationRate = totalRecords > 0 ? Math.round((recordsWithPhotos / totalRecords) * 1000) / 10 : null;
   const onTimeRecords = cleaningRecords.filter(r => !r.isLate).length;
@@ -209,16 +224,31 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
   // "rows that happened to exist that day", which inflated the reported rate on
   // days with sparse marking. Business days only — weekly offs and holidays are
   // never counted.
-  const effectiveAttendance = await getEffectiveAttendance(orgId, fromStr, toStr);
-  let attendanceRate = null;
-  if (effectiveAttendance.byDay.size > 0) {
-    let sum = 0, days = 0;
-    for (const b of effectiveAttendance.byDay.values()) {
-      const total = b.present + b.halfDay + b.absent + b.leave;
-      if (total > 0) { sum += ((b.present + b.halfDay * 0.5) / total) * 100; days++; }
+  //
+  // Finished days only (today counted just the people marked so far), and without the people who
+  // have no mark in the period nor in the 30 days before it: an account nobody uses is not a person
+  // absent every day, but somebody missing for a day or a week is. How many were left out is said in
+  // the report (owner, 31 Dec 2026).
+  const eff = await getEffectiveAttendance(orgId, fromStr, toStr);
+  const marked = new Set((await prisma.attendance.findMany({
+    where: { orgId, date: { gte: new Date(new Date(fromStr + 'T00:00:00Z').getTime() - 30 * 86400000), lte: new Date(toStr + 'T00:00:00Z') } },
+    distinct: ['workerId'], select: { workerId: true }
+  })).map(a => a.workerId));
+  const byDay = new Map(); // date → { came, expected }
+  let neverMarkedPeople = 0;
+  for (const p of eff.population) {
+    if (!marked.has(p.workerId)) { if (eff.byWorker.get(p.workerId).absent > 0) neverMarkedPeople++; continue; }
+    for (const dk of eff.calendar.forWorker(p.workerId).businessDates) {
+      const status = dk < eff.todayStr ? eff.resolve(p.workerId, dk).status : null;
+      if (!status) continue;
+      const d = byDay.get(dk) || { came: 0, expected: 0 };
+      d.expected++;
+      d.came += status === 'PRESENT' ? 1 : status === 'HALF_DAY' ? 0.5 : 0;
+      byDay.set(dk, d);
     }
-    attendanceRate = days > 0 ? Math.round((sum / days) * 10) / 10 : null;
   }
+  const attendanceRate = byDay.size > 0
+    ? Math.round(([...byDay.values()].reduce((sum, d) => sum + (d.came / d.expected) * 100, 0) / byDay.size) * 10) / 10 : null;
 
   // Sort floors deterministically (most rooms first, then alphabetical)
   const floors = [...floorStats.values()].map(f => ({
@@ -245,9 +275,14 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
     rate: typeStats[t].required > 0 ? Math.round((typeStats[t].done / typeStats[t].required) * 1000) / 10 : null
   })).sort((a, b) => (b.required - a.required) || a.type.localeCompare(b.type)); // equal entries by name (bug R12)
 
+  const today = istToday();
+  const includesToday = fromStr <= today && today <= toStr;
+  const longEnough = daysInPeriod >= 7; // over a shorter period "never cleaned" says little
+  const vacantSince = vac.any && firstVacancy ? isoDateKey(firstVacancy.vacantAt) : null;
+
   return {
     org,
-    period: { from: fromStr, to: toStr, days: daysInPeriod },
+    period: { from: fromStr, to: toStr, days: daysInPeriod, ...(includesToday ? { includesToday } : {}) },
     summary: {
       totalLocations: cleanableLocations.length,
       scheduledLocations: cleanableLocations.filter(l => l.cleaningSchedules[0]?.shifts?.length).length,
@@ -259,6 +294,9 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
         rateExcludingVacant: totalRequired - totalVacant > 0 ? Math.round((totalDone / (totalRequired - totalVacant)) * 1000) / 10 : null
       } : {}),
       totalRecords,
+      repeatRecords,
+      otherRecords,
+      ...(longEnough && neverCleaned.length ? { neverCleaned: { count: neverCleaned.length, names: neverCleaned.sort().slice(0, 20) } } : {}),
       recordsWithPhotos,
       documentationRate,
       onTimeRate,
@@ -270,9 +308,26 @@ async function computeComplianceReport(orgId, fromStr, toStr) {
       ticketResolutionRate,
       mttrHours,
       activeWorkers: workersAgg,
+      cleaningStaff,
       activeSupervisors: supervisorsAgg,
-      attendanceRate
+      attendanceRate,
+      neverMarkedPeople
     },
+    // How the figures are counted, in the same words on the screen and in the PDF.
+    howToRead: [
+      'Score: rounds done out of the rounds scheduled, by the cleaning schedule of each place as it is today. Only rounds that have started are counted.' +
+        (weeklyPlaces ? ' A place cleaned once a week counts once for every 7 days of the period, a part of a week included.' : ''),
+      `The ${totalRecords} cleaning records are: ${totalDone} rounds done, ${repeatRecords} further cleanings of a round already done, and ${otherRecords} outside today's schedule (a round or a place that is not in it). Only the first group raises the score.`,
+      ...(includesToday ? ['The period includes today, which is not over: rounds still running today count as not done yet.'] : []),
+      !vac.any
+        ? 'No room is recorded as empty in this period: a room that stood empty and was not cleaned counts as not done.'
+        : 'Empty rooms are recorded in the app from ' + fmtDateIN(vacantSince) + '.' +
+          (vacantSince > fromStr ? ' Before that day, a room that stood empty and was not cleaned counts as not done.' : '') +
+          ' An empty room not cleaned counts as not done in the score; the figure without empty rooms is given beside it.',
+      'On time: of the cleanings recorded, those not made after their round had ended (a General round and an extra cleaning are never late). Rounds never cleaned are not in this figure; they lower the score.',
+      'Attendance: finished working days only.' + (neverMarkedPeople ? ` ${neverMarkedPeople} active ${neverMarkedPeople === 1 ? 'person' : 'people'} with no attendance recorded in the period or in the 30 days before it ${neverMarkedPeople === 1 ? 'is' : 'are'} left out.` : ''),
+      'Complaints: those received in this period.'
+    ],
     shifts,
     types,
     floors,
@@ -413,6 +468,8 @@ function renderNabhPdf(data, reportSignatories) {
                        score >= 75 ? 'Good: 75% or more of scheduled rounds done' :
                        score >= 60 ? 'On track — continuous improvement underway' :
                                      'Continuous improvement initiative in progress';
+    const withoutEmpty = s.vacantRounds > 0 && s.rateExcludingVacant != null
+      ? s.rateExcludingVacant + '% without the ' + s.vacantRounds + ' round' + (s.vacantRounds === 1 ? '' : 's') + ' in rooms recorded empty (with a photo)' : '';
     // Positive framing: always use teal/green tones — never red/orange on the score itself.
     const scoreColor = score == null ? C.mute : score >= 75 ? C.accent : C.primary;
 
@@ -421,6 +478,7 @@ function renderNabhPdf(data, reportSignatories) {
     doc.fontSize(8).font('Helvetica').fillColor(C.sub).text('OVERALL COMPLIANCE SCORE', 80, hY + 14, { width: doc.page.width - 160, align: 'center' });
     doc.fontSize(46).font('Helvetica-Bold').fillColor(scoreColor).text(scoreText, 80, hY + 30, { width: doc.page.width - 160, align: 'center' });
     doc.fontSize(10).font('Helvetica').fillColor(C.sub).text(scoreLabel, 80, hY + 84, { width: doc.page.width - 160, align: 'center' });
+    if (withoutEmpty) doc.fontSize(8).fillColor(C.sub).text(withoutEmpty, 80, hY + 97, { width: doc.page.width - 160, align: 'center' });
     doc.y = hY + 130;
 
     // Highlight chips (positive framing)
@@ -449,7 +507,7 @@ function renderNabhPdf(data, reportSignatories) {
     doc.fontSize(8).font('Helvetica').fillColor(C.mute)
       .text('Generated on ' + now, 40, doc.page.height - 60, { width: pageW, align: 'center', lineBreak: false });
     doc.fontSize(7).fillColor(C.mute)
-      .text('All cleaning records summarised here are supervisor-verified and timestamped at source by the Kodspot platform.',
+      .text('All cleaning records summarised here were entered by a signed-in supervisor and timestamped by the Kodspot platform.',
         40, doc.page.height - 42, { width: pageW, align: 'center', lineBreak: false });
     doc.page.margins.bottom = coverBottom;
 
@@ -461,14 +519,14 @@ function renderNabhPdf(data, reportSignatories) {
     doc.moveDown(0.2);
     doc.fontSize(9).font('Helvetica').fillColor(C.sub).text(
       'This report consolidates housekeeping evidence for NABH review across cleaning compliance, ' +
-      'documentation, supervisor verification, complaint resolution, and staffing. All figures are derived ' +
+      'documentation, supervisor records, complaint resolution, and staffing. All figures are derived ' +
       'directly from the operational system records.', { align: 'left' });
 
     sectionTitle('Headline Indicators');
     const headline = [
       ['Overall Compliance', s.complianceRate == null ? '—' : s.complianceRate + '%', C.accent],
       ['Documentation Coverage', s.documentationRate == null ? '—' : s.documentationRate + '%', C.primary],
-      ['Supervisor Verification', s.verificationRate == null ? '—' : s.verificationRate + '%', C.accent],
+      ['Recorded by a Supervisor', s.verificationRate == null ? '—' : s.verificationRate + '%', C.accent],
       ['On-Time Cleaning', s.onTimeRate == null ? '—' : s.onTimeRate + '%', C.primary],
       ['Complaint Resolution', s.ticketResolutionRate == null ? '—' : s.ticketResolutionRate + '%', C.primary],
       ['Avg Attendance', s.attendanceRate == null ? '—' : s.attendanceRate + '%', C.accent]
@@ -479,7 +537,7 @@ function renderNabhPdf(data, reportSignatories) {
     const ops = [
       ['Cleanable Locations', String(s.totalLocations || 0)],
       ['Locations with Schedule', String(s.scheduledLocations || 0)],
-      ['Active Workers', String(s.activeWorkers || 0)],
+      ['Cleaning Staff', String(s.cleaningStaff || 0)],
       ['Active Supervisors', String(s.activeSupervisors || 0)],
       ['Cleaning Records', String(s.totalRecords || 0)],
       ['Records with Photos', String(s.recordsWithPhotos || 0)],
@@ -553,7 +611,7 @@ function renderNabhPdf(data, reportSignatories) {
     const docRows = [
       ['Total Cleaning Records', String(s.totalRecords || 0)],
       ['Records with Photo Evidence', String(s.recordsWithPhotos || 0) + (s.documentationRate != null ? '  (' + s.documentationRate + '%)' : '')],
-      ['Supervisor-Verified Records', String(s.totalRecords || 0) + (s.verificationRate != null ? '  (' + s.verificationRate + '%)' : '')],
+      ['Recorded by a Supervisor', String(s.totalRecords || 0) + (s.verificationRate != null ? '  (' + s.verificationRate + '%)' : '')],
       ['On-Time Submissions', String((s.totalRecords || 0) - 0) /* placeholder, computed below */]
     ];
     // Fix on-time count from rate
@@ -564,8 +622,8 @@ function renderNabhPdf(data, reportSignatories) {
     // Positive narrative
     doc.moveDown(0.4);
     doc.fontSize(8.5).font('Helvetica-Oblique').fillColor(C.sub).text(
-      'Every cleaning record in this report is digitally verified by a supervisor at the time of submission and ' +
-      'time-stamped at source. Photo evidence is captured wherever available, supporting NABH audit traceability.',
+      'Every cleaning record in this report was entered by a supervisor signed in to the app and ' +
+      'time-stamped. Photo evidence is captured wherever available, supporting NABH audit traceability.',
       40, doc.y, { width: pageW, align: 'justify' });
 
     // ── COMPLAINT MANAGEMENT ──────────────────────────────────────────────
@@ -573,7 +631,7 @@ function renderNabhPdf(data, reportSignatories) {
     const ticketRows = [
       ['Complaints Received', String(s.totalTickets || 0)],
       ['Complaints Resolved', String(s.resolvedTickets || 0) + (s.ticketResolutionRate != null ? '  (' + s.ticketResolutionRate + '%)' : '')],
-      ['Currently Open', String(s.openTickets || 0)],
+      ['Still Open (of these)', String(s.openTickets || 0)],
       ['Avg. Resolution Time', s.mttrHours == null ? '—' : s.mttrHours + ' hours']
     ];
     drawKeyValueGrid(doc, ticketRows, 40, doc.y, pageW, C, 2);
@@ -581,12 +639,19 @@ function renderNabhPdf(data, reportSignatories) {
     // ── STAFFING & ATTENDANCE ─────────────────────────────────────────────
     sectionTitle('Staffing & Attendance');
     const staffRows = [
-      ['Active Workers', String(s.activeWorkers || 0)],
+      ['Cleaning Staff', String(s.cleaningStaff || 0)],
       ['Active Supervisors', String(s.activeSupervisors || 0)],
       ['Period Attendance Rate', s.attendanceRate == null ? '—' : s.attendanceRate + '%'],
       ['Flagged Records', String(s.flaggedRecords || 0)]
     ];
     drawKeyValueGrid(doc, staffRows, 40, doc.y, pageW, C, 2);
+
+    // ── HOW TO READ ───────────────────────────────────────────────────────
+    sectionTitle('How to Read These Figures');
+    const notes = data.howToRead.slice();
+    if (s.neverCleaned) notes.push('Scheduled places without one cleaning record in the period: ' + s.neverCleaned.count + (s.vacantRounds == null ? '.' : ' (rooms recorded as empty all the time are not counted here).'));
+    doc.fontSize(8.5).font('Helvetica').fillColor(C.sub);
+    for (const line of notes) doc.text('•  ' + line, 40, doc.y, { width: pageW, paragraphGap: 2 });
 
     // ── ATTESTATION ───────────────────────────────────────────────────────
     sectionTitle('Attestation');

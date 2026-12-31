@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Workers — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=20">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 /* ── Summary bar ── */
 .wk-summary{display:flex;gap:1rem;flex-wrap:wrap;padding:.6rem 0 .5rem;border-bottom:1px solid var(--border-light);margin-bottom:.75rem}
@@ -419,7 +419,7 @@ async function loadWorkers(page) {
   $('summaryBar').innerHTML = '<div class="wk-summary">' +
     '<span class="wk-summary-item"><b>' + total + '</b> total workers</span>' +
     '<span class="wk-summary-item"><b>' + active + '</b> active' + (showInactive && inactive > 0 ? ' · <b>' + inactive + '</b> inactive' : '') + '</span>' +
-    '<span class="wk-summary-item"><b>' + totalCleans + '</b> cleanings on this page</span>' +
+    '<span class="wk-summary-item"><b>' + totalCleans + '</b> cleanings on this page, counted for each worker who took part</span>' +
     (deptCount > 0 ? '<span class="wk-summary-item"><b>' + deptCount + '</b> dept' + (deptCount !== 1 ? 's' : '') + '</span>' : '') +
   '</div>';
 

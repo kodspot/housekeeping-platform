@@ -145,7 +145,7 @@ async function cleaningRoutes(fastify, opts) {
   // off in between is normal). Filed under the day it arrived it took that day's round.
   const MAX_SEND_DELAY_MS = 7 * 24 * 60 * 60 * 1000;
   // From when a saved record means "already cleaned in this round": the India day, as always. In a
-  // round over midnight a second pass after midnight is accepted (this hospital does two), and a
+  // round over midnight a second pass after midnight is accepted (some hospitals do two), and a
   // cleaning at 01:00 still does not block the round of the next evening (bug N3).
   const sameRoundFrom = (round, at) => new Date(Math.max(round.from.getTime(), dateKeyToUtcMidnight(toISTDateKey(at)).getTime() - IST_OFFSET_MS));
   // ... and until when: the end of that India day. A second pass at 00:30 does not block the first

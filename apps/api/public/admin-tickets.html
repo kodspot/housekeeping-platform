@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Tickets — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=20">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 /* ── Summary bar ── */
 .tk-summary{display:flex;gap:1rem;flex-wrap:wrap;padding:.6rem 0 .5rem;border-bottom:1px solid var(--border-light);margin-bottom:.75rem}
@@ -463,6 +463,7 @@ function renderSummary(total, tickets) {
   if (urgent) html += '<span class="tk-summary-item" style="color:var(--danger)">Urgent on page: <b>' + urgent + '</b></span>';
   if (unassigned) html += '<span class="tk-summary-item" style="color:var(--warning-text)">Unassigned on page: <b>' + unassigned + '</b></span>';
   html += '<span class="tk-summary-item">Page <b>' + currentPage + '</b> of <b>' + totalPages + '</b></span>';
+  if (!$('filterStatus').value && !$('filterFrom').value && !$('filterTo').value) html += '<span class="tk-summary-item">Open tickets of any age, and finished ones raised in the last 30 days. Choose dates for older ones.</span>';
   $('summaryBar').innerHTML = html;
 }
 

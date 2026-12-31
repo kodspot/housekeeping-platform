@@ -1760,7 +1760,7 @@ async function analyticsRoutes(fastify, opts) {
     const records = await prisma.cleaningRecord.findMany({
       where,
       orderBy: { cleanedAt: 'desc' },
-      take: 200,
+      take: 500, // a day of one hospital can pass 200; the photos themselves load while scrolling
       select: {
         id: true,
         shift: true,

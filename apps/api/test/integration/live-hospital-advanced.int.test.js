@@ -1,7 +1,7 @@
 'use strict';
 
 // A hospital that already worked in attendance mode Advanced before clock times arrived (31 Dec
-// 2026): its supervisors mark workers with a photo and nobody ever presses Punch IN or OUT. Each
+// 2026): its supervisors mark workers with a photo; Punch OUT or a break is pressed for a few. Each
 // photo has always left a clock-in in the background, so months of days have an open clock-in
 // that no screen shows. The first Save on the new version must not refigure those days, clock
 // anybody in or ask for times, until the admin switches "Keep start and finish times" on.
@@ -219,3 +219,22 @@ test('she moves to another floor: its empty list offers the people of the floor 
   assert.equal(await ask(other.token), undefined);
 });
 
+
+test('a break is ended and she is clocked out after a short time: the mark she was given stays Present, with no half day', { skip }, async () => {
+  const lunch = await prisma.workShift.create({ data: { orgId: h.orgId, name: '8AM TO 4PM', startHour: 8, endHour: 16, breaks: [{ name: 'Lunch', startHour: 13, startMin: 0, durationMins: 45 }] } });
+  const tara = await prisma.worker.create({ data: { orgId: h.orgId, name: 'Tara', workShiftId: lunch.id } });
+  const saved = await call(h.sup, 'POST', 'attendance/bulk', { date: india(), shift: 'GENERAL', records: [{ workerId: tara.id, status: 'PRESENT' }] });
+  assert.equal(saved.statusCode, 200, saved.body);
+  await prisma.timePunch.create({ data: { orgId: h.orgId, workerId: tara.id, date: midnight(india()), shift: 'GENERAL', punchType: 'IN', source: 'supervisor', punchTime: new Date(Date.now() - 60000), note: 'Auto punch-in from attendance photo' } });
+  const mark = () => prisma.attendance.findMany({ where: { workerId: tara.id }, select: { status: true, halfDayType: true, source: true } });
+  for (const action of ['start', 'end']) {
+    const r = await call(h.sup, 'POST', 'time-punch/break', { date: india(), shift: 'GENERAL', breakName: 'Lunch', action, workerIds: [tara.id] });
+    assert.equal(r.statusCode, 200, r.body);
+  }
+  assert.deepEqual(await mark(), [{ status: 'PRESENT', halfDayType: null, source: 'supervisor' }]);
+  const out = await call(h.sup, 'POST', 'time-punch', { workerId: tara.id, date: india(), shift: 'GENERAL', punchType: 'OUT', punchTime: new Date().toISOString() });
+  assert.equal(out.statusCode, 200, out.body);
+  assert.deepEqual(await mark(), [{ status: 'PRESENT', halfDayType: null, source: 'supervisor' }]);
+  const report = (await call(h.admin, 'GET', `attendance/report?from=${india()}&to=${india()}`)).json().workers.find((w) => w.worker.id === tara.id);
+  assert.deepEqual([report.present, report.halfDay], [1, 0]);
+});

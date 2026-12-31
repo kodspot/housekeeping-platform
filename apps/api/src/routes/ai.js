@@ -739,7 +739,7 @@ async function buildOrgDataContext(orgId) {
     safe(prisma.worker.count({ where: { orgId, isActive: true } }), 0),
     safe(prisma.user.count({ where: { orgId, role: 'SUPERVISOR', isActive: true } }), 0),
     safe(prisma.cleaningRecord.groupBy({ by: ['shift', 'isLate', 'status'], where: today, _count: true }), []),
-    safe(prisma.cleaningRecord.findMany({ where: { ...today, extraReason: null }, distinct: ['locationId'], select: { location: { select: { name: true } } } }), []), // an extra cleaning is not the round's cleaning
+    safe(prisma.cleaningRecord.findMany({ where: { ...today, extraReason: null, location: { isActive: true, type: { notIn: ['BUILDING', 'FLOOR'] } } }, distinct: ['locationId'], select: { locationId: true } }), []), // an extra cleaning is not the round's cleaning
     safe(prisma.cleaningRecord.groupBy({ by: ['supervisorId'], where: today, _count: true }), []),
     safe(prisma.cleaningRecord.groupBy({
       by: ['shift'],
@@ -771,8 +771,7 @@ async function buildOrgDataContext(orgId) {
     if (g.status === 'FLAGGED') flaggedToday += n;
   });
   // Unique locations cleaned (one room may have multiple shift records)
-  const uniqueLocationsCleaned = new Set(todayRooms.map(r => r.location?.name).filter(Boolean)).size;
-  const pendingToday = Math.max(0, locationCount - uniqueLocationsCleaned);
+  const pendingToday = Math.max(0, locationCount - todayRooms.length); // by place, not by name: every floor has a "Corridor"
 
   // Top 5 supervisors by today's records
   const supNames = new Map((await safe(prisma.user.findMany({
@@ -816,6 +815,7 @@ DATE: ${now.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', mont
 
 TODAY'S STATUS:
 - Locations: ${locationCount} total, ${cleanedToday} cleaned, ${pendingToday} pending
+- Places cleaned at least once today: ${todayRooms.length} of ${locationCount}. Use this for "how many places are cleaned": the "cleaned" figure above counts cleaning records, and one place can have several.
 - Late submissions: ${lateToday}${Object.keys(lateByShift).length > 0 ? ' (' + Object.entries(lateByShift).map(([s, c]) => s + ': ' + c).join(', ') + ')' : ''}
 - Flagged: ${flaggedToday}
 - Shift breakdown: ${Object.entries(shiftBreakdown).map(([s, c]) => s + ': ' + c).join(', ') || 'No records yet'}
@@ -2039,7 +2039,7 @@ async function sqlDateSummary(orgId, message) {
   const [records, attendance] = await Promise.all([
     safe(prisma.cleaningRecord.findMany({
       where: { orgId, cleanedAt: { gte: dayStart, lte: dayEnd } },
-      select: { shift: true, isLate: true, status: true, location: { select: { name: true } }, supervisor: { select: { name: true } }, workers: { select: { name: true } } },
+      select: { locationId: true, shift: true, isLate: true, status: true, location: { select: { name: true } }, supervisor: { select: { name: true } }, workers: { select: { name: true } } },
       orderBy: { cleanedAt: 'asc' }
     }), []),
     // Shared effective-attendance interpretation for this single day: if the
@@ -2060,7 +2060,7 @@ async function sqlDateSummary(orgId, message) {
     return md;
   }
 
-  const uniqueLocs = new Set(records.map(r => r.location?.name).filter(Boolean));
+  const uniqueLocs = new Set(records.map(r => r.locationId)); // by place: two floors may both have a "Corridor"
   const lateCount = records.filter(r => r.isLate).length;
   const flaggedCount = records.filter(r => r.status === 'FLAGGED').length;
 

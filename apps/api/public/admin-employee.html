@@ -8,7 +8,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Employee 360 — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=20">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 .e360{max-width:1180px;margin:0 auto;padding:1.1rem 1.25rem}
 .e360-back{display:inline-flex;align-items:center;gap:.35rem;font-size:.8rem;color:var(--text-muted);cursor:pointer;margin-bottom:.6rem}
@@ -443,7 +443,7 @@ function dayDetailHtml(d){
   return h;
 }
 function kv(k,v){ return '<div><div class="k">'+esc(k)+'</div><div class="v">'+esc(String(v))+'</div></div>'; }
-function photoImg(u,cap){ var url=App.imgUrl(u); return '<img class="e360-photo" src="'+esc(url)+'" alt="'+esc(cap)+'" onclick="openPhoto(\''+esc(App.escJs(url))+'\')">'; }
+function photoImg(u,cap){ var url=App.imgUrl(u); return '<img loading="lazy" class="e360-photo" src="'+esc(url)+'" alt="'+esc(cap)+'" onclick="openPhoto(\''+esc(App.escJs(url))+'\')">'; }
 function openPhoto(u){ var ov=document.createElement('div'); ov.className='e360-photo-ov'; ov.innerHTML='<img src="'+esc(u)+'">'; ov.onclick=function(){document.body.removeChild(ov);}; document.body.appendChild(ov); }
 
 /* ── Table ── */
@@ -454,8 +454,8 @@ function renderTable(){
     ['Date','Day','Status','Work Shift','Round','In','Out','Hours','OT','Late','Photo','Clean','Cleaning Photos','Supervisor','Tickets','Remarks','Audit'].map(function(c){return '<th>'+c+'</th>';}).join('')+
     '</tr></thead><tbody>';
   days.forEach(function(d){
-    var photo = d.attendancePhoto? '<img class="e360-mini-photo" src="'+esc(App.imgUrl(d.attendancePhoto))+'">' : '—';
-    var cphotos = (d.cleaningImages&&d.cleaningImages.length)? d.cleaningImages.slice(0,3).map(function(u){return '<img class="e360-mini-photo" src="'+esc(App.imgUrl(u))+'">';}).join(' ') : '—';
+    var photo = d.attendancePhoto? '<img loading="lazy" class="e360-mini-photo" src="'+esc(App.imgUrl(d.attendancePhoto))+'">' : '—';
+    var cphotos = (d.cleaningImages&&d.cleaningImages.length)? d.cleaningImages.slice(0,3).map(function(u){return '<img loading="lazy" class="e360-mini-photo" src="'+esc(App.imgUrl(u))+'">';}).join(' ') : '—';
     var remarks = d.note || (d.leave.length?('leave: '+esc(d.leave.map(function(l){return l.code||l.type;}).join(','))):'—');
     h+='<tr class="r-'+stClass(d.status)+'" onclick="openDayModal(\''+esc(d.date)+'\')">'+
       '<td>'+esc(d.date)+'</td><td>'+esc(d.dow)+'</td>'+

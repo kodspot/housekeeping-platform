@@ -15,6 +15,14 @@
       "required": 64
     }
   ],
+  "howToRead": [
+    "Score: rounds done out of the rounds scheduled, by the cleaning schedule of each place as it is today. Only rounds that have started are counted.",
+    "The 103 cleaning records are: 103 rounds done, 0 further cleanings of a round already done, and 0 outside today's schedule (a round or a place that is not in it). Only the first group raises the score.",
+    "No room is recorded as empty in this period: a room that stood empty and was not cleaned counts as not done.",
+    "On time: of the cleanings recorded, those not made after their round had ended (a General round and an extra cleaning are never late). Rounds never cleaned are not in this figure; they lower the score.",
+    "Attendance: finished working days only. 2 active people with no attendance recorded in the period or in the 30 days before it are left out.",
+    "Complaints: those received in this period."
+  ],
   "org": {
     "address": null,
     "email": null,
@@ -70,14 +78,18 @@
   "summary": {
     "activeSupervisors": 2,
     "activeWorkers": 7,
-    "attendanceRate": 63.2,
+    "attendanceRate": 88.5,
+    "cleaningStaff": 5,
     "complianceRate": 80.5,
     "documentationRate": 100,
     "flaggedRecords": 2,
     "mttrHours": 5,
+    "neverMarkedPeople": 2,
     "onTimeRate": 94.2,
     "openTickets": 5,
+    "otherRecords": 0,
     "recordsWithPhotos": 103,
+    "repeatRecords": 0,
     "resolvedTickets": 5,
     "scheduledLocations": 6,
     "ticketResolutionRate": 50,

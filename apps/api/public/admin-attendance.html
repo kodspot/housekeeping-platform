@@ -9,7 +9,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#1a7f64">
 <title>Attendance — Kodspot</title>
-<link rel="stylesheet" href="/css/design-system.css?v=20">
+<link rel="stylesheet" href="/css/design-system.css?v=21">
 <style>
 /* ── Today's Overview ── */
 .att-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.65rem;margin-bottom:1.25rem}
@@ -878,7 +878,7 @@ async function loadDaily() {
     html += '</td>';
     html += '<td style="font-size:.75rem;color:var(--text-muted)">' + esc(r.worker.employeeId || '—') + '</td>';
     if (r.photoUrl) {
-      html += '<td><img class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src, \'' + esc(App.escJs(r.worker.name)) + '\', \'' + esc(App.escJs(r.worker.employeeId || '')) + '\')"></td>';
+      html += '<td><img loading="lazy" class="att-photo-thumb" src="' + esc(App.imgUrl(r.photoUrl)) + '" alt="Photo" onclick="showPhotoOverlay(this.src, \'' + esc(App.escJs(r.worker.name)) + '\', \'' + esc(App.escJs(r.worker.employeeId || '')) + '\')"></td>';
     } else {
       // No photo: the supervisor's written reason, when there is one (owner review 29 Dec 2026).
       var noPhotoWhy = /No-selfie reason: ([^|]+)/.exec(r.note || '');
