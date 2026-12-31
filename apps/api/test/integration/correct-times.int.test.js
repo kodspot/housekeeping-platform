@@ -132,3 +132,37 @@ test('a day the admin set is not changed by a supervisor; another hospital is re
   await prisma.orgSetting.updateMany({ where: { orgId: h.orgId, key: 'attendance.clockTimes' }, data: { value: false } });
   assert.equal((await h.admin.call('PUT', `/attendance/${a.id}/times`, body)).status, 400);
 });
+
+for (const mode of ['semi', 'advanced']) {
+  test(`${mode}: on a break, a corrected start does not end the day, and a finish is refused`, { skip }, async () => {
+    const h = await hospital(mode);
+    await prisma.workShift.updateMany({ where: { orgId: h.orgId }, data: { breaks: [{ name: 'Rest', startHour: 13, startMin: 0, durationMins: 30 }] } });
+    const a = await h.mark(h.sup, YESTERDAY, '09:00');
+    await prisma.timePunch.create({ data: { orgId: h.orgId, workerId: h.worker.id, date: a.date, shift: 'GENERAL', punchType: 'OUT', punchTime: at(YESTERDAY, '13:00'), source: 'supervisor', note: 'Rest' } });
+    const put = (body) => h.sup.call('PUT', `/attendance/${a.id}/times`, { reason: 'came earlier', ...body });
+    const r = await put({ start: at(YESTERDAY, '08:00') });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.markSuggestion || null, null, 'nobody is asked about a half day');
+    const now = await h.row(YESTERDAY);
+    assert.deepEqual([now.firstIn.toISOString(), now.lastOut, now.status], [at(YESTERDAY, '08:00'), null, 'PRESENT']);
+    const finish = await put({ finish: at(YESTERDAY, '17:00') });
+    assert.equal(finish.status, 400);
+    assert.match(finish.body.error, /break of this day was not ended/);
+    assert.equal((await h.punches(YESTERDAY)).length, 2);
+  });
+}
+
+test('a clock-out that was sent twice: the corrected finish is the one that counts', { skip }, async () => {
+  for (const time of ['17:00', '15:30']) {
+    const h = await hospital();
+    const a = await h.mark(h.sup, YESTERDAY, '09:00');
+    await h.finish(YESTERDAY, '16:00');
+    await h.finish(YESTERDAY, '16:05');
+    const r = await h.sup.call('PUT', `/attendance/${a.id}/times`, { finish: at(YESTERDAY, time), reason: 'left at another time' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((await h.row(YESTERDAY)).lastOut.toISOString(), at(YESTERDAY, time));
+    assert.deepEqual(await h.punches(YESTERDAY), [['IN', at(YESTERDAY, '09:00')], ['OUT', at(YESTERDAY, time)]]);
+    const log = await prisma.auditLog.findFirst({ where: { orgId: h.orgId, action: 'attendance_times_corrected' } });
+    assert.deepEqual([log.oldValue.finish, log.oldValue.alsoClockedOut], [at(YESTERDAY, '16:00'), [at(YESTERDAY, '16:05')]]);
+  }
+});

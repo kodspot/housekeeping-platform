@@ -14,18 +14,24 @@ const problem = (status, error) => Object.assign(new Error(error), { statusCode:
 // when that one stays. breakNames: a clock-out with such a note is a break, not the finish.
 async function correctTimes({ attendance: a, start, finish, reason, ctx, byAdmin, breakNames }) {
   const where = { orgId: a.orgId, workerId: a.workerId, date: a.date, shift: a.shift, isAutoBreak: false };
+  let onBreak = false;
   await prisma.$transaction(async (tx) => {
     const punches = await tx.timePunch.findMany({ where, orderBy: { punchTime: 'asc' }, select: { id: true, punchType: true, punchTime: true, note: true, source: true } });
     if (!byAdmin && punches.some(p => p.source === 'admin')) throw problem(403, 'The admin set these times. Ask the admin to change them.');
     const first = punches.find(p => p.punchType === 'IN');
-    const last = punches[punches.length - 1];
-    const out = last && last.punchType === 'OUT' && !breakNames.has(last.note) ? last : null;
+    // The clock-outs that end the day so far. A break that is still running is one too, but no finish.
+    // Of a clock-out sent twice the first counts, as in the calculation of the hours.
+    const lastIn = punches.map(p => p.punchType).lastIndexOf('IN');
+    const ending = punches.slice(lastIn + 1);
+    onBreak = ending.some(p => p.note && (breakNames.has(p.note) || /^(Tea|Lunch) Break/.test(p.note)));
+    if (onBreak && finish) throw problem(400, 'The last break of this day was not ended. End the break first, or ask the admin to correct this day.');
+    const [out = null, ...twice] = onBreak ? [] : ending;
     const oldValue = { start: first ? first.punchTime : null, finish: out ? out.punchTime : null };
     const newStart = start || oldValue.start, newFinish = finish || oldValue.finish;
     if (!newStart) throw problem(400, 'Enter the start time too');
     if (newFinish && newFinish <= newStart) throw problem(400, 'The finish must be after the start');
     // Breaks and other clock times between the two stay between them.
-    const between = punches.filter(p => p !== first && p !== out);
+    const between = punches.filter(p => p !== first && p !== out && !twice.includes(p));
     if (between.some(p => p.punchTime <= newStart || (newFinish && p.punchTime >= newFinish))) throw problem(400, 'There is a break or another clock time outside these times. Ask the admin to correct this day.');
 
     const base = { orgId: a.orgId, workerId: a.workerId, date: a.date, shift: a.shift, workShiftId: a.workShiftId, source: byAdmin ? 'admin' : 'supervisor', markedById: ctx.actorId };
@@ -34,11 +40,16 @@ async function correctTimes({ attendance: a, start, finish, reason, ctx, byAdmin
       : tx.timePunch.create({ data: { ...base, punchType, punchTime, note } }));
     if (start) await put(first, 'IN', start, 'Start time entered: ' + reason);
     if (finish) await put(out, 'OUT', finish, 'Finish entered later: ' + reason);
+    if (finish && twice.length) {
+      await tx.timePunch.deleteMany({ where: { orgId: a.orgId, id: { in: twice.map(p => p.id) } } });
+      oldValue.alsoClockedOut = twice.map(p => p.punchTime); // stays readable in the audit log
+    }
     if (start) await tx.attendance.update({ where: { id: a.id }, data: { firstIn: start } });
     await auditInTransaction(tx, { ...ctx, action: ACTION, entityType: 'Attendance', entityId: a.id, oldValue, newValue: { workerId: a.workerId, date: a.date.toISOString().slice(0, 10), start: newStart, finish: newFinish, editReason: reason } });
   });
   // The hours need a finish: a real one, or the end of the work shift when the day was closed without one.
-  const done = finish || a.finishAssumed || await prisma.timePunch.count({ where: { ...where, punchType: 'OUT' } });
+  // During a break the day is still running: ending the break figures it.
+  const done = !onBreak && (finish || a.finishAssumed || await prisma.timePunch.count({ where: { ...where, punchType: 'OUT' } }));
   return done ? recalculateAndPersist(a.orgId, a.workerId, a.date.toISOString().slice(0, 10), a.shift, ctx.actorId, a.workShiftId) : null;
 }
 

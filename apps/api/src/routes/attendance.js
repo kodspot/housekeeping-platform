@@ -182,7 +182,7 @@ async function resolveReportWorkerIds(orgId, fromDate, toDate, filters) {
     // The work shift chooses the people (their usual one, or worked on a day of the period), never
     // the days: a person's days on another work shift read Absent and were missing from the pay.
     if (workShiftId) {
-      const worked = fromDate && toDate ? { attendance: { some: { orgId, workShiftId, date: { gte: fromDate, lte: toDate } } } } : null;
+      const worked = fromDate && toDate ? { attendance: { some: { orgId, workShiftId, status: { in: ['PRESENT', 'HALF_DAY'] }, date: { gte: fromDate, lte: toDate } } } } : null;
       scopedWorkerWhere.OR = [{ workShiftId }, ...(worked ? [worked] : [])];
     }
 
