@@ -213,5 +213,45 @@ check "the new image is not started" bash -c "! grep -q 'compose up -d --remove-
 check ":latest points back at the running image" called dumpfail 'docker tag housekeeping-platform-api:previous housekeeping-platform-api:latest'
 check "reports failure" out_has dumpfail '^DEPLOY_RESULT=failed sha=abc1234567$'
 
+echo "11. a server that was handed over, or is being moved, refuses (infrastructure/move)"
+mkdir -p "$WORK/retired/home"; echo "handed-over" > "$WORK/retired/home/housekeeping-platform-RETIRED"
+run_case retired "$NEW"
+check "exit non-zero" [ "$(rc retired)" != 0 ]
+check "reports failure" out_has retired '^DEPLOY_RESULT=failed sha=abc1234567$'
+check "neither git nor docker was used" [ ! -s "$WORK/retired/calls" ]
+
+if [ "$(basename "$WORKFLOW")" = deploy.yml ]; then
+  echo "12. the Oracle server: its own settings and both compose files; the Google server gets none of them"
+  run_case oracle "$NEW" PROD_SERVER=oracle GOOGLE_SA_KEY=abc= VERTEX_AI_ENABLED=true OLD_SERVER_IP=192.0.2.1
+  ENV="$WORK/oracle/home/housekeeping-platform/.env"
+  check "exit 0" [ "$(rc oracle)" = 0 ]
+  check "both compose files" grep -qx 'COMPOSE_FILE=docker-compose.yml:docker-compose.oracle.yml' "$ENV"
+  check "the AI key and switch" bash -c "grep -qx 'GOOGLE_SA_KEY=abc=' '$ENV' && grep -qx 'VERTEX_AI_ENABLED=true' '$ENV'"
+  check "the database is started before the dump when it does not run yet" bash -c "u=\$(grep -n 'compose up -d --wait .*db' '$WORK/oracle/calls' | head -n 1 | cut -d: -f1); d=\$(grep -n 'pg_dump' '$WORK/oracle/calls' | head -n 1 | cut -d: -f1); [ \"\$u\" -lt \"\$d\" ]"
+  check "nothing of it on the Google server" bash -c "! grep -qE 'COMPOSE_FILE|GOOGLE_SA_KEY|VERTEX_AI_ENABLED|OLD_SERVER_IP' '$WORK/success/home/housekeeping-platform/.env'"
+
+  echo "13. which server the runner goes to (fake ssh)"
+  awk '/^        run: \|$/{f=1; next} /^      - name: Extract/{exit} f' "$WORKFLOW" | sed 's/^          //' > "$WORK/runner.sh"
+  printf '#!/usr/bin/env bash\necho "ssh $*" >> "$CALLS"; cat > "$STATE"; echo "DEPLOY_RESULT=success sha=$DEPLOY_SHA"\n' > "$WORK/shims/ssh"
+  printf '#!/usr/bin/env bash\necho "keyscan $*" >> "$CALLS"\n' > "$WORK/shims/ssh-keyscan"
+  printf '#!/usr/bin/env bash\necho "192.0.2.1 STREAM"\n' > "$WORK/shims/getent"; chmod +x "$WORK/shims/"*
+  runner() { # name, env...
+    local d="$WORK/$1"; shift; mkdir -p "$d/home"; : > "$d/calls"; : > "$d/state"
+    ( for v in $(grep -oE '^          [A-Z0-9_]+: ' "$WORKFLOW" | tr -d ' :'); do export "$v=v"; done
+      export PROD_SERVER= ORACLE_HOST=new.example ORACLE_HOST_KEY='new.example ssh-ed25519 PINNED' GCP_HOST=old.example GCP_USERNAME=someone GOOGLE_SA_KEY= VERTEX_AI_ENABLED=
+      export PATH="$WORK/shims:$PATH" HOME="$d/home" CALLS="$d/calls" STATE="$d/state" RUNNER_TEMP="$d" DEPLOY_SHA=abc1234567 "$@"
+      bash "$WORK/runner.sh" ) > "$d/out" 2>&1; echo $? > "$d/rc"
+  }
+  runner to-google
+  check "nothing chosen: the Google server, as before" bash -c "[ $(rc to-google) = 0 ] && grep -q 'accept-new.*someone@old.example' '$WORK/to-google/calls' && grep -q keyscan '$WORK/to-google/calls' && ! grep -qE 'export (GOOGLE_SA_KEY|PROD_SERVER)' '$WORK/to-google/state'"
+  runner to-oracle PROD_SERVER=oracle GOOGLE_SA_KEY='{"private_key":"x"}'
+  check "oracle: the new server, only with its pinned key" bash -c "[ $(rc to-oracle) = 0 ] && grep -q 'StrictHostKeyChecking=yes.*ubuntu@new.example' '$WORK/to-oracle/calls' && ! grep -q keyscan '$WORK/to-oracle/calls' && grep -qx 'new.example ssh-ed25519 PINNED' '$WORK/to-oracle/home/.ssh/known_hosts'"
+  check "the AI key goes as one line of base64, AI on" bash -c "grep -q 'export GOOGLE_SA_KEY=eyJwcml2YXRlX2tleSI6IngifQ' '$WORK/to-oracle/state' && grep -qx 'export VERTEX_AI_ENABLED=true' '$WORK/to-oracle/state' && grep -qx 'export OLD_SERVER_IP=192.0.2.1' '$WORK/to-oracle/state'"
+  runner no-ai PROD_SERVER=oracle
+  check "no AI key: Vertex AI off" grep -qx 'export VERTEX_AI_ENABLED=false' "$WORK/no-ai/state"
+  runner no-secret PROD_SERVER=oracle DATA_ENCRYPTION_KEY=
+  check "an empty secret stops it before any server is touched" bash -c "[ $(rc no-secret) != 0 ] && [ ! -s '$WORK/no-secret/calls' ]"
+fi
+
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; exit 1; fi
 echo "all deploy-script checks passed"

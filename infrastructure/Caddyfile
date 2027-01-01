@@ -1,10 +1,18 @@
+# During a server move the other server passes visitors on (infrastructure/move): only from that one
+# address is X-Forwarded-For believed. Everybody else's is ignored, so nobody can invent an address.
+{
+    servers {
+        trusted_proxies static {$OLD_SERVER_IP:127.0.0.1/32}
+    }
+}
+
 # Production — automatic HTTPS via Let's Encrypt
 # Primary app domain
 app.{$DOMAIN:kodspot.in} {
     reverse_proxy 127.0.0.1:3000 {
         header_up Host {host}
-        header_up X-Real-IP {remote_host}
-        header_up X-Forwarded-For {remote_host}
+        header_up X-Real-IP {client_ip}
+        header_up X-Forwarded-For {client_ip}
         header_up X-Forwarded-Proto {scheme}
         # While a deploy restarts the app, keep trying it for up to 30 s instead of answering
         # an error at once (IMPROVEMENTS O6). Only requests that could not reach the app are retried.

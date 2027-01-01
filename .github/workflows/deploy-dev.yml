@@ -105,6 +105,11 @@ jobs:
             cat <<'REMOTE_SCRIPT'
           deploy_main() {
           set -eo pipefail
+          if [ -e ~/housekeeping-platform-RETIRED ]; then # infrastructure/move/server.sh
+            echo "[FAIL] KodSpot is moving, or runs on another server now; nothing was touched here"
+            echo "DEPLOY_RESULT=failed sha=${DEPLOY_SHA}"
+            exit 1
+          fi
           # First run: the repo is not on the VM yet (git init is a no-op afterwards).
           mkdir -p ~/housekeeping-platform
           cd ~/housekeeping-platform

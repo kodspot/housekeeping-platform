@@ -1,0 +1,10 @@
+    tls CERT.crt CERT.key
+    # A copy that is not live yet: people can look and sign in, nothing else can be saved.
+    @saving {
+        not method GET HEAD OPTIONS
+        not path /api/auth/login
+    }
+    header @saving Content-Type "application/json; charset=utf-8"
+    header @saving Retry-After 120
+    respond @saving `{"error":"This is a copy for testing. Nothing can be saved here.","code":"MAINTENANCE"}` 503
+

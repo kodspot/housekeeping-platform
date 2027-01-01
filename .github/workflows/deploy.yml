@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Deploy to GCP VM via native SSH
+      - name: Deploy to the production server via native SSH
         env:
           DEPLOY_SHA: ${{ github.sha }}
           GH_REPO_TOKEN: ${{ github.token }}
@@ -65,19 +65,43 @@ jobs:
           GCP_HOST: ${{ secrets.GCP_HOST }}
           GCP_USERNAME: ${{ secrets.GCP_USERNAME }}
           GCP_SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+          # 'oracle' after the server move (infrastructure/move/move.sh); anything else is the Google server.
+          PROD_SERVER: ${{ vars.PROD_SERVER }}
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          ORACLE_HOST_KEY: ${{ secrets.ORACLE_HOST_KEY }}
+          GOOGLE_SA_KEY: ${{ secrets.GOOGLE_SA_KEY }}
+          VERTEX_AI_ENABLED: ${{ vars.VERTEX_AI_ENABLED }}
         shell: bash
         run: |
           set -euo pipefail
+
+          # --- 0. Which server ---
+          HOST_CHECK=accept-new; OLD_SERVER_IP=""
+          if [ "$PROD_SERVER" = oracle ]; then
+            for v in ORACLE_HOST ORACLE_SSH_PRIVATE_KEY ORACLE_HOST_KEY APP_URL DATABASE_URL DB_USER DB_PASSWORD DB_NAME \
+              JWT_SECRET COOKIE_SECRET ADMIN_KEY DATA_ENCRYPTION_KEY; do
+              [ -n "${!v}" ] || { echo "::error::secret $v is empty; nothing was touched"; exit 1; }
+            done
+            OLD_SERVER_IP="$(getent ahostsv4 "$GCP_HOST" | awk 'NR == 1 { print $1 }' || true)" # passes visitors on until DNS has changed
+            GCP_HOST="$ORACLE_HOST"; GCP_USERNAME=ubuntu; GCP_SSH_PRIVATE_KEY="$ORACLE_SSH_PRIVATE_KEY"
+            HOST_CHECK=yes
+            # One line: a settings file holds one line per setting, and the app reads base64 too (routes/ai.js).
+            case "$GOOGLE_SA_KEY" in *'{'*) GOOGLE_SA_KEY="$(printf %s "$GOOGLE_SA_KEY" | base64 -w0)" ;; esac
+            # Without a key there is no Vertex AI on that server.
+            [ -n "$VERTEX_AI_ENABLED" ] || { if [ -n "$GOOGLE_SA_KEY" ]; then VERTEX_AI_ENABLED=true; else VERTEX_AI_ENABLED=false; fi; }
+          fi
 
           # --- 1. Set up SSH key ---
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           printf '%s\n' "$GCP_SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -T 10 -H "$GCP_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          if [ "$HOST_CHECK" = yes ]; then printf '%s\n' "$ORACLE_HOST_KEY" > ~/.ssh/known_hosts
+          else ssh-keyscan -T 10 -H "$GCP_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true; fi
 
           SSH_OPTS=(-i ~/.ssh/id_deploy \
-            -o StrictHostKeyChecking=accept-new \
+            -o StrictHostKeyChecking="$HOST_CHECK" \
             -o ServerAliveInterval=30 \
             -o ServerAliveCountMax=120 \
             -o ConnectTimeout=30)
@@ -91,6 +115,7 @@ jobs:
             ADMIN_RATE_LIMIT_MAX ADMIN_RATE_LIMIT_WINDOW \
             ALERT_TELEGRAM_BOT_TOKEN ALERT_TELEGRAM_CHAT_ID ALERT_WEBHOOK_URL \
             SLACK_WEBHOOK_URL VERTEX_AI_PROJECT VERTEX_AI_REGION)
+          if [ "$PROD_SERVER" = oracle ]; then ENV_VARS+=(PROD_SERVER OLD_SERVER_IP GOOGLE_SA_KEY VERTEX_AI_ENABLED); fi
 
           # --- 3. Pipe env-exports + remote script over SSH (bash -se reads stdin) ---
           # The whole remote script is one function (deploy_main), so bash reads
@@ -106,13 +131,20 @@ jobs:
             cat <<'REMOTE_SCRIPT'
           deploy_main() {
           set -eo pipefail
+          if [ -e ~/housekeeping-platform-RETIRED ]; then # infrastructure/move/server.sh
+            echo "[FAIL] KodSpot is moving, or runs on another server now; nothing was touched here"
+            echo "DEPLOY_RESULT=failed sha=${DEPLOY_SHA}"
+            exit 1
+          fi
+          mkdir -p ~/housekeeping-platform # first run on a new server (git init is a no-op afterwards)
           cd ~/housekeeping-platform
+          git init -q
 
           AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
           # This run's own commit, not whatever the branch points at now: when two merges come close
           # together, the first run would otherwise find the second commit and stop (IMPROVEMENTS O14).
           git fetch --prune "$AUTH_REPO_URL" main "$DEPLOY_SHA"
-          git checkout main
+          git checkout main || git checkout -f -B main "$DEPLOY_SHA"
           git reset --hard "$DEPLOY_SHA"
           # Built into the image, so /api/health/live says which commit is running (also after a rollback).
           export GIT_SHA="$DEPLOY_SHA"
@@ -156,6 +188,15 @@ jobs:
           VERTEX_AI_PROJECT=${VERTEX_AI_PROJECT}
           VERTEX_AI_REGION=${VERTEX_AI_REGION}
           EOF
+          if [ "${PROD_SERVER:-}" = oracle ]; then
+            # Compose reads COMPOSE_FILE from here, so go-back.sh and commands by hand use both files too.
+            cat >> .env << EOF
+          COMPOSE_FILE=docker-compose.yml:docker-compose.oracle.yml
+          OLD_SERVER_IP=${OLD_SERVER_IP}
+          GOOGLE_SA_KEY=${GOOGLE_SA_KEY}
+          VERTEX_AI_ENABLED=${VERTEX_AI_ENABLED}
+          EOF
+          fi
 
           chmod 600 .env
 
@@ -237,6 +278,10 @@ jobs:
           # build so it is as recent as possible. Pre-deploy dumps have their own folder
           # (~/backups/pre-deploy, readable by this user only) and the newest 5 are kept.
           # If the dump fails, the deploy stops here: no migration, the running app untouched.
+          if [ -z "$(docker ps -q --filter 'name=^housekeeping-db$')" ]; then
+            echo "The database is not running (first deploy on this server?): starting it..."
+            docker compose up -d --wait --wait-timeout 180 db </dev/null
+          fi
           echo "Dumping the database before migrations..."
           if ! BACKUP_DIR="$HOME/backups/pre-deploy" BACKUP_KEEP=5 bash infrastructure/backup-db.sh </dev/null; then
             echo "[FAIL] database dump failed; no migration was run and the running app was not touched"

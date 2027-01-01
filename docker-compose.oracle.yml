@@ -1,0 +1,35 @@
+# Production on the Oracle server (2 cores, 12 GB), layered on docker-compose.yml. The server's .env names
+# both files (COMPOSE_FILE), so every `docker compose` command there uses them. The practice installation
+# is the same in another folder (~/kodspot-practice): its project name, and so its volumes, are its own.
+x-small-logs: &small-logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    shm_size: 256m
+    logging: *small-logs
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+  api:
+    environment:
+      # No Google metadata server here: Vertex AI signs in with this key (one line, base64; routes/ai.js).
+      - GOOGLE_SA_KEY=${GOOGLE_SA_KEY:-}
+    deploy:
+      resources:
+        limits:
+          memory: 1500M
+  caddy:
+    environment:
+      - DOMAIN=${DOMAIN:-kodspot.in}
+      # The old server passes visitors on until DNS has changed everywhere (infrastructure/Caddyfile).
+      - OLD_SERVER_IP=${OLD_SERVER_IP:-127.0.0.1/32}
+    logging: *small-logs
+    deploy:
+      resources:
+        limits:
+          memory: 200M

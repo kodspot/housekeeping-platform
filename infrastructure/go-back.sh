@@ -10,6 +10,7 @@ set -uo pipefail
 cd "${APP_DIR:-$HOME/housekeeping-platform}" || exit 1
 IMAGE=housekeeping-platform-api
 fail() { echo "GO_BACK=failed: $1"; exit 1; }
+[ ! -e "$PWD-RETIRED" ] || fail "KodSpot is moving, or runs on another server now; nothing was changed"
 ready() { for _ in $(seq 1 30); do docker compose exec -T api wget -qO- http://127.0.0.1:3000/health </dev/null 2>/dev/null | grep -q '"status":"ok"' && return 0; sleep 2; done; return 1; }
 start() { docker compose up -d --no-build --no-deps --force-recreate api </dev/null; }
 

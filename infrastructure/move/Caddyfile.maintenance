@@ -1,0 +1,18 @@
+# server-move: maintenance (infrastructure/move; the normal file comes back with the next step)
+# 503 on purpose, never 4xx: phones keep their waiting records on 5xx and send them later (js/outbox.js).
+app.{$DOMAIN:kodspot.in} {
+    header Retry-After 120
+    header Cache-Control "no-store"
+    handle /api/* {
+        header Content-Type "application/json; charset=utf-8"
+        respond `{"error":"KodSpot is being moved to a new server. Please try again in a few minutes.","code":"MAINTENANCE"}` 503
+    }
+    handle {
+        header Content-Type "text/html; charset=utf-8"
+        respond `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60"><title>KodSpot: short maintenance</title><body style="font-family:sans-serif;max-width:28rem;margin:20vh auto 0;padding:0 1rem;text-align:center"><h1 style="font-size:1.3rem">Short maintenance</h1><p>KodSpot is being updated and will be back soon. This page tries again by itself.</p><p>Records waiting on your phone are safe and are sent later.</p></body></html>` 503
+    }
+}
+
+{$DOMAIN:kodspot.in}, www.{$DOMAIN:kodspot.in} {
+    redir https://app.{$DOMAIN:kodspot.in}{uri} 307
+}

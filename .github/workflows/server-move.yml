@@ -1,0 +1,104 @@
+name: Move the server
+
+# Moves KodSpot between two servers: infrastructure/move/move.sh, which explains the actions.
+# The hospital's data goes straight from one server to the other, never through this machine.
+# - By hand (Actions, this workflow, Run workflow): practice or production.
+# - A push to practice/server-move runs PRACTICE only: the dev server's invented data. The actions are the
+#   words after "practice:" in the commit message, or all of them, one after the other.
+# The production job is the only one that names production's secrets, and it runs only by hand on main.
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'What to do'
+        type: choice
+        required: true
+        options: [trial, move, unfreeze, hand-over, way-back]
+      pair:
+        description: 'Which servers'
+        type: choice
+        required: true
+        default: practice
+        options: [practice, production]
+      confirm:
+        description: 'For production type: PRODUCTION and the action, for example PRODUCTION trial'
+        required: false
+  push:
+    branches: [practice/server-move]
+
+concurrency: # never beside a deploy of the same server
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.pair == 'production' && 'production-deploy' || 'dev-deploy' }}
+  cancel-in-progress: false
+
+jobs:
+  practice:
+    if: github.event_name == 'push' || inputs.pair == 'practice'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Practice with the dev server and its invented data
+        env:
+          PAIR: practice
+          DOMAIN: dev.kodspot.in
+          OLD_USER: ubuntu
+          OLD_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
+          OLD_APP_NAME: housekeeping-platform
+          OLD_COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
+          NEW_HOST: ${{ secrets.ORACLE_HOST }}
+          NEW_USER: ubuntu
+          NEW_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          NEW_HOST_KEY: ${{ secrets.ORACLE_HOST_KEY }}
+          NEW_APP_NAME: kodspot-practice
+          CODE_SHA: ${{ github.sha }}
+          GIT_URL: https://github.com/${{ github.repository }}.git
+          ASKED: ${{ inputs.action }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          OLD_HOST="$(sed -n 's/^ *DEV_HOST: *//p' .github/workflows/deploy-dev.yml)"; export OLD_HOST
+          actions="$ASKED"
+          if [ -z "$actions" ]; then actions="$(sed -n 's/^practice: *//p' <<< "$MESSAGE" | head -n 1)"; fi
+          for a in ${actions:-trial move hand-over way-back}; do
+            case "$a" in trial | move | unfreeze | hand-over | way-back) ;; *) echo "::error::unknown action"; exit 1 ;; esac
+            echo; echo "=================== practice: $a"
+            bash infrastructure/move/move.sh "$a"
+          done
+
+  production:
+    if: github.event_name == 'workflow_dispatch' && inputs.pair == 'production' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PAIR: production
+      DOMAIN: kodspot.in
+      OLD_HOST: ${{ secrets.GCP_HOST }}
+      OLD_USER: ${{ secrets.GCP_USERNAME }}
+      OLD_KEY: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+      OLD_APP_NAME: housekeeping-platform
+      NEW_HOST: ${{ secrets.ORACLE_HOST }}
+      NEW_USER: ubuntu
+      NEW_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+      NEW_HOST_KEY: ${{ secrets.ORACLE_HOST_KEY }}
+      NEW_APP_NAME: housekeeping-platform
+      CODE_SHA: ${{ github.sha }}
+      GIT_URL: https://github.com/${{ github.repository }}.git
+      GOOGLE_SA_KEY: ${{ secrets.GOOGLE_SA_KEY }}
+      VERTEX_AI_ENABLED: ${{ vars.VERTEX_AI_ENABLED }}
+      # Optional: a photo key that can only read, so that the trial shows photos and cannot change one.
+      TRIAL_PHOTO_ID: ${{ secrets.TRIAL_PHOTO_ACCESS_KEY_ID }}
+      TRIAL_PHOTO_SECRET: ${{ secrets.TRIAL_PHOTO_SECRET_ACCESS_KEY }}
+      ACTION: ${{ inputs.action }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - name: The confirmation is right
+        run: '[ "$CONFIRM" = "PRODUCTION $ACTION" ] || { echo "::error::type: PRODUCTION $ACTION"; exit 1; }'
+      - uses: actions/checkout@v4
+      - name: Production
+        run: bash infrastructure/move/move.sh "$ACTION"
+      - name: Stopped by hand in the middle of the move, so the old server works again
+        if: cancelled() && inputs.action == 'move'
+        run: bash infrastructure/move/move.sh unfreeze
