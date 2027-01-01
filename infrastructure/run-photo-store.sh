@@ -6,11 +6,20 @@ cd "$(dirname "$0")/.."
 . infrastructure/store-settings.sh
 case "$ACTION" in copy|verify|switch|backup-check) ;; *) echo "::error::unknown action"; exit 1 ;; esac
 
+# After the server move (variable PROD_SERVER=oracle) production is the new server: its key is pinned.
+HOST_CHECK=accept-new
+if [ "$SERVER" = production ] && [ "${PROD_SERVER:-}" = oracle ]; then
+  missing="$(missing_of ORACLE_HOST ORACLE_SSH_PRIVATE_KEY ORACLE_HOST_KEY)"
+  [ -z "$missing" ] || { echo "::error::production is on the new server but these secrets are empty:$missing. Nothing was changed."; exit 1; }
+  SSH_HOST="$ORACLE_HOST" SSH_USERNAME=ubuntu SSH_PRIVATE_KEY="$ORACLE_SSH_PRIVATE_KEY" HOST_CHECK=yes
+fi
+
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
 printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
-ssh-keyscan -T 10 -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+if [ "$HOST_CHECK" = yes ]; then printf '%s\n' "$ORACLE_HOST_KEY" > ~/.ssh/known_hosts
+else ssh-keyscan -T 10 -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true; fi
 on_server() {
-  ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=120 \
+  ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking="$HOST_CHECK" -o ServerAliveInterval=30 -o ServerAliveCountMax=120 \
     -o ConnectTimeout=30 "$SSH_USERNAME@$SSH_HOST" "$1"
 }
 

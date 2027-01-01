@@ -113,4 +113,8 @@ jobs:
           SSH_HOST: ${{ secrets.GCP_HOST }}
           SSH_USERNAME: ${{ secrets.GCP_USERNAME }}
           SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+          PROD_SERVER: ${{ vars.PROD_SERVER }} # 'oracle' after the server move
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          ORACLE_HOST_KEY: ${{ secrets.ORACLE_HOST_KEY }}
         run: bash infrastructure/run-photo-store.sh

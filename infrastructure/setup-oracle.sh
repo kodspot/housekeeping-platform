@@ -25,7 +25,9 @@ export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 APT=(sudo -E apt-get -y -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confold)
 
 echo "1. updates, now and every night (security)"
-"${APT[@]}" update; "${APT[@]}" upgrade
+sudo cloud-init status --wait >/dev/null || true # the image's own first start also installs things
+for i in 1 2 3 4 5 6; do "${APT[@]}" update && break; [ "$i" != 6 ] || exit 1; sleep 20; done # the list has a lock without a time-out
+"${APT[@]}" upgrade
 "${APT[@]}" install ca-certificates curl git cron unattended-upgrades
 printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' | sudo tee /etc/apt/apt.conf.d/20auto-upgrades >/dev/null
 
@@ -33,7 +35,7 @@ echo "2. firewall: web ports"
 RULES=/etc/iptables/rules.v4
 [ -e "$RULES.before-kodspot" ] || sudo cp -p "$RULES" "$RULES.before-kodspot"
 sudo bash "$0" rules "$RULES"
-sudo iptables-restore --test < "$RULES"
+sudo iptables-restore --test "$RULES"
 # The running firewall gets the same rules one by one: loading the whole file would remove Docker's.
 for r in "${OPEN[@]}"; do
   # shellcheck disable=SC2086 # several words each

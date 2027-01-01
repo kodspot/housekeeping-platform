@@ -19,6 +19,8 @@ MARK="$APP-RETIRED"
 PROJECT="$(basename "$APP")"
 mkdir -p "$WORK/in"
 exec 3>&1 >>"$WORK/details.log" 2>&1
+# One step at a time on this server: after a cancelled run its last step still ends before the next one starts.
+exec 9>"$HOME/server-move/lock"; flock -w 900 9 || { echo "[FAIL] another step still runs on this server" >&3; exit 1; }
 echo "=== $RUN $CMD $*"
 
 say() { echo "$*" >&3; echo "$*"; }
@@ -97,22 +99,31 @@ stop_api() { # stays stopped after a restart of the server too
   ! api_runs || die "the app did not stop"
 }
 
+own() { # the containers' names are shared: practice must never touch production's, nor the other way round
+  local c p
+  for c in housekeeping-db housekeeping-api housekeeping-caddy; do
+    p="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c" 2>/dev/null || true)"
+    [ -z "$p" ] || [ "$p" = "$PROJECT" ] || die "another installation runs on this server; nothing was changed here"
+  done
+}
+case "$CMD" in status | new-key | host-key | trust | authorize | drop-key | prepare) ;; *) own ;; esac
+
 case "$CMD" in
   status) echo "$(mark)$([ -e "$WORK/live" ] && echo -live)$([ -e "$WORK/ready" ] && echo -ready)" >&3 ;;
 
   # --- the temporary key: made on the sender, allowed on the receiver for receive.sh only, removed at the end
-  new-key) rm -f "$WORK/key" "$WORK/key.pub"; ssh-keygen -q -t ed25519 -N '' -C kodspot-server-move -f "$WORK/key"; cat "$WORK/key.pub" >&3 ;;
+  new-key) rm -f "$WORK/key" "$WORK/key.pub"; ssh-keygen -q -t ed25519 -N '' -C "kodspot-server-move-$PAIR" -f "$WORK/key"; cat "$WORK/key.pub" >&3 ;;
   host-key) cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub >&3 ;;
   trust) echo "$PEER_IP $1 $2" > "$WORK/known_hosts" ;;
   authorize)
     mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys
-    { grep -v 'kodspot-server-move$' ~/.ssh/authorized_keys || true
-      echo "restrict,from=\"$PEER_IP\",command=\"bash $TOOLS/receive.sh\" $1 $2 kodspot-server-move"; } > "$WORK/authorized_keys"
+    { grep -v "kodspot-server-move-$PAIR\$" ~/.ssh/authorized_keys || true
+      echo "restrict,from=\"$PEER_IP\",command=\"bash $TOOLS/receive.sh\" $1 $2 kodspot-server-move-$PAIR"; } > "$WORK/authorized_keys"
     cat "$WORK/authorized_keys" > ~/.ssh/authorized_keys; rm -f "$WORK/in/"* ;;
   drop-key)
     rm -f "$WORK/key" "$WORK/key.pub"
-    if grep -q 'kodspot-server-move$' ~/.ssh/authorized_keys 2>/dev/null; then
-      { grep -v 'kodspot-server-move$' ~/.ssh/authorized_keys || true; } > "$WORK/authorized_keys"; cat "$WORK/authorized_keys" > ~/.ssh/authorized_keys
+    if grep -q "kodspot-server-move-$PAIR\$" ~/.ssh/authorized_keys 2>/dev/null; then
+      { grep -v "kodspot-server-move-$PAIR\$" ~/.ssh/authorized_keys || true; } > "$WORK/authorized_keys"; cat "$WORK/authorized_keys" > ~/.ssh/authorized_keys
     fi ;;
   send) # ping | dump | manifest | env | certs, straight to the other server
     to() { ssh -i "$WORK/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORK/known_hosts" -o ConnectTimeout=20 -o ServerAliveInterval=15 "${1%%:*}@$PEER_IP" "${1#*:}"; }
@@ -205,6 +216,7 @@ case "$CMD" in
   restore) # into a fresh database beside the others; nothing is dropped
     names; m="$WORK/in/manifest"
     case "$(mark)" in waiting | handed-over) ;; *) die "this server is in use; nothing was restored" ;; esac
+    rm -f "$WORK/ready"
     [ "dump|$(sha256sum < "$WORK/in/dump" | cut -d' ' -f1)" = "$(grep '^dump|' "$m")" ] || die "the dump did not arrive complete"
     of() { grep "^db|$1|" "$m" | cut -d'|' -f3; }
     [ "$(q postgres -c "SELECT 1 FROM pg_database WHERE datname = '${DB}_incoming'")" != 1 ] || { kick "${DB}_incoming"; q postgres -c "ALTER DATABASE \"${DB}_incoming\" RENAME TO \"${DB}_unfinished_$RUN\""; }
@@ -246,14 +258,18 @@ case "$CMD" in
   start) # new | old
     if [ "$1" = new ]; then cd "$APP"; docker compose up -d --no-build --no-deps --force-recreate api </dev/null; else start_api; fi
     healthy || die "the app did not become ready"
+    [ "$1" = new ] || touch "$WORK/ready" # a way back that stops after this goes on from here
     say "the app runs on this server and reaches its database" ;;
   stop) stop_api ;;
   wait-web) web waiting; answers 127.0.0.1 /api/health/live 200 || die "the web server does not answer"; touch "$WORK/ready" ;;
   web) web "$1"; answers 127.0.0.1 /api/health/live "$2" || die "the web server does not answer as expected" ;;
   reach-peer) answers "$PEER_IP" /api/health/live 200 || die "the other server's website cannot be reached from here" ;;
   take-over) # this server is the live one from now on: $1 = web setting
-    touch "$WORK/live"; rm -f "$WORK/ready"; web "$1"; rm -f "$MARK"; cron_on
+    web "$1"; touch "$WORK/live"; rm -f "$WORK/ready" "$MARK"; cron_on
     answers 127.0.0.1 /api/health/live 200 || die "the web server does not answer" ;;
-  retire) set_mark handed-over; rm -f "$WORK/live" "$WORK/ready"; cron_off; ! api_runs || die "the app still runs here" ;;
+  retire)
+    names; ! api_runs || die "the app still runs here"
+    [ "$(q postgres -c "SELECT count(*) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = '$DB' AND 'default_transaction_read_only=on' = ANY (s.setconfig)")" = 1 ] || die "the database is not locked"
+    set_mark handed-over; rm -f "$WORK/live" "$WORK/ready"; cron_off ;;
   *) die "unknown step" ;;
 esac

@@ -76,7 +76,7 @@ keys() { # sender receiver: a key for this run only, which may do nothing but de
   local from="$1" to="$2" pub host user="$NEW_USER"; [ "$to" = new ] || user="$OLD_USER"
   SENDER="$from"; RECEIVER="$to"; RECEIVER_USER="$user"
   pub="$(on "$from" new-key)" && host="$(on "$to" host-key)" || return 1
-  [[ "$pub" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+\ kodspot-server-move$ && "$host" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]] || { echo "[FAIL] the temporary key could not be made"; return 1; }
+  [[ "$pub" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+\ kodspot-server-move-$PAIR$ && "$host" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]] || { echo "[FAIL] the temporary key could not be made"; return 1; }
   # shellcheck disable=SC2086 # two words each
   on "$to" authorize ${pub% *} || return 1
   # shellcheck disable=SC2086
@@ -94,7 +94,7 @@ new_again() { on old stop; on new unfreeze; }
 SENDER=""; UNDO=""
 finish() {
   local rc=$? i
-  trap - EXIT; set +e
+  trap - EXIT; trap '' TERM INT HUP; set +e
   if [ "$rc" != 0 ] && [ -n "$UNDO" ]; then
     echo; echo "--- something failed: undoing"
     for i in 1 2 3 4 5; do $UNDO && { UNDO=""; break; }; sleep 10; done
@@ -106,6 +106,8 @@ finish() {
   exit "$rc"
 }
 trap finish EXIT
+# A cancelled run is a failed one: without these, bash would report success or go on with the next step.
+trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
 
 build_new() { # everything that needs no stop of the old server
   step "temporary key" keys old new
@@ -144,6 +146,8 @@ case "$ACTION" in
 
   move)
     case "$OLD_STATE" in active* | frozen*) ;; *) refuse "the old server was handed over already" ;; esac
+    # Already stopped by an earlier move: then a failed preparation must bring the old server back too.
+    case "$OLD_STATE" in frozen*) UNDO="old_again" ;; esac
     build_new live
     # From here on any failure puts the old server back to work.
     UNDO="old_again"
@@ -158,7 +162,7 @@ case "$ACTION" in
     step "old server: work again" old_again ;;
 
   hand-over)
-    case "$OLD_STATE/$NEW_STATE" in frozen*/waiting-ready | handed-over*/waiting-ready | handed-over*/active-live) ;; *) refuse "first run 'move'" ;; esac
+    case "$OLD_STATE/$NEW_STATE" in frozen*/waiting-ready | handed-over*/waiting-ready | handed-over*/waiting-live* | handed-over*/active-live) ;; *) refuse "first run 'move'" ;; esac
     step "old server can reach the new website" on old reach-peer
     step "old server: retired (deploys and schedules off)" on old retire
     UNDO="on old web maintenance 503" # never unlocked again: the new server may have new records
@@ -170,7 +174,14 @@ case "$ACTION" in
     echo "The new server is live. Next: DNS to the new server, PROD_SERVER=oracle, one deploy." ;;
 
   way-back)
-    case "$OLD_STATE/$NEW_STATE" in handed-over*/active-live | handed-over*/frozen-live) ;; *) refuse "the new server is not the live one (before 'hand-over' use 'unfreeze')" ;; esac
+    resume=""
+    case "$OLD_STATE/$NEW_STATE" in
+      handed-over*/active-live | handed-over*/frozen-live) ;;
+      # An earlier way back stopped after the new server was closed: everything is on the old one already.
+      handed-over-ready/handed-over | handed-over-live*/handed-over | active-live/handed-over) resume=1 ;;
+      *) refuse "the new server is not the live one (before 'hand-over' use 'unfreeze')" ;;
+    esac
+    if [ -z "$resume" ]; then
     step "temporary key" keys new old
     UNDO="new_again"
     step "new server: maintenance page, stop, lock" on new freeze
@@ -183,6 +194,7 @@ case "$ACTION" in
     step "old server: protected details" on old decrypt old
     step "old server: use this copy" on old swap
     step "old server: start the app" on old start old
+    fi
     step "new server: retired" on new retire
     UNDO="on new web maintenance 503" # never unlocked again: the old server may have new records
     step "old server: live" on old take-over live-behind
