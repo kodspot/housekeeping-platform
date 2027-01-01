@@ -51,6 +51,7 @@ case "$*" in
       echo '{"status":"ok","database":"connected"}'; exit 0
     fi
     echo '{"status":"unavailable","database":"disconnected"}'; exit 8 ;;
+  "compose logs"*) echo "a log line that names a person" ;;
   "compose exec -T api sh -c if [ -d /data/logs ]"*) swallow; echo "api /data/logs: owner=1001:1001 mode=755 writable=yes" ;;
   "compose exec -T api sh -c"*) swallow; echo "12: availableWorkShifts" ;;
   "exec housekeeping-db pg_dump"*) [ "${DUMP_FAIL:-0}" = 1 ] && exit 1 ;;
@@ -212,6 +213,23 @@ check "no migration is run" bash -c "! grep -q 'prisma migrate deploy' '$WORK/du
 check "the new image is not started" bash -c "! grep -q 'compose up -d --remove-orphans --force-recreate api' '$WORK/dumpfail/calls'"
 check ":latest points back at the running image" called dumpfail 'docker tag housekeeping-platform-api:previous housekeeping-platform-api:latest'
 check "reports failure" out_has dumpfail '^DEPLOY_RESULT=failed sha=abc1234567$'
+
+echo "11. hourly backup; off-site only when it is set; other schedule lines stay"
+run_case hourly "$NEW"
+check "every hour" called hourly '^10 \* \* \* \* .*bash infrastructure/backup-db.sh'
+check "says the off-site backup is off" out_has hourly '^off-site backup: OFF$'
+check "the weekly check uses the local dump" called hourly 'restore-db.sh check >>'
+run_case offsite "$NEW" BACKUP_S3_BUCKET=b
+check "the weekly check uses the off-site copy" called offsite 'restore-db.sh check-offsite >>'
+check "the pre-deploy dump does not wait for the bucket" [ "$(rc offsite)" = 0 ]
+check "the settings are in .env" grep -qx 'BACKUP_S3_BUCKET=b' "$WORK/offsite/home/housekeeping-platform/.env"
+
+if [ "$(basename "$WORKFLOW")" = deploy.yml ]; then
+  echo "12. a failed production deploy keeps the app's log on the server (the Actions log is public)"
+  check "no log line in the output" bash -c "! grep -q 'names a person' '$WORK/rollback/out'"
+  check "says where it is" out_has rollback '^app log kept on the server: ~/deploy-logs/api-.*lines: 1'
+  check "the log is there" grep -rq 'names a person' "$WORK/rollback/home/deploy-logs"
+fi
 
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; exit 1; fi
 echo "all deploy-script checks passed"
