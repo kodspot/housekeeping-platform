@@ -1,0 +1,26 @@
+name: All tests on ARM (practice branch only, never merged)
+on:
+  push:
+    branches: [practice/arm-tests]
+permissions:
+  contents: read
+jobs:
+  arm:
+    uses: ./.github/workflows/ci.yml
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the real app image on ARM and load its native parts
+        run: |
+          docker build -q -t app apps/api
+          docker run --rm app uname -m
+          docker run --rm -e NODE_ENV=test app node -e "
+            const b=require('bcrypt'),s=require('sharp'),P=require('pdfkit'),{PrismaClient}=require('@prisma/client');
+            (async()=>{
+              if(!await b.compare('x',await b.hash('x',10))) throw new Error('bcrypt');
+              const w=await s({create:{width:1200,height:900,channels:3,background:'red'}}).resize(800,800,{fit:'inside'}).webp({quality:80}).toBuffer();
+              if((await s(w).metadata()).format!=='webp') throw new Error('sharp');
+              new P().end(); new PrismaClient(); console.log('native parts ok on', process.arch);
+            })().catch(e=>{console.error(e);process.exit(1)})"

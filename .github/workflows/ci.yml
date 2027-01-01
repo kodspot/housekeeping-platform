@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   api-tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10 # usually under 1 min; caps a hung run's bill
     defaults:
       run:
@@ -59,7 +59,7 @@ jobs:
   # login, against a throwaway copy of the app, a throwaway database and a fake
   # photo bucket. Uses no secrets and never touches the dev or production servers.
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30 # about 14 min now; the production deploy waits for this job too
     services:
       postgres:
@@ -98,7 +98,7 @@ jobs:
           npm ci
           # No --with-deps: GitHub's Ubuntu image already has Chrome's system
           # libraries, and that apt step took 2-7 minutes on slow mirrors.
-          npx playwright install chromium
+          npx playwright install --with-deps chromium
       - name: Run the end-to-end tests
         working-directory: e2e
         run: npx playwright test
@@ -113,7 +113,7 @@ jobs:
           retention-days: 7
 
   infrastructure:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15 # usually about 3 min
     env:
       ALLOW_LOCAL_DOCKER_TEST: "1"
