@@ -7,16 +7,17 @@ Written 2026-12-25. Plain steps for the owner. Commands run on the server, in `~
 | Layer | What | Where | Kept |
 |---|---|---|---|
 | Disk snapshots | Whole server disk (GCP, production) | Google Cloud console | 2 to 3 days (owner's setting) |
-| Database dumps | `pg_dump` of the whole database, every night at 02:45 India time | `~/backups/db-<UTC time>.dump` on the server | newest 14 |
-| Pre-deploy dumps | The same dump, taken by every dev deploy just before its migrations; if it fails, the deploy stops and nothing is migrated | `~/backups/pre-deploy/db-<UTC time>.dump` | newest 5 (separate from the nightly 14) |
-| Restore check | Every Sunday 03:15 India time the newest dump is restored into a scratch database and every table is compared with the live one | `~/backups/restore-check.log` | |
-| Photos | Private bucket (Cloudflare R2 today) | the bucket | no second copy yet |
+| Database dumps | `pg_dump` of the whole database, every hour | `~/backups/db-<UTC time>.dump` on the server | newest 48 |
+| Off-site copies | Each hourly dump, encrypted (gpg AES256, password = secret `BACKUP_PASSWORD`), with a manifest of every table's rows and fingerprint | Amazon S3 Mumbai, `<google, oracle or dev>/db-<UTC time>.dump.gpg` and `.manifest.gpg` | all |
+| Pre-deploy dumps | The same dump, taken by every dev deploy just before its migrations; if it fails, the deploy stops and nothing is migrated | `~/backups/pre-deploy/db-<UTC time>.dump` | newest 5 (separate from the hourly 48) |
+| Restore check | Every Sunday 03:15 India time the newest off-site copy is downloaded, restored into a scratch database and every table is compared with its manifest (without an off-site copy: the newest dump with the live database) | `~/backups/restore-check.log` | |
+| Photos | Private bucket: Cloudflare R2, or Amazon S3 when the variable `PHOTOS_MAIN` is `aws` | the bucket | the other store keeps its copies |
 
-- **Installed on dev** by the dev deploy. **Production:** from the January 2027 release its deploy takes the pre-deploy dump (#299). The nightly dump and the weekly check are still dev only.
+- **Installed on dev** by the dev deploy. **Production:** from the January 2027 release its deploy takes the pre-deploy dump (#299). The hourly dump and the weekly check are installed by both deploys.
 - Every dev deploy prints `newest backup: …` in its log.
 - A failed backup sends the app's usual alert (Telegram / webhook) when one is set in `.env`.
 
-**Not covered yet:** the dumps live on the same server. If the server's disk is lost, they go with it (the disk snapshots cover that case). A copy in a second bucket needs the owner to create the bucket and a write-only key.
+**Off-site copies** are made when the secrets `AWS_BACKUP_KEY_ID`, `AWS_BACKUP_SECRET`, `AWS_BACKUP_BUCKET` and `BACKUP_PASSWORD` exist; the deploy log says `Off-site backup: on` or `OFF`. The workflow "Backup watch" fails every morning at 07:00 when the newest copy is older than 3 hours. Keep `BACKUP_PASSWORD` in a password manager: without it no off-site copy can ever be opened.
 
 ## Make a backup now (before anything risky)
 
@@ -29,6 +30,10 @@ It prints `backup ok: <file>` or `backup FAILED: <reason>`.
     bash infrastructure/restore-db.sh check            # the newest dump
     bash infrastructure/restore-db.sh check <file>     # a given dump
 
+    bash infrastructure/restore-db.sh check-offsite    # the newest off-site copy, against its own manifest
+
+Or without the server: the workflow "Photo store", action `backup-check` (makes a backup first).
+
 The live database is never written. Each table is shown as `restored / live` rows. Rows saved after the dump make the live number higher; that is expected.
 
 ## Restore everything (disaster: wrong reset, bad migration, damaged database)
@@ -36,7 +41,7 @@ The live database is never written. Each table is shown as `restored / live` row
 Every hospital loses the work done after the dump. Tell the hospitals first.
 
 1. Make a dump of the current state anyway: `bash infrastructure/backup-db.sh`.
-2. Choose the dump: `ls -lt ~/backups/ ~/backups/pre-deploy/` (nightly dumps, and the ones each dev deploy takes before its migrations).
+2. Choose the dump: `ls -lt ~/backups/ ~/backups/pre-deploy/` (hourly dumps, and the ones each deploy takes before its migrations). If the server is lost: download the newest `.dump.gpg` from the bucket and open it with `gpg -o db.dump -d <file>.dump.gpg` (it asks for the password).
 3. Prove that dump restores before the live database is touched: `bash infrastructure/restore-db.sh check ~/backups/<file>.dump` should end with `restore check ok`.
    - `MISSING <table>` lines for tables that a migration added after the dump (for example the dump is from just before a bad
      deploy) are expected: step 6 lets the app add them again. So is `EMPTY` for a table that was still empty when the dump

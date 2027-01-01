@@ -27,7 +27,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Deploy to GCP VM via native SSH
+      - uses: actions/checkout@v4 # only for infrastructure/store-settings.sh; the server fetches the code itself
+        with:
+          persist-credentials: false
+      - name: Deploy to the production server via native SSH
         env:
           DEPLOY_SHA: ${{ github.sha }}
           GH_REPO_TOKEN: ${{ github.token }}
@@ -62,22 +65,62 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           VERTEX_AI_PROJECT: ${{ secrets.VERTEX_AI_PROJECT }}
           VERTEX_AI_REGION: ${{ secrets.VERTEX_AI_REGION }}
+          # infrastructure/store-settings.sh turns these into the server's photo and backup settings.
+          PHOTOS_MAIN: ${{ vars.PHOTOS_MAIN }}
+          AWS_PHOTOS_KEY_ID: ${{ secrets.AWS_PHOTOS_KEY_ID }}
+          AWS_PHOTOS_SECRET: ${{ secrets.AWS_PHOTOS_SECRET }}
+          AWS_PHOTOS_BUCKET: ${{ secrets.AWS_PHOTOS_BUCKET }}
+          R2_READ_KEY_ID: ${{ secrets.R2_READ_KEY_ID }}
+          R2_READ_SECRET: ${{ secrets.R2_READ_SECRET }}
+          AWS_BACKUP_KEY_ID: ${{ secrets.AWS_BACKUP_KEY_ID }}
+          AWS_BACKUP_SECRET: ${{ secrets.AWS_BACKUP_SECRET }}
+          AWS_BACKUP_BUCKET: ${{ secrets.AWS_BACKUP_BUCKET }}
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+          BACKUP_PREFIX: google
           GCP_HOST: ${{ secrets.GCP_HOST }}
           GCP_USERNAME: ${{ secrets.GCP_USERNAME }}
           GCP_SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+          # 'oracle' after the server move (infrastructure/move/move.sh); anything else is the Google server.
+          PROD_SERVER: ${{ vars.PROD_SERVER }}
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          ORACLE_HOST_KEY: ${{ secrets.ORACLE_HOST_KEY }}
+          GOOGLE_SA_KEY: ${{ secrets.GOOGLE_SA_KEY }}
+          VERTEX_AI_ENABLED: ${{ vars.VERTEX_AI_ENABLED }}
         shell: bash
         run: |
           set -euo pipefail
+
+          # --- 0. Where photos and off-site backups go; a missing secret stops here, before the server ---
+          . infrastructure/store-settings.sh
+
+          # --- 0b. Which server ---
+          HOST_CHECK=accept-new; OLD_SERVER_IP=""
+          if [ "$PROD_SERVER" = oracle ]; then
+            for v in ORACLE_HOST ORACLE_SSH_PRIVATE_KEY ORACLE_HOST_KEY APP_URL DATABASE_URL DB_USER DB_PASSWORD DB_NAME \
+              JWT_SECRET COOKIE_SECRET ADMIN_KEY DATA_ENCRYPTION_KEY; do
+              [ -n "${!v}" ] || { echo "::error::secret $v is empty; nothing was touched"; exit 1; }
+            done
+            OLD_SERVER_IP="$(getent ahostsv4 "$GCP_HOST" | awk 'NR == 1 { print $1 }' || true)" # passes visitors on until DNS has changed
+            GCP_HOST="$ORACLE_HOST"; GCP_USERNAME=ubuntu; GCP_SSH_PRIVATE_KEY="$ORACLE_SSH_PRIVATE_KEY"
+            HOST_CHECK=yes
+            BACKUP_PREFIX=oracle # the two servers' off-site backups stay apart
+            # One line: a settings file holds one line per setting, and the app reads base64 too (routes/ai.js).
+            case "$GOOGLE_SA_KEY" in *'{'*) GOOGLE_SA_KEY="$(printf %s "$GOOGLE_SA_KEY" | base64 -w0)" ;; esac
+            # Without a key there is no Vertex AI on that server.
+            [ -n "$VERTEX_AI_ENABLED" ] || { if [ -n "$GOOGLE_SA_KEY" ]; then VERTEX_AI_ENABLED=true; else VERTEX_AI_ENABLED=false; fi; }
+          fi
 
           # --- 1. Set up SSH key ---
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           printf '%s\n' "$GCP_SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -T 10 -H "$GCP_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          if [ "$HOST_CHECK" = yes ]; then printf '%s\n' "$ORACLE_HOST_KEY" > ~/.ssh/known_hosts
+          else ssh-keyscan -T 10 -H "$GCP_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true; fi
 
           SSH_OPTS=(-i ~/.ssh/id_deploy \
-            -o StrictHostKeyChecking=accept-new \
+            -o StrictHostKeyChecking="$HOST_CHECK" \
             -o ServerAliveInterval=30 \
             -o ServerAliveCountMax=120 \
             -o ConnectTimeout=30)
@@ -90,7 +133,10 @@ jobs:
             SES_FROM_EMAIL DATA_ENCRYPTION_KEY RATE_LIMIT_MAX RATE_LIMIT_WINDOW \
             ADMIN_RATE_LIMIT_MAX ADMIN_RATE_LIMIT_WINDOW \
             ALERT_TELEGRAM_BOT_TOKEN ALERT_TELEGRAM_CHAT_ID ALERT_WEBHOOK_URL \
-            SLACK_WEBHOOK_URL VERTEX_AI_PROJECT VERTEX_AI_REGION)
+            SLACK_WEBHOOK_URL VERTEX_AI_PROJECT VERTEX_AI_REGION \
+            S3_ENDPOINT S3_REGION PHOTOS2_ENDPOINT PHOTOS2_REGION PHOTOS2_BUCKET PHOTOS2_KEY_ID PHOTOS2_SECRET \
+            BACKUP_S3_BUCKET BACKUP_S3_KEY_ID BACKUP_S3_SECRET BACKUP_PASSWORD BACKUP_PREFIX)
+          if [ "$PROD_SERVER" = oracle ]; then ENV_VARS+=(PROD_SERVER OLD_SERVER_IP GOOGLE_SA_KEY VERTEX_AI_ENABLED); fi
 
           # --- 3. Pipe env-exports + remote script over SSH (bash -se reads stdin) ---
           # The whole remote script is one function (deploy_main), so bash reads
@@ -106,13 +152,25 @@ jobs:
             cat <<'REMOTE_SCRIPT'
           deploy_main() {
           set -eo pipefail
+          if [ -e ~/housekeeping-platform-RETIRED ]; then # infrastructure/move/server.sh
+            echo "[FAIL] KodSpot is moving, or runs on another server now; nothing was touched here"
+            echo "DEPLOY_RESULT=failed sha=${DEPLOY_SHA}"
+            exit 1
+          fi
+          mkdir -p ~/housekeeping-platform # first run on a new server (git init is a no-op afterwards)
           cd ~/housekeeping-platform
+          # Only "Photo store, switch" moves the main photo store: it tests the store first, a deploy does not.
+          if [ -f .env ] && [ "$(sed -n 's/^S3_ENDPOINT=//p' .env | tail -n 1)" != "${S3_ENDPOINT:-}" ]; then
+            echo "[FAIL] the photo store variable and this server differ: run the workflow Photo store, switch (or set the variable back). Nothing was changed."
+            exit 1
+          fi
+          git init -q
 
           AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
           # This run's own commit, not whatever the branch points at now: when two merges come close
           # together, the first run would otherwise find the second commit and stop (IMPROVEMENTS O14).
           git fetch --prune "$AUTH_REPO_URL" main "$DEPLOY_SHA"
-          git checkout main
+          git checkout main || git checkout -f -B main "$DEPLOY_SHA"
           git reset --hard "$DEPLOY_SHA"
           # Built into the image, so /api/health/live says which commit is running (also after a rollback).
           export GIT_SHA="$DEPLOY_SHA"
@@ -155,7 +213,28 @@ jobs:
           SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
           VERTEX_AI_PROJECT=${VERTEX_AI_PROJECT}
           VERTEX_AI_REGION=${VERTEX_AI_REGION}
+          S3_ENDPOINT=${S3_ENDPOINT}
+          S3_REGION=${S3_REGION}
+          PHOTOS2_ENDPOINT=${PHOTOS2_ENDPOINT}
+          PHOTOS2_REGION=${PHOTOS2_REGION}
+          PHOTOS2_BUCKET=${PHOTOS2_BUCKET}
+          PHOTOS2_KEY_ID=${PHOTOS2_KEY_ID}
+          PHOTOS2_SECRET=${PHOTOS2_SECRET}
+          BACKUP_S3_BUCKET=${BACKUP_S3_BUCKET}
+          BACKUP_S3_KEY_ID=${BACKUP_S3_KEY_ID}
+          BACKUP_S3_SECRET=${BACKUP_S3_SECRET}
+          BACKUP_PASSWORD=${BACKUP_PASSWORD}
+          BACKUP_PREFIX=${BACKUP_PREFIX}
           EOF
+          if [ "${PROD_SERVER:-}" = oracle ]; then
+            # Compose reads COMPOSE_FILE from here, so go-back.sh and commands by hand use both files too.
+            cat >> .env << EOF
+          COMPOSE_FILE=docker-compose.yml:docker-compose.oracle.yml
+          OLD_SERVER_IP=${OLD_SERVER_IP}
+          GOOGLE_SA_KEY=${GOOGLE_SA_KEY}
+          VERTEX_AI_ENABLED=${VERTEX_AI_ENABLED}
+          EOF
+          fi
 
           chmod 600 .env
 
@@ -237,8 +316,12 @@ jobs:
           # build so it is as recent as possible. Pre-deploy dumps have their own folder
           # (~/backups/pre-deploy, readable by this user only) and the newest 5 are kept.
           # If the dump fails, the deploy stops here: no migration, the running app untouched.
+          if [ -z "$(docker ps -q --filter 'name=^housekeeping-db$')" ]; then
+            echo "The database is not running (first deploy on this server?): starting it..."
+            docker compose up -d --wait --wait-timeout 180 db </dev/null
+          fi
           echo "Dumping the database before migrations..."
-          if ! BACKUP_DIR="$HOME/backups/pre-deploy" BACKUP_KEEP=5 bash infrastructure/backup-db.sh </dev/null; then
+          if ! BACKUP_OFFSITE=off BACKUP_DIR="$HOME/backups/pre-deploy" BACKUP_KEEP=5 bash infrastructure/backup-db.sh </dev/null; then
             echo "[FAIL] database dump failed; no migration was run and the running app was not touched"
             if [ "$ROLLBACK_AVAILABLE" = 1 ]; then docker tag "${API_IMAGE}:previous" "${API_IMAGE}:latest"; fi
             release_snapshot after-failure || true
@@ -277,7 +360,10 @@ jobs:
           # migrations only (all current migrations are additive).
           fail_and_rollback() {
             echo "[FAIL] $1"
-            docker compose logs --tail 80 api </dev/null || true
+            # This log is public and the app's log lines can name people: they stay on the server.
+            local log; log="$HOME/deploy-logs/api-$(date -u +%Y%m%dT%H%M%SZ).log"
+            (umask 077; mkdir -p "$HOME/deploy-logs"; docker compose logs --no-color --tail 200 api </dev/null > "$log" 2>&1) || true
+            echo "app log kept on the server: ~/deploy-logs/$(basename "$log") (lines: $(grep -c '' "$log" || true), errors: $(grep -ciE 'error|"level":[56]0' "$log" || true))"
             if [ "$ROLLBACK_AVAILABLE" = 1 ]; then
               echo "Rolling back to the previous image..."
               docker tag "${API_IMAGE}:previous" "${API_IMAGE}:latest"
@@ -328,6 +414,18 @@ jobs:
 
           echo "Cleaning up unused Docker images (${API_IMAGE}:previous is kept for rollback)..."
           docker image prune -f
+
+          # Hourly database dump (newest 48 kept; also an encrypted off-site copy when its secrets are set)
+          # and a weekly restore check (Sunday 03:15 India time), docs/backup-and-restore.md. Re-written on
+          # every deploy; other schedule lines on the server are kept. A failure here never fails the deploy.
+          if [ -n "$BACKUP_S3_BUCKET" ]; then RESTORE_CHECK=check-offsite; else RESTORE_CHECK=check; fi
+          mkdir -p ~/backups && chmod 700 ~/backups
+          { crontab -l 2>/dev/null | grep -v 'infrastructure/backup-db.sh' | grep -v 'infrastructure/restore-db.sh' || true
+            echo "10 * * * * cd \$HOME/housekeeping-platform && bash infrastructure/backup-db.sh >> \$HOME/backups/backup.log 2>&1"
+            echo "45 21 * * 6 cd \$HOME/housekeeping-platform && bash infrastructure/restore-db.sh $RESTORE_CHECK >> \$HOME/backups/restore-check.log 2>&1"
+          } | crontab - && echo "backup schedule installed" || echo "[WARN] could not install the backup schedule"
+          echo "off-site backup: $([ -n "$BACKUP_S3_BUCKET" ] && echo on || echo OFF)"
+          echo "newest backup: $(ls -1t ~/backups/db-*.dump 2>/dev/null | head -n 1 | xargs -r basename 2>/dev/null || true)"
 
           # Caddy is no longer restarted on every deploy: it manages TLS itself,
           # a restart drops all traffic, and in practice it had not run since

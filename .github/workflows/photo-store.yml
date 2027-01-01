@@ -1,0 +1,120 @@
+name: Photo store
+
+# Moves photos between Cloudflare R2 and Amazon S3, on the server itself (infrastructure/photo-store.sh).
+# By hand: Actions, this workflow, Run workflow. The repository variable PHOTOS_MAIN (dev: DEV_PHOTOS_MAIN)
+# says which store is the main one: 'aws', anything else = cloudflare. Order: copy, verify, set the
+# variable, switch, copy again (photos taken in between), verify. Back: change the variable, switch.
+#
+# Practice before this file is on main: a push to the branch practice/photo-store runs the action named
+# in the commit's first line: "copy", "verify", "switch" or "backup-check"; "copy back" and "verify back" for
+# aws-to-cloudflare. A push only ever reaches the dev server: the production job needs a run by hand on
+# main, and only that job holds production's secrets.
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: 'Which server'
+        type: choice
+        options: [dev, production]
+        default: dev
+      action:
+        description: 'What to do'
+        type: choice
+        options: [copy, verify, switch, backup-check]
+        default: verify
+      direction:
+        description: 'For copy and verify'
+        type: choice
+        options: [cloudflare-to-aws, aws-to-cloudflare]
+        default: cloudflare-to-aws
+      confirm:
+        description: 'Type the name of the server in capitals: DEV or PRODUCTION'
+        required: true
+  push:
+    branches:
+      - practice/photo-store
+
+concurrency: # never beside a deploy of the same server
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.server == 'production' && 'production-deploy' || 'dev-deploy' }}
+  cancel-in-progress: false
+
+jobs:
+  dev:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/practice/photo-store') ||
+      (github.event_name == 'workflow_dispatch' && inputs.server == 'dev' && inputs.confirm == 'DEV')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the action and the dev server's settings
+        env:
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          ACTION: ${{ inputs.action }}
+          DIRECTION: ${{ inputs.direction }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            case "${MESSAGE%%$'\n'*}" in
+              copy|verify|switch|backup-check) ACTION="${MESSAGE%%$'\n'*}"; DIRECTION=cloudflare-to-aws ;;
+              'copy back') ACTION=copy; DIRECTION=aws-to-cloudflare ;;
+              'verify back') ACTION=verify; DIRECTION=aws-to-cloudflare ;;
+              *) echo "::error::the commit's first line must be copy, verify, switch, backup-check, copy back or verify back"; exit 1 ;;
+            esac
+          fi
+          # The dev server's address, user and bucket are written in one place only: deploy-dev.yml.
+          value() { sed -n "s/^ *$1: *//p" .github/workflows/deploy-dev.yml | head -n 1; }
+          printf '%s\n' "ACTION=$ACTION" "DIRECTION=$DIRECTION" "SSH_HOST=$(value DEV_HOST)" "SSH_USERNAME=$(value DEV_USERNAME)" "R2_BUCKET_NAME=$(value R2_BUCKET_NAME)" >> "$GITHUB_ENV"
+      - name: Run it on the dev server
+        env:
+          SERVER: dev
+          PHOTOS_MAIN: ${{ vars.DEV_PHOTOS_MAIN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          R2_READ_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          R2_READ_SECRET: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_PHOTOS_KEY_ID: ${{ secrets.AWS_TEST_KEY_ID }}
+          AWS_PHOTOS_SECRET: ${{ secrets.AWS_TEST_SECRET }}
+          AWS_PHOTOS_BUCKET: ${{ secrets.AWS_TEST_BUCKET }}
+          SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
+        run: bash infrastructure/run-photo-store.sh
+
+  production:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      inputs.server == 'production' && inputs.confirm == 'PRODUCTION'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run it on the production server
+        env:
+          SERVER: production
+          ACTION: ${{ inputs.action }}
+          DIRECTION: ${{ inputs.direction }}
+          PHOTOS_MAIN: ${{ vars.PHOTOS_MAIN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_READ_KEY_ID: ${{ secrets.R2_READ_KEY_ID }}
+          R2_READ_SECRET: ${{ secrets.R2_READ_SECRET }}
+          AWS_PHOTOS_KEY_ID: ${{ secrets.AWS_PHOTOS_KEY_ID }}
+          AWS_PHOTOS_SECRET: ${{ secrets.AWS_PHOTOS_SECRET }}
+          AWS_PHOTOS_BUCKET: ${{ secrets.AWS_PHOTOS_BUCKET }}
+          SSH_HOST: ${{ secrets.GCP_HOST }}
+          SSH_USERNAME: ${{ secrets.GCP_USERNAME }}
+          SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+          PROD_SERVER: ${{ vars.PROD_SERVER }} # 'oracle' after the server move
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          ORACLE_HOST_KEY: ${{ secrets.ORACLE_HOST_KEY }}
+        run: bash infrastructure/run-photo-store.sh

@@ -51,6 +51,7 @@ case "$*" in
       echo '{"status":"ok","database":"connected"}'; exit 0
     fi
     echo '{"status":"unavailable","database":"disconnected"}'; exit 8 ;;
+  "compose logs"*) echo "a log line that names a person" ;;
   "compose exec -T api sh -c if [ -d /data/logs ]"*) swallow; echo "api /data/logs: owner=1001:1001 mode=755 writable=yes" ;;
   "compose exec -T api sh -c"*) swallow; echo "12: availableWorkShifts" ;;
   "exec housekeeping-db pg_dump"*) [ "${DUMP_FAIL:-0}" = 1 ] && exit 1 ;;
@@ -212,6 +213,77 @@ check "no migration is run" bash -c "! grep -q 'prisma migrate deploy' '$WORK/du
 check "the new image is not started" bash -c "! grep -q 'compose up -d --remove-orphans --force-recreate api' '$WORK/dumpfail/calls'"
 check ":latest points back at the running image" called dumpfail 'docker tag housekeeping-platform-api:previous housekeeping-platform-api:latest'
 check "reports failure" out_has dumpfail '^DEPLOY_RESULT=failed sha=abc1234567$'
+
+echo "11. hourly backup; off-site only when it is set; other schedule lines stay"
+run_case hourly "$NEW"
+check "every hour" called hourly '^10 \* \* \* \* .*bash infrastructure/backup-db.sh'
+check "says the off-site backup is off" out_has hourly '^off-site backup: OFF$'
+check "the weekly check uses the local dump" called hourly 'restore-db.sh check >>'
+run_case offsite "$NEW" BACKUP_S3_BUCKET=b
+check "the weekly check uses the off-site copy" called offsite 'restore-db.sh check-offsite >>'
+check "the pre-deploy dump does not wait for the bucket" [ "$(rc offsite)" = 0 ]
+check "the settings are in .env" grep -qx 'BACKUP_S3_BUCKET=b' "$WORK/offsite/home/housekeeping-platform/.env"
+
+if [ "$(basename "$WORKFLOW")" = deploy.yml ]; then
+  echo "12. a failed production deploy keeps the app's log on the server (the Actions log is public)"
+  check "no log line in the output" bash -c "! grep -q 'names a person' '$WORK/rollback/out'"
+  check "says where it is" out_has rollback '^app log kept on the server: ~/deploy-logs/api-.*lines: 1'
+  check "the log is there" grep -rq 'names a person' "$WORK/rollback/home/deploy-logs"
+fi
+
+echo "13. a deploy never moves the photos to the other store: only the tested switch does"
+AWS=https://s3.example
+for c in "toaws||$AWS" "tocf|$AWS|"; do
+  IFS='|' read -r name old new <<< "$c"
+  mkdir -p "$WORK/$name/home/housekeeping-platform"; echo "S3_ENDPOINT=$old" > "$WORK/$name/home/housekeeping-platform/.env"
+  run_case "$name" "$NEW" S3_ENDPOINT="$new"
+  check "$name: exit non-zero" [ "$(rc "$name")" != 0 ]
+  check "$name: says what to do" out_has "$name" 'Photo store'
+  check "$name: nothing was touched" bash -c "[ ! -s '$WORK/$name/calls' ] && grep -qx 'S3_ENDPOINT=$old' '$WORK/$name/home/housekeeping-platform/.env'"
+done
+mkdir -p "$WORK/stays/home/housekeeping-platform"; echo "S3_ENDPOINT=$AWS" > "$WORK/stays/home/housekeeping-platform/.env"
+run_case stays "$NEW" S3_ENDPOINT="$AWS"
+check "the same store: the deploy runs" [ "$(rc stays)" = 0 ]
+
+echo "14. a server that was handed over, or is being moved, refuses (infrastructure/move)"
+mkdir -p "$WORK/retired/home"; echo "handed-over" > "$WORK/retired/home/housekeeping-platform-RETIRED"
+run_case retired "$NEW"
+check "exit non-zero" [ "$(rc retired)" != 0 ]
+check "reports failure" out_has retired '^DEPLOY_RESULT=failed sha=abc1234567$'
+check "neither git nor docker was used" [ ! -s "$WORK/retired/calls" ]
+
+if [ "$(basename "$WORKFLOW")" = deploy.yml ]; then
+  echo "15. the Oracle server: its own settings and both compose files; the Google server gets none of them"
+  run_case oracle "$NEW" PROD_SERVER=oracle GOOGLE_SA_KEY=abc= VERTEX_AI_ENABLED=true OLD_SERVER_IP=192.0.2.1
+  ENV="$WORK/oracle/home/housekeeping-platform/.env"
+  check "exit 0" [ "$(rc oracle)" = 0 ]
+  check "both compose files" grep -qx 'COMPOSE_FILE=docker-compose.yml:docker-compose.oracle.yml' "$ENV"
+  check "the AI key and switch" bash -c "grep -qx 'GOOGLE_SA_KEY=abc=' '$ENV' && grep -qx 'VERTEX_AI_ENABLED=true' '$ENV'"
+  check "the database is started before the dump when it does not run yet" bash -c "u=\$(grep -n 'compose up -d --wait .*db' '$WORK/oracle/calls' | head -n 1 | cut -d: -f1); d=\$(grep -n 'pg_dump' '$WORK/oracle/calls' | head -n 1 | cut -d: -f1); [ \"\$u\" -lt \"\$d\" ]"
+  check "nothing of it on the Google server" bash -c "! grep -qE 'COMPOSE_FILE|GOOGLE_SA_KEY|VERTEX_AI_ENABLED|OLD_SERVER_IP' '$WORK/success/home/housekeeping-platform/.env'"
+
+  echo "16. which server the runner goes to (fake ssh)"
+  awk '/^        run: \|$/{f=1; next} /^      - name: Extract/{exit} f' "$WORKFLOW" | sed 's/^          //' > "$WORK/runner.sh"
+  printf '#!/usr/bin/env bash\necho "ssh $*" >> "$CALLS"; cat > "$STATE"; echo "DEPLOY_RESULT=success sha=$DEPLOY_SHA"\n' > "$WORK/shims/ssh"
+  printf '#!/usr/bin/env bash\necho "keyscan $*" >> "$CALLS"\n' > "$WORK/shims/ssh-keyscan"
+  printf '#!/usr/bin/env bash\necho "192.0.2.1 STREAM"\n' > "$WORK/shims/getent"; chmod +x "$WORK/shims/"*
+  runner() { # name, env...
+    local d="$WORK/$1"; shift; mkdir -p "$d/home"; : > "$d/calls"; : > "$d/state"
+    ( for v in $(grep -oE '^          [A-Z0-9_]+: ' "$WORKFLOW" | tr -d ' :'); do export "$v=v"; done
+      export PROD_SERVER= ORACLE_HOST=new.example ORACLE_HOST_KEY='new.example ssh-ed25519 PINNED' GCP_HOST=old.example GCP_USERNAME=someone GOOGLE_SA_KEY= VERTEX_AI_ENABLED=
+      export PATH="$WORK/shims:$PATH" HOME="$d/home" CALLS="$d/calls" STATE="$d/state" RUNNER_TEMP="$d" DEPLOY_SHA=abc1234567 "$@"
+      cd "$ROOT" && bash "$WORK/runner.sh" ) > "$d/out" 2>&1; echo $? > "$d/rc"
+  }
+  runner to-google
+  check "nothing chosen: the Google server, as before" bash -c "[ $(rc to-google) = 0 ] && grep -q 'accept-new.*someone@old.example' '$WORK/to-google/calls' && grep -q keyscan '$WORK/to-google/calls' && ! grep -qE 'export (GOOGLE_SA_KEY|PROD_SERVER)' '$WORK/to-google/state'"
+  runner to-oracle PROD_SERVER=oracle GOOGLE_SA_KEY='{"private_key":"x"}'
+  check "oracle: the new server, only with its pinned key" bash -c "[ $(rc to-oracle) = 0 ] && grep -q 'StrictHostKeyChecking=yes.*ubuntu@new.example' '$WORK/to-oracle/calls' && ! grep -q keyscan '$WORK/to-oracle/calls' && grep -qx 'new.example ssh-ed25519 PINNED' '$WORK/to-oracle/home/.ssh/known_hosts'"
+  check "the AI key goes as one line of base64, AI on" bash -c "grep -q 'export GOOGLE_SA_KEY=eyJwcml2YXRlX2tleSI6IngifQ' '$WORK/to-oracle/state' && grep -qx 'export VERTEX_AI_ENABLED=true' '$WORK/to-oracle/state' && grep -qx 'export OLD_SERVER_IP=192.0.2.1' '$WORK/to-oracle/state'"
+  runner no-ai PROD_SERVER=oracle
+  check "no AI key: Vertex AI off" grep -qx 'export VERTEX_AI_ENABLED=false' "$WORK/no-ai/state"
+  runner no-secret PROD_SERVER=oracle DATA_ENCRYPTION_KEY=
+  check "an empty secret stops it before any server is touched" bash -c "[ $(rc no-secret) != 0 ] && [ ! -s '$WORK/no-secret/calls' ]"
+fi
 
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; exit 1; fi
 echo "all deploy-script checks passed"

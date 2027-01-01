@@ -1,0 +1,31 @@
+# server-move: forward (infrastructure/move): every visitor is passed on to the other server.
+# The visitor's own address goes along in X-Forwarded-For; the other server believes it only from here
+# (trusted_proxies in infrastructure/Caddyfile).
+app.{$DOMAIN:kodspot.in} {
+    reverse_proxy https://PEER_IP {
+        header_up Host {host}
+        header_up X-Forwarded-For {remote_host}
+        transport http {
+            tls_server_name app.{$DOMAIN:kodspot.in}
+            dial_timeout 5s
+        }
+        lb_try_duration 30s
+        lb_try_interval 250ms
+    }
+}
+
+{$DOMAIN:kodspot.in}, www.{$DOMAIN:kodspot.in} {
+    redir https://app.{$DOMAIN:kodspot.in}{uri} permanent
+}
+
+# The other server renews its certificates while the name still points here.
+http://app.{$DOMAIN:kodspot.in}, http://{$DOMAIN:kodspot.in}, http://www.{$DOMAIN:kodspot.in} {
+    handle /.well-known/acme-challenge/* {
+        reverse_proxy http://PEER_IP {
+            header_up Host {host}
+        }
+    }
+    handle {
+        redir https://{host}{uri} permanent
+    }
+}

@@ -114,7 +114,7 @@ jobs:
 
   infrastructure:
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # usually about 3 min
+    timeout-minutes: 25 # about 10 min; the server move alone is about 6
     env:
       ALLOW_LOCAL_DOCKER_TEST: "1"
     steps:
@@ -133,5 +133,11 @@ jobs:
         run: bash infrastructure/test-go-back-docker.sh
       - name: Database backup and restore check with real PostgreSQL
         run: if [ -f infrastructure/test-backup-restore.sh ]; then bash infrastructure/test-backup-restore.sh; else echo "not on this branch"; fi
+      - name: Photo store choice and switch with fake ssh/docker
+        run: bash infrastructure/test-photo-store.sh
       - name: Log volume permissions with real Docker
         run: if [ -f infrastructure/test-log-volume.sh ]; then bash infrastructure/test-log-volume.sh; else echo "not on this branch"; fi
+      - name: Oracle server setup and its compose settings
+        run: bash infrastructure/test-setup-oracle.sh
+      - name: The server move, there and back, with real Docker
+        run: bash infrastructure/test-server-move.sh
