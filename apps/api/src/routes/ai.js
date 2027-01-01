@@ -296,10 +296,13 @@ async function callVertexAI(_unused, model, systemPrompt, userMessage, maxTokens
 
 async function callAzureOpenAI(apiKey, model, systemPrompt, userMessage, maxTokens) {
   const parts = apiKey.split('|');
-  let endpoint, key;
+  let endpoint, key, fullAddress = false;
 
   if (parts.length === 2) {
-    endpoint = parts[0].replace(/\/$/, '') + '/openai/deployments/' + encodeURIComponent(model || 'gpt-4o') + '/chat/completions?api-version=2025-01-01-preview';
+    const address = parts[0].replace(/\/$/, '');
+    // A full chat address (Amazon Bedrock and others that speak OpenAI's format) is used as it is.
+    fullAddress = address.endsWith('/chat/completions');
+    endpoint = fullAddress ? address : address + '/openai/deployments/' + encodeURIComponent(model || 'gpt-4o') + '/chat/completions?api-version=2025-01-01-preview';
     key = parts[1];
   } else {
     endpoint = 'https://api.openai.com/v1/chat/completions';
@@ -321,7 +324,8 @@ async function callAzureOpenAI(apiKey, model, systemPrompt, userMessage, maxToke
         { role: 'user', content: userMessage }
       ],
       max_tokens: maxTokens || 1024,
-      temperature: 0.3
+      temperature: 0.3,
+      ...(fullAddress && /gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}) // its thinking counts as answer length
     }),
     signal: AbortSignal.timeout(30000)
   });
@@ -336,7 +340,9 @@ async function callAzureOpenAI(apiKey, model, systemPrompt, userMessage, maxToke
   }
 
   const data = await res.json();
-  const text = data.choices?.[0]?.message?.content || 'No response generated.';
+  const answer = data.choices?.[0]?.message?.content || '';
+  // gpt-oss can write its thinking in front of the answer: never shown.
+  const text = (fullAddress ? answer.replace(/^\s*<reasoning>[\s\S]*?<\/reasoning>\s*/, '') : answer) || 'No response generated.';
   const usage = data.usage ? {
     promptTokens: data.usage.prompt_tokens || 0,
     completionTokens: data.usage.completion_tokens || 0,
@@ -2802,4 +2808,4 @@ function handleProviderError(reply, err) {
 
 module.exports = aiRoutes;
 // For the saved-answer test (test/integration/golden-screens.int.test.js).
-module.exports.dataForTests = { buildSystemPrompt, callGemini, callVertexAI, fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, fetchSupervisorsData, logAiUsage, classifyQuery, sqlGreeting, sqlPersonInfo, sqlRoomInfo, sqlTicketsSummary, sqlLateSubmissions, buildOrgDataContext, findPersonByName, extractDate };
+module.exports.dataForTests = { buildSystemPrompt, callAzureOpenAI, callGemini, callVertexAI, fetchDashboardData, fetchOverdueData, fetchRoomStatusData, fetchWorkersRanked, fetchSupervisorsData, logAiUsage, classifyQuery, sqlGreeting, sqlPersonInfo, sqlRoomInfo, sqlTicketsSummary, sqlLateSubmissions, buildOrgDataContext, findPersonByName, extractDate };

@@ -41,6 +41,7 @@ case "${SERVER:-}" in
   production) ;;
   *) fail "unknown server" ;;
 esac
+[ ! -e "$PWD-RETIRED" ] || fail "this server is retired: KodSpot is moving, or runs on another server now; nothing was changed"
 [ -f .env ] || fail "no .env on this server: deploy first"
 if [ -n "${S3_ENDPOINT:-}" ]; then MAIN=aws; else MAIN=cloudflare; fi
 

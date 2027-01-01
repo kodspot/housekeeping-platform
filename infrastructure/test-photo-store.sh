@@ -71,7 +71,7 @@ for wf in deploy.yml deploy-dev.yml; do
   awk '/- name: Deploy to .* via native SSH/{s=1} s && /^        run: \|/{f=1; next} f && /^      - name:/{exit} f' "$ROOT/.github/workflows/$wf" | sed 's/^          //' > "$W/runner.sh"
   runner() { : > "$W/calls"; : > "$W/sent"; mkdir -p "$W/rhome"
     (cd "$ROOT" && env -i PATH="$W/shims:$PATH" HOME="$W/rhome" RUNNER_TEMP="$W" CALLS="$W/calls" SENT="$W/sent" FAKE_SSH_ONLY=1 DEPLOY_SHA=abc \
-      GCP_HOST=h GCP_USERNAME=u GCP_SSH_PRIVATE_KEY=k DEV_HOST=h DEV_USERNAME=u DEV_SSH_PRIVATE_KEY=k BACKUP_PREFIX=test "$@" bash "$W/runner.sh") > "$W/runner.out" 2>&1; RC=$?; }
+      GCP_HOST=h GCP_USERNAME=u GCP_SSH_PRIVATE_KEY=k DEV_HOST=h DEV_USERNAME=u DEV_SSH_PRIVATE_KEY=k BACKUP_PREFIX=test PROD_SERVER= "$@" bash "$W/runner.sh") > "$W/runner.out" 2>&1; RC=$?; }
   runner "${CF[@]}" "${AWS[@]}" PHOTOS_MAIN=aws AWS_PHOTOS_SECRET=
   check "$wf: fails" [ "$RC" != 0 ]; check "$wf: the server is not touched" [ ! -s "$W/calls" ]
   runner "${CF[@]}" "${AWS[@]}" "${BK[@]}" PHOTOS_MAIN=aws
@@ -89,6 +89,16 @@ photo() { # name, env...: run-photo-store.sh as the workflow starts it; the fake
   env -i PATH="$W/shims:$PATH" HOME="$W/$name-rhome" SERVER_HOME="$W/$name-home" CALLS="$W/$name.calls" SENT="$W/$name.sent" \
     SERVER=production SSH_HOST=h SSH_USERNAME=u SSH_PRIVATE_KEY=k "${CF[@]}" "${AWS[@]}" "$@" bash "$ROOT/infrastructure/run-photo-store.sh" > "$W/$name" 2>&1; RC=$?
 }
+
+echo "4b. after the server move: the workflow goes to the new server, with its pinned key; the old one is refused"
+photo moved ACTION=verify PHOTOS_MAIN=aws PROD_SERVER=oracle ORACLE_HOST=new.example ORACLE_SSH_PRIVATE_KEY=nk ORACLE_HOST_KEY='new.example ssh-ed25519 PINNED'
+check "only the pinned key is trusted" grep -qx 'new.example ssh-ed25519 PINNED' "$W/moved-rhome/.ssh/known_hosts"
+check "the new server's own sign-in key" grep -qx nk "$W/moved-rhome/.ssh/id_deploy"
+photo nokey ACTION=verify PHOTOS_MAIN=aws PROD_SERVER=oracle ORACLE_HOST=new.example ORACLE_SSH_PRIVATE_KEY=nk
+check "no pinned key: stops before any server" bash -c "[ $RC != 0 ] && grep -q ORACLE_HOST_KEY '$W/nokey' && [ ! -s '$W/nokey.calls' ]"
+mkdir -p "$W/retired-home"; touch "$W/retired-home/housekeeping-platform-RETIRED"
+photo retired ACTION=switch PHOTOS_MAIN=aws
+check "a retired server is refused" bash -c "[ $RC != 0 ] && grep -qi retired '$W/retired' && cmp -s '$W/retired.before' '$W/retired-home/housekeeping-platform/.env'"
 
 echo "5. switch to AWS"
 photo switch ACTION=switch PHOTOS_MAIN=aws
