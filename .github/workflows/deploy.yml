@@ -86,6 +86,7 @@ jobs:
             OLD_SERVER_IP="$(getent ahostsv4 "$GCP_HOST" | awk 'NR == 1 { print $1 }' || true)" # passes visitors on until DNS has changed
             GCP_HOST="$ORACLE_HOST"; GCP_USERNAME=ubuntu; GCP_SSH_PRIVATE_KEY="$ORACLE_SSH_PRIVATE_KEY"
             HOST_CHECK=yes
+            BACKUP_PREFIX=oracle # the two servers' off-site backups stay apart
             # One line: a settings file holds one line per setting, and the app reads base64 too (routes/ai.js).
             case "$GOOGLE_SA_KEY" in *'{'*) GOOGLE_SA_KEY="$(printf %s "$GOOGLE_SA_KEY" | base64 -w0)" ;; esac
             # Without a key there is no Vertex AI on that server.

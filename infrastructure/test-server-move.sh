@@ -80,7 +80,7 @@ done
 # The old server at work: an older version of the app, all real tables, some made-up people.
 KEY="$(printf 'ab%.0s' $(seq 32))"
 in_ "$OLD" "cd /root && git clone -q /repo housekeeping-platform && cd housekeeping-platform && git checkout -q -B main $OLD_SHA
-printf '%s\n' NODE_ENV=production DB_USER=hk DB_PASSWORD=pw DB_NAME=hkdb DATABASE_URL=postgresql://hk:pw@127.0.0.1:5432/hkdb JWT_SECRET=j COOKIE_SECRET=c ADMIN_KEY=a R2_ACCOUNT_ID=acc R2_ACCESS_KEY_ID=can-write R2_SECRET_ACCESS_KEY=can-write-secret R2_BUCKET_NAME=b APP_URL=https://$APPDOM SES_SMTP_HOST=mail.example ALERT_WEBHOOK_URL=https://alert.example DATA_ENCRYPTION_KEY=$KEY > .env
+printf '%s\n' NODE_ENV=production DB_USER=hk DB_PASSWORD=pw DB_NAME=hkdb DATABASE_URL=postgresql://hk:pw@127.0.0.1:5432/hkdb JWT_SECRET=j COOKIE_SECRET=c ADMIN_KEY=a R2_ACCOUNT_ID=acc R2_ACCESS_KEY_ID=can-write R2_SECRET_ACCESS_KEY=can-write-secret R2_BUCKET_NAME=b APP_URL=https://$APPDOM SES_SMTP_HOST=mail.example ALERT_WEBHOOK_URL=https://alert.example PHOTOS2_KEY_ID=can-write PHOTOS2_SECRET=can-write-secret BACKUP_S3_SECRET=can-write-secret BACKUP_PREFIX=google DATA_ENCRYPTION_KEY=$KEY > .env
 export COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml GIT_SHA=$OLD_SHA
 docker compose build -q api && docker compose up -d --wait db && docker compose run --rm --no-deps -T caddy tar -C /data -xf - < <(tar -C /ca -cf - caddy)
 printf '# my schedule\n15 2 * * * cd housekeeping-platform && bash infrastructure/backup-db.sh\n0 3 * * 0 docker system prune -af\n' | crontab -" >/dev/null 2>"$W/old-err" || { cat "$W/old-err"; exit 1; }
@@ -164,7 +164,7 @@ H="$(get "$OLD_IP" /api/cleaning-records '-i -X POST')"
 check "phones get a 503 in JSON with Retry-After" bash -c '[[ "${1,,}" == *" 503"*"application/json"*"retry-after: 120"* || "${1,,}" == *" 503"*"retry-after: 120"*"application/json"* ]] && [[ "$1" == *MAINTENANCE* ]]' _ "$H"
 check "the old database refuses changes" not sql "$OLD" hkdb "INSERT INTO test_types (s) VALUES ('x')"
 check "the row written after the failed move came along" [ "$(sql "$NEW" hkdb "SELECT count(*) FROM test_types WHERE s = 'after the failure'")" = 1 ]
-check "the new one has the live settings" in_ "$NEW" "grep -qx SES_SMTP_HOST=mail.example $ENV_NEW && grep -qx R2_ACCESS_KEY_ID=can-write $ENV_NEW"
+check "the new one has the live settings" in_ "$NEW" "grep -qx SES_SMTP_HOST=mail.example $ENV_NEW && grep -qx R2_ACCESS_KEY_ID=can-write $ENV_NEW && grep -qx PHOTOS2_SECRET=can-write-secret $ENV_NEW && grep -qx BACKUP_PREFIX=oracle $ENV_NEW"
 check "still closed for saving" [ "$(code "$NEW_IP" /api/cleaning-records '-X POST')" = 503 ]
 check "the trial database is kept" [ "$(sql "$NEW" postgres "SELECT count(*) FROM pg_database WHERE datname LIKE 'hkdb_before_%'")" -ge 1 ]
 in_ "$OLD" 'bash /root/housekeeping-platform/infrastructure/go-back.sh' > "$W/go" 2>&1; check "go-back is refused on the old server" grep -q '^GO_BACK=failed: KodSpot is moving' "$W/go"

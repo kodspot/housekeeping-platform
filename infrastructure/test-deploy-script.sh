@@ -240,7 +240,7 @@ if [ "$(basename "$WORKFLOW")" = deploy.yml ]; then
     ( for v in $(grep -oE '^          [A-Z0-9_]+: ' "$WORKFLOW" | tr -d ' :'); do export "$v=v"; done
       export PROD_SERVER= ORACLE_HOST=new.example ORACLE_HOST_KEY='new.example ssh-ed25519 PINNED' GCP_HOST=old.example GCP_USERNAME=someone GOOGLE_SA_KEY= VERTEX_AI_ENABLED=
       export PATH="$WORK/shims:$PATH" HOME="$d/home" CALLS="$d/calls" STATE="$d/state" RUNNER_TEMP="$d" DEPLOY_SHA=abc1234567 "$@"
-      bash "$WORK/runner.sh" ) > "$d/out" 2>&1; echo $? > "$d/rc"
+      cd "$ROOT" && bash "$WORK/runner.sh" ) > "$d/out" 2>&1; echo $? > "$d/rc"
   }
   runner to-google
   check "nothing chosen: the Google server, as before" bash -c "[ $(rc to-google) = 0 ] && grep -q 'accept-new.*someone@old.example' '$WORK/to-google/calls' && grep -q keyscan '$WORK/to-google/calls' && ! grep -qE 'export (GOOGLE_SA_KEY|PROD_SERVER)' '$WORK/to-google/state'"

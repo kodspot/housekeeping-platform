@@ -143,15 +143,19 @@ case "$CMD" in
     if [ -f "$WORK/in/env" ]; then mv "$WORK/in/env" "$WORK/env.old"; fi
     grep -q '^DATA_ENCRYPTION_KEY=.' "$WORK/env.old" || die "the old server's settings did not arrive"
     ai="${VERTEX_AI_ENABLED:-$([ -n "${GOOGLE_SA_KEY:-}" ] && echo true || echo false)}"
-    { sed -e '$a\' "$WORK/env.old" | grep -vE '^(COMPOSE_FILE|DOMAIN|OLD_SERVER_IP|GOOGLE_SA_KEY|VERTEX_AI_ENABLED)='
+    # Off-site backups of the two servers are kept apart (BACKUP_PREFIX).
+    { sed -e '$a\' -e 's/^BACKUP_PREFIX=.*/BACKUP_PREFIX=oracle/' "$WORK/env.old" | grep -vE '^(COMPOSE_FILE|DOMAIN|OLD_SERVER_IP|GOOGLE_SA_KEY|VERTEX_AI_ENABLED)='
       printf '%s\n' "COMPOSE_FILE=docker-compose.yml:docker-compose.oracle.yml" "DOMAIN=$DOMAIN" "OLD_SERVER_IP=$PEER_IP" "GOOGLE_SA_KEY=${GOOGLE_SA_KEY:-}" "VERTEX_AI_ENABLED=$ai"
     } > "$WORK/env.live"
     if [ "$1" = live ]; then cat "$WORK/env.live" > "$APP/.env"; else
       # A trial sends no email and no alert, and cannot change a photo. Without a read-only photo key it has none.
       export TRIAL_PHOTO_ID="${TRIAL_PHOTO_ID:-trial-without-photos}" TRIAL_PHOTO_SECRET="${TRIAL_PHOTO_SECRET:-trial-without-photos}"
-      awk '/^(SES|ALERT|SLACK|SMTP)_[A-Z0-9_]*=/ { sub(/=.*/, "="); print; next }
-        /^[A-Z0-9_]*SECRET_ACCESS_KEY=./ { sub(/=.*/, "="); print $0 ENVIRON["TRIAL_PHOTO_SECRET"]; next }
-        /^[A-Z0-9_]*ACCESS_KEY_ID=./ { sub(/=.*/, "="); print $0 ENVIRON["TRIAL_PHOTO_ID"]; next }
+      # The second photo store's key can only read while AWS is the main store (S3_ENDPOINT is set then).
+      main_is_aws=0; if grep -q '^S3_ENDPOINT=.' "$WORK/env.live"; then main_is_aws=1; fi
+      awk -v aws="$main_is_aws" '/^(SES|ALERT|SLACK|SMTP|BACKUP)_[A-Z0-9_]*=/ { sub(/=.*/, "="); print; next }
+        aws && /^PHOTOS2_/ { print; next }
+        /^[A-Z0-9_]*(SECRET_ACCESS_KEY|PHOTOS2_SECRET)=./ { sub(/=.*/, "="); print $0 ENVIRON["TRIAL_PHOTO_SECRET"]; next }
+        /^[A-Z0-9_]*KEY_ID=./ { sub(/=.*/, "="); print $0 ENVIRON["TRIAL_PHOTO_ID"]; next }
         { print }' "$WORK/env.live" > "$APP/.env"
     fi
     chmod 600 "$APP/.env" ;;
