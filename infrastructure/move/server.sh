@@ -144,7 +144,7 @@ case "$CMD" in
     grep -q '^DATA_ENCRYPTION_KEY=.' "$WORK/env.old" || die "the old server's settings did not arrive"
     ai="${VERTEX_AI_ENABLED:-$([ -n "${GOOGLE_SA_KEY:-}" ] && echo true || echo false)}"
     # Off-site backups of the two servers are kept apart (BACKUP_PREFIX).
-    { sed -e '$a\' -e 's/^BACKUP_PREFIX=.*/BACKUP_PREFIX=oracle/' "$WORK/env.old" | grep -vE '^(COMPOSE_FILE|DOMAIN|OLD_SERVER_IP|GOOGLE_SA_KEY|VERTEX_AI_ENABLED)='
+    { sed -e 's/^BACKUP_PREFIX=.*/BACKUP_PREFIX=oracle/' -e '$a\' "$WORK/env.old" | grep -vE '^(COMPOSE_FILE|DOMAIN|OLD_SERVER_IP|GOOGLE_SA_KEY|VERTEX_AI_ENABLED)='
       printf '%s\n' "COMPOSE_FILE=docker-compose.yml:docker-compose.oracle.yml" "DOMAIN=$DOMAIN" "OLD_SERVER_IP=$PEER_IP" "GOOGLE_SA_KEY=${GOOGLE_SA_KEY:-}" "VERTEX_AI_ENABLED=$ai"
     } > "$WORK/env.live"
     if [ "$1" = live ]; then cat "$WORK/env.live" > "$APP/.env"; else
