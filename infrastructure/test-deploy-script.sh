@@ -231,5 +231,19 @@ if [ "$(basename "$WORKFLOW")" = deploy.yml ]; then
   check "the log is there" grep -rq 'names a person' "$WORK/rollback/home/deploy-logs"
 fi
 
+echo "13. a deploy never moves the photos to the other store: only the tested switch does"
+AWS=https://s3.example
+for c in "toaws||$AWS" "tocf|$AWS|"; do
+  IFS='|' read -r name old new <<< "$c"
+  mkdir -p "$WORK/$name/home/housekeeping-platform"; echo "S3_ENDPOINT=$old" > "$WORK/$name/home/housekeeping-platform/.env"
+  run_case "$name" "$NEW" S3_ENDPOINT="$new"
+  check "$name: exit non-zero" [ "$(rc "$name")" != 0 ]
+  check "$name: says what to do" out_has "$name" 'Photo store'
+  check "$name: nothing was touched" bash -c "[ ! -s '$WORK/$name/calls' ] && grep -qx 'S3_ENDPOINT=$old' '$WORK/$name/home/housekeeping-platform/.env'"
+done
+mkdir -p "$WORK/stays/home/housekeeping-platform"; echo "S3_ENDPOINT=$AWS" > "$WORK/stays/home/housekeeping-platform/.env"
+run_case stays "$NEW" S3_ENDPOINT="$AWS"
+check "the same store: the deploy runs" [ "$(rc stays)" = 0 ]
+
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; exit 1; fi
 echo "all deploy-script checks passed"

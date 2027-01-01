@@ -127,6 +127,11 @@ jobs:
           deploy_main() {
           set -eo pipefail
           cd ~/housekeeping-platform
+          # Only "Photo store, switch" moves the main photo store: it tests the store first, a deploy does not.
+          if [ -f .env ] && [ "$(sed -n 's/^S3_ENDPOINT=//p' .env | tail -n 1)" != "${S3_ENDPOINT:-}" ]; then
+            echo "[FAIL] the photo store variable and this server differ: run the workflow Photo store, switch (or set the variable back). Nothing was changed."
+            exit 1
+          fi
 
           AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
           # This run's own commit, not whatever the branch points at now: when two merges come close
