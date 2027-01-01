@@ -68,6 +68,17 @@ services:
       - R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID}
       - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY}
       - R2_BUCKET_NAME=${R2_BUCKET_NAME}
+      # Empty = not set: Cloudflare R2 as the main photo store, no second store (src/lib/r2.js).
+      - S3_ENDPOINT=${S3_ENDPOINT:-}
+      - S3_REGION=${S3_REGION:-}
+      - PHOTOS2_ENDPOINT=${PHOTOS2_ENDPOINT:-}
+      - PHOTOS2_REGION=${PHOTOS2_REGION:-}
+      - PHOTOS2_BUCKET=${PHOTOS2_BUCKET:-}
+      - PHOTOS2_KEY_ID=${PHOTOS2_KEY_ID:-}
+      - PHOTOS2_SECRET=${PHOTOS2_SECRET:-}
+      # env_file hands over all of .env; the app itself must not hold the keys to the backups.
+      - BACKUP_PASSWORD=
+      - BACKUP_S3_SECRET=
       - APP_URL=${APP_URL}
       - COOKIE_DOMAIN=${COOKIE_DOMAIN:-}
       - CORS_ORIGINS=${CORS_ORIGINS:-}

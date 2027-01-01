@@ -68,5 +68,74 @@ check "exit non-zero" [ "$rc" != 0 ]
 check "says FAILED" grep -q '^backup FAILED: ' "$WORK/out5"
 check "nothing added" [ "$(ls -1 "$BACKUP_DIR" | wc -l)" = "$before" ]
 
+echo "6. off-site copy: encrypted, and proven by a restore while the live database keeps changing"
+# A stand-in for `docker run <app image> node -e ...`: a folder is the bucket (the real script is tested
+# in apps/api/test/backup-store.test.js). Every other docker command is real.
+REAL_DOCKER="$(command -v docker)"; export REAL_DOCKER BUCKET="$WORK/bucket"; mkdir -p "$WORK/bin" "$BUCKET"
+cat > "$WORK/bin/docker" <<'SHIM'
+#!/usr/bin/env bash
+if [ "$1" = run ]; then
+  printf '%s\n' "$@" >> "$BUCKET.args"
+  [ "$BACKUP_S3_SECRET" = bucket-secret ] && [ ! -f "$BUCKET.down" ] || exit 1
+  a=("$@"); name="${a[-1]}"
+  case "${a[-2]}" in
+    put) mkdir -p "$BUCKET/$(dirname "$name")" && cat > "$BUCKET/$name" ;;
+    get) cat "$BUCKET/$name" ;;
+    newest) (cd "$BUCKET" && ls -1 "$name"/db-*.dump.gpg | sort | tail -n 1) ;;
+  esac
+  exit
+fi
+[ "$1 ${3:-}" = "exec pg_dump" ] && [ -n "${DURING_DUMP:-}" ] && "$REAL_DOCKER" exec "$DB_CONTAINER" psql -U hk -d hk -q -c "$DURING_DUMP"
+exec "$REAL_DOCKER" "$@"
+SHIM
+chmod +x "$WORK/bin/docker"
+docker exec -i "$DB" psql -U hk -d hk -q -c 'CREATE TABLE "Kinds" (f float8, t timestamptz, d date, j jsonb, b bytea, a text[], n text)' \
+  -c "INSERT INTO \"Kinds\" SELECT g / 3.0, now(), '2027-01-01', '{\"a\": [1, null]}', 'x', ARRAY['a', NULL, 'b,c'], NULL FROM generate_series(1, 20) g"
+printf 'BACKUP_S3_BUCKET=b\nBACKUP_S3_KEY_ID=k\nBACKUP_S3_SECRET=bucket-secret\nBACKUP_PASSWORD=long-Test_password.1\nBACKUP_PREFIX=dev\n' >> "$WORK/.env"
+run() { PATH="$WORK/bin:$PATH" bash "$ROOT/infrastructure/$1" "${@:2}"; }
+DURING_DUMP="INSERT INTO \"Worker\" (\"orgId\", name) VALUES ('a', 'Saved during the dump')" run backup-db.sh > "$WORK/out6" 2>&1; rc=$?
+check "exit 0" [ "$rc" = 0 ]
+check "says the off-site copy is stored" grep -q 'off-site copy: yes' "$WORK/out6"
+OFF="$(ls -1 "$BUCKET"/dev/db-*.dump.gpg 2>/dev/null | tail -n 1)"
+check "a dump and its manifest are in the bucket" [ -s "$OFF" -a -s "${OFF%.dump.gpg}.manifest.gpg" ]
+check "the copy is encrypted" bash -c "! head -c 5 '$OFF' | grep -q PGDMP && ! grep -aq 'Hospital A' '$OFF'"
+check "neither the password nor a key is on a command line" bash -c "! grep -q -e long-Test -e bucket-secret '$BUCKET.args'"
+check "nothing half-written is left" bash -c "! ls '$BACKUP_DIR' | grep -q part"
+run restore-db.sh check-offsite > "$WORK/out6b" 2>&1; rc=$?
+check "the check says same, 5 tables" grep -q '^off-site restore check ok: same, 5 tables' "$WORK/out6b"
+check "exit 0" [ "$rc" = 0 ]
+check "a row saved during the dump is in the live database only" [ "$(docker exec "$DB" psql -U hk -d hk -tA -c 'select count(*) from "Worker"')" = 251 ]
+check "no scratch database and no decrypted file is left" bash -c "! docker exec '$DB' psql -U hk -d hk -tA -c 'select datname from pg_database' | grep -q restore_check && ! ls -d '$BACKUP_DIR'/offsite.*/ 2>/dev/null"
+
+echo "7. a copy that differs is found; the output names no table"
+G=(gpg --batch --yes --quiet --pinentry-mode loopback --passphrase long-Test_password.1)
+M="${OFF%.dump.gpg}.manifest.gpg"; cp "$M" "$WORK/manifest.good"
+"${G[@]}" -d "$M" | sed -E '/^Worker/s/[0-9]$/x/' > "$WORK/manifest"; "${G[@]}" --symmetric --cipher-algo AES256 -o "$M" "$WORK/manifest"
+run restore-db.sh check-offsite > "$WORK/out7" 2>&1; rc=$?
+check "exit non-zero" [ "$rc" != 0 ]
+check "says NOT the same" grep -q 'NOT the same' "$WORK/out7"
+check "the table is named only in the details file" bash -c "! grep -q Worker '$WORK/out7' && grep -q Worker '$BACKUP_DIR/offsite-check.txt'"
+check "only its owner can read the details" [ "$(stat -c '%a' "$BACKUP_DIR/offsite-check.txt")" = 600 ]
+cp "$WORK/manifest.good" "$M"
+sed -i 's/^BACKUP_PASSWORD=.*/BACKUP_PASSWORD=another/' "$WORK/.env"
+run restore-db.sh check-offsite > "$WORK/out7b" 2>&1; rc=$?
+check "a wrong password fails" [ "$rc" != 0 ]
+
+echo "8. the bucket cannot be reached: a failed backup, the local dump stays; off for the pre-deploy dump"
+touch "$BUCKET.down"; sleep 1; rm -f "$BACKUP_DIR"/db-*.dump
+run backup-db.sh > "$WORK/out8" 2>&1; rc=$?
+check "exit non-zero" [ "$rc" != 0 ]
+check "says FAILED" grep -q '^backup FAILED: the off-site copy' "$WORK/out8"
+check "the dump on the server stays" [ "$(ls -1 "$BACKUP_DIR"/db-*.dump | wc -l)" = 1 ]
+BACKUP_OFFSITE=off run backup-db.sh > "$WORK/out8b" 2>&1; rc=$?
+check "BACKUP_OFFSITE=off needs no bucket" [ "$rc" = 0 ]
+
+echo "9. an off-site setting is missing: a failed backup, but the local dump is still made"
+rm -f "$BUCKET.down" "$BACKUP_DIR"/db-*.dump; sed -i 's/^BACKUP_PASSWORD=.*/BACKUP_PASSWORD=/' "$WORK/.env"
+run backup-db.sh > "$WORK/out9" 2>&1; rc=$?
+check "exit non-zero" [ "$rc" != 0 ]
+check "names the missing setting" grep -q '^backup FAILED: BACKUP_PASSWORD' "$WORK/out9"
+check "the local dump is there" [ "$(ls -1 "$BACKUP_DIR"/db-*.dump 2>/dev/null | wc -l)" = 1 ]
+
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; for f in "$WORK"/out*; do echo "--- $f"; cat "$f"; done; exit 1; fi
 echo "all backup/restore checks passed"
