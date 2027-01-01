@@ -9,10 +9,21 @@
 # Production — automatic HTTPS via Let's Encrypt
 # Primary app domain
 app.{$DOMAIN:kodspot.in} {
-    reverse_proxy 127.0.0.1:3000 {
+    # Visitors passed on by the other server: their own address is the one it names ({client_ip}).
+    @passed_on remote_ip {$OLD_SERVER_IP:127.0.0.1/32}
+    reverse_proxy @passed_on 127.0.0.1:3000 {
         header_up Host {host}
         header_up X-Real-IP {client_ip}
         header_up X-Forwarded-For {client_ip}
+        header_up X-Forwarded-Proto {scheme}
+        lb_try_duration 30s
+        lb_try_interval 250ms
+    }
+    # Everybody else
+    reverse_proxy 127.0.0.1:3000 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
         header_up X-Forwarded-Proto {scheme}
         # While a deploy restarts the app, keep trying it for up to 30 s instead of answering
         # an error at once (IMPROVEMENTS O6). Only requests that could not reach the app are retried.
