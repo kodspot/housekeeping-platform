@@ -1,5 +1,5 @@
 name: Bucket name
-# Compares one setting's name only; reaches no server and no store. Never merge.
+# Looks at the form of settings only; reaches no server and no store. Never merge.
 permissions: {}
 on:
   push:
@@ -9,7 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - env:
-          PROD: ${{ secrets.R2_BUCKET_NAME }}
+          G: ${{ secrets.GCP_HOST }}
+          P: ${{ secrets.BACKUP_PASSWORD }}
         run: |
-          s="$(printf %s "$PROD" | sha256sum | cut -d' ' -f1)"; n="$(printf %s kodspot-housekeeping | sha256sum | cut -d' ' -f1)"
-          if [ "$s" = "$n" ]; then echo RESULT_SAME; else echo RESULT_OTHER; fi
+          if [[ "$G" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then echo RESULT_NUMERIC; else echo RESULT_NAMED; fi
+          if [[ "$P" =~ ^[A-Za-z0-9_.~%+/=@:,-]{20,}$ ]]; then echo RESULT_PASSWORDGOOD; else echo RESULT_PASSWORDBAD; fi
