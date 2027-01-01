@@ -56,13 +56,22 @@ jobs:
           CODE_SHA: ${{ github.sha }}
           GIT_URL: https://github.com/${{ github.repository }}.git
           ASKED: ${{ inputs.action }}
+          DEMO_PASSWORD: ${{ secrets.DEV_DEMO_PASSWORD }}
+          DEV_BASE_URL: https://app.dev.kodspot.in
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
           OLD_HOST="$(sed -n 's/^ *DEV_HOST: *//p' .github/workflows/deploy-dev.yml)"; export OLD_HOST
           actions="$ASKED"
           if [ -z "$actions" ]; then actions="$(sed -n 's/^practice: *//p' <<< "$MESSAGE" | head -n 1)"; fi
+          case " $actions " in *" check "*) (cd e2e && npm ci --silent && npx playwright install chromium >/dev/null) ;; esac
           for a in ${actions:-trial move hand-over way-back}; do
+            if [ "$a" = check ]; then # everyday work on the dev website, whichever server answers
+              echo; echo "=================== practice: check"
+              (cd e2e && npx playwright test -c playwright.dev.config.js)
+              curl -fsS --max-time 20 "$DEV_BASE_URL/api/health/live"; echo
+              continue
+            fi
             case "$a" in trial | move | unfreeze | hand-over | way-back) ;; *) echo "::error::unknown action"; exit 1 ;; esac
             echo; echo "=================== practice: $a"
             bash infrastructure/move/move.sh "$a"
