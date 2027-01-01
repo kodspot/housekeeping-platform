@@ -42,4 +42,26 @@ go; check "refused" [ "$RC" != 0 ]; check "still the version before" bash -c "[[
 echo "3. the version before cannot start: the newer one is started again"
 docker compose down >/dev/null 2>&1; image broke broken previous; image new2 good latest; docker compose up -d --no-build >/dev/null 2>&1; sleep 2
 go; check "reports failure" [ "$RC" != 0 ]; check "the newer version answers" bash -c "[[ '$(serving)' == *new2* ]]"
+echo "4. a version before that works with the present web-server setting: the setting stays"
+docker compose down >/dev/null 2>&1; echo 'header_up X-Real-IP {remote_host}' > infrastructure/Caddyfile
+image recent good previous
+printf 'FROM %s:previous\nRUN touch src/services/settings.js\n' "$I" | docker build -q -t "$I:previous" - >/dev/null
+image new3 good latest; docker compose up -d --no-build >/dev/null 2>&1; sleep 2
+go; check "reports done" grep -q '^GO_BACK=done$' "$W/out"; check "the version before answers" bash -c "[[ '$(serving)' == *recent* ]]"
+check "the web-server setting is not touched" grep -q '{remote_host}' "$W/infrastructure/Caddyfile"
+store_version() { # what its src/lib/r2.js knows
+  docker compose down >/dev/null 2>&1; image before good previous
+  printf 'FROM %s:previous\nRUN mkdir -p src/lib && echo "%s" > src/lib/r2.js\n' "$I" "$1" | docker build -q -t "$I:previous" - >/dev/null
+  image new4 good latest; docker compose up -d --no-build >/dev/null 2>&1; sleep 2
+}
+echo "5. photos on AWS: a version that can only use Cloudflare is refused, one that can use AWS is not"
+store_version 'R2_ACCOUNT_ID'; printf 'S3_ENDPOINT=https://s3.example\nPHOTOS2_BUCKET=second\n' > .env
+go; check "refused" [ "$RC" != 0 ]; check "says why" grep -q 'photos are on AWS' "$W/out"; check "the newer version still answers" bash -c "[[ '$(serving)' == *new4* ]]"
+store_version 'S3_ENDPOINT'; go; check "goes back" grep -q '^GO_BACK=done$' "$W/out"
+echo "6. photos back on Cloudflare, AWS as second store: refused until told to continue"
+store_version 'S3_ENDPOINT'; printf 'S3_ENDPOINT=\nPHOTOS2_BUCKET=second\n' > .env
+go; check "refused" [ "$RC" != 0 ]; check "says why" grep -q 'would look missing' "$W/out"; check "the newer version still answers" bash -c "[[ '$(serving)' == *new4* ]]"
+MISSING_PHOTOS=continue go; check "goes back when told to" grep -q '^GO_BACK=done$' "$W/out"
+store_version 'S3_ENDPOINT PHOTOS2_BUCKET'; go; check "a version that reads the second store needs no question" grep -q '^GO_BACK=done$' "$W/out"
+rm -f .env
 [ "$FAILS" = 0 ] && echo "all go-back checks passed" || { cat "$W/out"; echo "$FAILS check(s) failed"; exit 1; }
