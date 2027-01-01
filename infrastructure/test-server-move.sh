@@ -21,7 +21,7 @@ sql() { docker exec -i "$1" docker exec -i housekeeping-db psql -U hk -d "$2" -v
 echo "0. two servers and a runner"
 cat > "$W/Dockerfile" <<'D'
 FROM docker:28-dind
-RUN apk add --no-cache bash openssh git coreutils curl sed grep gawk findutils openssl mawk tzdata >/dev/null && ln -sf "$(command -v mawk)" /usr/local/bin/awk \
+RUN apk add --no-cache bash openssh git coreutils curl sed grep gawk findutils openssl mawk tzdata flock >/dev/null && ln -sf "$(command -v mawk)" /usr/local/bin/awk \
   && ssh-keygen -A >/dev/null && mkdir -p /root/.ssh && chmod 700 /root/.ssh && sed -i 's/^root:[^:]*:/root:*:/' /etc/shadow \
   && printf '#!/bin/sh\necho "$2 STREAM $2"\n' > /usr/local/bin/getent && chmod +x /usr/local/bin/getent
 D
@@ -170,6 +170,10 @@ check "the trial database is kept" [ "$(sql "$NEW" postgres "SELECT count(*) FRO
 in_ "$OLD" 'bash /root/housekeeping-platform/infrastructure/go-back.sh' > "$W/go" 2>&1; check "go-back is refused on the old server" grep -q '^GO_BACK=failed: KodSpot is moving' "$W/go"
 
 echo "5. hand-over"
+NEWW=/root/server-move/practice
+in_ "$NEW" "cp $NEWW/Caddyfile.live /tmp/live && echo 'not a setting {' > $NEWW/Caddyfile.live"
+move hand-over; check "it fails when the new web server cannot go live" [ "$RC" != 0 ]; check "... visitors see the maintenance page" [ "$(code "$OLD_IP" /api/x '-X POST')" = 503 ]
+in_ "$NEW" "cat /tmp/live > $NEWW/Caddyfile.live"
 move hand-over
 check "hand-over succeeds" [ "$RC" = 0 ]
 check "the old address is answered by the new server" bash -c '[[ "$1" == *"$2"* ]]' _ "$(get "$OLD_IP" /api/health/live)" "$NEW_SHA"
@@ -192,7 +196,11 @@ in_ "$OLD" 'docker exec housekeeping-db mv /usr/local/bin/pg_restore /usr/local/
 move way-back
 check "it fails when the old server cannot restore" [ "$RC" != 0 ]; check "... and the new server works again, at both addresses" [ "$(code "$OLD_IP" /api/x '-X POST')/$(code "$NEW_IP" /api/x '-X POST')" = 200/200 ]
 in_ "$OLD" 'docker exec housekeeping-db mv /usr/local/bin/pg_restore.off /usr/local/bin/pg_restore'
+in_ "$OLD" "cp $NEWW/Caddyfile.live /tmp/live && echo 'not a setting {' > $NEWW/Caddyfile.live"
+move way-back; check "it fails when the old web server cannot go live" [ "$RC" != 0 ]; check "... visitors see the maintenance page" [ "$(code "$NEW_IP" /api/x '-X POST')" = 503 ]
+in_ "$OLD" "cat /tmp/live > $NEWW/Caddyfile.live"
 move way-back
+check "way back, started again, goes on where it stopped" not grep -q 'new server: dump' "$W/out"
 check "way back succeeds" [ "$RC" = 0 ]
 check "the record is on the old server" [ "$(sql "$OLD" hkdb "SELECT count(*) FROM test_types WHERE s = 'made on the new server'")" = 1 ]
 check "the old app answers, at both addresses" bash -c '[[ "$1" == *"$3"* && "$2" == *"$3"* ]]' _ "$(get "$OLD_IP" /api/health/live)" "$(get "$NEW_IP" /api/health/live)" "$OLD_SHA"
@@ -204,13 +212,22 @@ check "deploys are refused on the new server now" in_ "$NEW" 'ls /root/kodspot-p
 
 echo "7. move again and change one's mind: unfreeze"
 move move; check "move succeeds again" [ "$RC" = 0 ]
+in_ "$NEW" 'mv /repo /repo.off'; move move
+check "a repeated move that cannot even prepare fails" [ "$RC" != 0 ]; check "... and the old server works again by itself" [ "$(code "$OLD_IP" /api/x '-X POST')" = 200 ]
+in_ "$NEW" 'mv /repo.off /repo'; move move; check "move succeeds after that" [ "$RC" = 0 ]
 move unfreeze; check "unfreeze succeeds" [ "$RC" = 0 ]; check "the old server works" [ "$(code "$OLD_IP" /api/x '-X POST')" = 200 ]
 check "the copy's app is stopped (nothing is sent twice)" in_ "$NEW" '[ "$(docker inspect -f "{{.State.Running}}" housekeeping-api)" = false ]'
 
 echo "8. production on the server where the practice ran"
 PAIR=production NEW_APP=housekeeping-platform move trial; check "the production trial succeeds" [ "$RC" = 0 ]
 check "the practice data is kept, apart" in_ "$NEW" 'docker volume ls -q | grep -qx kodspot-practice_postgres-data && docker volume ls -q | grep -qx housekeeping-platform_postgres-data && [ "$(docker inspect -f "{{index .Config.Labels \"com.docker.compose.project\"}}" housekeeping-db)" = housekeeping-platform ]'
+check "a practice step leaves production's app alone" not step_on stop; check "... it still runs" in_ "$NEW" '[ "$(docker inspect -f "{{.State.Running}}" housekeeping-api)" = true ]'
 move trial; check "practice never stops production" bash -c '[ "$1" != 0 ] && grep -q "practice never stops it" "$2"' _ "$RC" "$W/out"
+
+docker exec -d "$NEW" flock /root/server-move/lock sleep 8; sleep 1; t=$SECONDS; step_on host-key
+check "a step waits until the one before has ended" [ $((SECONDS - t)) -ge 4 ]
+in_ "$RUNNER" "cd /code && sed -i 's/^step \"tools on both servers\" tools/step waiting sleep 30/' infrastructure/move/move.sh && PAIR=practice DOMAIN=d OLD_HOST=$OLD_IP OLD_USER=root OLD_KEY=k OLD_APP_NAME=a NEW_HOST=$NEW_IP NEW_USER=root NEW_KEY=k NEW_HOST_KEY=k NEW_APP_NAME=b CODE_SHA=x GIT_URL=x timeout -s TERM 2 bash infrastructure/move/move.sh trial" > "$W/term" 2>&1
+check "a cancelled run never says success" bash -c 'grep -q "^MOVE_RESULT=failed" "$1" && ! grep -q "=success" "$1"' _ "$W/term"
 
 echo "9. nothing private was printed"
 check "no secret, person, address of a table or key" not grep -qE "can-write|$KEY|Invented|Person |PRIVATE|aadhar|Worker|mail\.example|ssh-ed25519" "$W/all-out"
