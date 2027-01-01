@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Read the practice action
+      - name: Read the action and the dev server's settings
         env:
           EVENT: ${{ github.event_name }}
           MESSAGE: ${{ github.event.head_commit.message }}
@@ -67,7 +67,9 @@ jobs:
               *) echo "::error::the commit's first line must be copy, verify, switch, backup-check, copy back or verify back"; exit 1 ;;
             esac
           fi
-          printf 'ACTION=%s\nDIRECTION=%s\n' "$ACTION" "$DIRECTION" >> "$GITHUB_ENV"
+          # The dev server's address, user and bucket are written in one place only: deploy-dev.yml.
+          value() { sed -n "s/^ *$1: *//p" .github/workflows/deploy-dev.yml | head -n 1; }
+          printf '%s\n' "ACTION=$ACTION" "DIRECTION=$DIRECTION" "SSH_HOST=$(value DEV_HOST)" "SSH_USERNAME=$(value DEV_USERNAME)" "R2_BUCKET_NAME=$(value R2_BUCKET_NAME)" >> "$GITHUB_ENV"
       - name: Run it on the dev server
         env:
           SERVER: dev
@@ -75,14 +77,11 @@ jobs:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET_NAME: kodspot-housekeeping-dev # as in deploy-dev.yml
           R2_READ_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
           R2_READ_SECRET: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
           AWS_PHOTOS_KEY_ID: ${{ secrets.AWS_TEST_KEY_ID }}
           AWS_PHOTOS_SECRET: ${{ secrets.AWS_TEST_SECRET }}
           AWS_PHOTOS_BUCKET: ${{ secrets.AWS_TEST_BUCKET }}
-          SSH_HOST: 15.206.227.240 # as in deploy-dev.yml
-          SSH_USERNAME: ubuntu
           SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
         run: bash infrastructure/run-photo-store.sh
 

@@ -131,5 +131,13 @@ PROD="$(awk '/^  production:/{f=1} f' "$ROOT/.github/workflows/photo-store.yml")
 check "the production job needs a run by hand on main" bash -c "grep -q \"github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'\" <<< \"\$1\"" _ "$PROD"
 check "the dev job holds no secret of production" bash -c "! grep -qE 'secrets\.(GCP_|AWS_PHOTOS_|AWS_BACKUP_|R2_(ACCESS|SECRET|BUCKET|READ)|DB_|DATABASE)' <<< \"\$1\"" _ "$DEV"
 
+echo "10. the practice action comes from the commit's first line"
+awk '/- name: Read the action/{s=1} s && /^        run: \|/{f=1; next} f && /^      - name:/{exit} f' "$ROOT/.github/workflows/photo-store.yml" | sed 's/^          //' > "$W/read.sh"
+practice() { : > "$W/genv"; (cd "$ROOT" && env -i PATH="$PATH" EVENT=push MESSAGE="$1" GITHUB_ENV="$W/genv" bash -e "$W/read.sh") >/dev/null 2>&1; RC=$?; }
+practice $'copy back\n\nmore text'
+check "copy back" bash -c "grep -qx ACTION=copy '$W/genv' && grep -qx DIRECTION=aws-to-cloudflare '$W/genv'"
+check "the dev server's settings are found" bash -c "grep -qE '^SSH_HOST=.+' '$W/genv' && grep -qE '^SSH_USERNAME=.+' '$W/genv' && grep -qE '^R2_BUCKET_NAME=.+' '$W/genv'"
+practice 'something else'; check "any other commit text stops" bash -c "[ $RC != 0 ] && [ ! -s '$W/genv' ]"
+
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; for f in switch undo refused copy1 runner.out; do echo "--- $f"; cat "$W/$f"; done; exit 1; fi
 echo "all photo-store checks passed"
