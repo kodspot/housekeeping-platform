@@ -27,7 +27,7 @@
 <div class="legal">
 <a href="/" class="back">← Back to Home</a>
 <h1>Privacy Policy</h1>
-<p class="updated">Last updated: 5 December 2026</p>
+<p class="updated">Last updated: 1 January 2027</p>
 
 <p>Kodspot ("we", "us", "our") operates the Kodspot Housekeeping platform at <strong>app.kodspot.in</strong>. This Privacy Policy explains how we collect, use, store, and protect your personal data in compliance with the <strong>Information Technology Act, 2000</strong>, the <strong>Information Technology (Reasonable Security Practices and Procedures and Sensitive Personal Data or Information) Rules, 2011</strong>, and the <strong>Digital Personal Data Protection Act, 2023 (DPDP Act)</strong> of India.</p>
 
@@ -65,11 +65,11 @@
 
 <h2>4. Data Storage and Security</h2>
 <ul>
-<li>All data is stored on servers located in <strong>India (Google Cloud Platform, Mumbai region)</strong>.</li>
+<li>The application and its database run on servers located in <strong>India (Google Cloud or Oracle Cloud, Mumbai region)</strong>. Encrypted backup copies of the database are kept in <strong>Amazon S3, Mumbai region</strong>.</li>
 <li>Data is encrypted in transit using <strong>TLS 1.2+</strong> (HTTPS enforced via HSTS).</li>
 <li><strong>Sensitive personal data</strong> (Aadhar number, blood group) is <strong>encrypted at rest</strong> using AES-256-GCM with a server-side encryption key.</li>
 <li>Passwords are hashed using <strong>bcrypt</strong> with a cost factor of 12. Passwords must contain at least 8 characters, including uppercase, lowercase, and a digit.</li>
-<li>Photographs are stored in <strong>Cloudflare R2</strong> (encrypted at rest) and kept as part of the organization's records for <strong>at least one year</strong>; they are not deleted automatically.</li>
+<li>Photographs are being moved in January 2027 from <strong>Cloudflare R2</strong> to <strong>Amazon S3, Mumbai region</strong> (both encrypted at rest). During the move a photograph may be in either of the two, and copies of older photographs may remain in Cloudflare R2. Photographs are kept as part of the organization's records for <strong>at least one year</strong>; they are not deleted automatically.</li>
 <li>Database access is restricted to the application server only; no public database access is permitted.</li>
 <li>All authentication tokens expire after <strong>24 hours</strong>. Changing your password immediately invalidates all existing sessions.</li>
 <li>We implement rate limiting, input validation, and output encoding to prevent common attacks.</li>
@@ -87,7 +87,7 @@
 <p>We do <strong>not</strong> sell, rent, or share your personal data with third parties for marketing purposes. Data may be shared with:</p>
 <ul>
 <li><strong>Your Organization:</strong> Administrators and supervisors within your organization can access data relevant to their role.</li>
-<li><strong>Infrastructure Providers:</strong> Google Cloud Platform (hosting), Cloudflare (CDN/storage), and Amazon Web Services (email delivery) — all bound by their respective data processing agreements.</li>
+<li><strong>Infrastructure Providers:</strong> Google Cloud (hosting, and the AI assistant where an organization uses it), Oracle Cloud (hosting), Amazon Web Services (storage of photographs and encrypted backups, email delivery), and Cloudflare (CDN, and photograph storage until the move is complete) — all bound by their respective data processing agreements.</li>
 <li><strong>Law Enforcement:</strong> When required by a valid court order or legal obligation under Indian law.</li>
 </ul>
 

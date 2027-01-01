@@ -36,6 +36,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30 # usually 5-12 min (longer when demo history is first filled)
     steps:
+      - uses: actions/checkout@v4 # only for infrastructure/store-settings.sh; the server fetches the code itself
+        with:
+          persist-credentials: false
       - name: Deploy to dev VM (AWS) via native SSH
         env:
           DEPLOY_SHA: ${{ github.sha }}
@@ -61,12 +64,29 @@ jobs:
           # Email, alerts and AI stay empty on dev (rate limits use the app defaults).
           # Password of the demo hospitals' logins (apps/api/scripts/seed-demo.js).
           DEMO_PASSWORD: ${{ secrets.DEV_DEMO_PASSWORD }}
+          # infrastructure/store-settings.sh turns these into the server's photo and backup settings.
+          # Dev has one test bucket for both; its backups hold demo data only, so they are encrypted
+          # with the dev database password (no secret of production ever reaches the dev server).
+          PHOTOS_MAIN: ${{ vars.DEV_PHOTOS_MAIN }}
+          AWS_PHOTOS_KEY_ID: ${{ secrets.AWS_TEST_KEY_ID }}
+          AWS_PHOTOS_SECRET: ${{ secrets.AWS_TEST_SECRET }}
+          AWS_PHOTOS_BUCKET: ${{ secrets.AWS_TEST_BUCKET }}
+          R2_READ_KEY_ID: ${{ secrets.DEV_R2_ACCESS_KEY_ID }}
+          R2_READ_SECRET: ${{ secrets.DEV_R2_SECRET_ACCESS_KEY }}
+          AWS_BACKUP_KEY_ID: ${{ secrets.AWS_TEST_KEY_ID }}
+          AWS_BACKUP_SECRET: ${{ secrets.AWS_TEST_SECRET }}
+          AWS_BACKUP_BUCKET: ${{ secrets.AWS_TEST_BUCKET }}
+          BACKUP_PASSWORD: ${{ secrets.DEV_DB_PASSWORD }}
+          BACKUP_PREFIX: dev
           DEV_HOST: 15.206.227.240
           DEV_USERNAME: ubuntu
           DEV_SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
         shell: bash
         run: |
           set -euo pipefail
+
+          # --- 0. Where photos and off-site backups go; a missing secret stops here, before the server ---
+          . infrastructure/store-settings.sh
 
           # --- 1. Set up SSH key ---
           mkdir -p ~/.ssh
@@ -89,7 +109,9 @@ jobs:
             SES_FROM_EMAIL DATA_ENCRYPTION_KEY RATE_LIMIT_MAX RATE_LIMIT_WINDOW \
             ADMIN_RATE_LIMIT_MAX ADMIN_RATE_LIMIT_WINDOW \
             ALERT_TELEGRAM_BOT_TOKEN ALERT_TELEGRAM_CHAT_ID ALERT_WEBHOOK_URL \
-            SLACK_WEBHOOK_URL VERTEX_AI_PROJECT VERTEX_AI_REGION DEMO_PASSWORD)
+            SLACK_WEBHOOK_URL VERTEX_AI_PROJECT VERTEX_AI_REGION DEMO_PASSWORD \
+            S3_ENDPOINT S3_REGION PHOTOS2_ENDPOINT PHOTOS2_REGION PHOTOS2_BUCKET PHOTOS2_KEY_ID PHOTOS2_SECRET \
+            BACKUP_S3_BUCKET BACKUP_S3_KEY_ID BACKUP_S3_SECRET BACKUP_PASSWORD BACKUP_PREFIX)
 
           # --- 3. Pipe env-exports + remote script over SSH (bash -se reads stdin) ---
           # The whole remote script is one function (deploy_main), so bash reads
@@ -113,6 +135,11 @@ jobs:
           # First run: the repo is not on the VM yet (git init is a no-op afterwards).
           mkdir -p ~/housekeeping-platform
           cd ~/housekeeping-platform
+          # Only "Photo store, switch" moves the main photo store: it tests the store first, a deploy does not.
+          if [ -f .env ] && [ "$(sed -n 's/^S3_ENDPOINT=//p' .env | tail -n 1)" != "${S3_ENDPOINT:-}" ]; then
+            echo "[FAIL] the photo store variable and this server differ: run the workflow Photo store, switch (or set the variable back). Nothing was changed."
+            exit 1
+          fi
           git init -q
 
           AUTH_REPO_URL="https://x-access-token:${GH_REPO_TOKEN}@github.com/kodspot/housekeeping-platform.git"
@@ -165,6 +192,18 @@ jobs:
           VERTEX_AI_PROJECT=${VERTEX_AI_PROJECT}
           VERTEX_AI_REGION=${VERTEX_AI_REGION}
           DEMO_PASSWORD=${DEMO_PASSWORD}
+          S3_ENDPOINT=${S3_ENDPOINT}
+          S3_REGION=${S3_REGION}
+          PHOTOS2_ENDPOINT=${PHOTOS2_ENDPOINT}
+          PHOTOS2_REGION=${PHOTOS2_REGION}
+          PHOTOS2_BUCKET=${PHOTOS2_BUCKET}
+          PHOTOS2_KEY_ID=${PHOTOS2_KEY_ID}
+          PHOTOS2_SECRET=${PHOTOS2_SECRET}
+          BACKUP_S3_BUCKET=${BACKUP_S3_BUCKET}
+          BACKUP_S3_KEY_ID=${BACKUP_S3_KEY_ID}
+          BACKUP_S3_SECRET=${BACKUP_S3_SECRET}
+          BACKUP_PASSWORD=${BACKUP_PASSWORD}
+          BACKUP_PREFIX=${BACKUP_PREFIX}
           EOF
 
           chmod 600 .env
@@ -247,7 +286,7 @@ jobs:
           # build so it is as recent as possible. Pre-deploy dumps have their own folder and
           # keep-count, so a day of many deploys never pushes out the nightly dumps.
           echo "Dumping the database before migrations..."
-          if ! BACKUP_DIR="$HOME/backups/pre-deploy" BACKUP_KEEP=5 bash infrastructure/backup-db.sh </dev/null; then
+          if ! BACKUP_OFFSITE=off BACKUP_DIR="$HOME/backups/pre-deploy" BACKUP_KEEP=5 bash infrastructure/backup-db.sh </dev/null; then
             echo "[FAIL] database dump failed; no migration was run and the running app was not touched"
             if [ "$ROLLBACK_AVAILABLE" = 1 ]; then docker tag "${API_IMAGE}:previous" "${API_IMAGE}:latest"; fi
             release_snapshot after-failure || true
@@ -343,14 +382,16 @@ jobs:
           echo "Cleaning up unused Docker images (${API_IMAGE}:previous is kept for rollback)..."
           docker image prune -f
 
-          # Nightly database dump (02:45 India time) and a weekly restore check (Sunday 03:15);
-          # master audit M1, docs/backup-and-restore.md. Re-written on every deploy; other
-          # schedule lines on the server are kept. A failure here never fails the deploy.
+          # Hourly database dump (newest 48 kept; also an encrypted off-site copy when its secrets are set)
+          # and a weekly restore check (Sunday 03:15 India time), docs/backup-and-restore.md. Re-written on
+          # every deploy; other schedule lines on the server are kept. A failure here never fails the deploy.
+          if [ -n "$BACKUP_S3_BUCKET" ]; then RESTORE_CHECK=check-offsite; else RESTORE_CHECK=check; fi
           mkdir -p ~/backups && chmod 700 ~/backups
           { crontab -l 2>/dev/null | grep -v 'infrastructure/backup-db.sh' | grep -v 'infrastructure/restore-db.sh' || true
-            echo "15 21 * * * cd \$HOME/housekeeping-platform && bash infrastructure/backup-db.sh >> \$HOME/backups/backup.log 2>&1"
-            echo "45 21 * * 6 cd \$HOME/housekeeping-platform && bash infrastructure/restore-db.sh check >> \$HOME/backups/restore-check.log 2>&1"
+            echo "10 * * * * cd \$HOME/housekeeping-platform && bash infrastructure/backup-db.sh >> \$HOME/backups/backup.log 2>&1"
+            echo "45 21 * * 6 cd \$HOME/housekeeping-platform && bash infrastructure/restore-db.sh $RESTORE_CHECK >> \$HOME/backups/restore-check.log 2>&1"
           } | crontab - && echo "backup schedule installed" || echo "[WARN] could not install the backup schedule"
+          echo "off-site backup: $([ -n "$BACKUP_S3_BUCKET" ] && echo on || echo OFF)"
           echo "newest backup: $(ls -1t ~/backups/db-*.dump 2>/dev/null | head -n 1 | xargs -r basename 2>/dev/null || true)"
 
           # Caddy is no longer restarted on every deploy: it manages TLS itself,

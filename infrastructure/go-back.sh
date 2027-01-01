@@ -19,6 +19,17 @@ before="$(docker image inspect --format '{{.Id}}' "$IMAGE:previous" 2>/dev/null)
 [ "$now" != "$before" ] || fail "the version before is already running"
 [ "$(docker inspect --format '{{index .Config.Labels "gone-back"}}' housekeeping-api)" != 1 ] || fail "the version before is already running"
 
+# Can the version before show the photos where they are now? (Photos moved stores in January 2027.)
+setting() { [ -f .env ] && grep -E "^$1=" .env | tail -n 1 | cut -d= -f2-; }
+knows() { docker run --rm --entrypoint grep "$IMAGE:previous" -q "$1" src/lib/r2.js </dev/null 2>/dev/null; }
+if [ -n "$(setting S3_ENDPOINT)" ]; then
+  knows S3_ENDPOINT || fail "photos are on AWS and the version before can only use Cloudflare: no photo would open. Nothing was changed. Put photos back on Cloudflare first (photo-store workflow: copy aws-to-cloudflare, then switch)"
+  knows PHOTOS2_ || echo "NOTE: the version before does not read the second store: a photo not copied to AWS yet will look missing"
+elif [ -n "$(setting PHOTOS2_BUCKET)" ] && ! knows PHOTOS2_; then
+  [ "${MISSING_PHOTOS:-}" = continue ] || fail "the version before does not read the second photo store (AWS): photos taken while AWS was the main store would look missing. Nothing was changed. If there are none, or they were copied back, start again with CONTINUE in the second box"
+  echo "NOTE: photos that are only on AWS will look missing (you chose to continue)"
+fi
+
 docker tag "$now" "$IMAGE:newer"
 # The version of October 2026 deletes photos older than 30 days (and blanks old guest details) half a
 # minute after it starts, also the ones the newer version had kept. The same version is started with
@@ -35,9 +46,10 @@ if ! { start && ready; }; then
   start && ready || echo "THE APP IS DOWN: look at 'docker compose logs api'"
   fail "the version before did not start"
 fi
-# The version before counts sign-ins by address only (10 in 15 minutes): it needs its own web-server
-# setting, or a hospital's Wi-Fi would share one allowance.
-if grep -q '{remote_host}' infrastructure/Caddyfile; then
+# The version of October 2026 (no services/settings.js) counts sign-ins by address only (10 in 15 minutes):
+# it needs its own web-server setting, or a hospital's Wi-Fi would share one allowance. Every later
+# version works with the present one: it stays.
+if ! docker run --rm --entrypoint test "$IMAGE:latest" -f src/services/settings.js </dev/null && grep -q '{remote_host}' infrastructure/Caddyfile; then
   sed -i 's/{remote_host}/{remote}/g' infrastructure/Caddyfile
   docker compose up -d --no-deps --force-recreate caddy </dev/null || echo "WARNING: the web server was not restarted"
 fi

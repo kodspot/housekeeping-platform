@@ -11,6 +11,9 @@ on:
       confirm:
         description: 'Type GO BACK'
         required: true
+      missing_photos:
+        description: 'Only if it refused because of photos: type CONTINUE to go back although photos taken on AWS would look missing'
+        required: false
 
 concurrency: # never beside a deploy
   group: production-deploy
@@ -33,6 +36,7 @@ jobs:
           ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
           ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
           ORACLE_HOST_KEY: ${{ secrets.ORACLE_HOST_KEY }}
+          MISSING_PHOTOS: ${{ inputs.missing_photos == 'CONTINUE' && 'continue' || '' }}
         run: |
           set -euo pipefail
           HOST_CHECK=accept-new
@@ -46,5 +50,5 @@ jobs:
           printf '%s\n' "$GCP_SSH_PRIVATE_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
           if [ "$HOST_CHECK" = yes ]; then printf '%s\n' "$ORACLE_HOST_KEY" > ~/.ssh/known_hosts
           else ssh-keyscan -T 10 -H "$GCP_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true; fi
-          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking="$HOST_CHECK" -o ConnectTimeout=30 "$GCP_USERNAME@$GCP_HOST" 'bash -s' < infrastructure/go-back.sh | tee out.txt
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking="$HOST_CHECK" -o ConnectTimeout=30 "$GCP_USERNAME@$GCP_HOST" "MISSING_PHOTOS=$MISSING_PHOTOS bash -s" < infrastructure/go-back.sh | tee out.txt
           grep -qx 'GO_BACK=done' out.txt
