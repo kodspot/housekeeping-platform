@@ -31,7 +31,7 @@ function store(name, keyId, secret) {
   if (!s.endpoint || !s.region || !s.bucket || !s.id || !s.secret) throw new Error(`the ${name} store is not fully set`);
   const client = new S3Client({
     endpoint: s.endpoint, region: s.region, credentials: { accessKeyId: s.id, secretAccessKey: s.secret }, maxAttempts: 5,
-    requestHandler: { connectionTimeout: 10000, requestTimeout: 60000, throwOnRequestTimeout: true }
+    requestHandler: { connectionTimeout: 10000, requestTimeout: 60000, throwOnRequestTimeout: true, socketTimeout: 60000 } // the last one ends a download that stalls
   });
   return { send: (Command, input) => client.send(new Command({ Bucket: s.bucket, ...input })), bucket: s.bucket, endpoint: s.endpoint };
 }

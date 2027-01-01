@@ -33,7 +33,7 @@ async function main() {
   const client = new S3Client({
     region: 'ap-south-1', ...(BACKUP_S3_ENDPOINT ? { endpoint: BACKUP_S3_ENDPOINT, forcePathStyle: true } : {}),
     credentials: { accessKeyId: BACKUP_S3_KEY_ID, secretAccessKey: BACKUP_S3_SECRET }, maxAttempts: 5,
-    requestHandler: { connectionTimeout: 10000, requestTimeout: 120000, throwOnRequestTimeout: true }
+    requestHandler: { connectionTimeout: 10000, requestTimeout: 120000, throwOnRequestTimeout: true, socketTimeout: 120000 }
   });
   if (action === 'put') {
     // shortcut: the whole file in memory (7 MB today), upload in parts when dumps pass about 150 MB.
@@ -53,4 +53,5 @@ async function main() {
   } else throw new Error('usage: backup-store.js put|get <key>, or newest|age <prefix>');
 }
 
-main().catch((err) => { console.error(`backup store: ${err.name}: ${err.message}`); process.exitCode = 1; });
+// The name only: this log can be public, and the store's own text can name the account.
+main().catch((err) => { console.error(`backup store: ${err.name} (${err.$metadata?.httpStatusCode || err.code || "no answer"})`); process.exitCode = 1; });

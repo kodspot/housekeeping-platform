@@ -130,5 +130,12 @@ check "the dump on the server stays" [ "$(ls -1 "$BACKUP_DIR"/db-*.dump | wc -l)
 BACKUP_OFFSITE=off run backup-db.sh > "$WORK/out8b" 2>&1; rc=$?
 check "BACKUP_OFFSITE=off needs no bucket" [ "$rc" = 0 ]
 
+echo "9. an off-site setting is missing: a failed backup, but the local dump is still made"
+rm -f "$BUCKET.down" "$BACKUP_DIR"/db-*.dump; sed -i 's/^BACKUP_PASSWORD=.*/BACKUP_PASSWORD=/' "$WORK/.env"
+run backup-db.sh > "$WORK/out9" 2>&1; rc=$?
+check "exit non-zero" [ "$rc" != 0 ]
+check "names the missing setting" grep -q '^backup FAILED: BACKUP_PASSWORD' "$WORK/out9"
+check "the local dump is there" [ "$(ls -1 "$BACKUP_DIR"/db-*.dump 2>/dev/null | wc -l)" = 1 ]
+
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS check(s) failed"; for f in "$WORK"/out*; do echo "--- $f"; cat "$f"; done; exit 1; fi
 echo "all backup/restore checks passed"

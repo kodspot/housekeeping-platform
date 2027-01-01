@@ -42,11 +42,11 @@ DB_USER="$(setting DB_USER)"
 DB_NAME="$(setting DB_NAME)"
 [ -n "$DB_USER" ] && [ -n "$DB_NAME" ] || fail "DB_USER / DB_NAME not found in $ENV_FILE"
 
-OFFSITE=''
+OFFSITE=''; PROBLEM='' # a problem with the off-site copy is reported after the local dump is made
 if [ "${BACKUP_OFFSITE:-}" != off ] && [ -n "$(setting BACKUP_S3_BUCKET)" ]; then
-  OFFSITE=1
-  for v in BACKUP_S3_KEY_ID BACKUP_S3_SECRET BACKUP_PASSWORD BACKUP_PREFIX; do [ -n "$(setting $v)" ] || fail "$v not found in $ENV_FILE"; done
-  command -v gpg >/dev/null || fail "gpg is not installed"
+  for v in BACKUP_S3_KEY_ID BACKUP_S3_SECRET BACKUP_PASSWORD BACKUP_PREFIX; do [ -n "$(setting $v)" ] || PROBLEM="$v not found in $ENV_FILE"; done
+  command -v gpg >/dev/null || PROBLEM="gpg is not installed"
+  [ -n "$PROBLEM" ] || OFFSITE=1
 fi
 
 umask 077
@@ -92,6 +92,7 @@ offsite() { # file, name in the bucket. Password and keys never appear on a comm
     docker run --rm -i --network host --memory 300m -e BACKUP_S3_BUCKET -e BACKUP_S3_KEY_ID -e BACKUP_S3_SECRET "$API_IMAGE" \
     node -e "$(cat "$ROOT/apps/api/scripts/backup-store.js")" put "$2" < "$OUT.gpg.part" || fail "the off-site copy was not stored (the dump on this server is fine)"
 }
+[ -z "$PROBLEM" ] || fail "$PROBLEM: no off-site copy (the dump on this server is fine)"
 if [ -n "$OFFSITE" ]; then
   # The manifest first: every dump in the bucket then has one.
   PREFIX="$(setting BACKUP_PREFIX)"
