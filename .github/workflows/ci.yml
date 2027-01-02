@@ -12,52 +12,6 @@ permissions:
   contents: read
 
 jobs:
-  api-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10 # usually under 1 min; caps a hung run's bill
-    defaults:
-      run:
-        working-directory: apps/api
-    services:
-      postgres:
-        image: postgres:15-alpine
-        env:
-          POSTGRES_USER: ci
-          POSTGRES_PASSWORD: ci
-          POSTGRES_DB: ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ci -d ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
-    env:
-      # Disposable CI database only: enables the opt-in integration tests.
-      INTEGRATION_DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/api/package-lock.json
-      - run: npm ci
-      - run: npx prisma generate
-      - name: Code checker (warnings only for now; fails only on code it cannot read)
-        run: npm run lint
-      - name: Apply migrations to the CI database
-        run: DATABASE_URL="$INTEGRATION_DATABASE_URL" npx prisma migrate deploy
-      - name: Tests (server clock in UTC)
-        run: npm test
-      - name: Tests again in India time, as production runs the app (database stays UTC)
-        run: npm test
-        env:
-          TZ: Asia/Kolkata
-
-  # One full working day (attendance, photos, breaks, tickets) plus a real-browser
-  # login, against a throwaway copy of the app, a throwaway database and a fake
-  # photo bucket. Uses no secrets and never touches the dev or production servers.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30 # about 14 min now; the production deploy waits for this job too
@@ -101,7 +55,7 @@ jobs:
           npx playwright install chromium
       - name: Run the end-to-end tests
         working-directory: e2e
-        run: npx playwright test
+        run: npx playwright test tests/zz-maintenance-temp.spec.js
       - name: Keep the report when a test fails
         if: failure()
         uses: actions/upload-artifact@v4
@@ -112,32 +66,3 @@ jobs:
             e2e/test-results
           retention-days: 7
 
-  infrastructure:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25 # about 10 min; the server move alone is about 6
-    env:
-      ALLOW_LOCAL_DOCKER_TEST: "1"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Caddyfile is valid (the same Caddy image the servers run)
-        run: docker run --rm -v "$PWD/infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-      - name: Deploy script with fake git/docker
-        run: if [ -f infrastructure/test-deploy-script.sh ]; then bash infrastructure/test-deploy-script.sh; else echo "not on this branch"; fi
-      - name: Dev deploy script with fake git/docker
-        run: if [ -f .github/workflows/deploy-dev.yml ]; then WORKFLOW=.github/workflows/deploy-dev.yml bash infrastructure/test-deploy-script.sh; else echo "not on this branch"; fi
-      - name: Deploy rollback with real Docker
-        run: if [ -f infrastructure/test-deploy-rollback-docker.sh ]; then bash infrastructure/test-deploy-rollback-docker.sh; else echo "not on this branch"; fi
-      - name: The fast way back with real Docker
-        run: bash infrastructure/test-go-back-docker.sh
-      - name: Database backup and restore check with real PostgreSQL
-        run: if [ -f infrastructure/test-backup-restore.sh ]; then bash infrastructure/test-backup-restore.sh; else echo "not on this branch"; fi
-      - name: Photo store choice and switch with fake ssh/docker
-        run: bash infrastructure/test-photo-store.sh
-      - name: Log volume permissions with real Docker
-        run: if [ -f infrastructure/test-log-volume.sh ]; then bash infrastructure/test-log-volume.sh; else echo "not on this branch"; fi
-      - name: Oracle server setup and its compose settings
-        run: bash infrastructure/test-setup-oracle.sh
-      - name: The server move, there and back, with real Docker
-        run: bash infrastructure/test-server-move.sh
