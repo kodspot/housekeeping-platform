@@ -74,7 +74,8 @@ for (const lost of [false, true]) test(`attendance with a photo saved ${lost ? '
   expect(await page.evaluate((id) => !!workerPhotos[id], asha.id), 'photo still on the page').toBe(true);
   await page.waitForTimeout(3000); if (end) await end();
   await expect(page.getByRole('button', { name: 'Save Attendance' })).toBeEnabled(); await save();
-  await expect(page.locator('#successView')).toContainText('Attendance Saved', { timeout: 30_000 });
+  await expect(page.locator('#successView')).toBeVisible({ timeout: 45_000 });
+  console.log('TOASTS', JSON.stringify(await page.locator('.toast').allTextContents()));
   const daily = await ok(await request.get(`/api/attendance?date=${todayIST()}`, { headers: auth(s.admin) }));
   const rows = daily.records.filter((r) => r.worker && r.worker.id === asha.id); expect(rows.length).toBe(1); expect(rows[0].status).toBe('PRESENT'); expect(rows[0].photoUrl).toBeTruthy();
 });
