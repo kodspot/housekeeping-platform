@@ -51,11 +51,15 @@ test('the server saved it but the answer was lost at the moment of the stop: sti
   await settled(request, s, s.rooms[0], 1);
 });
 for (const lost of [false, true]) test(`attendance with a photo saved ${lost ? 'when the answer is lost' : 'during the break'}: kept on the screen, Save again works, one row`, async ({ page, request }) => {
-  const s = await setupHospital(request); const asha = s.workers[0]; await signIn(page, s);
-  const me = await (await request.get(`/api/attendance/my-worker?date=${todayIST()}`, { headers: auth(await page.evaluate(() => localStorage.getItem('sup_token'))) })).json();
-  await ok(await request.post('/api/attendance/admin-edit-full', { headers: auth(s.admin), data: { workerId: me.worker.id, date: todayIST(), targetShift: 'GENERAL', status: 'PRESENT', editReason: 'e2e: supervisor present' } }));
+  const s = await setupHospital(request); const asha = s.workers[0];
+  await ok(await request.patch(`/api/superadmin/organizations/${s.org.id}`, { headers: auth(s.owner), data: { attendanceMode: 'advanced' } }));
+  await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no', 'NotAllowedError')); });
+  await signIn(page, s);
   await page.goto(`/${s.org.slug}/hk/supervisor-attendance`);
   await page.locator('.setup-loc-item', { hasText: 'Floor 1' }).click(); await page.getByRole('button', { name: 'Start Roster' }).click();
+  await expect(page.getByText('Start your shift now?')).toBeVisible(); await page.locator('#_cfmYes').click();
+  await page.getByRole('button', { name: 'No photo: give a reason' }).click(); await page.locator('#_prmInput').fill('Lens cracked'); await page.locator('#_prmYes').click();
+  await expect(page.locator('.toast', { hasText: 'Punched IN' }).last()).toBeVisible();
   await page.locator('#wsList label', { hasText: asha.name }).locator('input').check({ timeout: 20_000 }); await page.locator('#wsSaveBtn').click();
   await expect(page.locator(`#aw-${asha.id}`)).toBeVisible();
   const p = await cameraPhoto('IMG_a.jpg');
