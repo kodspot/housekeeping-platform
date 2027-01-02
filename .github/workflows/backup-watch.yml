@@ -37,4 +37,13 @@ jobs:
           age="$(node scripts/backup-store.js age "$PREFIX")" || { echo "::error::the backup store could not be read"; exit 1; }
           [ "$age" != none ] || { echo "::error::there is no off-site copy"; exit 1; }
           echo "newest off-site copy: $age minutes old"
+          echo "times of the copies made today (UTC; dump and its manifest):"
+          node -e "
+            const { S3Client, ListObjectsV2Command } = require('@aws-sdk/client-s3');
+            const e = process.env;
+            const c = new S3Client({ region: 'ap-south-1', credentials: { accessKeyId: e.BACKUP_S3_KEY_ID, secretAccessKey: e.BACKUP_S3_SECRET } });
+            c.send(new ListObjectsV2Command({ Bucket: e.BACKUP_S3_BUCKET, Prefix: e.PREFIX + '/db-' })).then((r) => {
+              for (const o of r.Contents || []) console.log('COPY', o.Key.split('/').pop(), o.Size > 0 ? 'not empty' : 'EMPTY');
+              if (r.IsTruncated) console.log('LIST IS LONGER');
+            }).catch((x) => { console.log('list failed:', x.name); process.exitCode = 1; });"
           [ "$age" -le 180 ] || { echo "::error::the newest off-site copy is older than 3 hours"; exit 1; }
